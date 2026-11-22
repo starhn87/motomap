@@ -18,12 +18,14 @@ function layout(os: string, unread: number, scheme = 'light', version = 27) {
   const module = loadModule<{ default: () => Element }>('app/(tabs)/_layout.tsx', {
     '@/lib/typography': { APP_FONT_FAMILY: 'Pretendard' },
     react: exported({}), 'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react-native': { Platform: { OS: os, Version: version }, Pressable: 'Button', StyleSheet: { hairlineWidth: 0.5 } },
+    'react-native': { Platform: { OS: os, Version: version }, Pressable: 'Button', View: 'View',
+      StyleSheet: { create: (style: unknown) => style, hairlineWidth: 0.5 } },
     '@expo/vector-icons/Ionicons': exported('Icon'),
     'expo-router': { Tabs: Object.assign(() => null, { Screen: 'LegacyScreen' }) },
     'expo-router/unstable-native-tabs': { NativeTabs },
     'react-native-safe-area-context': { useSafeAreaInsets: () => insets },
-    'react-native-reanimated': { ...exported({ View: 'AnimatedView' }), useSharedValue: () => ({ value: 1 }) },
+    'react-native-reanimated': { ...exported({ View: 'AnimatedView' }), useSharedValue: () => ({ value: 1 }),
+      useAnimatedStyle: (style: () => unknown) => style() },
     '@/constants/Colors': { ...exported({ light: colors, dark: { ...colors, tint: '#FAFAFA', tabIconSelected: '#FAFAFA' } }), semantic: { danger: 'red' } },
     '@/components/useColorScheme': { useColorScheme: () => scheme },
     '@/hooks/useNotifications': { useUnreadCount: () => unread },
@@ -102,6 +104,44 @@ test('Android 탭은 테마의 강조색과 선택·미선택 아이콘 형태�
       assert.deepEqual([icon(true), icon(false)], expected[index]);
     });
   }
+});
+
+test('Android 활동 탭은 5dp 원형의 미읽음 점을 표시하고 기존 버튼으로 터치를 전달한다', () => {
+  for (const unread of [0, 3]) {
+    const { tree } = layout('android', unread);
+    const activity = nodes(tree).find(node => node.props.name === 'courses')!;
+    const options = activity.props.options;
+    assert.equal(options.tabBarBadge, undefined);
+    for (const focused of [false, true]) {
+      const entry = options.tabBarIcon({ color: 'black', focused });
+      const icon = nodes(entry.type(entry.props));
+      assert.equal(icon.find(node => node.type === 'Icon')?.props.name, focused ? 'notifications' : 'notifications-outline');
+      const dots = icon.filter(node => node.type === 'View');
+      assert.equal(dots.length, unread > 0 ? 1 : 0);
+      if (dots.length) {
+        const { style, pointerEvents, accessible, importantForAccessibility } = dots[0].props;
+        assert.deepEqual([style.position, style.width, style.height, style.borderRadius, style.backgroundColor],
+          ['absolute', 5, 5, 2.5, 'red']);
+        assert.deepEqual([pointerEvents, accessible, importantForAccessibility], ['none', false, 'no']);
+      }
+      let taps = 0;
+      const entryButton = options.tabBarButton({ onPress: () => { taps++; }, accessibilityLabel: '활동',
+        accessibilityState: { selected: focused }, children: entry });
+      const button = entryButton.type(entryButton.props);
+      assert.equal(button.props.children, entry);
+      assert.equal(button.props.accessibilityRole, 'button');
+      assert.equal(button.props.accessibilityLabel, '활동');
+      assert.equal(button.props.accessibilityState.selected, focused);
+      button.props.onPress();
+      assert.equal(taps, 1);
+    }
+  }
+});
+
+test('웹 활동 탭은 기존 텍스트 배지 옵션을 사용한다', () => {
+  const activity = nodes(layout('web', 3).tree).find(node => node.props.name === 'courses')!;
+  assert.equal(activity.props.options.tabBarBadge, '');
+  assert.deepEqual({ ...activity.props.options.tabBarBadgeStyle }, { backgroundColor: 'red', minWidth: 7, width: 7, height: 7 });
 });
 
 test('iOS 탭은 host 테마를 상속하고 trigger에 이전 테마를 복사해 고정하지 않는다', () => {

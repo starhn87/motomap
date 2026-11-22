@@ -1,6 +1,6 @@
 import { APP_FONT_FAMILY } from '@/lib/typography';
 import React from 'react';
-import { Platform, Pressable, StyleSheet } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
@@ -72,10 +72,12 @@ function TabBarIcon({
   name,
   color,
   scale,
+  unread,
 }: {
   name: React.ComponentProps<typeof Ionicons>['name'];
   color: React.ComponentProps<typeof Ionicons>['color'];
   scale: SharedValue<number>;
+  unread?: boolean;
 }) {
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -84,6 +86,7 @@ function TabBarIcon({
   return (
     <Animated.View style={animatedStyle}>
       <Ionicons size={24} name={name} color={color} />
+      {unread && <View style={styles.unreadDot} pointerEvents="none" accessible={false} importantForAccessibility="no" />}
     </Animated.View>
   );
 }
@@ -168,10 +171,13 @@ function LegacyTabLayout() {
         name="courses"
         options={{
           title: '활동',
-          tabBarBadge: unreadCount > 0 ? '' : undefined,
-          tabBarBadgeStyle: { backgroundColor: semantic.danger, minWidth: 7, width: 7, height: 7 },
+          ...(!android ? {
+            tabBarBadge: unreadCount > 0 ? '' : undefined,
+            tabBarBadgeStyle: { backgroundColor: semantic.danger, minWidth: 7, width: 7, height: 7 },
+          } : {}),
           tabBarIcon: ({ color, focused }) => (
-            <TabBarIcon name={android && focused ? 'notifications' : 'notifications-outline'} color={color} scale={coursesTab.scale} />
+            <TabBarIcon name={android && focused ? 'notifications' : 'notifications-outline'} color={color}
+              scale={coursesTab.scale} unread={android && unreadCount > 0} />
           ),
           tabBarButton: (props) => <TabButton tab={coursesTab} props={props} />,
         }}
@@ -229,3 +235,15 @@ export default function TabLayout() {
   // Android·웹은 검증된 기존 JS 탭을 유지한다. 임의 BlurView나 OS별 높이를 넣지 않는다.
   return Platform.OS === 'ios' ? <IosTabLayout /> : <LegacyTabLayout />;
 }
+
+const styles = StyleSheet.create({
+  unreadDot: {
+    position: 'absolute',
+    top: -2,
+    end: -3,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: semantic.danger,
+  },
+});
