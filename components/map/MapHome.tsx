@@ -12,7 +12,7 @@ import {
   type PressableStateCallbackType,
 } from 'react-native';
 import { Text } from '@/components/ui/AppText';
-import { memo, startTransition, useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { memo, startTransition, useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { NaverMapView, NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 import type { NaverMapViewRef } from '@mj-studio/react-native-naver-map';
 import Animated, { FadeOut,
@@ -106,7 +106,7 @@ function sheetLatOffset(zoom: number, screenHeightDp: number, lat: number): numb
 
 // overlay: 스택 위에 오버레이로 떴을 때(place-preview) — 뒤로가기 버튼이 붙고,
 // 닫으면 이전 화면(경로 미리보기 등)으로 돌아간다. 탭에서는 false.
-export default function MapHome({ overlay = false }: { overlay?: boolean }) {
+export default function MapHome({ overlay = false, suspendMap = false }: { overlay?: boolean; suspendMap?: boolean }) {
   // 초기 카메라용 좌표 — 딥링크 처리(useMapDeepLinks)와 별개로 첫 프레임에 필요
   const overlayParams = useLocalSearchParams<{
     lat?: string;
@@ -139,7 +139,7 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const [mapViewportHeight, setMapViewportHeight] = useState(screenHeight);
-  const [mapCameraAtMount] = useState<MapCameraSnapshot | null>(() =>
+  const [mapCameraAtMount, setMapCameraAtMount] = useState<MapCameraSnapshot | null>(() =>
     overlay ? null : getLastMapCamera(),
   );
   const [initialUserLocation] = useState(() => useMapStore.getState().userLocation);
@@ -160,6 +160,11 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
   const [mapReady, setMapReady] = useState(false);
   const [mapPresentationReady, setMapPresentationReady] = useState(false);
   const didCenterOnUserRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!suspendMap) return;
+    setMapReady(false);
+    setMapCameraAtMount(getLastMapCamera());
+  }, [suspendMap]);
   const pendingGuideReturn = useGuideSession((s) => s.preview?.returnPending ? s.preview.snapshot.token : null);
   const [guideReturnAttempt, setGuideReturnAttempt] = useState(0);
   const [guideReturnFailed, setGuideReturnFailed] = useState(false);
@@ -725,7 +730,7 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
         // 탭·가로 화면에서 달라지는 실제 지도 영역을 카메라 보정에도 쓴다.
         if (height > 0) setMapViewportHeight(height);
       }}>
-      <NaverMapView
+      {!suspendMap && <NaverMapView
         ref={mapRef}
         style={styles.map}
         onInitialized={() => {
@@ -790,7 +795,7 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
           persistSettledCamera(camera, e.region);
         }}>
         {/* 가려진 홈과 장소 지도 오버레이가 센서를 동시에 소유하지 않게 한다.
-            지도·카메라는 그대로 유지하고 실제 노출 완료 뒤 구독만 재개한다. */}
+            홈 위치 구독은 지도가 다시 노출된 뒤 재개한다. */}
         <TrackedUserLocationMarker enabled={isMapFocused && (overlay || mapPresentationReady)} />
 
         {/* 등록 장소는 모든 줌에서 개별 원형 마커로 그린다. 아이콘은 숨기지 않고,
@@ -963,7 +968,7 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
         {windowedHazards.map((h) => (
           <HazardMarker key={h.id} hazard={h} onTap={() => setSelectedHazard(h)} />
         ))}
-      </NaverMapView>
+      </NaverMapView>}
 
       {courseReturn && selectedPlaceId === courseReturn.placeId && (
         <CourseReturnChip
