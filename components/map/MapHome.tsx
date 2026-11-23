@@ -18,7 +18,7 @@ import type { NaverMapViewRef } from '@mj-studio/react-native-naver-map';
 import Animated, { FadeOut,
   useAnimatedStyle,
   useSharedValue,
-  FadeIn,
+  FadeIn, ReduceMotion,
 } from 'react-native-reanimated';
 
 import { useTabOcclusion } from '@/components/navigation/tabOcclusion';
@@ -93,6 +93,10 @@ const HIDDEN_MAP_LOCATION_OVERLAY = { isVisible: false };
 const EMPTY_MARKER_LIST: never[] = [];
 const EMPTY_OPERATIONAL_STATUSES: Record<string, PlaceOperationalStatus> = {};
 
+const MAP_RENDER_EVENT_BRIDGE_VERSION = 45;
+const MAP_RESTORE_FALLBACK_MS = 1800;
+const MAP_RESTORE_FADE = FadeOut.duration(160).reduceMotion(ReduceMotion.System);
+
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 // 장소 선택 시 상세 시트가 마커를 가리지 않도록 카메라 중심을 남쪽으로 내려
@@ -158,13 +162,21 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
   const firstRevealFrameRef = useRef<number | null>(null);
   const secondRevealFrameRef = useRef<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [restoringMap, setRestoringMap] = useState(false);
   const [mapPresentationReady, setMapPresentationReady] = useState(false);
   const didCenterOnUserRef = useRef(false);
   useLayoutEffect(() => {
     if (!suspendMap) return;
     setMapReady(false);
+    setRestoringMap(true);
     setMapCameraAtMount(getLastMapCamera());
   }, [suspendMap]);
+  useEffect(() => {
+    if (suspendMap || !restoringMap) return;
+    // 타일 요청이 실패해도 지도의 조작을 가리지 않는다.
+    const timeout = setTimeout(() => setRestoringMap(false), MAP_RESTORE_FALLBACK_MS);
+    return () => clearTimeout(timeout);
+  }, [suspendMap, restoringMap]);
   const pendingGuideReturn = useGuideSession((s) => s.preview?.returnPending ? s.preview.snapshot.token : null);
   const [guideReturnAttempt, setGuideReturnAttempt] = useState(0);
   const [guideReturnFailed, setGuideReturnFailed] = useState(false);
@@ -724,7 +736,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
 
   return (
     <View
-      style={styles.container}
+      style={[styles.container, { backgroundColor: colors.background }]}
       onLayout={(e) => {
         const height = e.nativeEvent.layout.height;
         // 탭·가로 화면에서 달라지는 실제 지도 영역을 카메라 보정에도 쓴다.
@@ -733,6 +745,10 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
       {!suspendMap && <NaverMapView
         ref={mapRef}
         style={styles.map}
+        accessibilityElementsHidden={restoringMap}
+        onMapRendered={restoringMap && (KakaoNavi.bridgeVersion ?? 0) >= MAP_RENDER_EVENT_BRIDGE_VERSION
+          ? () => setRestoringMap(false)
+          : undefined}
         onInitialized={() => {
           setMapReady(true);
           // SDK가 정지된 초기 카메라에 changed 이벤트를 생략해도, 사용자가 본
@@ -969,6 +985,15 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
           <HazardMarker key={h.id} hazard={h} onTap={() => setSelectedHazard(h)} />
         ))}
       </NaverMapView>}
+      {!suspendMap && restoringMap && (
+        <Animated.View
+          accessible
+          accessibilityLabel="지도를 불러오는 중"
+          exiting={MAP_RESTORE_FADE}
+          style={[styles.restoreCover, { backgroundColor: colors.background }]}>
+          <ActivityIndicator color={colors.tint} />
+        </Animated.View>
+      )}
 
       {courseReturn && selectedPlaceId === courseReturn.placeId && (
         <CourseReturnChip
@@ -1146,6 +1171,11 @@ const styles = StyleSheet.create({
   },
   map: {
     flex: 1,
+  },
+  restoreCover: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   searchAndFilter: {
     position: 'absolute',
