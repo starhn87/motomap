@@ -3,7 +3,7 @@ import { useMyPlacesStore } from '@/stores/useMyPlacesStore';
 import { withLocationUse, providerLocationAllowed, useLocationPrivacyStore } from '@/stores/useLocationPrivacyStore';
 import { useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused, usePreventRemove } from 'expo-router/react-navigation';
@@ -139,6 +139,8 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
   const [guideStarted, setGuideStarted] = useState(false);
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
+  const pendingLiveStart = useRef<((isCancelled: () => boolean) => void) | null>(null);
+  const releasePreviewBeforeStart = Platform.OS === 'ios' && !continuation && starting;
   // 시작 계측 속성 — 탭 시점에 담아 두고 onGuideStarted 리스너가 찍는다
   const startTrackRef = useRef<Parameters<typeof track.navigationStarted>[0] | null>(null);
 
@@ -148,6 +150,17 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
     const context = continuationRef.current;
     if (context && !resumedRef.current) useGuideSession.getState().requestGuideReturn(context.snapshot.token);
   }, []);
+
+  // 미리보기 지도를 뗀 커밋에서만 iOS 안내 지도를 열기 시작한다.
+  useEffect(() => {
+    if (!releasePreviewBeforeStart) return;
+    const startLiveGuide = pendingLiveStart.current;
+    pendingLiveStart.current = null;
+    if (!startLiveGuide) return;
+    let cancelled = false;
+    startLiveGuide(() => cancelled);
+    return () => { cancelled = true; };
+  }, [releasePreviewBeforeStart]);
 
   // 지점 → 경로: 옵션별 캐시·경유지 축소 사다리·코스 폴백은 훅이 맡는다
   const {
@@ -505,13 +518,24 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
       via_count: pairsFromFlat(activeVias ?? flatVias).length,
       distance_m: route?.distance,
     };
-    ensureKakaoNaviReady().then(() => withLocationUse('navigation','kakao',() => KakaoNavi.startGuide(
-      start[0], start[1], goal.longitude, goal.latitude, goal.name,
-      activeVias ?? flatVias, priority, false,
-    ))).catch((err) => {
-      startingRef.current = false; setStarting(false);
-      toast.error('길안내를 시작할 수 없습니다', friendlyRouteError(err));
-    });
+    const startLiveGuide = (isCancelled = () => false) => {
+      void ensureKakaoNaviReady().then(() => {
+        if (isCancelled()) return;
+        return withLocationUse('navigation', 'kakao', () => {
+          if (isCancelled()) throw new Error('길안내 시작을 취소했어요.');
+          return KakaoNavi.startGuide(
+            start[0], start[1], goal.longitude, goal.latitude, goal.name,
+            activeVias ?? flatVias, priority, false,
+          );
+        });
+      }).catch((err) => {
+        if (isCancelled()) return;
+        startingRef.current = false; setStarting(false);
+        toast.error('길안내를 시작할 수 없습니다', friendlyRouteError(err));
+      });
+    };
+    if (Platform.OS === 'ios') pendingLiveStart.current = startLiveGuide;
+    else startLiveGuide();
   };
 
   usePreventRemove(!!continuation && starting && !guideStarted, () => {});
@@ -553,7 +577,7 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {!guideStarted && (
+      {!guideStarted && !releasePreviewBeforeStart && (
         <PreviewMap
           start={locationBlocked ? null : start}
           goal={goal}
