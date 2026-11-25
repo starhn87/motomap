@@ -40,6 +40,7 @@ internal fun vehicleGpsDisplay(width: Int, height: Int, readPixel: (Int, Int) ->
 
 internal data class MotoTrafficSnapshot(
   val colors: List<Int>,
+  val unknownColor: Int,
   val fraction: Float,
   val sampledFraction: Float,
   val positioned: Boolean,
@@ -56,13 +57,14 @@ internal class MotoTrafficRail(context: Context) : View(context) {
     }
   private data class Profile(val states: List<KNTrafficState>, val fraction: Float)
 
-  private val unknown = 0xFFB8BBC0.toInt()
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val outline = RectF()
   private val segment = RectF()
   private val path = Path()
   private val colors = KNTrafficState.entries.associateBy { it.value }
-  private val smooth = KNMapRouteTheme.trafficDay().lineColors.normal
+  private val dayColors = KNMapRouteTheme.trafficDay().lineColors
+  private val nightUnknown = KNMapRouteTheme.trafficNight().lineColors.unknown
+  private var unknown = dayColors.unknown
   private var route: KNRoute? = null
   private var profile: Profile? = null
   private var previousProfile: Profile? = null
@@ -87,6 +89,14 @@ internal class MotoTrafficRail(context: Context) : View(context) {
   init {
     alpha = 0f
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+  }
+
+  fun followMapTheme(night: Boolean): Boolean {
+    val next = if (night) nightUnknown else dayColors.unknown
+    if (unknown == next) return false
+    unknown = next
+    invalidate()
+    return true
   }
 
   fun followVehicleImage(image: Bitmap?, sdkGpsAvailable: Boolean): Boolean {
@@ -256,14 +266,14 @@ internal class MotoTrafficRail(context: Context) : View(context) {
   }
 
   fun snapshot(heightDp: Int): MotoTrafficSnapshot? = profile?.let {
-    MotoTrafficSnapshot(it.states.map(::trafficColor), targetFraction, it.fraction, positioned, gpsAvailable, visible, heightDp)
+    MotoTrafficSnapshot(it.states.map(::trafficColor), unknown, targetFraction, it.fraction, positioned, gpsAvailable, visible, heightDp)
   }
 
   private fun trafficColor(state: KNTrafficState): Int = when (state) {
     KNTrafficState.KNTrafficState_Red -> 0xFFF7404A.toInt()
     KNTrafficState.KNTrafficState_Orange -> 0xFFFF990D.toInt()
     KNTrafficState.KNTrafficState_Yellow -> 0xFFFFD926.toInt()
-    KNTrafficState.KNTrafficState_Blue -> smooth
+    KNTrafficState.KNTrafficState_Blue -> dayColors.normal
     KNTrafficState.KNTrafficState_Blocked -> 0xFF851F29.toInt()
     else -> unknown
   }
