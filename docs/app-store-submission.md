@@ -3,6 +3,27 @@
 1.3.3 빌드 99 소스를 기준으로 앱 버전과 Expo 런타임을 1.3.4로 분리한다.
 production 채널, native45/API1을 사용하며 릴리스 노트는 `config/release-notes.json`을 기준으로 한다.
 
+### 1.3.3 긴급 롤백
+
+iOS production 런타임 1.3.3에만 내장 번들 복귀 지시를 발행했다. 그룹은
+`8e9ec5d2-d3a8-459d-99c1-b36434ec5e3b`이며 지시 ID는
+`01a2128e-dffc-7daf-8988-8affe7b2fd87`이다. 실제 iOS 1.3.3 응답은
+`rollBackToEmbedded`를, 1.3.2는 기존 업데이트를 반환했다. 1.3.4에는 OTA가 없다.
+
+### 1.3.4(101) 빌드 검증
+
+`4c4114c2`에서 production 로컬 EAS로 빌드했다. 서명, IPA의 앱·런타임 1.3.4,
+101번, production 채널, 네이티브 렌더 완료 콜백과 Hermes의 이벤트 등록을 확인했다.
+타입 검사와 릴리스 검사, 567개 테스트를 통과했다. 99번 계열 시뮬레이터에서
+기존 OTA 소스를 조합해 동일한 종료를 재현했다. 핫픽스 JS와 런타임으로 조합한
+시뮬레이터 빌드는 첫 실행과 재실행 모두 홈 지도를 표시했다.
+
+IPA SHA-256은 `6e34b1bb13c38384fa2e82fd73b06a327971fd90efc438c0acc7e7a1d047ebb3`이다.
+EAS submission `b89eaba3-8a87-4d36-8cb6-862d3e06c60a`는 Apple 업로드에 성공했다.
+App Store Connect 빌드 `0fdddab3-67eb-4c97-bb9b-b4597ceff5b9`가 처리됐고 TestFlight
+`internal` 그룹에 표시됐다. 101번을 App Store 버전 1.3.4에 연결하고 제출해
+2026-11-25 KST에 심사 대기 상태를 확인했다. 출시 설정은 승인 뒤 수동 출시다.
+
 ## 2026-11-23 iOS 홈 지도 복귀 로컬 후보
 
 native45가 노출하는 지도 타일 렌더 완료 이벤트로 경로 미리보기에서 홈 지도로 복귀하는
