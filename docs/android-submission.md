@@ -109,3 +109,10 @@ eas submit -p android --profile production --latest  # Play 업로드
 ---
 
 참고: iOS 출시 자료 — [app-store-submission.md](app-store-submission.md) · [submission-checklist.md](submission-checklist.md)
+
+### 2026-11-25 · Android 내부 테스트 1.3.3 준비
+
+Play 17의 앱 소스에 홈 첫 위치 변경을 적용한 후보는 `internal-play` 빌드 프로필로
+서명 AAB를 만든다. 검증할 값은 앱/runtime 1.3.3, native52/API1, `com.ridemap.app`,
+채널 `internal-play`, Play의 종전 내부 테스트보다 큰 versionCode다. 새 바이너리 설치 뒤
+실행된 업데이트 ID와 홈 첫 카메라를 재확인한다.

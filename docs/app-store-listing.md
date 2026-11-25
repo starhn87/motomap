@@ -715,3 +715,5 @@ ASC VALID/IN_BETA_TESTING, ko 테스트 안내 저장, 내부 그룹 접근/자�
 TMAP 후보 로컬 검증: 앱 테스트478개·타입·Functions·native37/API1·네이티브 세션·격리 DB
 역할/동의/캐시/예산 및 실제 두 연결 경합 검사를 통과했다. 실제 공급자18호출에서1,276개·
 부분 실패 없음도 확인했다. 운영 DB/Edge 및 앱의 실제 TMAP opt-in 통합은 배포 승인 후 검증한다.
+
+Android 내부 테스트 후보의 앱·Expo 런타임은 1.3.3이다. [Android 제출 절차](./android-submission.md)를 사용한다.

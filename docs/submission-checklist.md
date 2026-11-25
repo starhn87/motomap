@@ -768,3 +768,5 @@ ASC > App Privacy > **Get Started**
 - [ ] ASC > Analytics에서 다운로드 수치 확인
 - [ ] App Store 리뷰/별점 응답 (24시간 내 권장)
 - [ ] 사용자 피드백 수집 → Phase 2 백로그 (`memory/project_phase2_backlog.md`) 참조
+
+Android 내부 테스트 후보의 앱·Expo 런타임은 1.3.3이다. [Android 제출 절차](./android-submission.md)를 사용한다.
