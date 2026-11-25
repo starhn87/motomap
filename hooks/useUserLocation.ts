@@ -9,6 +9,8 @@ import { getOrRequestLocationPermission, shouldTrackUserLocation, startUserLocat
 import { LocationUsageLimitError } from '@/lib/locationPrivacy';
 import { useLocationPrivacyStore, locationUseAllowed, withLocationUse } from '@/stores/useLocationPrivacyStore';
 
+const HOME_LOCATION_CACHE = { maxAge: 30_000, requiredAccuracy: 250 };
+
 /**
  * 포그라운드 위치 권한을 얻어 현재 위치를 추적해 스토어에 반영하고,
  * 기기 heading(방위)을 반환한다. 캐시된 마지막 위치를 먼저 반영해 초기 표시를 앞당긴다.
@@ -18,7 +20,7 @@ import { useLocationPrivacyStore, locationUseAllowed, withLocationUse } from '@/
  * 쓰이지도 않으면서 위치·나침반 콜백마다 리렌더를 일으켜 발열만 보탠다.
  * 지도 마커의 방위는 수신 품질과 작은 각도 변화를 걸러서 표시한다.
  */
-export function useUserLocation(enabled = true, trackHeading = true, retry = 0) {
+export function useUserLocation(enabled = true, trackHeading = true, retry = 0, releaseHomeStartup?: () => void) {
   const setUserLocation = useMapStore((s) => s.setUserLocation);
   const [heading, setHeading] = useState(0);
   const guiding = useGuideSession((s) => !!s.goal);
@@ -42,14 +44,22 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0) 
         requestPermission: async () => {
           const permission = await getOrRequestLocationPermission(Location.getForegroundPermissionsAsync, () => {
             assertLease();
+            releaseHomeStartup?.();
             return Location.requestForegroundPermissionsAsync();
           });
           assertLease();
-          if (permission.status !== 'granted') return permission;
+          if (permission.status !== 'granted') {
+            releaseHomeStartup?.();
+            return permission;
+          }
           // OS 권한 자체는 위치 접근이 아니다. 실제 위치 조회 전에만 확인자료를 기록한다.
           return withLocationUse('map', 'naver', async () => permission);
         },
-        lastKnown: () => { assertLease(); return Location.getLastKnownPositionAsync(); },
+        lastKnown: () => {
+          assertLease();
+          // 홈의 첫 카메라에는 오래되거나 부정확한 캐시를 사용하지 않는다.
+          return Location.getLastKnownPositionAsync(releaseHomeStartup ? HOME_LOCATION_CACHE : undefined);
+        },
         current: () => { assertLease(); return Location.getCurrentPositionAsync({}); },
         watchPosition: async (callback) => {
           assertLease();
@@ -68,6 +78,7 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0) 
       (value) => { if (currentLease()) setHeading(value); },
       (error) => {
         if (!currentLease()) return;
+        releaseHomeStartup?.();
         if (error instanceof LocationUsageLimitError) {
           toast.info(error.message, '잠시 후 내 위치 버튼으로 다시 확인해 주세요.');
           return;
@@ -76,7 +87,7 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0) 
       },
       trackHeading,
     );
-  }, [setUserLocation, tracking, trackHeading, revision, retry]);
+  }, [setUserLocation, tracking, trackHeading, revision, retry, releaseHomeStartup]);
 
   return { heading, tracking };
 }

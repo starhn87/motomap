@@ -1,6 +1,6 @@
 import KakaoNavi from '@/modules/kakao-navi';
 import { useGuideSession } from '@/lib/guideSession';
-import { withLocationUse, locationUseAllowed } from '@/stores/useLocationPrivacyStore';
+import { withLocationUse, locationUseAllowed, providerLocationAllowed } from '@/stores/useLocationPrivacyStore';
 import {
   AppState,
   Linking,
@@ -74,7 +74,7 @@ import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import type { Href } from 'expo-router';
 import { useIsFocused, type ParamListBase } from 'expo-router/react-navigation';
 import type { NativeStackNavigationProp } from 'expo-router';
-import { TrackedUserLocationMarker } from '@/components/map/TrackedUserLocationMarker';
+import { MapLocationTracking, TrackedUserLocationMarker } from '@/components/map/TrackedUserLocationMarker';
 import FavoritePlaceMarkers from '@/components/map/FavoritePlaceMarkers';
 import RegisteredPlaceMarkers, {
   PLACE_MARKER_GLOBAL_Z_INDEX,
@@ -97,6 +97,7 @@ const MAP_LOGO_MARGIN = { left: 8, right: 0, top: 0, bottom: 0 };
 const HIDDEN_MAP_LOCATION_OVERLAY = { isVisible: false };
 const EMPTY_MARKER_LIST: never[] = [];
 const EMPTY_OPERATIONAL_STATUSES: Record<string, PlaceOperationalStatus> = {};
+const HOME_LOCATION_WAIT_MS = 750;
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -147,7 +148,32 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
   const [mapCameraAtMount] = useState<MapCameraSnapshot | null>(() =>
     overlay ? null : getLastMapCamera(),
   );
-  const [initialUserLocation] = useState(() => useMapStore.getState().userLocation);
+  const hasPlaceTarget = !!(overlayParams.focusPlaceId || overlayParams.kakaoLat);
+  const [initialUserLocation, setInitialUserLocation] = useState(() => {
+    const location = useMapStore.getState().userLocation;
+    if (location || overlay || mapCameraAtMount || hasPlaceTarget || !isMapFocused
+      || !rootNavigation.isFocused() || !providerLocationAllowed('naver')) return location;
+    // undefined는 첫 좌표 대기, null은 기본 카메라로 시작할 상태다.
+    return undefined;
+  });
+  const releaseHomeStartup = useCallback(() => {
+    setInitialUserLocation((initial) => initial === undefined ? null : initial);
+  }, []);
+  useEffect(() => {
+    if (initialUserLocation !== undefined) return;
+    if (!isMapFocused || hasPlaceTarget || !rootNavigation.isFocused()) {
+      releaseHomeStartup();
+      return;
+    }
+    const acceptPosition = ({ userLocation }: ReturnType<typeof useMapStore.getState>) => {
+      if (!userLocation || !rootNavigation.isFocused() || !providerLocationAllowed('naver')) return;
+      setInitialUserLocation((initial) => initial === undefined ? userLocation : initial);
+    };
+    const unsubscribe = useMapStore.subscribe(acceptPosition);
+    acceptPosition(useMapStore.getState());
+    const timer = setTimeout(releaseHomeStartup, HOME_LOCATION_WAIT_MS);
+    return () => { unsubscribe(); clearTimeout(timer); };
+  }, [initialUserLocation, isMapFocused, hasPlaceTarget, rootNavigation, releaseHomeStartup]);
   const [mapCenter, setMapCenter] = useState<MapCenter | null>(() => {
     const camera = mapCameraAtMount;
     return camera
@@ -228,6 +254,7 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
       waitForRootAppearRef.current = true;
       cancelRevealFrames();
       setMapPresentationReady(false);
+      releaseHomeStartup();
     });
     const unsubscribeTransitionEnd = rootNavigation.addListener('transitionEnd', (event) => {
       if (event.data.closing || !waitForRootAppearRef.current) return;
@@ -241,7 +268,7 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
       unsubscribeTransitionEnd();
       cancelRevealFrames();
     };
-  }, [overlay, rootNavigation, cancelRevealFrames, revealMapAfterPaint]);
+  }, [overlay, rootNavigation, cancelRevealFrames, revealMapAfterPaint, releaseHomeStartup]);
 
   useEffect(() => {
     if (overlay) return;
@@ -333,8 +360,10 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
       if (!overlay && !didCenterOnUserRef.current) {
         didCenterOnUserRef.current = true;
         // 복원 카메라와 콜드 스타트 딥링크가 최초 위치보다 우선한다.
-        if (!mapCameraAtMount && !overlayParams.focusPlaceId && !overlayParams.kakaoLat) {
-          mapRef.current?.animateCameraTo({ ...userLocation, zoom: DEFAULT_ZOOM, duration: 0 });
+        if (!mapCameraAtMount && !hasPlaceTarget && rootNavigation.isFocused()) {
+          if (initialUserLocation?.latitude === userLocation.latitude
+            && initialUserLocation.longitude === userLocation.longitude) return;
+          mapRef.current?.animateCameraTo({ ...userLocation, zoom: DEFAULT_ZOOM, duration: 320, easing: 'EaseOut' });
           return;
         }
       }
@@ -347,7 +376,7 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
     return useMapStore.subscribe((state, previous) => {
       if (state.userLocation !== previous.userLocation) syncCameraToLocation(state.userLocation);
     });
-  }, [isMapFocused, mapReady, overlay, mapCameraAtMount, overlayParams.focusPlaceId, overlayParams.kakaoLat]);
+  }, [isMapFocused, mapReady, overlay, mapCameraAtMount, hasPlaceTarget, rootNavigation, initialUserLocation]);
 
   // 즐겨찾기 지도 표시 — 켜면 뷰포트·필터와 무관하게 즐겨찾기가 별 마커로 보인다.
   // 일반 장소보다 높은 우선순위의 개별 마커로 그려 탭·선택 강조를 유지한다.
@@ -775,14 +804,12 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
     </GlassButton>
   );
 
-  return (
-    <View
-      style={styles.container}
-      onLayout={(e) => {
-        const height = e.nativeEvent.layout.height;
-        // 탭·가로 화면에서 달라지는 실제 지도 영역을 카메라 보정에도 쓴다.
-        if (height > 0) setMapViewportHeight(height);
-      }}>
+  const mapContent =
+    initialUserLocation === undefined ? (
+      <View style={[styles.map, styles.initialLocationWait, { backgroundColor: colors.background }]}>
+        <ActivityIndicator size="small" color={colors.tint} accessibilityLabel="현재 위치 확인 중" />
+      </View>
+    ) : (
       <NaverMapView
         ref={mapRef}
         style={styles.map}
@@ -849,9 +876,7 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
           };
           persistSettledCamera(camera, e.region);
         }}>
-        {/* 가려진 홈과 장소 지도 오버레이가 센서를 동시에 소유하지 않게 한다.
-            지도·카메라는 그대로 유지하고 실제 노출 완료 뒤 구독만 재개한다. */}
-        <TrackedUserLocationMarker enabled={isMapFocused && (overlay || mapPresentationReady)} retry={locationRetry} isHome={!overlay} />
+        <TrackedUserLocationMarker isHome={!overlay} />
 
         {/* 등록 장소는 모든 줌에서 개별 원형 마커로 그린다. 아이콘은 숨기지 않고,
             겹치는 기본 심벌과 장소명 캡션만 SDK가 정리한다. */}
@@ -1024,6 +1049,22 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
           <HazardMarker key={h.id} hazard={h} onTap={() => setSelectedHazard(h)} />
         ))}
       </NaverMapView>
+    );
+
+  return (
+    <View
+      style={styles.container}
+      onLayout={(e) => {
+        const height = e.nativeEvent.layout.height;
+        // 탭·가로 화면에서 달라지는 실제 지도 영역을 카메라 보정에도 쓴다.
+        if (height > 0) setMapViewportHeight(height);
+      }}>
+      <MapLocationTracking
+        enabled={isMapFocused && (overlay || mapPresentationReady)}
+        retry={locationRetry}
+        releaseHomeStartup={overlay ? undefined : releaseHomeStartup}>
+        {mapContent}
+      </MapLocationTracking>
 
       {courseReturn && selectedPlaceId === courseReturn.placeId && (
         <CourseReturnChip
@@ -1177,6 +1218,10 @@ const styles = StyleSheet.create({
   },
   map: {
     flex: 1,
+  },
+  initialLocationWait: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   searchAndFilter: {
     position: 'absolute',
