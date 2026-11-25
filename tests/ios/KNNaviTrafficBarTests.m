@@ -11,6 +11,7 @@
 - (void)refreshTrafficBar;
 - (void)pauseForInactive;
 - (void)updateBottomPanel;
+- (void)naviViewDidUpdateUseDarkMode:(BOOL)darkMode;
 @end
 @interface TrafficControllerProbe : KNNaviViewController @end
 @implementation TrafficControllerProbe
@@ -114,13 +115,13 @@
 }
 @end
 
-static uint32_t TrafficMarkerRGB(KNNaviTrafficBar *bar) {
+static uint32_t TrafficDrawnRGB(CGSize size, CGPoint point, void (^draw)(void)) {
   UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
   format.scale = 1;
   format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
-  UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:bar.bounds.size format:format];
-  UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) { [bar drawRect:bar.bounds]; }];
-  CGImageRef pixel = CGImageCreateWithImageInRect(image.CGImage, CGRectMake(12, floor([bar positionY]), 1, 1));
+  UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+  UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) { draw(); }];
+  CGImageRef pixel = CGImageCreateWithImageInRect(image.CGImage, CGRectMake(point.x, point.y, 1, 1));
   if (!pixel) return 0;
   uint8_t rgba[4] = {0};
   CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
@@ -133,6 +134,14 @@ static uint32_t TrafficMarkerRGB(KNNaviTrafficBar *bar) {
   CGColorSpaceRelease(colorSpace);
   CGImageRelease(pixel);
   return ((uint32_t)rgba[0] << 16) | ((uint32_t)rgba[1] << 8) | rgba[2];
+}
+
+static uint32_t TrafficRGBAtPoint(KNNaviTrafficBar *bar, CGPoint point) {
+  return TrafficDrawnRGB(bar.bounds.size, point, ^{ [bar drawRect:bar.bounds]; });
+}
+
+static uint32_t TrafficMarkerRGB(KNNaviTrafficBar *bar) {
+  return TrafficRGBAtPoint(bar, CGPointMake(12, floor([bar positionY])));
 }
 
 int RunKNNaviTrafficBarTests(UIWindow *window) {
@@ -206,6 +215,27 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   KNNaviTrafficBar *activeBar = [[KNNaviTrafficBar alloc] initWithFrame:frame];
   [controller.view addSubview:activeBar];
   [controller setValue:activeBar forKey:@"trafficBar"];
+  for (NSNumber *night in @[@NO, @YES]) {
+    [activeBar reset];
+    // 지도는 앱의 UI 테마와 다른 주·야간 모드를 선택할 수 있다.
+    controller.overrideUserInterfaceStyle = night.boolValue ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
+    [controller naviViewDidUpdateUseDarkMode:night.boolValue];
+    KNMapRouteTheme *mapTheme = night.boolValue ? [KNNaviTheme routeThemeNight] : [KNNaviTheme routeThemeDay];
+    uint32_t unknown = TrafficDrawnRGB(CGSizeMake(1, 1), CGPointZero, ^{
+      [mapTheme.lineColors.unknown setFill];
+      UIRectFill(CGRectMake(0, 0, 1, 1));
+    });
+    CGPoint remaining = CGPointMake(12, 60);
+    uint32_t trackRGB = TrafficRGBAtPoint(activeBar, remaining);
+    check(trackRGB == unknown, [NSString stringWithFormat:@"remaining track uses the map's unknown color (%06X != %06X)", trackRGB, unknown]);
+    location.encoded = 1000;
+    [activeBar updateFromLocation:(KNLocation *)location remainingDistance:2400 totalDistance:4800 time:100];
+    uint32_t segmentRGB = TrafficRGBAtPoint(activeBar, remaining);
+    check(segmentRGB == unknown, [NSString stringWithFormat:@"unknown segment uses the map's inner line color (%06X != %06X)", segmentRGB, unknown]);
+    check(TrafficRGBAtPoint(activeBar, CGPointMake(12, 170)) == 0xA1A8B1, @"traveled segment keeps its distinct gray");
+  }
+  [activeBar reset];
+  location.encoded = 1004;
   TrafficPanelProbe *panel = [TrafficPanelProbe new]; panel.ready = YES;
   [controller setValue:panel forKey:@"bottomPanel"];
   [controller setValue:@YES forKey:@"mapControlsHidden"];
@@ -344,7 +374,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   location.previewProfile = YES;
   for (NSUInteger i = 0; i < 2; i++) {
     KNNaviTrafficBar *sample = [[KNNaviTrafficBar alloc] initWithFrame:CGRectMake(56 + 96 * i, 32, 24, 240)];
-    sample.overrideUserInterfaceStyle = i ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+    sample.mapDarkMode = i != 0;
     sample.vehicleGPSValid = YES;
     [sample updateFromLocation:(KNLocation *)location remainingDistance:4800 totalDistance:i ? 9600 : 4800 time:100];
     sample.hidden = NO;

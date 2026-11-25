@@ -66,8 +66,9 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
   [super layoutSubviews];
   [self setNeedsDisplay];
 }
-- (void)traitCollectionDidChange:(UITraitCollection *)previous {
-  [super traitCollectionDidChange:previous];
+- (void)setMapDarkMode:(BOOL)mapDarkMode {
+  if (_mapDarkMode == mapDarkMode) return;
+  _mapDarkMode = mapDarkMode;
   [self setNeedsDisplay];
 }
 - (void)setVisible:(BOOL)visible animated:(BOOL)animated {
@@ -154,15 +155,14 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
   }
   self.accessibilityValue = [summary componentsJoinedByString:@", "];
 }
-- (UIColor *)colorForState:(KNTrafficState)state {
+- (UIColor *)colorForState:(KNTrafficState)state lineColors:(KNRouteColors *)lineColors {
   switch (state) {
     case KNTrafficState_Red: return [UIColor colorWithRed:0.97 green:0.25 blue:0.29 alpha:1];
     case KNTrafficState_Yellow: return [UIColor colorWithRed:1 green:0.60 blue:0.05 alpha:1];
     case KNTrafficState_Green: return [UIColor colorWithRed:1 green:0.85 blue:0.15 alpha:1];
-    case KNTrafficState_Blue: return (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ?
-        [KNNaviTheme routeThemeNight] : [KNNaviTheme routeThemeDay]).lineColors.normal;
+    case KNTrafficState_Blue: return lineColors.normal;
     case KNTrafficState_Blocked: return [UIColor colorWithRed:0.52 green:0.12 blue:0.16 alpha:1];
-    default: return UIColor.systemGray3Color;
+    default: return lineColors.unknown;
   }
 }
 - (void)drawRect:(CGRect)rect {
@@ -180,7 +180,9 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
   CGRect live = track;
   live.size.height *= self.remainingFraction;
   CGContextClipToRect(context, live);
-  [UIColor.systemGray3Color setFill];
+  KNRouteColors *lineColors = (self.mapDarkMode ?
+      [KNNaviTheme routeThemeNight] : [KNNaviTheme routeThemeDay]).lineColors;
+  [lineColors.unknown setFill];
   UIRectFill(live);
   NSUInteger count = self.states.count;
   CGFloat sampledHeight = track.size.height * self.sampledFraction;
@@ -188,7 +190,7 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
   for (NSUInteger i = 0; i < count; i++) {
     CGRect segment = CGRectMake(track.origin.x, sampledBottom - sampledHeight * (i + 1) / count,
                                 track.size.width, sampledHeight / count + 0.5);
-    [[self colorForState:self.states[i].intValue] setFill];
+    [[self colorForState:self.states[i].intValue lineColors:lineColors] setFill];
     UIRectFill(segment);
     if (self.states[i].intValue == KNTrafficState_Blocked) {
       CGContextSaveGState(context);
