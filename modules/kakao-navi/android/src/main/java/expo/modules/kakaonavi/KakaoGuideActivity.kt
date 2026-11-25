@@ -363,6 +363,7 @@ internal class KakaoGuideController(
     if (arrival == null) naviView.initWithGuidance(engine, trip, activePriority, avoidOptions)
     else naviView.guidance = engine
     val guideMap = naviView.mapComponent.mapView
+    traffic?.followMapTheme(guideMap.getNight())
     guideMap.setOnTouchListener { _, event ->
       if (event.actionMasked == MotionEvent.ACTION_DOWN) cancelRecenter()
       if (event.actionMasked != MotionEvent.ACTION_UP || !guideMap.usePanningGesture) {
@@ -982,7 +983,11 @@ internal class KakaoGuideController(
   override fun naviViewIsArrival(isArrival: Boolean) = Unit
   override fun naviViewDidUpdateCustomButton(id: Int, toggleOn: Boolean?) = Unit
   override fun naviViewDidUpdateMapCameraMode(mode: MapViewCameraMode) = Unit
-  override fun naviViewDidUpdateUseDarkMode(mode: Boolean) = Unit
+  override fun naviViewDidUpdateUseDarkMode(mode: Boolean) = onMain {
+    // SDK는 지도 테마를 적용하기 전에 새 모드를 전달한다.
+    val rail = traffic ?: return@onMain
+    if (rail.followMapTheme(mode)) publishTraffic(rail)
+  }
   override fun naviViewPopupOpenCheck(open: Boolean) = Unit
 
   override fun guidanceGuideStarted(guidance: KNGuidance) {

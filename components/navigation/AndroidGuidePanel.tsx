@@ -15,6 +15,7 @@ import { APP_FONT_FAMILY } from '@/lib/typography';
 
 type Traffic = {
   colors: number[];
+  unknownColor?: number;
   fraction: number;
   sampledFraction: number;
   positioned: boolean;
@@ -54,7 +55,7 @@ const LIGHT = { ink: INK, bar: PAPER, sheet: '#FFFFFF', floating: '#FFFFFFCC', l
 const DARK = { ink: PAPER, bar: INK, sheet: '#0A0A0A', floating: '#0A0A0ACC', line: '#27272A',
   muted: '#A1A1AA', volume: '#3984FF', track: '#3F3F46', action: PAPER, onAction: '#0A0A0A' };
 const TRACK = '#A1A8B1';
-const UNKNOWN = '#B8BBC0';
+const LEGACY_UNKNOWN = '#B8BBC0';
 const MENU_HEIGHT = 238;
 const BAR_HEIGHT = 68;
 const BAR_INSET = 8;
@@ -117,12 +118,13 @@ function TrafficRail({ traffic, visible }: { traffic: Traffic; visible: boolean 
   const marker = useAnimatedStyle(() => ({ transform: [{ translateY: contentHeight * progress.value }] }));
   const gpsAvailable = traffic.gpsAvailable ?? traffic.positioned;
   const accent = gpsAvailable ? ACCENT : '#A1A1AA';
+  const unknownColor = traffic.unknownColor == null ? LEGACY_UNKNOWN : colorString(traffic.unknownColor);
   const segments = (profile: Traffic) => {
     const height = contentHeight * profile.sampledFraction;
     const step = height / profile.colors.length;
     return <View style={[styles.segments, { height }]}>
       {profile.colors.map((color, index) => {
-        const fill = colorString(color);
+        const fill = color === profile.unknownColor ? unknownColor : colorString(color);
         return <View key={index} style={[styles.segment, {
           bottom: step * index,
           // 픽셀 반올림으로 인접 구간 사이에 가는 선이 생기지 않게 겹친다.
@@ -142,7 +144,7 @@ function TrafficRail({ traffic, visible }: { traffic: Traffic; visible: boolean 
       traffic.positioned ? '남은 경로 교통 흐름' : '경로 교통 흐름'}
     style={[styles.rail, { height: traffic.height }, visibility]}>
     <View style={[styles.track, { height: contentHeight }]}>
-      <Animated.View style={[styles.liveTrack, clip]}>
+      <Animated.View style={[styles.liveTrack, { backgroundColor: unknownColor }, clip]}>
         {previous && segments(previous)}
         {segments(traffic)}
       </Animated.View>
@@ -362,7 +364,7 @@ const styles = StyleSheet.create({
   rail: { position: 'absolute', right: 12, bottom: 92, width: 24, alignItems: 'center' },
   track: { position: 'absolute', top: 11, width: 8, borderRadius: 4, backgroundColor: TRACK,
     borderWidth: 1.5, borderColor: '#FFFFFF', overflow: 'hidden' },
-  liveTrack: { backgroundColor: UNKNOWN, overflow: 'hidden' },
+  liveTrack: { overflow: 'hidden' },
   segments: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden' },
   segment: { position: 'absolute', left: 0, right: 0, overflow: 'hidden' },
   blockedStripe: { position: 'absolute', left: -1, width: 8, height: 1,

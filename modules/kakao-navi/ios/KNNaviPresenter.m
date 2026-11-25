@@ -348,7 +348,6 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
 @property(nonatomic, strong) KNRoute *trafficMatchedRoute;
 @property(nonatomic, strong) KNRoute *trafficDisplayedRoute;
 @property(nonatomic) BOOL trafficRouteChanging;
-@property(nonatomic, strong) NSNumber *trafficDarkMode;
 @property(nonatomic, copy) void (^onArrival)(NSDictionary *);
 @property(nonatomic) BOOL arrivalEmitted;
 @property(nonatomic, strong) UIControl *menuBackdrop;
@@ -605,7 +604,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (!self.preview) [self installBottomPanel];
   if (!self.preview) {
     self.trafficBar = [[KNNaviTrafficBar alloc] initWithFrame:CGRectZero];
-    if (self.trafficDarkMode) self.trafficBar.overrideUserInterfaceStyle = self.trafficDarkMode.boolValue ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+    // SDK가 콜백을 연결하기 전에 결정한 지도 모드도 반영한다.
+    self.trafficBar.mapDarkMode = naviView.useDarkMode;
     [self.trafficBar reset];
     [self.view insertSubview:self.trafficBar belowSubview:self.menuBackdrop];
   }
@@ -1131,8 +1131,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 - (void)naviViewDidUpdateUseDarkMode:(BOOL)aDarkMode {
-  self.trafficDarkMode = @(aDarkMode);
-  self.trafficBar.overrideUserInterfaceStyle = aDarkMode ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+  self.trafficBar.mapDarkMode = aDarkMode;
 }
 
 - (void)naviViewDidUpdateMapCameraMode:(MapViewCameraMode)aMapViewCameraMode {
