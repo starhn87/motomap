@@ -181,6 +181,16 @@ export default {
           },
           android: {
             minSdkVersion: 26,
+            enableMinifyInReleaseBuilds: true,
+            extraProguardRules: `
+# Kakao SDK는 오류 설명과 사용자 모델을 읽을 때 enum 상수 이름으로 필드를 찾는다.
+-keepclassmembers,allowoptimization enum com.kakao.sdk.common.model.*ErrorCause {
+    public static final ** *;
+}
+-keepclassmembers,allowoptimization enum com.kakao.sdk.user.model.** {
+    public static final ** *;
+}
+`,
             extraMavenRepos: [
               'https://repository.map.naver.com/archive/maven',
               // 카카오 SDK(com.kakao.sdk:*)는 Maven Central 이 아니라 카카오 전용
@@ -192,6 +202,7 @@ export default {
           },
         },
       ],
+      './plugins/withAndroidGradleMemory',
       [
         'expo-notifications',
         {

@@ -19,6 +19,37 @@
 - 네이티브 브리지 계약: **52**
 - 백엔드 API 계약: **1**
 
+## 2026-11-26 Android 릴리스 R8 후보
+
+Play 비공개 테스트 1.3.3(19)의 DEX 보고서는 난독화 5%, 비압축 DEX 67.2MB와
+2027년 2월 해결 기한을 표시했다. Android 릴리스에 Expo의
+`enableMinifyInReleaseBuilds`로 R8을 적용한다. 기존 앱·런타임 1.3.3,
+브리지52와 API1에서 검증한다.
+
+R8은 Expo 템플릿의 기본 메타스페이스 512MB에서 실패했다. 네이티브 디렉터리 생성 시
+Gradle JVM에 힙 4GB와 메타스페이스 1GB를 설정한다. 로컬 QA는 PostHog 매핑 파일을
+로컬에 보관하고 업로드 태스크를 제외한다. 출시 빌드의 매핑 업로드 환경은
+[PostHog 업로드 설정](../posthog-upload-secrets.md)을 따른다.
+
+갤럭시에서 첫 R8 빌드가 시작 직후 `NoSuchFieldException: TokenNotFound`로 종료됐다.
+Kakao SDK 2.23.0의 `ClientError`는 `ClientErrorCause.name`을 기준으로 enum 필드를
+찾아 오류 설명을 읽는다. 여섯 필드 이름을 유지하자 첫 화면과 네이버 지도가 열렸고,
+카카오톡 로그인 콜백에서 `AuthErrorCause.InvalidRequest`도 같은 이유로 실패했다.
+SDK의 `GenericEnumSerializer`는 오류와 사용자 모델의 enum 필드를 원래 이름으로
+찾아 `SerialName`을 읽는다. 그 두 모델 범주의 공개 정적 enum 상수 필드만 보존한다.
+
+같은 arm64 QA 패키지로 비교한 비압축 DEX는 67.2MB에서 약 24.2MB, APK는
+129.5MB에서 약 114.9MB로 감소했다. Play 최적화 비율은 제출한 번들의 보고서에서 확인한다.
+최종 QA는 갤럭시 S22에서 앱을 열고 카카오 계정 인증 창까지 진입했다. 인증 완료와
+현재 위치로 시작하는 길안내는 기기에서 계정 인증과 위치 동의 후 확인한다.
+
+19번의 Android 15 화면 경고는 `Window.getStatusBarColor`,
+`Window.setStatusBarColor`, `Window.setNavigationBarColor`을 지목했다.
+Play Console에 표시된 호출부는 React Native의 `StatusBarModule`과
+`WindowUtilKt`, Material의 `BottomSheetDialog.onCreate`,
+`SheetDialog.onCreate`, `EdgeToEdgeUtils.applyEdgeToEdge`다.
+이 경고를 없애려면 사용 중인 라이브러리의 화면 구현을 따로 검증해야 한다.
+
 ## 2026-11-22 길안내 GPS 아이콘 동기화 후보 — native52
 
 NAV-084는 지도 자차와 교통 막대의 위치 표시를 같은 GPS 색으로 맞춘다. Android는
