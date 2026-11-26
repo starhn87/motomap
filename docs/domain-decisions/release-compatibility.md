@@ -46,6 +46,14 @@ R8을 켠 빌드와 끈 빌드 모두 실패했다. 일회성 진단 빌드에�
 카카오 SDK가 `Misconfigured`를 반환했다. QA 패키지·서명은 Play 앱과 다르므로,
 카카오 로그인 완료는 Play 앱 서명으로 설치한 R8 후보에서 확인한다.
 
+Play Console 내부 테스트에 1.3.3(20) R8 번들을 초안으로 저장했다. 비공개 테스트는
+1.3.3(19)를 유지한다. Console에서 내려받은 20번 범용 APK는 19번 설치본과 서명
+인증서가 같고, 제출 AAB와 R8 매핑 ID가 일치한다. 갤럭시에서 기존 설치 위에
+덮어쓰기는 성공했지만, Google Play 자동 보호가 로컬 설치임을 감지해
+`com.pairip.licensecheck.LicenseActivity`에서 Play 스토어로 보냈다.
+로컬 확인에는 Play Developer API가 제공하는 개발자용 Play 서명 APK가 필요하다.
+자동 보호가 적용된 빌드는 Play 스토어를 통해 설치해야 확인할 수 있다.
+
 19번의 Android 15 화면 경고는 `Window.getStatusBarColor`,
 `Window.setStatusBarColor`, `Window.setNavigationBarColor`을 지목했다.
 Play Console에 표시된 호출부는 React Native의 `StatusBarModule`과
