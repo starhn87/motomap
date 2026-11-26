@@ -1,6 +1,8 @@
+const fs = require('node:fs');
 const releasePolicy = require('./config/release-policy.json');
 const posthogErrorTracking = require('./config/posthog-error-tracking.json');
 const { probeConfigPlugins } = require('./config/errorTrackingProbe.cjs');
+const kakaoAndroidR8Rules = fs.readFileSync(require.resolve('./config/kakao-android-r8.pro'), 'utf8');
 const pretendardFonts = [
   'Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black',
 ].map((name, index) => ({ path: `./assets/fonts/Pretendard-${name}.otf`, weight: (index + 1) * 100 }));
@@ -181,6 +183,7 @@ export default {
           },
           android: {
             minSdkVersion: 26,
+            extraProguardRules: kakaoAndroidR8Rules,
             extraMavenRepos: [
               'https://repository.map.naver.com/archive/maven',
               // 카카오 SDK(com.kakao.sdk:*)는 Maven Central 이 아니라 카카오 전용
