@@ -54,6 +54,12 @@ Play Console 내부 테스트에 1.3.3(20) R8 번들을 초안으로 저장했�
 로컬 확인에는 Play Developer API가 제공하는 개발자용 Play 서명 APK가 필요하다.
 자동 보호가 적용된 빌드는 Play 스토어를 통해 설치해야 확인할 수 있다.
 
+Play Developer API의 `unprotectedGeneratedSplitApks`에서 같은 20번의 base,
+arm64-v8a, xxhdpi, 한국어·영어 분할 APK를 받았다. 서명과 R8 매핑 ID를 확인한 뒤
+갤럭시 S22에 덮어써 기존 설치 데이터를 유지했다. 카카오 인증을 새로 완료해 앱의
+로그인 상태를 확인했고, 앱을 완전히 종료하고 다시 실행해도 세션이 유지됐다.
+Play 자동 보호 설정과 비공개 테스트 19번은 그대로 두었다.
+
 19번의 Android 15 화면 경고는 `Window.getStatusBarColor`,
 `Window.setStatusBarColor`, `Window.setNavigationBarColor`을 지목했다.
 Play Console에 표시된 호출부는 React Native의 `StatusBarModule`과
