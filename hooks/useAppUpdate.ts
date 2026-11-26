@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
-import { APP_STORE_URL } from '@/constants/app';
+import { getStoreUrl } from '@/constants/app';
 import { compareVersions, fetchStoreVersion } from '@/lib/appCompatibility';
 import { getInstalledAppVersion } from '@/lib/appVersion';
 
@@ -15,7 +15,7 @@ export function useAppUpdate() {
   const current = getInstalledAppVersion() ?? '0.0.0';
 
   const { data: storeVersion } = useQuery({
-    queryKey: ['store-version'],
+    queryKey: ['store-version', Platform.OS],
     queryFn: fetchStoreVersion,
     // 하루에 몇 번씩 물어볼 이유가 없다
     staleTime: 1000 * 60 * 60 * 6,
@@ -29,6 +29,6 @@ export function useAppUpdate() {
     current,
     storeVersion,
     hasUpdate,
-    openStore: () => void Linking.openURL(APP_STORE_URL),
+    openStore: () => void Linking.openURL(getStoreUrl(Platform.OS)),
   };
 }

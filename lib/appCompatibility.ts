@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-import { APP_STORE_URL } from '@/constants/app';
+import { getStoreUrl } from '@/constants/app';
 import releasePolicy from '@/config/release-policy.json';
 import { supabase } from '@/lib/supabase';
 
@@ -35,7 +35,7 @@ export const LOCAL_COMPATIBILITY_POLICY: AppCompatibilityPolicy = {
   recommendedVersion: releasePolicy.appVersion,
   minimumSupportedVersion: releasePolicy.minimumSupportedVersion,
   updateMessage: '더 안정적인 모토맵을 사용하려면 업데이트해 주세요.',
-  storeUrl: APP_STORE_URL,
+  storeUrl: getStoreUrl(Platform.OS),
 };
 
 type PolicyRow = {
@@ -68,7 +68,7 @@ function normalizePolicy(row: PolicyRow | null): AppCompatibilityPolicy | null {
     recommendedVersion: row.recommended_version,
     minimumSupportedVersion: row.minimum_supported_version,
     updateMessage: row.update_message,
-    storeUrl: row.store_url,
+    storeUrl: Platform.OS === 'android' ? getStoreUrl(Platform.OS) : row.store_url,
   };
 }
 
@@ -100,8 +100,10 @@ export async function fetchAppCompatibilityPolicy(): Promise<AppCompatibilityPol
   }
 }
 
-/** Apple 공개 조회 API. CDN 지연이나 실패는 업데이트 안내만 늦출 뿐이다. */
+/** Android는 Play 배포가 확인된 버전 정책을, iOS는 Apple 공개 조회를 사용한다. */
 export async function fetchStoreVersion(): Promise<string | null> {
+  if (Platform.OS === 'android') return (await fetchAppCompatibilityPolicy())?.latestVersion ?? null;
+  if (Platform.OS !== 'ios') return null;
   try {
     const res = await fetch(
       `https://itunes.apple.com/lookup?bundleId=${BUNDLE_ID}&country=kr`,

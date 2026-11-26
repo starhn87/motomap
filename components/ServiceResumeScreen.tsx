@@ -1,4 +1,4 @@
-import { Image, Linking, Pressable, SafeAreaView, StyleSheet, View } from 'react-native';
+import { Image, Linking, Platform, Pressable, SafeAreaView, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 
 export default function ServiceResumeScreen({ storeUrl }: { storeUrl: string }) {
@@ -12,7 +12,9 @@ export default function ServiceResumeScreen({ storeUrl }: { storeUrl: string }) 
           accessibilityRole="button"
           onPress={() => void Linking.openURL(storeUrl)}
           style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
-          <Text style={styles.primaryButtonText}>App Store에서 업데이트</Text>
+          <Text style={styles.primaryButtonText}>
+            {Platform.OS === 'android' ? 'Google Play에서 업데이트' : 'App Store에서 업데이트'}
+          </Text>
         </Pressable>
       </View>
     </SafeAreaView>

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as appConstants from '../constants/app';
 import { loadModule } from './helpers/loadModule';
 import type { ResumeStartupOutcome } from '../lib/serviceResumeNotification';
 
@@ -17,11 +18,11 @@ async function startup(outcomes: ResumeStartupOutcome[]) {
       useState: (initial: unknown) => [initial, (value: unknown) => { if (typeof value === 'string') stages.push(value); }],
       useRef: (value: unknown) => ({ current: value }), useEffect: (effect: () => unknown) => effects.push(effect) },
     'react/jsx-runtime': { jsx: () => null, jsxs: () => null },
-    'react-native': { View: 'View' }, 'expo-router': {},
+    'react-native': { View: 'View', Platform: { OS: 'ios' } }, 'expo-router': {},
     '@/components/ServiceLoadingScreen': {}, '@/components/ServiceResumeScreen': {},
     '@/components/ErrorFallback': { ErrorFallback: () => null },
     '@/lib/errorTracking': { captureHandledException() {} },
-    '@/constants/app': { APP_STORE_URL: 'https://apps.apple.com/kr/app/id6773636183' },
+    '@/constants/app': appConstants,
     '@/lib/appVersion': { getInstalledAppVersion: () => '1.2.8' },
     '@/lib/serviceStatus': { fetchServiceStatus: async () => ({}), resolveServiceGate: () => 'check-update' },
     '@/lib/startupSplash': { scheduleStartupSplashHide() {}, STARTUP_SPLASH_FADE_MS: 180 },

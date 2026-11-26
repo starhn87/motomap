@@ -1,6 +1,7 @@
 import { Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { getStoreUrl } from '@/constants/app';
 import releaseNotes from '@/config/release-notes.json';
 import {
   compareVersions,
@@ -12,13 +13,11 @@ import { getInstalledAppVersion } from '@/lib/appVersion';
 import { appAlert } from '@/lib/dialog';
 
 // 스토어 업데이트 안내 — 새 네이티브 버전이 출시되면 구버전 사용자는 OTA 를
-// 더 못 받는다(runtime 분리). 앱 시작 때 App Store 의 최신 버전을 조회해
+// 더 못 받는다(runtime 분리). 앱 시작 때 플랫폼의 배포 버전을 조회해
 // 한 번만 안내한다. 조회·안내가 앱 시작을 방해하면 안 되니 실패는 전부 무시.
 
-const APP_STORE_ID = '6773636183';
-const STORE_URL = `https://apps.apple.com/kr/app/id${APP_STORE_ID}`;
 // 이미 안내한 스토어 버전 — 같은 버전으로 매 실행 조르지 않는다
-const PROMPTED_KEY = 'store-update-prompted';
+const PROMPTED_KEY = Platform.OS === 'android' ? 'store-update-prompted:android' : 'store-update-prompted';
 const RELEASE_NOTES_SEEN_PREFIX = 'release-notes-seen:';
 
 // 새 버전을 준비할 때 해당 버전 항목을 함께 추가한다. 버전 키가 정확히 일치할
@@ -31,7 +30,7 @@ const RELEASE_NOTES = releaseNotes as Record<
 async function promptUpdateOnce(
   version: string,
   message: string,
-  storeUrl = STORE_URL,
+  storeUrl: string,
 ): Promise<void> {
   if ((await AsyncStorage.getItem(PROMPTED_KEY)) === version) return;
   await AsyncStorage.setItem(PROMPTED_KEY, version);
@@ -51,7 +50,10 @@ async function checkCompatibilityPolicy(
     appAlert(
       '업데이트가 필요해요',
       policy.updateMessage,
-      [{ text: 'App Store에서 업데이트', onPress: () => void Linking.openURL(policy.storeUrl) }],
+      [{
+        text: Platform.OS === 'android' ? 'Google Play에서 업데이트' : 'App Store에서 업데이트',
+        onPress: () => void Linking.openURL(policy.storeUrl),
+      }],
       { dismissible: false },
     );
     return 'blocked';
@@ -68,16 +70,17 @@ async function checkCompatibilityPolicy(
 }
 
 /** 스토어에 더 새 버전이 있는지 확인하고, 처음 감지했을 때 업데이트를 안내한다. */
-async function checkStoreUpdate(): Promise<boolean> {
-  if (__DEV__) return false;
+async function checkStoreUpdate(
+  current: string,
+  policy: AppCompatibilityPolicy | null,
+): Promise<boolean> {
   try {
-    const current = getInstalledAppVersion();
-    if (!current) return false;
-    const latest = await fetchStoreVersion();
+    const latest = Platform.OS === 'android' ? policy?.latestVersion : await fetchStoreVersion();
     if (!latest || compareVersions(latest, current) <= 0) return false;
     await promptUpdateOnce(
       latest,
       `모토맵 ${latest} 버전이 나왔어요. 업데이트하면 새 기능을 바로 쓸 수 있어요.`,
+      getStoreUrl(Platform.OS),
     );
     return true;
   } catch {
@@ -113,12 +116,10 @@ export async function checkStartupNotices(): Promise<void> {
   if (__DEV__) return;
   const current = getInstalledAppVersion();
   if (current) {
-    const compatibility = await checkCompatibilityPolicy(
-      current,
-      await fetchAppCompatibilityPolicy(),
-    );
+    const policy = await fetchAppCompatibilityPolicy();
+    const compatibility = await checkCompatibilityPolicy(current, policy);
     if (compatibility !== 'none') return;
+    if (await checkStoreUpdate(current, policy)) return;
   }
-  const updateAvailable = await checkStoreUpdate();
-  if (!updateAvailable) await showReleaseNotesIfNeeded();
+  await showReleaseNotesIfNeeded();
 }
