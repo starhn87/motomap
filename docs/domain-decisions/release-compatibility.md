@@ -2068,3 +2068,22 @@ bundletool과 JAR 서명 검사를 통과했고 서명 인증서는 14번과 같
 `d7211e7d03b23f127bb4a28176e7fbbf40b56d89fdc16e1e603624389b2828d4`다.
 
 실기기 주행에서 GPS 신호 유실과 재수신에 따른 색상 전환은 확인 전이다.
+
+## 2026-11-29 Android 릴리스 R8 적용
+
+비공개 테스트 1.3.3(19)의 Play Console은 DEX 난독화 비율 5%와 2027년 2월
+해결 기한을 표시했다. Android 릴리스에 Expo의 `enableMinifyInReleaseBuilds`로
+R8을 적용한다. Expo 기본 메타스페이스 512MB에서 R8이 실패해 Gradle JVM 힙 4GB와
+메타스페이스 1GB를 설정한다. 과거 arm64 QA 빌드에서 비압축 DEX는 약 67.2MB에서
+24.2MB, APK는 약 129.5MB에서 114.9MB로 줄었다. 수치는 당시 빌드 기준이다.
+
+Play 25는 오류·사용자 모델의 enum을 보존하는 인라인 규칙을 사용했다. main은
+[AUTH-010](authentication.md)의
+공통 룰 파일로 통합한다. 앱·런타임 1.3.2, native53/API1, 채널과 배포 대상은 유지한다.
+
+갤럭시 S22의 당시 QA 빌드에서는 R8 켜짐·꺼짐 모두 카카오 인증이 `Misconfigured`로
+실패했다. QA 패키지와 서명은 Play 앱과 다르며, 같은 기기에서 지도와 길안내 진입·종료는
+확인했다(`8cda9a7e`). 20번 Play 서명 범용 APK를 로컬에 설치했을 때는 Play 자동 보호가
+실행을 막았다(`817120a8`). 이후 Play Developer API에서 받은 같은 빌드의 개발자용
+분할 APK로 확인했을 때 카카오 로그인과 앱 재실행 후 세션 유지가 통과했다(`7ca634da`).
+현재 main의 공통 룰 조합에 대한 Play 서명 실기기 인증은 별도 확인이 필요하다.

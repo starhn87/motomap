@@ -38,8 +38,8 @@ test('카카오 R8 규칙은 공식 enum 필드 keep과 직렬화 어노테이�
   }
 });
 
-test('expo-build-properties가 그 규칙을 넣고 release minify는 이 변경에서 켜지 않는다', () => {
+test('Android 릴리스는 공통 카카오 규칙을 적용하고 R8을 실행한다', () => {
   const android = androidBuildProperties();
   assert.equal(android?.extraProguardRules, rules);
-  assert.equal(android?.enableMinifyInReleaseBuilds, undefined);
+  assert.equal(android?.enableMinifyInReleaseBuilds, true);
 });

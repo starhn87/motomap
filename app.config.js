@@ -183,6 +183,7 @@ export default {
           },
           android: {
             minSdkVersion: 26,
+            enableMinifyInReleaseBuilds: true,
             extraProguardRules: kakaoAndroidR8Rules,
             extraMavenRepos: [
               'https://repository.map.naver.com/archive/maven',
@@ -195,6 +196,7 @@ export default {
           },
         },
       ],
+      './plugins/withAndroidGradleMemory',
       [
         'expo-notifications',
         {
