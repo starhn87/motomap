@@ -40,8 +40,11 @@ SDK의 `GenericEnumSerializer`는 오류와 사용자 모델의 enum 필드를 �
 
 같은 arm64 QA 패키지로 비교한 비압축 DEX는 67.2MB에서 약 24.2MB, APK는
 129.5MB에서 약 114.9MB로 감소했다. Play 최적화 비율은 제출한 번들의 보고서에서 확인한다.
-최종 QA는 갤럭시 S22에서 앱을 열고 카카오 계정 인증 창까지 진입했다. 인증 완료와
-현재 위치로 시작하는 길안내는 기기에서 계정 인증과 위치 동의 후 확인한다.
+갤럭시 S22에서 최신 R8 QA의 네이버 지도, 현재 위치 출발 경로 미리보기, 길안내 시작과
+종료를 확인했다. 카카오 로그인은 같은 `com.ridemap.app.qa.parity` 패키지와 서명으로
+R8을 켠 빌드와 끈 빌드 모두 실패했다. 일회성 진단 빌드에서 앱 세션을 요청하기 전에
+카카오 SDK가 `Misconfigured`를 반환했다. QA 패키지·서명은 Play 앱과 다르므로,
+카카오 로그인 완료는 Play 앱 서명으로 설치한 R8 후보에서 확인한다.
 
 19번의 Android 15 화면 경고는 `Window.getStatusBarColor`,
 `Window.setStatusBarColor`, `Window.setNavigationBarColor`을 지목했다.
