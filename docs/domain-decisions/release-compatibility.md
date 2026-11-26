@@ -76,6 +76,12 @@ React Native 상태 바 아이콘과 Material 시트의 대비 설정은 기존 
 Maven AAR에 포함된 클래스이므로 npm 패치만으로는 출시 DEX가 바뀌지 않는다.
 경고 확인은 앱 코드 및 각 라이브러리의 호출부를 최종 AAB에서 기준 빌드와 비교한다.
 
+서명된 1.3.3(21) AAB의 DEX에서 보고된 React Native·Material 호출과 React Native의
+컷아웃 설정을 제거한 것을 확인했다. AndroidX의 호환 처리와 스플래시 내부 호출은 남는다.
+갤럭시 S22의 Android 16(3버튼 탐색)과 Pixel 에뮬레이터의 Android 15(동작 탐색)에서
+같은 소스의 QA APK로 시작 공지와 홈·설정을 확인했다. 갤럭시에서는 검색 키보드와
+라이트 테마도 확인했다. 21번은 로컬 AAB로 보관하며 Play 재분석은 아직 하지 않았다.
+
 ## 2026-11-22 길안내 GPS 아이콘 동기화 후보 — native52
 
 NAV-084는 지도 자차와 교통 막대의 위치 표시를 같은 GPS 색으로 맞춘다. Android는
