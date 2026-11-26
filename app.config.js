@@ -190,6 +190,10 @@ export default {
 -keepclassmembers,allowoptimization enum com.kakao.sdk.user.model.** {
     public static final ** *;
 }
+# 창 호환 처리가 라이브러리의 호출부로 인라인되지 않게 유지한다.
+-keepclassmembers,allowobfuscation class androidx.core.view.WindowCompat {
+    public static void enableEdgeToEdge(android.view.Window);
+}
 `,
             extraMavenRepos: [
               'https://repository.map.naver.com/archive/maven',
@@ -203,6 +207,7 @@ export default {
         },
       ],
       './plugins/withAndroidGradleMemory',
+      './plugins/withAndroidSystemBars',
       [
         'expo-notifications',
         {

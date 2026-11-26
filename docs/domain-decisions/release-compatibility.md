@@ -67,6 +67,15 @@ Play Console에 표시된 호출부는 React Native의 `StatusBarModule`과
 `SheetDialog.onCreate`, `EdgeToEdgeUtils.applyEdgeToEdge`다.
 이 경고를 없애려면 사용 중인 라이브러리의 화면 구현을 따로 검증해야 한다.
 
+## 2026-11-26 Android 21 엣지 투 엣지 후보
+
+21번은 20번의 R8과 Android 업데이트 공지 수정을 함께 포함한다. Play가 19번에서
+지목한 React Native·Material의 창 색상 호출은 앱의 Gradle 계측 단계에서 AndroidX
+`WindowCompat.enableEdgeToEdge`, 인셋 컨트롤러와 창 테마를 사용하도록 조정한다.
+React Native 상태 바 아이콘과 Material 시트의 대비 설정은 기존 경로를 사용한다.
+Maven AAR에 포함된 클래스이므로 npm 패치만으로는 출시 DEX가 바뀌지 않는다.
+경고 확인은 앱 코드 및 각 라이브러리의 호출부를 최종 AAB에서 기준 빌드와 비교한다.
+
 ## 2026-11-22 길안내 GPS 아이콘 동기화 후보 — native52
 
 NAV-084는 지도 자차와 교통 막대의 위치 표시를 같은 GPS 색으로 맞춘다. Android는
