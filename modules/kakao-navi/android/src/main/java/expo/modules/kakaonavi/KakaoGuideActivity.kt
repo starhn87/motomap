@@ -66,6 +66,7 @@ import com.kakaomobility.knsdk.ui.view.KNNaviView_StateDelegate
 import com.kakaomobility.knsdk.ui.view.KNNaviViewState
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
+import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -157,6 +158,8 @@ internal class KakaoGuideController(
   private var manualRefresh = false
   private var lastMatched: KNLocation? = null
   private var trafficStartRoute: KNRoute? = null
+  private var trafficReplacedRoute: WeakReference<KNRoute>? = null
+  private var awaitingUnchangedTrafficRoute = false
   private var trafficStart: KNLocation? = null
   private val expireTraffic = Runnable { updateTraffic() }
   private var nativeControls = emptyList<View>()
@@ -462,36 +465,74 @@ internal class KakaoGuideController(
     ))
   }
 
+  private fun resetTrafficRoute() {
+    lastMatched = null
+    trafficStartRoute = null
+    trafficStart = null
+    awaitingUnchangedTrafficRoute = false
+    traffic?.clear()
+  }
+
+  private fun replaceTrafficRoute(previous: KNRoute, next: KNRoute) {
+    if (previous === next) return
+    // 교체 콜백 직후에도 SDK 조회에서 직전 경로가 반환될 수 있다.
+    trafficReplacedRoute = WeakReference(previous)
+    if (trafficStartRoute !== next) resetTrafficRoute()
+  }
+
+  private fun cacheTrafficStart(route: KNRoute) {
+    trafficStartRoute = route
+    val first = route.mainRoadList().orEmpty().firstOrNull()?.fromLocation
+    val poi = guideTrip?.start?.let { route.locationOfPoi(it) }
+    trafficStart = listOfNotNull(first, poi).firstOrNull {
+      it.route === route && abs(route.totalDist - route.remainDistFromLocation(it)) <= 3
+    }
+  }
+
+  private fun retainTrafficRoute(next: KNRoute) {
+    val previous = trafficStartRoute ?: return
+    if (previous === next || next === trafficReplacedRoute?.get()) return
+    traffic?.rebind(previous, next)
+    awaitingUnchangedTrafficRoute = false
+    trafficReplacedRoute = WeakReference(previous)
+    cacheTrafficStart(next)
+  }
+
   private fun updateTraffic() {
+    if (ended || arrival != null) {
+      resetTrafficRoute()
+      trafficReplacedRoute = null
+      traffic?.let(::publishTraffic)
+      return
+    }
     val rail = traffic ?: return
     try {
       followTrafficVehicle(rail)
-      val engine = guidance
-      val route = engine?.routesOnGuide?.firstOrNull()
-      if (viewState == KNNaviViewState.DriveTouch || viewState == KNNaviViewState.DriveFullRoute) {
+      val route = guidance?.routesOnGuide?.firstOrNull()
+      if (refreshing || route == null || route === trafficReplacedRoute?.get()) {
+        lastMatched = null
         rail.show(false)
         return
       }
-      if (ended || arrival != null || refreshing || route == null) {
-        rail.clear()
+      if (viewState == KNNaviViewState.DriveTouch || viewState == KNNaviViewState.DriveFullRoute) {
+        rail.show(false)
         return
       }
       val matched = lastMatched?.takeIf {
         lastGps?.let { gps -> gps.isFresh() && gps.posTrust } == true && it.route === route
       }
       if (trafficStartRoute !== route) {
-        trafficStartRoute = route
-        val first = route.mainRoadList().orEmpty().firstOrNull()?.fromLocation
-        val poi = guideTrip?.start?.let { route.locationOfPoi(it) }
-        trafficStart = listOfNotNull(first, poi).firstOrNull {
-          it.route === route && abs(route.totalDist - route.remainDistFromLocation(it)) <= 3
+        if (awaitingUnchangedTrafficRoute && trafficStartRoute != null) retainTrafficRoute(route)
+        else {
+          rail.clear()
+          cacheTrafficStart(route)
         }
       }
-      val start = matched ?: trafficStart
-      if (matched != null) rail.sample(route, matched, true)
-      else if (!rail.retain(route)) {
-        if (start == null) rail.unknown(route)
-        else rail.sample(route, start, false)
+      if (matched == null || !rail.sample(route, matched, true)) {
+        lastMatched = null
+        if (!rail.retain(route) && trafficStart?.let { rail.sample(route, it, false) } != true) {
+          rail.unknown(route)
+        }
       }
       rail.show(panelReady && panel?.expanded != true && rail.layoutParams.height >= dp(80) &&
         (viewState == KNNaviViewState.DriveNormal || viewState == KNNaviViewState.NONE))
@@ -903,6 +944,7 @@ internal class KakaoGuideController(
   private fun completeGuide(message: String?, code: String?) {
     if (ended) return
     ended = true
+    updateTraffic()
     cancelRecenter()
     handler.removeCallbacksAndMessages(null)
     arrivalPrompt?.dismiss()
@@ -992,6 +1034,7 @@ internal class KakaoGuideController(
 
   override fun guidanceGuideStarted(guidance: KNGuidance) {
     if (ended) return
+    awaitingUnchangedTrafficRoute = false
     lastRouteSummary = null
     confirmEdit(guidance)
     recoveryTrip?.takeIf { it.transId == guidance.trip?.transId }?.let {
@@ -1045,12 +1088,16 @@ internal class KakaoGuideController(
   }
 
   override fun guidanceCheckingRouteChange(guidance: KNGuidance) {
+    awaitingUnchangedTrafficRoute = false
     refreshing = true
     view?.guidanceCheckingRouteChange(guidance)
     updatePanel()
   }
 
   override fun guidanceRouteUnchanged(guidance: KNGuidance) {
+    // SDK는 경로 유지 결과에도 새 KNRoute를 줄 수 있으며, 바로 다음에 경로 목록을 알린다.
+    awaitingUnchangedTrafficRoute = true
+    guidance.routesOnGuide?.firstOrNull()?.let(::retainTrafficRoute)
     refreshing = false
     manualRefresh = false
     view?.guidanceRouteUnchanged(guidance)
@@ -1058,6 +1105,7 @@ internal class KakaoGuideController(
   }
 
   override fun guidanceRouteUnchangedWithError(guidance: KNGuidance, error: KNError) {
+    awaitingUnchangedTrafficRoute = false
     if (!started) fail(error)
     else if (pendingEdit?.trip != null) {
       rejectEdit("E_KNSDK_RESUME_APPLY_${error.code}")
@@ -1080,6 +1128,8 @@ internal class KakaoGuideController(
     guidance: KNGuidance, fromRoute: KNRoute, fromLocation: KNLocation,
     toRoute: KNRoute, toLocation: KNLocation, reason: KNGuideRouteChangeReason,
   ) {
+    awaitingUnchangedTrafficRoute = false
+    replaceTrafficRoute(fromRoute, toRoute)
     refreshing = false
     manualRefresh = false
     confirmEdit(guidance)
@@ -1088,7 +1138,16 @@ internal class KakaoGuideController(
   }
 
   override fun guidanceDidUpdateRoutes(guidance: KNGuidance, routes: List<KNRoute>, multiRouteInfo: KNMultiRouteInfo?) {
+    val previous = trafficStartRoute
+    val primary = routes.firstOrNull()
+    // 확인 중 먼저 도착한 목록은 아직 경로 교체 결과가 아니다.
+    if (!refreshing && primary != null) {
+      if (awaitingUnchangedTrafficRoute) retainTrafficRoute(primary)
+      else if (previous != null && primary !== trafficReplacedRoute?.get()) replaceTrafficRoute(previous, primary)
+      awaitingUnchangedTrafficRoute = false
+    }
     view?.guidanceDidUpdateRoutes(guidance, routes, multiRouteInfo)
+    updateTraffic()
   }
 
   override fun guidanceDidUpdateIndoorRoute(guidance: KNGuidance, route: KNRoute?) {
@@ -1100,7 +1159,7 @@ internal class KakaoGuideController(
     view?.guidanceDidUpdateLocation(guidance, locationGuide)
     val gps = locationGuide.gpsOrigin
     lastGps = gps
-    lastMatched = locationGuide.locationForPrimaryRoute
+    lastMatched = locationGuide.locationForPrimaryRoute?.takeIf { locationGuide.gpsMatched?.valid == true }
     handler.removeCallbacks(expireTraffic)
     handler.postDelayed(expireTraffic, 10_100)
     roadName = locationGuide.location?.roadName?.trim()?.takeIf { it.isNotEmpty() }

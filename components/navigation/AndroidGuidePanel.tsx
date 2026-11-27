@@ -18,6 +18,7 @@ type Traffic = {
   unknownColor?: number;
   fraction: number;
   sampledFraction: number;
+  routeGeneration?: number;
   positioned: boolean;
   gpsAvailable?: boolean;
   visible: boolean;
@@ -272,7 +273,8 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     ready.current = true;
     void bridge?.androidGuidePanelRendered(token).catch(() => {});
   }}>
-    {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} visible={snapshot.traffic.visible && !expanded} />}
+    {snapshot.traffic && <TrafficRail key={snapshot.traffic.routeGeneration}
+      traffic={snapshot.traffic} visible={snapshot.traffic.visible && !expanded} />}
     {!expanded && state.showRecenter && !state.fullWidthStatus && <Pressable
       accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
       style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
