@@ -9,9 +9,17 @@
 
 @interface KNNaviViewController : UIViewController
 - (void)refreshTrafficBar;
+- (void)resetTrafficBar;
 - (void)pauseForInactive;
 - (void)updateBottomPanel;
 - (void)naviViewDidUpdateUseDarkMode:(BOOL)darkMode;
+- (void)guidanceCheckingRouteChange:(KNGuidance *)guidance;
+- (void)guidanceOutOfRoute:(KNGuidance *)guidance;
+- (void)guidanceRouteUnchanged:(KNGuidance *)guidance;
+- (void)guidance:(KNGuidance *)guidance routeUnchangedWithError:(KNError *)error;
+- (void)guidance:(KNGuidance *)guidance didUpdateRoutes:(NSArray<KNRoute *> *)routes multiRouteInfo:(KNMultiRouteInfo *)info;
+- (void)guidanceRouteChanged:(KNGuidance *)guidance fromRoute:(KNRoute *)fromRoute fromLocation:(KNLocation *)fromLocation
+                     toRoute:(KNRoute *)toRoute toLocation:(KNLocation *)toLocation reason:(KNGuideRouteChangeReason)reason;
 @end
 @interface TrafficControllerProbe : KNNaviViewController @end
 @implementation TrafficControllerProbe
@@ -53,10 +61,13 @@
 @interface TrafficRouteProbe : NSObject
 @property(nonatomic) SInt32 remaining;
 @property(nonatomic) SInt32 totalOverride;
+@property(nonatomic) SInt32 originRemaining;
 @property(nonatomic, strong) KNLocation *origin;
 @end
 @implementation TrafficRouteProbe
-- (SInt32)remainDistFromLocation:(KNLocation *)location { return self.remaining; }
+- (SInt32)remainDistFromLocation:(KNLocation *)location {
+  return location == self.origin && self.originRemaining > 0 ? self.originRemaining : self.remaining;
+}
 - (SInt32)totalDist { return self.totalOverride ?: self.remaining; }
 - (NSArray *)mainRoadList {
   if (!self.origin) return @[];
@@ -243,6 +254,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   guidance.guideState = KNGuideState_OnRouteGuide;
   guidance.trip = [TrafficTripProbe new]; guidance.trip.remainDist = 9000;
   TrafficRouteProbe *route = [TrafficRouteProbe new]; route.remaining = 4800;
+  route.totalOverride = 9600;
   guidance.routesOnGuide = @[route];
   [controller setValue:guidance forKey:@"guidance"];
   TrafficGuideProbe *guide = [TrafficGuideProbe new];
@@ -280,10 +292,79 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check(!activeBar.hidden, @"map recenter restores strip");
   panel.expanded = YES; [controller refreshTrafficBar]; check(activeBar.hidden, @"menu hides strip");
   panel.expanded = NO;
-  [controller setValue:@YES forKey:@"trafficRouteChanging"]; [controller refreshTrafficBar];
-  check(activeBar.hidden && !activeBar.states.count && ![controller valueForKey:@"trafficLocationGuide"], @"reroute clears old route data");
-  [controller setValue:@NO forKey:@"trafficRouteChanging"]; [controller refreshTrafficBar];
-  check(activeBar.hidden, @"new route waits for new matched location");
+  CGFloat halfway = [activeBar positionY];
+  NSArray<NSNumber *> *profile = activeBar.states;
+  route.origin = (KNLocation *)[TrafficLocationProbe new];
+  route.originRemaining = 9600;
+  [controller guidanceCheckingRouteChange:(KNGuidance *)guidance];
+  check(activeBar.hidden && activeBar.states == profile && ![controller valueForKey:@"trafficLocationGuide"],
+        @"route check hides the bar and keeps the same route's verified profile");
+  guidance.guideState = KNGuideState_Init;
+  guidance.routesOnGuide = @[];
+  [controller refreshTrafficBar];
+  check(activeBar.hidden && activeBar.states == profile, @"temporary absence of a primary route does not erase its progress");
+  guidance.guideState = KNGuideState_OnRouteGuide;
+  guidance.routesOnGuide = @[route];
+  [controller guidanceRouteUnchanged:(KNGuidance *)guidance];
+  [controller refreshTrafficBar];
+  check(!activeBar.hidden && activeBar.states == profile && [activeBar positionY] == halfway,
+        [NSString stringWithFormat:@"unchanged route restores progress without waiting for a new fix (%.0f -> %.0f)", halfway, [activeBar positionY]]);
+  guidance.guideState = KNGuideState_Init;
+  [controller refreshTrafficBar];
+  guidance.guideState = KNGuideState_OnRouteGuide;
+  [controller refreshTrafficBar];
+  check(activeBar.states == profile && [activeBar positionY] == halfway, @"temporary guide state holds the current route's progress");
+  [controller guidanceOutOfRoute:(KNGuidance *)guidance];
+  [controller guidance:(KNGuidance *)guidance routeUnchangedWithError:nil];
+  [controller refreshTrafficBar];
+  check(!activeBar.hidden && activeBar.states == profile && [activeBar positionY] == halfway,
+        @"failed reroute holds progress on the unchanged primary route");
+  [controller guidance:(KNGuidance *)guidance didUpdateRoutes:@[(KNRoute *)route, (KNRoute *)[TrafficRouteProbe new]] multiRouteInfo:nil];
+  [controller refreshTrafficBar];
+  check(activeBar.states == profile && [activeBar positionY] == halfway,
+        @"route list update with the same primary keeps progress");
+
+  // 원본 GPS가 정상이어도 지도 매칭은 실패하거나 경로 밖 거리값을 전달할 수 있다.
+  guide.gpsMatched.valid = NO;
+  route.remaining = 9600;
+  setGuide(); [controller refreshTrafficBar];
+  check(!activeBar.positionAvailable && activeBar.states == profile && [activeBar positionY] == halfway,
+        @"invalid matched GPS cannot snap to the start with a usable raw fix");
+  guide.gpsMatched.valid = YES;
+  route.remaining = 9601;
+  setGuide(); [controller refreshTrafficBar];
+  check(!activeBar.positionAvailable && activeBar.states == profile && [activeBar positionY] == halfway,
+        @"distance beyond the primary route holds verified progress");
+  route.remaining = 0;
+  setGuide(); [controller refreshTrafficBar];
+  check(!activeBar.positionAvailable && activeBar.states == profile && [activeBar positionY] == halfway,
+        @"unverified zero distance keeps the route until arrival is reported");
+  route.remaining = 5760;
+  setGuide(); [controller refreshTrafficBar];
+  check(activeBar.positionAvailable && [activeBar positionY] > halfway,
+        @"a verified backward move updates progress on the same route");
+
+  TrafficRouteProbe *replacement = [TrafficRouteProbe new]; replacement.remaining = 1200;
+  [controller guidance:(KNGuidance *)guidance didUpdateRoutes:@[(KNRoute *)replacement] multiRouteInfo:nil];
+  [controller refreshTrafficBar];
+  check(activeBar.hidden && !activeBar.states.count, @"new primary payload clears the old route while the SDK getter catches up");
+  guidance.routesOnGuide = @[replacement];
+  setGuide(); [controller refreshTrafficBar];
+  check(activeBar.hidden && !activeBar.states.count, @"new route waits for its own match or verified origin");
+  [controller setValue:guide forKey:@"trafficLocationGuide"];
+  [controller setValue:replacement forKey:@"trafficMatchedRoute"];
+  [controller refreshTrafficBar];
+  check(!activeBar.hidden && activeBar.positionAvailable && [activeBar positionY] > halfway,
+        @"new route uses its own progress");
+  [controller guidanceRouteChanged:(KNGuidance *)guidance fromRoute:(KNRoute *)replacement fromLocation:(KNLocation *)location
+                             toRoute:(KNRoute *)route toLocation:(KNLocation *)location reason:0];
+  [controller refreshTrafficBar];
+  check(activeBar.hidden && !activeBar.states.count, @"confirmed reroute clears progress before the new route is visible");
+  guidance.routesOnGuide = @[route];
+  route.origin = nil;
+  route.originRemaining = 0;
+  route.remaining = 4800;
+  route.totalOverride = 0;
   setGuide(); [controller refreshTrafficBar];
   NSUInteger readsBeforeLoss = location.reads;
   guide.gpsOrigin.timestamp = [NSDate dateWithTimeIntervalSinceNow:-11]; [controller refreshTrafficBar];
@@ -343,8 +424,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check(!activeBar.hidden && activeBar.states.count == 48, @"stationary startup shows known route before first GPS fix");
   check([activeBar.accessibilityValue containsString:@"GPS"], @"route overview does not claim a live current position");
   check(!activeBar.positionAvailable && TrafficMarkerRGB(activeBar) == 0xA1A1AA, @"GPS waiting position indicator stays gray");
-  [controller setValue:@YES forKey:@"trafficRouteChanging"]; [controller refreshTrafficBar];
-  [controller setValue:@NO forKey:@"trafficRouteChanging"];
+  [controller resetTrafficBar];
   route.totalOverride = route.remaining + 20; [controller refreshTrafficBar];
   check(activeBar.hidden && !activeBar.states.count, @"first main road inside route is not treated as the origin");
   route.totalOverride = 0; [controller refreshTrafficBar];
@@ -354,7 +434,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   setGuide(); [controller refreshTrafficBar];
   check(TrafficMarkerRGB(activeBar) == 0xA1A1AA, @"unavailable vehicle image falls back to SDK matched GPS, not raw GPS");
   guide.gpsMatched.valid = YES;
-  [controller refreshTrafficBar];
+  setGuide(); [controller refreshTrafficBar];
   check(TrafficMarkerRGB(activeBar) == 0x22C55E, @"matched GPS reacquisition restores green before image is readable");
   check(!activeBar.hidden && activeBar.positionAvailable && ![activeBar.accessibilityValue containsString:@"GPS"],
         @"trusted fix transitions to live remaining profile");
