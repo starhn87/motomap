@@ -43,6 +43,7 @@ internal data class MotoTrafficSnapshot(
   val unknownColor: Int,
   val fraction: Float,
   val sampledFraction: Float,
+  val routeGeneration: Int,
   val positioned: Boolean,
   val gpsAvailable: Boolean,
   val visible: Boolean,
@@ -66,6 +67,7 @@ internal class MotoTrafficRail(context: Context) : View(context) {
   private val nightUnknown = KNMapRouteTheme.trafficNight().lineColors.unknown
   private var unknown = dayColors.unknown
   private var route: KNRoute? = null
+  private var routeGeneration = 0
   private var profile: Profile? = null
   private var previousProfile: Profile? = null
   private var sampledAt = 0L
@@ -114,19 +116,17 @@ internal class MotoTrafficRail(context: Context) : View(context) {
     return true
   }
 
-  fun sample(route: KNRoute, from: KNLocation, hasPosition: Boolean) {
+  fun sample(route: KNRoute, from: KNLocation, hasPosition: Boolean): Boolean {
     val distance = route.remainDistFromLocation(from)
-    if (distance <= 0) {
-      clear()
-      return
-    }
+    if (distance <= 0 || (hasPosition && distance > route.totalDist)) return false
     val fraction = remainingTrafficFraction(distance, route.totalDist, hasPosition)
     val samePositionMode = this.route === route && positioned == hasPosition
     setProgress(fraction, drawNative && visible && samePositionMode && hasPosition && ValueAnimator.areAnimatorsEnabled())
     val now = SystemClock.elapsedRealtime()
     if (samePositionMode && profile != null &&
       now - sampledAt < 10_000 && abs(distance - sampledRemaining) < maxOf(100, sampledRemaining / 48)
-    ) return
+    ) return true
+    if (this.route !== route) routeGeneration++
     this.route = route
     sampledRemaining = distance
     sampledAt = now
@@ -152,6 +152,7 @@ internal class MotoTrafficRail(context: Context) : View(context) {
     profile = Profile(samples, fraction)
     updateDescription()
     invalidate()
+    return true
   }
 
   private fun setProgress(fraction: Float, animated: Boolean) {
@@ -168,6 +169,10 @@ internal class MotoTrafficRail(context: Context) : View(context) {
     }
   }
 
+  fun rebind(previous: KNRoute, next: KNRoute) {
+    if (route === previous) route = next
+  }
+
   // 같은 경로의 마지막 교통 표본과 진행 위치는 GPS 수신 중단에도 보존한다.
   fun retain(route: KNRoute): Boolean {
     if (this.route !== route || profile == null || sampledAt == 0L) return false
@@ -179,6 +184,7 @@ internal class MotoTrafficRail(context: Context) : View(context) {
 
   fun unknown(route: KNRoute) {
     if (this.route === route && !positioned && sampledAt == 0L) return
+    if (this.route !== route) routeGeneration++
     this.route = route
     positioned = false
     sampledAt = 0
@@ -204,6 +210,9 @@ internal class MotoTrafficRail(context: Context) : View(context) {
     route = null
     profile = null
     previousProfile = null
+    sampledAt = 0L
+    sampledRemaining = 0
+    positioned = false
     setProgress(1f, false)
     show(false)
     updateDescription()
@@ -266,7 +275,8 @@ internal class MotoTrafficRail(context: Context) : View(context) {
   }
 
   fun snapshot(heightDp: Int): MotoTrafficSnapshot? = profile?.let {
-    MotoTrafficSnapshot(it.states.map(::trafficColor), unknown, targetFraction, it.fraction, positioned, gpsAvailable, visible, heightDp)
+    MotoTrafficSnapshot(it.states.map(::trafficColor), unknown, targetFraction, it.fraction,
+      routeGeneration, positioned, gpsAvailable, visible, heightDp)
   }
 
   private fun trafficColor(state: KNTrafficState): Int = when (state) {

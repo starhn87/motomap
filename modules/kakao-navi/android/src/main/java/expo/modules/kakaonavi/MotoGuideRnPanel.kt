@@ -139,6 +139,7 @@ internal class MotoGuideRnPanel(
         putInt("unknownColor", data.unknownColor)
         putDouble("fraction", data.fraction.toDouble())
         putDouble("sampledFraction", data.sampledFraction.toDouble())
+        putInt("routeGeneration", data.routeGeneration)
         putBoolean("positioned", data.positioned)
         putBoolean("gpsAvailable", data.gpsAvailable)
         putBoolean("visible", data.visible)
