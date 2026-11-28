@@ -1,8 +1,8 @@
 {
-  "appVersion": "1.3.4",
-  "unreleasedCandidateVersion": "1.3.4",
-  "supportedPreviousVersion": "1.3.3",
+  "appVersion": "1.3.5",
+  "unreleasedCandidateVersion": "1.3.5",
+  "supportedPreviousVersion": "1.3.4",
   "minimumSupportedVersion": "1.2.4",
-  "nativeBridgeVersion": 45,
+  "nativeBridgeVersion": 46,
   "apiContractVersion": 1
 }
