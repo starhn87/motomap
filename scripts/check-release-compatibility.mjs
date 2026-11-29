@@ -111,7 +111,7 @@ if (baseSha && !/^0+$/.test(baseSha)) {
       .split('\n')
       .filter(Boolean);
     const nativeChanged = changed.some((path) =>
-      /^(modules\/[^/]+\/(ios|android)\/|plugins\/|patches\/|app\.config\.js$|eas\.json$)/.test(
+      /^(modules\/[^/]+\/(ios|android)\/|native\/(ios|android)\/|plugins\/|patches\/|app\.config\.js$|eas\.json$)/.test(
         path,
       ),
     );

@@ -9,22 +9,32 @@ type Element = { type: any; props: any };
 const jsx = (type: any, props: any) => ({ type, props });
 const exported = (value: any) => ({ __esModule: true, default: value });
 const colors = { text: 'black', textSecondary: 'gray', tint: 'black', tabIconSelected: '#007AFF', background: 'white', surfaceElevated: 'elevated', border: 'gray' };
+const darkColors = { ...colors, text: '#FAFAFA', textSecondary: '#A1A1AA', tint: '#FAFAFA', tabIconSelected: '#FAFAFA', surfaceElevated: '#1A1A1A' };
 const nodes = (node: any): Element[] => Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
 
-function layout(os: string, unread: number, scheme = 'light', version = 27) {
+function layout(os: string, unread: number, scheme = 'light', version = 27, hasNativeBars = true) {
   const trigger = Object.assign(() => null, { Icon: 'NativeIcon', Label: 'NativeLabel', Badge: 'NativeBadge' });
   const NativeTabs = Object.assign(() => null, { Trigger: trigger });
   const insets = { top: 59, bottom: 34, left: 0, right: 0 };
+  const barThemes: (boolean | null)[] = [];
+  let blur: (() => void) | void;
   const module = loadModule<{ default: () => Element }>('app/(tabs)/_layout.tsx', {
     '@/lib/typography': { APP_FONT_FAMILY: 'Pretendard' },
-    react: exported({}), 'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react-native': { Platform: { OS: os, Version: version }, Pressable: 'Button', StyleSheet: { hairlineWidth: 0.5 } },
+    react: { ...exported({}), useCallback: (callback: () => void) => callback },
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+    expo: { requireOptionalNativeModule: (name: string) => hasNativeBars && name === 'MotoTabSystemBarsModule' ? {
+      setTheme: async (dark: boolean | null) => { barThemes.push(dark); },
+    } : null },
+    'react-native': { Platform: { OS: os, Version: version }, Pressable: 'Button', View: 'View',
+      StyleSheet: { create: (style: unknown) => style, hairlineWidth: 0.5 } },
     '@expo/vector-icons/Ionicons': exported('Icon'),
-    'expo-router': { Tabs: Object.assign(() => null, { Screen: 'LegacyScreen' }) },
+    'expo-router': { Tabs: Object.assign(() => null, { Screen: 'LegacyScreen' }),
+      useFocusEffect: (focus: () => (() => void) | void) => { blur = focus(); } },
     'expo-router/unstable-native-tabs': { NativeTabs },
     'react-native-safe-area-context': { useSafeAreaInsets: () => insets },
-    'react-native-reanimated': { ...exported({ View: 'AnimatedView' }), useSharedValue: () => ({ value: 1 }) },
-    '@/constants/Colors': { ...exported({ light: colors, dark: { ...colors, tint: '#FAFAFA', tabIconSelected: '#FAFAFA' } }), semantic: { danger: 'red' } },
+    'react-native-reanimated': { ...exported({ View: 'AnimatedView' }), useSharedValue: () => ({ value: 1 }),
+      useAnimatedStyle: (style: () => unknown) => style() },
+    '@/constants/Colors': { ...exported({ light: colors, dark: darkColors }), semantic: { danger: 'red' } },
     '@/components/useColorScheme': { useColorScheme: () => scheme },
     '@/hooks/useNotifications': { useUnreadCount: () => unread },
     '@/components/navigation/SettingsButton': exported('Settings'),
@@ -40,7 +50,7 @@ function layout(os: string, unread: number, scheme = 'light', version = 27) {
     },
   });
   const entry = module.default();
-  return { tree: entry.type(entry.props), NativeTabs, trigger, insets };
+  return { tree: entry.type(entry.props), NativeTabs, trigger, insets, barThemes, blur: () => blur?.() };
 }
 
 test('iOS는 UIKit 탭 4개·시스템 아이콘·미읽음 배지를 쓰고 탭 높이나 가짜 블러를 지정하지 않는다', () => {
@@ -75,7 +85,7 @@ test('Android·웹은 기존 JS 탭과 4개 경로를 유지하고 탭은 화면
     const tabs = tree.props.children;
     assert.deepEqual(nodes(tabs).filter(node => node.type === 'LegacyScreen').map(node => node.props.name), ['index', 'submit', 'courses', 'profile']);
     assert.equal(tabs.props.screenOptions.tabBarStyle.position, 'absolute');
-    assert.equal(tabs.props.screenOptions.tabBarActiveTintColor, os === 'android' ? colors.tint : colors.tabIconSelected);
+    assert.equal(tabs.props.screenOptions.tabBarActiveTintColor, os === 'android' ? darkColors.text : colors.tabIconSelected);
     const bar = tabs.props.screenOptions.tabBarStyle;
     assert.equal(bar.height, os === 'android' ? 58 : 56);
     assert.equal(bar.bottom, os === 'android' ? 42 : 44);
@@ -90,18 +100,70 @@ test('Android·웹은 기존 JS 탭과 4개 경로를 유지하고 탭은 화면
   }
 });
 
-test('Android 탭은 테마의 강조색과 선택·미선택 아이콘 형태를 사용한다', () => {
+test('Android 탭은 브랜드 표면과 대비되는 전경색 및 선택·미선택 아이콘 형태를 사용한다', () => {
   const expected = [['map', 'map-outline'], ['add-circle', 'add-circle-outline'],
     ['notifications', 'notifications-outline'], ['person', 'person-outline']];
   for (const scheme of ['light', 'dark']) {
-    const tabs = layout('android', 0, scheme).tree.props.children;
+    const { tree, barThemes, blur } = layout('android', 0, scheme);
+    const tabs = tree.props.children;
     const screens = nodes(tabs).filter(node => node.type === 'LegacyScreen');
-    assert.equal(tabs.props.screenOptions.tabBarActiveTintColor, scheme === 'light' ? colors.tint : '#FAFAFA');
+    const options = tabs.props.screenOptions;
+    assert.equal(options.tabBarStyle.backgroundColor, scheme === 'light' ? colors.tint : darkColors.surfaceElevated);
+    assert.equal(options.tabBarActiveTintColor, darkColors.text);
+    assert.equal(options.tabBarInactiveTintColor, darkColors.textSecondary);
+    assert.deepEqual(barThemes, [scheme === 'dark']);
+    blur();
+    assert.deepEqual(barThemes, [scheme === 'dark', null]);
     screens.forEach((screen, index) => {
       const icon = (focused: boolean) => screen.props.options.tabBarIcon({ color: 'black', focused }).props.name;
       assert.deepEqual([icon(true), icon(false)], expected[index]);
     });
   }
+});
+
+test('시스템 바 모듈이 없는 Android에서도 브랜드 탭을 렌더한다', () => {
+  const { tree, barThemes, blur } = layout('android', 0, 'light', 27, false);
+  assert.equal(tree.props.children.props.screenOptions.tabBarStyle.backgroundColor, colors.tint);
+  blur();
+  assert.deepEqual(barThemes, []);
+});
+
+test('Android 활동 탭은 5dp 원형의 미읽음 점을 표시하고 기존 버튼으로 터치를 전달한다', () => {
+  for (const unread of [0, 3]) {
+    const { tree } = layout('android', unread);
+    const activity = nodes(tree).find(node => node.props.name === 'courses')!;
+    const options = activity.props.options;
+    assert.equal(options.tabBarBadge, undefined);
+    for (const focused of [false, true]) {
+      const entry = options.tabBarIcon({ color: 'black', focused });
+      const icon = nodes(entry.type(entry.props));
+      assert.equal(icon.find(node => node.type === 'Icon')?.props.name, focused ? 'notifications' : 'notifications-outline');
+      const dots = icon.filter(node => node.type === 'View');
+      assert.equal(dots.length, unread > 0 ? 1 : 0);
+      if (dots.length) {
+        const { style, pointerEvents, accessible, importantForAccessibility } = dots[0].props;
+        assert.deepEqual([style.position, style.width, style.height, style.borderRadius, style.backgroundColor],
+          ['absolute', 5, 5, 2.5, 'red']);
+        assert.deepEqual([pointerEvents, accessible, importantForAccessibility], ['none', false, 'no']);
+      }
+      let taps = 0;
+      const entryButton = options.tabBarButton({ onPress: () => { taps++; }, accessibilityLabel: '활동',
+        accessibilityState: { selected: focused }, children: entry });
+      const button = entryButton.type(entryButton.props);
+      assert.equal(button.props.children, entry);
+      assert.equal(button.props.accessibilityRole, 'button');
+      assert.equal(button.props.accessibilityLabel, '활동');
+      assert.equal(button.props.accessibilityState.selected, focused);
+      button.props.onPress();
+      assert.equal(taps, 1);
+    }
+  }
+});
+
+test('웹 활동 탭은 기존 텍스트 배지 옵션을 사용한다', () => {
+  const activity = nodes(layout('web', 3).tree).find(node => node.props.name === 'courses')!;
+  assert.equal(activity.props.options.tabBarBadge, '');
+  assert.deepEqual({ ...activity.props.options.tabBarBadgeStyle }, { backgroundColor: 'red', minWidth: 7, width: 7, height: 7 });
 });
 
 test('iOS 탭은 host 테마를 상속하고 trigger에 이전 테마를 복사해 고정하지 않는다', () => {
