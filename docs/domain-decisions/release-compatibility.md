@@ -2088,6 +2088,14 @@ bundletool과 JAR 서명 검사를 통과했고 서명 인증서는 14번과 같
 
 실기기 주행에서 GPS 신호 유실과 재수신에 따른 색상 전환은 확인 전이다.
 
+## 2026-11-29 Android 엣지 투 엣지 호환 처리 통합
+
+Play 21부터 적용한 React Native·Material의 창 색상 호출 조정을 공통 Android 빌드에
+통합한다. Gradle 계측은 해당 라이브러리의 호출부를 AndroidX `WindowCompat`와 인셋
+컨트롤러가 처리하도록 연결하고 기존 아이콘 대비 설정을 사용한다. R8이 이 호출을
+다시 인라인하지 않도록 `enableEdgeToEdge`를 별도 규칙으로 보존한다.
+Play의 경고 제거 여부와 상태 표시줄·바텀시트 표시 확인은 새 Android 바이너리에서 진행한다.
+
 ## 2026-11-29 Android 릴리스 R8 적용
 
 비공개 테스트 1.3.3(19)의 Play Console은 DEX 난독화 비율 5%와 2027년 2월

@@ -1,0 +1,120 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.FramesComputationMode
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.Label
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
+
+// React Native와 Material은 Maven AAR로 오므로 앱의 DEX 생성 전에 호출부를 바꾼다.
+abstract class MotomapSystemBarsVisitor implements AsmClassVisitorFactory<InstrumentationParameters.None> {
+    private static final String STATUS_BAR = 'com.facebook.react.modules.statusbar.StatusBarModule'
+    private static final String WINDOW_UTIL = 'com.facebook.react.views.view.WindowUtilKt'
+    private static final String MATERIAL_EDGE = 'com.google.android.material.internal.EdgeToEdgeUtils'
+    private static final Set<String> MATERIAL_DIALOGS = [
+        'com.google.android.material.bottomsheet.BottomSheetDialog',
+        'com.google.android.material.sidesheet.SheetDialog',
+    ] as Set
+
+    private static final String WINDOW = 'android/view/Window'
+    private static final String WINDOW_COMPAT = 'androidx/core/view/WindowCompat'
+    private static final String FITS_SYSTEM_WINDOWS = '(Landroid/view/Window;Z)V'
+    private static final String ENABLE_EDGE_TO_EDGE = '(Landroid/view/Window;)V'
+
+    @Override
+    boolean isInstrumentable(ClassData data) {
+        String name = data.className
+        return name == STATUS_BAR || name.startsWith(STATUS_BAR + '$') ||
+            name == WINDOW_UTIL || name == MATERIAL_EDGE || MATERIAL_DIALOGS.contains(name)
+    }
+
+    @Override
+    ClassVisitor createClassVisitor(ClassContext context, ClassVisitor nextVisitor) {
+        String className = context.currentClassData.className
+        return new ClassVisitor(Opcodes.ASM9, nextVisitor) {
+            @Override
+            MethodVisitor visitMethod(int access, String method, String desc, String signature, String[] exceptions) {
+                MethodVisitor nextMethod = super.visitMethod(access, method, desc, signature, exceptions)
+                boolean rnEdge = className == WINDOW_UTIL && method == 'enableEdgeToEdge'
+                boolean rnVisibility = className == WINDOW_UTIL &&
+                    (method == 'statusBarHide' || method == 'statusBarShow')
+                boolean materialEdge = className == MATERIAL_EDGE && method == 'applyEdgeToEdge'
+                boolean statusBar = className == STATUS_BAR || className.startsWith(STATUS_BAR + '$')
+                boolean materialDialog = MATERIAL_DIALOGS.contains(className) && method == 'onCreate'
+                if (nextMethod == null || !(rnEdge || rnVisibility || materialEdge || statusBar || materialDialog)) {
+                    return nextMethod
+                }
+                return new MethodVisitor(Opcodes.ASM9, nextMethod) {
+                    @Override
+                    void visitFieldInsn(int opcode, String owner, String name, String descriptor) {
+                        if (rnVisibility && opcode == Opcodes.GETSTATIC &&
+                                owner == WINDOW_UTIL.replace('.', '/') && name == 'isEdgeToEdgeFeatureFlagOn' &&
+                                descriptor == 'Z') {
+                            // 앱은 엣지 투 엣지를 사용한다. 표시·숨김도 인셋 컨트롤러로 처리한다.
+                            super.visitInsn(Opcodes.ICONST_1)
+                        } else if (rnEdge && opcode == Opcodes.PUTFIELD &&
+                                owner == 'android/view/WindowManager$LayoutParams' &&
+                                name == 'layoutInDisplayCutoutMode' && descriptor == 'I') {
+                            // 컷아웃은 앞에서 AndroidX가 설정한다.
+                            super.visitInsn(Opcodes.POP2)
+                        } else {
+                            super.visitFieldInsn(opcode, owner, name, descriptor)
+                        }
+                    }
+
+                    @Override
+                    void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
+                        if ((rnEdge || materialEdge) && owner == WINDOW_COMPAT &&
+                                name == 'setDecorFitsSystemWindows' && descriptor == FITS_SYSTEM_WINDOWS) {
+                            if (rnEdge) {
+                                // RN은 false를 넘긴다. AndroidX가 컷아웃과 투명 배경을 함께 설정한다.
+                                super.visitInsn(Opcodes.POP)
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC, WINDOW_COMPAT,
+                                    'enableEdgeToEdge', ENABLE_EDGE_TO_EDGE, false)
+                            } else {
+                                // Material의 비엣지 투 엣지 창은 테마와 기존 인셋 동작을 유지한다.
+                                Label edge = new Label()
+                                Label done = new Label()
+                                super.visitJumpInsn(Opcodes.IFEQ, edge)
+                                super.visitInsn(Opcodes.ICONST_1)
+                                super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+                                super.visitJumpInsn(Opcodes.GOTO, done)
+                                super.visitLabel(edge)
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC, WINDOW_COMPAT,
+                                    'enableEdgeToEdge', ENABLE_EDGE_TO_EDGE, false)
+                                super.visitLabel(done)
+                            }
+                            return
+                        }
+                        if (owner == WINDOW && descriptor == '(I)V' &&
+                                (name == 'setStatusBarColor' ||
+                                    ((rnEdge || materialEdge) && name == 'setNavigationBarColor'))) {
+                            // 앱 테마와 AndroidX가 배경을 담당한다. 라이브러리의 아이콘 대비 설정은 유지한다.
+                            super.visitInsn(Opcodes.POP2)
+                            return
+                        }
+                        if (statusBar && owner == WINDOW && name == 'getStatusBarColor' && descriptor == '()I') {
+                            // 모토맵은 상태 바 아이콘 스타일만 바꾸고 배경은 투명하게 유지한다.
+                            super.visitInsn(Opcodes.POP)
+                            super.visitInsn(Opcodes.ICONST_0)
+                            return
+                        }
+                        super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+                    }
+                }
+            }
+        }
+    }
+}
+
+pluginManager.withPlugin('com.android.application') {
+    androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+        variant.instrumentation.transformClassesWith(MotomapSystemBarsVisitor, InstrumentationScope.ALL) {}
+        variant.instrumentation.setAsmFramesComputationMode(
+            FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS
+        )
+    }
+}

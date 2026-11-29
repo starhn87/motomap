@@ -40,6 +40,11 @@ test('카카오 R8 규칙은 공식 enum 필드 keep과 직렬화 어노테이�
 
 test('Android 릴리스는 공통 카카오 규칙을 적용하고 R8을 실행한다', () => {
   const android = androidBuildProperties();
-  assert.equal(android?.extraProguardRules, rules);
+  const extraRules = android?.extraProguardRules;
+  assert.ok(extraRules);
+  assert.ok(extraRules.startsWith(rules));
+  assert.match(extraRules,
+    /-keepclassmembers,allowobfuscation class androidx\.core\.view\.WindowCompat \{\s*public static void enableEdgeToEdge\(android\.view\.Window\);/);
+  assert.ok(config.expo.plugins.includes('./plugins/withAndroidSystemBars'));
   assert.equal(android?.enableMinifyInReleaseBuilds, true);
 });
