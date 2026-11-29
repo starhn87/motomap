@@ -1437,4 +1437,4 @@ TMAP 후보는 로컬478개 테스트·타입·Functions·네이티브 세션·�
 
 GPS 신호가 끊겨도 같은 경로의 마지막 교통 구간을 표시한다. 위치 표시는 회색으로 바뀌며, 신뢰할 수 있는 신호가 돌아오면 교통 구간을 다시 읽는다. 이 수정은 네이티브 빌드에 포함한다.
 
-Android 내부 테스트 후보의 앱·Expo 런타임은 1.3.3이다. [Android 제출 절차](./android-submission.md)를 사용한다.
+Android 내부 테스트 후보의 앱·Expo 런타임은 1.3.4이다. [Android 제출 절차](./android-submission.md)를 사용한다.

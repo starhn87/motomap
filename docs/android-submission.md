@@ -123,3 +123,9 @@ Play 17의 앱 소스에 홈 첫 위치 변경을 적용한 후보는 `internal-
 `internal-play` 프로필을 사용해 `com.ridemap.app` AAB를 만든다. 새 번들은 지도 마커
 깜빡임 수정과 흰색·어두운 띠를 없앤 Android 하단 탭을 포함한다. Play 내부 테스트
 트랙에서 제공 상태를 확인한다.
+
+### 2026-11-29 · Android 내부 테스트 1.3.4
+
+날씨 점수 옆 해 아이콘 수정이 들어간 앱·Expo 런타임 1.3.4를 `internal-play`로
+서명한다. 패키지, 업로드 서명, native55/API1, R8 매핑과 수정된 내장 번들을 확인한 뒤
+Google Play 내부 테스트 트랙에 출시한다.
