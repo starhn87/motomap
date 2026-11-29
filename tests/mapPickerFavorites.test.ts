@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
 
-function setup(overrides: Record<string, unknown> = {}) {
+function setup(overrides: Record<string, unknown> = {}, { os = 'ios', top = 0, left = 0 } = {}) {
   const values: any[] = [], effects: any[] = [], scheduled: (() => void)[] = [];
   let cursor = 0, effectCursor = 0, dirty = false, tree: any;
   const addresses: { resolve: (address: string) => void }[] = [], picked: any[] = [];
@@ -38,10 +38,10 @@ function setup(overrides: Record<string, unknown> = {}) {
   const mod = loadModule<any>('components/map/MapPickerModal.tsx', {
     '@/components/ui/GlassButton': { __esModule: true, default: 'GlassButton' },
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', Modal: 'Modal', ActivityIndicator: 'Spinner', StyleSheet: { create: (v: any) => v, absoluteFill: {} } },
+    'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', Modal: 'Modal', ActivityIndicator: 'Spinner', Platform: { OS: os }, StyleSheet: { create: (v: any) => v, absoluteFill: {} } },
     '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Icon' },
     '@mj-studio/react-native-naver-map': { NaverMapView: 'Map', NaverMapMarkerOverlay: 'Marker' },
-    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top, left, bottom: 0 }) },
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/components/ui/CloseIcon': { __esModule: true, default: 'Close' }, '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/lib/api/kakaoLocal': { coordToAddress: async () => new Promise(resolve => { addresses.push({ resolve }); }) },
@@ -78,6 +78,18 @@ function setup(overrides: Record<string, unknown> = {}) {
   const tapFavorite = () => { all('Favorites')[0].props.onTapPlace(favorites.places[0]); render(); };
   return { props, render, all, flush, addresses, picked, placeQueries, sheet, tapFavorite, favorites };
 }
+
+test('Android 지도 선택 닫기 버튼은 안전 영역부터 위와 왼쪽 여백이 같다', () => {
+  let closed = false;
+  const f = setup({ onClose: () => { closed = true; } }, { os: 'android', top: 24, left: 16 });
+  const { props } = f.all('GlassButton')[0];
+  const { top, left } = Object.assign({}, ...props.style);
+  assert.equal(top - 24, 16);
+  assert.equal(left - 16, 16);
+  assert.equal(props.compact, true);
+  props.onPress();
+  assert.equal(closed, true);
+});
 
 test('지도에서 즐겨찾기를 선택하면 ID를 보존하고 이전 역지오코딩이 덮지 않는다', async () => {
   const f = setup();
