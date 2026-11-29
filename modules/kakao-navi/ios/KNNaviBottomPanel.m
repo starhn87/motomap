@@ -129,10 +129,9 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 }
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
   CGFloat barTop = MAX(0, self.bounds.size.height - KNNaviBottomCollapsedHeight - self.bottomInset);
-  if ([self.state[@"showRecenter"] boolValue]) {
-    if (point.y >= 44 || fabs(point.x - self.bounds.size.width / 2) > 66) return NO;
-  } else if (point.y < barTop) return NO;
-  return [super pointInside:point withEvent:event];
+  BOOL inRecenter = [self.state[@"showRecenter"] boolValue] && point.y < 44 &&
+      fabs(point.x - self.bounds.size.width / 2) <= 66;
+  return (point.y >= barTop || inRecenter) && [super pointInside:point withEvent:event];
 }
 - (NSDictionary *)snapshotForMenu:(BOOL)menu {
   // GPS·시간 변경은 숨겨진 메뉴를 다시 그리지 않고 음량 변경은 하단 바에 보내지 않는다.

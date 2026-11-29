@@ -36,10 +36,6 @@ function renderPanel(platform: 'IOS', state: Record<string, unknown>, showGoal =
     };
     if (name === 'expo-modules-core') return { requireOptionalNativeModule: () => null };
     if (name.startsWith('@expo/vector-icons/')) return () => null;
-    if (name === 'react-native-reanimated') return {
-      __esModule: true, default: { View: 'View' },
-      useSharedValue: (value: unknown) => ({ value }), useAnimatedStyle: (create: () => unknown) => create(),
-    };
     if (name === '@/lib/typography') return { APP_FONT_FAMILY: 'Pretendard' };
     if (name.endsWith('.png')) return 0;
     throw new Error(`Unexpected panel import: ${name}`);
@@ -49,6 +45,7 @@ function renderPanel(platform: 'IOS', state: Record<string, unknown>, showGoal =
     if (typeof node === 'string' || typeof node === 'number') return String(node);
     if (Array.isArray(node)) return node.map(text).join('');
     if (typeof node.type === 'function') return text(node.type(node.props));
+    if (node.props.accessibilityElementsHidden || node.props.importantForAccessibility === 'no-hide-descendants') return '';
     return text(node.props.children);
   }
   return text(module.exports.default!({ token: 'arrival-test', menu: false }));
@@ -82,11 +79,10 @@ test(`${platform}: 확인된 경로 요약이 없으면 남은 거리와 시간�
 });
 }
 
-test('iOS는 네이티브에서 숫자로 전달된 지도 탐색 상태를 사용한다', () => {
-  const browsing = renderPanel('IOS', { ...summary, showRecenter: 1 });
-  assert.match(browsing, /현재 위치로/);
-  assert.match(browsing, /도착 카페/);
-  assert.doesNotMatch(browsing, /테헤란로/);
+test('iOS 지도 탐색 상태가 숫자여도 하단 요약과 현재 위치로 버튼을 표시한다', () => {
+  const browsing = { ...summary, showRecenter: 1 };
+  assert.match(renderPanel('IOS', browsing), /현재 위치로테헤란로1분120m/);
+  assert.match(renderPanel('IOS', browsing, true), /현재 위치로도착 카페1분120m/);
   const following = renderPanel('IOS', { ...summary, showRecenter: 0 });
   assert.doesNotMatch(following, /현재 위치로/);
   assert.match(following, /테헤란로/);

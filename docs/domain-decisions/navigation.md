@@ -2967,7 +2967,7 @@ Android의 WebView 폴백도 같은 정보 표시를 따른다. 일반 수동 �
 
 ## NAV-092 — 길안내 위치 표시 간격과 지도 탐색 전환 (2026-11-29)
 
-- 상태: 활성
+- 상태: 부분 대체됨(NAV-093). 5초 교대 원칙과 교통 막대 전환은 유지한다.
 - 관련 구현: `useGuidePlaceLabel.ts`, `AndroidGuidePanel.tsx`, `IOSGuidePanel.tsx`,
   `MotoTrafficRail.kt`, `KNNaviTrafficBar.m`
 
@@ -2985,3 +2985,14 @@ Android의 WebView 폴백도 같은 정보 표시를 따른다. 일반 수동 �
 iOS 실기기에서 탐색 버튼은 표시됐지만 하단 바가 남았다. Objective-C에서 두 BOOL을
 결합한 결과는 숫자 0·1로 Expo 브리지를 건너므로, React Native에서 불리언으로
 정규화한 탐색 상태를 버튼과 하단 바에 공통으로 적용한다.
+
+## NAV-093 — 지도 탐색 중에도 안내 하단 바를 유지한다 (2026-11-29)
+
+- 상태: 활성
+- 관련 구현: `AndroidGuidePanel.tsx`, `IOSGuidePanel.tsx`, `KNNaviBottomPanel.m`,
+  `MotoGuideRnPanel.kt`, `MotoGuidePanel.kt`, `navigation-bottom.html`
+
+지도 탐색에서 교통 막대를 오른쪽으로 이동시켜 숨기고, 현재 위치로 돌아오면 복원한다.
+하단 바는 제자리에 두고 현재 위치로 버튼은 그 위에 표시한다. 탐색 중에도 하단 바의
+새로고침·메뉴 터치를 처리하고 목적지와 현재 위치를 5초 간격으로 교대한다.
+메뉴와 별도 상태 안내가 표시될 때는 기존 표시 조건을 따른다.

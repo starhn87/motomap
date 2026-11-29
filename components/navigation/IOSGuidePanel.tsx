@@ -1,5 +1,4 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useGuidePlaceLabel } from './useGuidePlaceLabel';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -158,15 +157,8 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   const state = snapshot?.state;
   const bottomInset = snapshot?.bottomInset ?? 0;
   const browsing = !menu && Boolean(state?.showRecenter);
-  const barOffset = useSharedValue(0);
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
-    !!state && !menu && !expanded && !browsing && state.status === undefined);
-  useEffect(() => {
-    if (menu) return;
-    barOffset.value = withTiming(browsing ? 76 + bottomInset : 0,
-      { duration: 220, easing: Easing.out(Easing.cubic) });
-  }, [barOffset, bottomInset, browsing, menu]);
-  const barMotion = useAnimatedStyle(() => ({ transform: [{ translateY: barOffset.value }] }));
+    !!state && !menu && !expanded && state.status === undefined);
 
   const act = (action: Action, value: number | null = null) => {
     void bridge?.iosGuidePanelAction(token, action, value).catch(() => {});
@@ -208,8 +200,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         <Glyph name="position" size={20} color={tone.ink} />
         <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
       </Pressable>}
-      <Animated.View pointerEvents={browsing ? 'none' : 'auto'} accessibilityElementsHidden={browsing}
-        style={[styles.bar, { backgroundColor: tone.bar, borderColor: tone.line, paddingBottom: bottomInset }, barMotion]}>
+      <View style={[styles.bar, { backgroundColor: tone.bar, borderColor: tone.line, paddingBottom: bottomInset }]}>
         <Control label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy}>
           <Glyph name="refresh" size={23} color={tone.ink} />
         </Control>
@@ -231,16 +222,16 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         <Control label="길안내 메뉴 열기" wide expanded={expanded} onPress={() => act('menu')}>
           <Glyph name="menu" size={32} color={tone.ink} />
         </Control>
-      </Animated.View>
+      </View>
     </>}
-    {!browsing && !!toast && <View pointerEvents="none" style={[styles.toast, { backgroundColor: tone.toast }]}>
+    {!!toast && <View pointerEvents="none" style={[styles.toast, { backgroundColor: tone.toast }]}>
       <Text style={[styles.label, styles.toastText]}>{toast}</Text>
     </View>}
   </View>;
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, overflow: 'hidden' },
+  root: { flex: 1 },
   regular: { fontFamily: 'Pretendard-Regular', fontSize: 12 },
   label: { fontFamily: 'Pretendard-SemiBold', fontSize: 15, flexShrink: 1 },
   control: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
