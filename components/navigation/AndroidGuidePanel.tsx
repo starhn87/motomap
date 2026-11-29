@@ -261,10 +261,8 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const expanded = snapshot?.expanded === true;
   const state = snapshot?.state;
   const browsing = state?.showRecenter === true;
-  const barHidden = expanded || browsing;
-  const barOffset = useSharedValue(0);
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
-    !!state && !barHidden && state.status === undefined);
+    !!state && !expanded && state.status === undefined);
 
   useEffect(() => {
     if (!bridge) return;
@@ -297,16 +295,10 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   }, [token]);
 
   useEffect(() => {
-    barOffset.value = withTiming(browsing ? BAR_HEIGHT + BAR_INSET + 8 : 0,
-      { duration: 220, easing: Easing.out(Easing.cubic) });
-  }, [barOffset, browsing]);
-
-  useEffect(() => {
     const duration = reducedMotion ? 0 : expanded ? 220 : 180;
     motion.value = withTiming(expanded ? 1 : 0, { duration, easing: Easing.out(Easing.cubic) });
   }, [expanded, motion, reducedMotion]);
 
-  const barMotion = useAnimatedStyle(() => ({ transform: [{ translateY: barOffset.value }] }));
   const backdrop = useAnimatedStyle(() => ({ opacity: motion.value * 0.33 }));
   const sheet = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - motion.value) * MENU_HEIGHT }] }));
   const act = useCallback((action: Action, value: number | null = null) => {
@@ -331,14 +323,14 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   }}>
     {snapshot.traffic && <TrafficRail key={snapshot.traffic.routeGeneration}
       traffic={snapshot.traffic} visible={snapshot.traffic.visible && !expanded} />}
-    {!expanded && state.showRecenter && !state.fullWidthStatus && <Pressable
+    {!expanded && browsing && !state.fullWidthStatus && <Pressable
       accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
       style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
       <Ionicons name="navigate" size={19} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
     </Pressable>}
-    <Animated.View pointerEvents={barHidden ? 'none' : 'auto'}
-      importantForAccessibility={barHidden ? 'no-hide-descendants' : 'auto'}
-      style={[styles.bar, { backgroundColor: tone.bar, borderColor: tone.line }, expanded && styles.hidden, barMotion]}>
+    <View pointerEvents={expanded ? 'none' : 'auto'}
+      importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
+      style={[styles.bar, { backgroundColor: tone.bar, borderColor: tone.line }, expanded && styles.hidden]}>
       {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={[styles.wideStatus, { color: tone.ink }]}>{state.fullWidthStatus}</Text> : <>
         <Control color={tone.ink} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
         <View style={styles.summary} {...sheetDrag.panHandlers}>
@@ -356,7 +348,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
         </View>
         <Control color={tone.ink} icon="menu" label="길안내 메뉴 열기" onPress={() => act('menu')} expanded={false} />
       </>}
-    </Animated.View>
+    </View>
     {/* 시트와 하단 바를 유지해 전환 프레임에서 뷰를 다시 만들지 않는다. */}
     <View pointerEvents={expanded ? 'box-none' : 'none'}
       importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
@@ -378,7 +370,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
         </Pressable>
       </Animated.View>
     </View>
-    {!browsing && !!toast && <View pointerEvents="none" style={[styles.toast, { bottom: expanded ? 0 : 8, left: expanded ? 0 : 12, right: expanded ? 0 : 12 }]}>
+    {!!toast && <View pointerEvents="none" style={[styles.toast, { bottom: expanded ? 0 : 8, left: expanded ? 0 : 12, right: expanded ? 0 : 12 }]}>
       <Text accessibilityLiveRegion="polite" style={styles.endLabel}>{toast}</Text>
     </View>}
   </View>;

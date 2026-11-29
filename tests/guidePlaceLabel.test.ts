@@ -76,7 +76,7 @@ test('늦게 온 위치명과 갱신 중인 도로명은 표시를 앞당기지 
   assert.equal(guide.render(), '공개 목적지');
 });
 
-test('지도 이동이나 메뉴 복귀 후 목적지부터 새로 5초 표시한다', () => {
+test('메뉴에서 복귀하면 목적지부터 새로 5초 표시한다', () => {
   const guide = fixture();
   assert.equal(guide.render('현재 도로'), '공개 목적지');
   guide.at(5_000);

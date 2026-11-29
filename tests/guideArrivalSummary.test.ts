@@ -53,6 +53,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
     if (typeof node === 'string' || typeof node === 'number') return String(node);
     if (Array.isArray(node)) return node.map(text).join('');
     if (typeof node.type === 'function') return text(node.type(node.props));
+    if (node.props.accessibilityElementsHidden || node.props.importantForAccessibility === 'no-hide-descendants') return '';
     const [, tint, motion] = Array.isArray(node.props.style) ? node.props.style : [];
     const childStyle = node.props.children?.props?.style;
     const [, arrowTint] = Array.isArray(childStyle) ? childStyle : [];
@@ -109,3 +110,9 @@ test(`${platform}: 확인된 경로 요약이 없으면 남은 거리와 시간�
   assert.doesNotMatch(text, /0분|0m/);
 });
 }
+
+test('Android 지도 탐색 중에도 하단 요약과 현재 위치로 버튼을 표시한다', () => {
+  const browsing = { ...summary, showRecenter: true };
+  assert.match(renderPanel('Android', browsing), /현재 위치로테헤란로1분120m/);
+  assert.match(renderPanel('Android', browsing, true), /현재 위치로도착 카페1분120m/);
+});
