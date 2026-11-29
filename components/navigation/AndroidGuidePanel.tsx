@@ -1,4 +1,4 @@
-import { formatRemainingDistance } from '@/lib/guideDistance';
+import GuideSummaryMetrics from './GuideSummaryMetrics';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { requireOptionalNativeModule } from 'expo-modules-core';
@@ -75,12 +75,6 @@ function Control({ icon, label, onPress, disabled, expanded, color }: {
       ? <MaterialIcons name="refresh" size={26} color={color} />
       : <Ionicons name={icon} size={icon === 'menu' ? 30 : 22} color={color} />}
   </Pressable>;
-}
-
-function remainingTime(seconds: number) {
-  const minutes = Math.ceil(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  return hours ? `${hours}시간${minutes % 60 ? ` ${minutes % 60}분` : ''}` : `${minutes}분`;
 }
 
 
@@ -293,10 +287,8 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
             <Text numberOfLines={1} style={[styles.place, { color: tone.ink }]}>{showDestination ? state.goalName ?? '목적지' : state.currentLocationName}</Text>
           </View>
           <View style={[styles.inline, styles.metrics]}>
-            <Text numberOfLines={1} style={[valid ? styles.eta : styles.label, { color: tone.ink }]}>
-              {valid ? remainingTime(time) : state.status ?? '안내 준비 중'}
-            </Text>
-            {valid && <Text style={[styles.distance, { color: tone.ink }]}>{formatRemainingDistance(meters)}</Text>}
+            {valid ? <GuideSummaryMetrics seconds={time} meters={meters} color={tone.ink} />
+              : <Text numberOfLines={1} style={[styles.label, { color: tone.ink }]}>{state.status ?? '안내 준비 중'}</Text>}
           </View>
         </View>
         <Control color={tone.ink} icon="menu" label="길안내 메뉴 열기" onPress={() => act('menu')} expanded={false} />
@@ -332,7 +324,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  metrics: { gap: 10 },
+  metrics: { alignItems: 'baseline', gap: 6 },
   control: { width: 48, height: 44, alignItems: 'center', justifyContent: 'center' },
   dimmed: { opacity: 0.45 },
   hidden: { opacity: 0 },
@@ -340,8 +332,6 @@ const styles = StyleSheet.create({
     borderRadius: 16, borderWidth: 1, elevation: 4, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
   summary: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 1 },
   place: { color: '#52525B', fontFamily: APP_FONT_FAMILY, fontSize: 16, flexShrink: 1 },
-  eta: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 22, fontWeight: '700', flexShrink: 1 },
-  distance: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 20, fontWeight: '600' },
   label: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600', flexShrink: 1 },
   wideStatus: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 16, fontWeight: '600', flex: 1, textAlign: 'center' },
   recenter: { position: 'absolute', bottom: 84, width: 132, alignSelf: 'center', height: 44, borderRadius: 22, borderWidth: 1,

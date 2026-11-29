@@ -43,8 +43,10 @@ test('번들 서체는 공식 배포의 원본9굵기와 전체 OFL 고지를 �
 
 test('iOS 길안내 RN 패널은 앱에 포함된 Pretendard를 쓴다', () => {
   const panel = readFileSync('components/navigation/IOSGuidePanel.tsx', 'utf8');
+  assert.match(panel, /<GuideSummaryMetrics/);
+  const metrics = readFileSync('components/navigation/GuideSummaryMetrics.tsx', 'utf8');
+  assert.match(metrics, /\.\.\.APP_FONT_STYLE/);
   for (const weight of ['Regular', 'SemiBold', 'Bold']) {
-    assert.ok(panel.includes(`Pretendard-${weight}`));
     assert.ok(readFileSync(`assets/fonts/Pretendard-${weight}.otf`).length > 0);
   }
 });

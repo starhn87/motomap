@@ -3,19 +3,31 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { formatRemainingDistance } from '../lib/guideDistance';
+import * as guideDistance from '../lib/guideDistance';
+import { loadModule } from './helpers/loadModule';
+
+type TextAppearance = { fontSize?: number; fontWeight?: string; fontFamily?: string };
 
 // 네이티브 Surface 입력으로 실제 패널 JSX를 실행하고 화면에 남는 글자를 확인한다.
 function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>, showGoal = false,
-  trafficFixture?: { traffic: Record<string, unknown>; marker: { color: string; position: number }[] }) {
+  trafficFixture?: { traffic: Record<string, unknown>; marker: { color: string; position: number }[] },
+  textStyles?: Map<string, TextAppearance>) {
   let hook = 0;
   const element = (type: unknown, props: Record<string, unknown>) => ({ type, props });
+  const jsxRuntime = { jsx: element, jsxs: element, Fragment: 'Fragment' };
+  const guideSummaryMetrics = loadModule('components/navigation/GuideSummaryMetrics.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+    'react-native': { Text: 'Text', StyleSheet: { create: (value: unknown) => value },
+      Platform: { OS: platform === 'IOS' ? 'ios' : 'android' } },
+    '@/lib/guideDistance': guideDistance,
+    '@/lib/typography': { APP_FONT_STYLE: { fontFamily: 'Pretendard' } },
+  });
   const module = { exports: {} as { default?: (props: unknown) => unknown } };
   const code = ts.transpileModule(readFileSync(new URL(`../components/navigation/${platform}GuidePanel.tsx`, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   runInNewContext(code, { module, exports: module.exports, require: (name: string) => {
-    if (name === 'react/jsx-runtime') return { jsx: element, jsxs: element, Fragment: 'Fragment' };
+    if (name === 'react/jsx-runtime') return jsxRuntime;
     if (name === 'react') return {
       useEffect() {}, useRef: (value: unknown) => ({ current: value }),
       useMemo: (create: () => unknown) => create(), useCallback: (callback: unknown) => callback,
@@ -37,7 +49,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       __esModule: true, default: { View: 'View' },
       useSharedValue: (value: unknown) => ({ value }), useAnimatedStyle: (create: () => unknown) => create(),
     };
-    if (name === '@/lib/guideDistance') return { formatRemainingDistance };
+    if (name === './GuideSummaryMetrics') return guideSummaryMetrics;
     if (name === '@/lib/typography') return { APP_FONT_FAMILY: 'Pretendard' };
     if (name.endsWith('.png')) return 0;
     throw new Error(`Unexpected panel import: ${name}`);
@@ -54,7 +66,13 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       motion?.transform?.[0]?.translateY !== undefined) {
       trafficFixture.marker.push({ color: tint.borderColor, position: motion.transform[0].translateY });
     }
-    return text(node.props.children);
+    const children = text(node.props.children);
+    if (textStyles && node.type === 'Text') {
+      const styles = [node.props.style].flat();
+      const { fontSize, fontWeight, fontFamily } = Object.assign({}, ...styles);
+      textStyles.set(children, { fontSize, fontWeight, fontFamily });
+    }
+    return children;
   }
   return text(module.exports.default!({ token: 'arrival-test', menu: false }));
 }
@@ -79,6 +97,19 @@ test('Android 교통 막대는 저장된 진행 위치에서 지도 자차의 GP
 });
 
 for (const platform of ['IOS', 'Android'] as const) {
+test(`${platform}: 남은 거리와 시간의 글자 크기·굵기가 일치한다`, () => {
+  for (const [meters, distance, unit] of [[120, '120m', 'm'], [1200, '1.2km', 'km']] as const) {
+    const textStyles = new Map<string, TextAppearance>();
+    renderPanel(platform, { ...summary, remainingDistance: meters }, false, undefined, textStyles);
+    const valueStyle = { fontFamily: 'Pretendard', fontSize: 28, fontWeight: '700' };
+    const unitStyle = { fontFamily: 'Pretendard', fontSize: 18, fontWeight: '600' };
+    assert.deepEqual(textStyles.get('1분'), valueStyle);
+    assert.deepEqual(textStyles.get(distance), valueStyle);
+    assert.deepEqual(textStyles.get('분'), unitStyle);
+    assert.deepEqual(textStyles.get(unit), unitStyle);
+  }
+});
+
 test(`${platform}: 도착 대기와 복귀 경로 요청 중에도 시간·거리·목적지를 유지한다`, () => {
   for (const status of ['', '복귀 경로를 찾고 있어요']) {
     for (const showGoal of [false, true]) {

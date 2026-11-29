@@ -27,3 +27,11 @@ test('Android RN 길안내와 WebView 폴백은 iOS 리소스 제거 뒤에도 �
   assert.match(html, /목적지 변경/);
   assert.ok(readFileSync('modules/kakao-navi/android/src/main/assets/motomap-guide/Pretendard-Regular.woff2').length > 0);
 });
+
+test('Android WebView 폴백의 시간과 거리는 RN과 같은 숫자·단위 스타일을 쓴다', () => {
+  const html = readFileSync('modules/kakao-navi/android/src/main/assets/motomap-guide/navigation-bottom.html', 'utf8');
+  assert.match(html, /\.metricValue\s*\{[^}]*font-size:\s*28px;[^}]*font-weight:\s*700;/);
+  assert.match(html, /\.metricUnit\s*\{[^}]*font-size:\s*18px;[^}]*font-weight:\s*600;/);
+  assert.match(html, /appendMetric\(arrival, minutes % 60, '분'\)/);
+  assert.match(html, /appendMetric\(distance, value, unit\)/);
+});

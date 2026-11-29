@@ -1,4 +1,4 @@
-import { formatRemainingDistance } from '@/lib/guideDistance';
+import GuideSummaryMetrics from './GuideSummaryMetrics';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -106,15 +106,6 @@ function Volume({ value, tone, onChange }: { value: number; tone: typeof LIGHT; 
   </>;
 }
 
-function RemainingTime({ seconds, color }: { seconds: number; color: string }) {
-  const minutes = Math.ceil(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  return <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.eta, { color }]}>
-    {hours > 0 && <>{hours}<Text style={styles.unit}>시간</Text></>}
-    {(hours === 0 || minutes % 60 !== 0) && <>{minutes % 60}<Text style={styles.unit}>분</Text></>}
-  </Text>;
-}
-
 export default function IOSGuidePanel({ token, menu }: Props) {
   const tone = useColorScheme() === 'dark' ? DARK : LIGHT;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -211,12 +202,8 @@ export default function IOSGuidePanel({ token, menu }: Props) {
               style={[styles.place, { color: tone.ink }]}>{place}</Text>
           </View>
           <View style={styles.metrics}>
-            {showMetrics ? <>
-              <RemainingTime seconds={time} color={tone.ink} />
-              <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[styles.distance, { color: tone.ink }]}>
-                {formatRemainingDistance(meters)}
-              </Text>
-            </> : <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[styles.label, { color: tone.ink }]}>{state.status ?? '안내 준비 중'}</Text>}
+            {showMetrics ? <GuideSummaryMetrics seconds={time} meters={meters} color={tone.ink} />
+              : <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[styles.label, { color: tone.ink }]}>{state.status ?? '안내 준비 중'}</Text>}
           </View>
         </View>
         <Control label="길안내 메뉴 열기" wide expanded={expanded} onPress={() => act('menu')}>
@@ -243,9 +230,6 @@ const styles = StyleSheet.create({
   inline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   place: { fontFamily: 'Pretendard-SemiBold', fontSize: 16, lineHeight: 23, flexShrink: 1 },
   metrics: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 6 },
-  eta: { fontFamily: 'Pretendard-Bold', fontSize: 28, letterSpacing: -0.6, flexShrink: 1 },
-  unit: { fontFamily: 'Pretendard-SemiBold', fontSize: 18, letterSpacing: 0 },
-  distance: { fontFamily: 'Pretendard-SemiBold', fontSize: 21 },
   recenter: { alignSelf: 'center', width: 132, height: 44, borderRadius: 22, borderWidth: 1, gap: 6,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   sheet: { flex: 1, borderWidth: 1, borderBottomWidth: 0, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingHorizontal: 20 },
