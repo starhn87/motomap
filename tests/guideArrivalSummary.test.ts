@@ -81,3 +81,13 @@ test(`${platform}: 확인된 경로 요약이 없으면 남은 거리와 시간�
   assert.doesNotMatch(text, /0분|0m/);
 });
 }
+
+test('iOS는 네이티브에서 숫자로 전달된 지도 탐색 상태를 사용한다', () => {
+  const browsing = renderPanel('IOS', { ...summary, showRecenter: 1 });
+  assert.match(browsing, /현재 위치로/);
+  assert.match(browsing, /도착 카페/);
+  assert.doesNotMatch(browsing, /테헤란로/);
+  const following = renderPanel('IOS', { ...summary, showRecenter: 0 });
+  assert.doesNotMatch(following, /현재 위치로/);
+  assert.match(following, /테헤란로/);
+});

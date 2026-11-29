@@ -23,7 +23,7 @@ type GuideState = {
   remainingTime?: number;
   remainingDistance?: number;
   status?: string;
-  showRecenter?: boolean;
+  showRecenter?: boolean | 0 | 1;
   canRouteEdit?: boolean;
   busy?: boolean;
   volume?: number;
@@ -157,7 +157,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   const expanded = snapshot?.expanded === true;
   const state = snapshot?.state;
   const bottomInset = snapshot?.bottomInset ?? 0;
-  const browsing = !menu && state?.showRecenter === true;
+  const browsing = !menu && Boolean(state?.showRecenter);
   const barOffset = useSharedValue(0);
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
     !!state && !menu && !expanded && !browsing && state.status === undefined);
@@ -203,7 +203,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         <Ionicons name="navigate-outline" size={18} color={tone.onAction} /><Text style={[styles.label, { color: tone.onAction }]}>길안내 종료</Text>
       </Pressable>
     </View> : <>
-      {state.showRecenter && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
+      {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
         style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
         <Glyph name="position" size={20} color={tone.ink} />
         <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
