@@ -243,6 +243,25 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
     [activeBar updateFromLocation:(KNLocation *)location remainingDistance:2400 totalDistance:4800 time:100];
     uint32_t segmentRGB = TrafficRGBAtPoint(activeBar, remaining);
     check(segmentRGB == unknown, [NSString stringWithFormat:@"unknown segment uses the map's inner line color (%06X != %06X)", segmentRGB, unknown]);
+    KNMapRouteTheme *driveTheme = night.boolValue ? [KNNaviTheme driveThemeNight] : [KNNaviTheme driveThemeDay];
+    check(driveTheme.lineColors == mapTheme.lineColors, @"both map render modes use the same traffic palette");
+    NSArray<UIColor *> *palette = @[mapTheme.lineColors.unknown, mapTheme.lineColors.trafficJamVeryHeavy,
+      mapTheme.lineColors.trafficJamHeavy, mapTheme.lineColors.trafficJamModerate, mapTheme.lineColors.normal, mapTheme.lineColors.blocked];
+    for (NSUInteger state = KNTrafficState_Red; state <= KNTrafficState_Blocked; state++) {
+      [activeBar reset];
+      location.encoded = 1000 + (int)state;
+      [activeBar updateFromLocation:(KNLocation *)location remainingDistance:1 totalDistance:2 time:100];
+      uint32_t expected = TrafficDrawnRGB(CGSizeMake(1, 1), CGPointZero, ^{
+        [palette[state] setFill];
+        UIRectFill(CGRectMake(0, 0, 1, 1));
+      });
+      // 통제 구간은 흰 사선을 덧그리므로 배경이 남은 픽셀을 확인한다.
+      BOOL matches = NO;
+      for (NSInteger y = 60; y < 66; y++) {
+        if (TrafficRGBAtPoint(activeBar, CGPointMake(12, y)) == expected) matches = YES;
+      }
+      check(matches, [NSString stringWithFormat:@"state %lu uses active map palette (night=%@)", (unsigned long)state, night]);
+    }
     check(TrafficRGBAtPoint(activeBar, CGPointMake(12, 170)) == 0xA1A8B1, @"traveled segment keeps its distinct gray");
   }
   [activeBar reset];

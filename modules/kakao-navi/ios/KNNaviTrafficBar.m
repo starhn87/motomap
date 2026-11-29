@@ -157,11 +157,11 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
 }
 - (UIColor *)colorForState:(KNTrafficState)state lineColors:(KNRouteColors *)lineColors {
   switch (state) {
-    case KNTrafficState_Red: return [UIColor colorWithRed:0.97 green:0.25 blue:0.29 alpha:1];
-    case KNTrafficState_Yellow: return [UIColor colorWithRed:1 green:0.60 blue:0.05 alpha:1];
-    case KNTrafficState_Green: return [UIColor colorWithRed:1 green:0.85 blue:0.15 alpha:1];
+    case KNTrafficState_Red: return lineColors.trafficJamVeryHeavy;
+    case KNTrafficState_Yellow: return lineColors.trafficJamHeavy;
+    case KNTrafficState_Green: return lineColors.trafficJamModerate;
     case KNTrafficState_Blue: return lineColors.normal;
-    case KNTrafficState_Blocked: return [UIColor colorWithRed:0.52 green:0.12 blue:0.16 alpha:1];
+    case KNTrafficState_Blocked: return lineColors.blocked;
     default: return lineColors.unknown;
   }
 }
