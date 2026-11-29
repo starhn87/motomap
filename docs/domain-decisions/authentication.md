@@ -376,3 +376,23 @@ INITIAL_SESSION 외 이벤트와 revision 검사, 프로필 정본·약관 확�
 재현·수정했지만 실제 설치본에서 이 경계가 전체 지연 중 차지하는 시간은 아직 미측정이다.
 OTA·서비스 상태·최소 버전·위치 동의 검사를 생략하거나 스플래시를 같은 이미지 로더로
 교체하는 방법은 이번 수정에 포함하지 않는다.
+
+## AUTH-010 — Android 릴리스 R8은 카카오 로그인 enum 필드 이름을 유지한다
+
+- 날짜: 2026-11-26
+- 상태: 활성
+- 관련: `06fef448`, `config/kakao-android-r8.pro`, `app.config.js`, `lib/socialAuthError.ts`
+
+2026-11-26 Galaxy S22의 로컬 난독화 QA에서 카카오 Android SDK 2.23.0의
+`ClientError(TokenNotFound)`와 계정 인증 콜백의 `AuthErrorCause.InvalidRequest`가 각각
+`NoSuchFieldException`으로 종료됐다. SDK가 enum 상수 이름으로 Java 리플렉션을 수행해
+`Description`과 `SerialName`을 읽는 지점이었다. JS 브리지보다 앞에서 발생한 예외다.
+
+카카오 공식 모델 규칙과 enum 상수·직렬화 어노테이션·Retrofit 규칙을
+`config/kakao-android-r8.pro`에 두고, Expo Android prebuild에서 포함한다.
+JS로 전달된 `TokenNotFound`와 `InvalidRequest`는 한국어 재시도 안내를 사용한다.
+기존 취소·동의 거부 처리와 민감한 SDK 오류 원문을 UI에 표시하지 않는 원칙을 적용한다.
+네이티브 규칙은 새 Android 바이너리부터 반영한다.
+
+기존 Play 서명 검증은 당시 enum 범위를 보호한 1.3.3(20)의 증거다.
+공식 규칙 파일을 통합한 로컬 Release의 검증 범위는 릴리스 호환성 문서에 기록한다.

@@ -1,6 +1,14 @@
+const fs = require('node:fs');
 const releasePolicy = require('./config/release-policy.json');
 const posthogErrorTracking = require('./config/posthog-error-tracking.json');
 const { probeConfigPlugins } = require('./config/errorTrackingProbe.cjs');
+const kakaoAndroidR8Rules = fs.readFileSync(require.resolve('./config/kakao-android-r8.pro'), 'utf8');
+// 창 호환 처리가 라이브러리의 호출부로 인라인되지 않게 유지한다.
+const systemBarsR8Rules = `
+-keepclassmembers,allowobfuscation class androidx.core.view.WindowCompat {
+    public static void enableEdgeToEdge(android.view.Window);
+}
+`;
 const pretendardFonts = [
   'Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black',
 ].map((name, index) => ({ path: `./assets/fonts/Pretendard-${name}.otf`, weight: (index + 1) * 100 }));
@@ -182,19 +190,8 @@ export default {
           android: {
             minSdkVersion: 26,
             enableMinifyInReleaseBuilds: true,
-            extraProguardRules: `
-# Kakao SDK는 오류 설명과 사용자 모델을 읽을 때 enum 상수 이름으로 필드를 찾는다.
--keepclassmembers,allowoptimization enum com.kakao.sdk.common.model.*ErrorCause {
-    public static final ** *;
-}
--keepclassmembers,allowoptimization enum com.kakao.sdk.user.model.** {
-    public static final ** *;
-}
-# 창 호환 처리가 라이브러리의 호출부로 인라인되지 않게 유지한다.
--keepclassmembers,allowobfuscation class androidx.core.view.WindowCompat {
-    public static void enableEdgeToEdge(android.view.Window);
-}
-`,
+            extraProguardRules: `${kakaoAndroidR8Rules}
+${systemBarsR8Rules}`,
             extraMavenRepos: [
               'https://repository.map.naver.com/archive/maven',
               // 카카오 SDK(com.kakao.sdk:*)는 Maven Central 이 아니라 카카오 전용

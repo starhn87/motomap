@@ -112,11 +112,119 @@ index c92093f..b99c200 100644
  
    override fun removeViewAt(
      parent: RNCNaverMapViewWrapper,
+diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt
+index 2a49dc5..7baca62 100644
+--- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt
++++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt
+@@ -8,7 +8,9 @@
+ import android.view.View
+ import android.widget.FrameLayout
+ import androidx.lifecycle.DefaultLifecycleObserver
++import androidx.lifecycle.Lifecycle
+ import androidx.lifecycle.LifecycleOwner
++import androidx.lifecycle.findViewTreeLifecycleOwner
+ import com.facebook.react.uimanager.ThemedReactContext
+ import com.mjstudio.reactnativenavermap.util.debugE
+ import com.naver.maps.map.MapView
+@@ -27,7 +29,6 @@
+ 
+   private var isResumed = false
+   private var destroyed = false
+-  private var lifecycleObserverAttached = false
+   private var currentLifecycleOwner: LifecycleOwner? = null
+ 
+   init {
+@@ -50,6 +51,12 @@
+         mapView?.onPause()
+         isResumed = false
+       }
++    }
++  }
++
++  override fun onDestroy(owner: LifecycleOwner) {
++    if (currentLifecycleOwner === owner) {
++      detachLifecycleObserver()
+     }
+   }
+ 
+@@ -101,17 +108,16 @@
+   }
+ 
+   private fun attachLifecycleObserver() {
+-    val activity = reactContext.currentActivity
+-    if (activity is LifecycleOwner && !lifecycleObserverAttached) {
+-      currentLifecycleOwner = activity
+-      currentLifecycleOwner?.lifecycle?.addObserver(this)
+-      lifecycleObserverAttached = true
+-    }
++    if (destroyed || currentLifecycleOwner != null) return
++    // 공유 ReactHost의 currentActivity는 지도와 무관한 길안내 화면일 수 있다.
++    val owner = findViewTreeLifecycleOwner() ?: return
++    if (owner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
++    currentLifecycleOwner = owner
++    owner.lifecycle.addObserver(this)
+   }
+ 
+   private fun detachLifecycleObserver() {
+     currentLifecycleOwner?.lifecycle?.removeObserver(this)
+-    lifecycleObserverAttached = false
+     currentLifecycleOwner = null
+   }
+ 
 diff --git a/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm b/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm
-index 3083528..60ecbce 100644
+index 3083528..81670e5 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm
 +++ b/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm
-@@ -378,6 +378,20 @@ - (void)mapView:(NMFMapView*)mapView didTapMap:(NMGLatLng*)latlng point:(CGPoint
+@@ -9,10 +9,14 @@
+ #import "RNCNaverMapUtil.h"
+ #import "RNCNaverMapView.h"
+ 
++@interface RNCNaverMapViewImpl () <NMFMapViewRenderDelegate>
++@end
++
+ @implementation RNCNaverMapViewImpl {
+   BOOL _initialRegionSet;
+   BOOL _initialCameraSet;
+   BOOL _isFirstCameraAnimationRun;
++  BOOL _didFinishInitialRender;
+ 
+   // Array to manually track RN subviews
+   //
+@@ -39,6 +43,7 @@ - (instancetype)initWithFrame:(CGRect)frame {
+     [self.mapView addCameraDelegate:self];
+     [self.mapView setTouchDelegate:self];
+     [self.mapView addOptionDelegate:self];
++    [self.mapView addRenderDelegate:self];
+ 
+     // run after _eventEmitter available(new arch), direct event block set(old arch)
+     runOnMainAfter(0.1, ^{
+@@ -63,7 +68,25 @@ - (void)callImageCancllers {
+   }
+ }
+ 
++- (void)mapViewDidFinishRenderingFrame:(NMFMapView*)mapView fully:(BOOL)fully stable:(BOOL)stable {
++  if (!fully) return;
++
++  __weak RNCNaverMapViewImpl* weakSelf = self;
++  dispatch_async(dispatch_get_main_queue(), ^{
++    RNCNaverMapViewImpl* view = weakSelf;
++    if (!view || view->_didFinishInitialRender || !view.window || !view.mapView.fullyRendered) return;
++    auto emitter = view.rncParent.emitter;
++    if (!emitter) return;
++
++    // 첫 완성 프레임만 보내고 이후 지도 조작 동안의 렌더링 구독은 해제한다.
++    view->_didFinishInitialRender = YES;
++    [view.mapView removeRenderDelegate:view];
++    emitter->onMapRendered({});
++  });
++}
++
+ - (void)dealloc {
++  if (!_didFinishInitialRender) [self.mapView removeRenderDelegate:self];
+   [_reactSubviews removeAllObjects];
+   [self callImageCancllers];
+ }
+@@ -378,6 +401,20 @@ - (void)mapView:(NMFMapView*)mapView didTapMap:(NMGLatLng*)latlng point:(CGPoint
    });
  }
  
@@ -138,10 +246,18 @@ index 3083528..60ecbce 100644
      cameraWillChangeByReason:(NSInteger)reason
                      animated:(BOOL)animated {
 diff --git a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapView.d.ts b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapView.d.ts
-index 83f4106..20d7c53 100644
+index 83f4106..70805cf 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapView.d.ts
 +++ b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapView.d.ts
-@@ -531,6 +531,15 @@ export interface NaverMapViewProps extends ViewProps {
+@@ -476,6 +476,7 @@ export interface NaverMapViewProps extends ViewProps {
+      * @group Events
+      */
+     onInitialized?: () => void;
++    onMapRendered?: () => void;
+     /**
+      * 지도 유형, 디스플레이 옵션 등 지도와 관련된 옵션이 변경되면 이벤트가 발생합니다.
+      * 지도의 옵션이 변경되면 콜백 메서드가 호출됩니다.
+@@ -531,6 +532,15 @@ export interface NaverMapViewProps extends ViewProps {
          x: number;
          y: number;
      }) => void;
@@ -158,10 +274,18 @@ index 83f4106..20d7c53 100644
       * 클러스터 Leaf 마커를 클릭했을 때 발생하는 이벤트입니다.
       *
 diff --git a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapView.d.ts b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapView.d.ts
-index 83f4106..20d7c53 100644
+index 83f4106..70805cf 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapView.d.ts
 +++ b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapView.d.ts
-@@ -531,6 +531,15 @@ export interface NaverMapViewProps extends ViewProps {
+@@ -476,6 +476,7 @@ export interface NaverMapViewProps extends ViewProps {
+      * @group Events
+      */
+     onInitialized?: () => void;
++    onMapRendered?: () => void;
+     /**
+      * 지도 유형, 디스플레이 옵션 등 지도와 관련된 옵션이 변경되면 이벤트가 발생합니다.
+      * 지도의 옵션이 변경되면 콜백 메서드가 호출됩니다.
+@@ -531,6 +532,15 @@ export interface NaverMapViewProps extends ViewProps {
          x: number;
          y: number;
      }) => void;
@@ -189,10 +313,19 @@ index 0825392..ab2b428 100644
 +  s.dependency "NMapsMap", "3.24.0"
  end
 diff --git a/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapView.tsx b/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapView.tsx
-index df51f20..0ab40fd 100644
+index df51f20..2be1de9 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapView.tsx
 +++ b/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapView.tsx
-@@ -573,6 +573,14 @@ export interface NaverMapViewProps extends ViewProps {
+@@ -518,6 +518,8 @@ export interface NaverMapViewProps extends ViewProps {
+    * @group Events
+    */
+   onInitialized?: () => void;
++  /** iOS에서 처음으로 지도 데이터 렌더링이 완료되면 호출됩니다. */
++  onMapRendered?: () => void;
+   /**
+    * 지도 유형, 디스플레이 옵션 등 지도와 관련된 옵션이 변경되면 이벤트가 발생합니다.
+    * 지도의 옵션이 변경되면 콜백 메서드가 호출됩니다.
+@@ -573,6 +575,14 @@ export interface NaverMapViewProps extends ViewProps {
     */
    onTapMap?: (params: Coord & { x: number; y: number }) => void;
  
@@ -207,15 +340,17 @@ index df51f20..0ab40fd 100644
    /**
     * 클러스터 Leaf 마커를 클릭했을 때 발생하는 이벤트입니다.
     *
-@@ -732,6 +740,7 @@ export const NaverMapView = forwardRef(
+@@ -732,7 +742,9 @@ export const NaverMapView = forwardRef(
        onCameraChanged: onCameraChangedProp,
        onCameraIdle: onCameraIdleProp,
        onTapMap: onTapMapProp,
 +      onTapSymbol: onTapSymbolProp,
        onInitialized,
++      onMapRendered,
        onOptionChanged: onOptionChangedProp,
        customStyleId,
-@@ -932,6 +941,18 @@ export const NaverMapView = forwardRef(
+       onCustomStyleLoaded: onCustomStyleLoadedProp,
+@@ -932,6 +944,18 @@ export const NaverMapView = forwardRef(
        }
      );
  
@@ -234,7 +369,11 @@ index df51f20..0ab40fd 100644
      const screenToCoordinatePromise = useRef<{
        resolve: (params: {
          isValid: boolean;
-@@ -1195,6 +1216,7 @@ export const NaverMapView = forwardRef(
+@@ -1192,9 +1216,11 @@ export const NaverMapView = forwardRef(
+         symbolScale={clamp(symbolScale, 0, 2)}
+         symbolPerspectiveRatio={clamp(symbolPerspectiveRatio, 0, 1)}
+         onInitialized={onInitialized}
++        onMapRendered={onMapRendered}
          onCameraChanged={onCameraChangedProp ? onCameraChanged : undefined}
          onCameraIdle={onCameraIdleProp ? onCameraIdle : undefined}
          onTapMap={onTapMapProp ? onTapMap : undefined}
@@ -243,10 +382,18 @@ index df51f20..0ab40fd 100644
            onOptionChangedProp
              ? ({ nativeEvent: { locationTrackingMode } }) =>
 diff --git a/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapViewNativeComponent.ts b/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapViewNativeComponent.ts
-index 74c0ab9..73745d7 100644
+index 74c0ab9..3f1596e 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapViewNativeComponent.ts
 +++ b/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapViewNativeComponent.ts
-@@ -193,6 +193,13 @@ interface Props extends ViewProps {
+@@ -153,6 +153,7 @@ interface Props extends ViewProps {
+   customStyleId?: string;
+ 
+   onInitialized?: DirectEventHandler<Readonly<{}>>;
++  onMapRendered?: DirectEventHandler<Readonly<{}>>;
+   onOptionChanged?: DirectEventHandler<
+     Readonly<{
+       locationTrackingMode: string;
+@@ -193,6 +194,13 @@ interface Props extends ViewProps {
        y: Double;
      }>
    >;

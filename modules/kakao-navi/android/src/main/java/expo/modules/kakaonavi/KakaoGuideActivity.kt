@@ -174,7 +174,6 @@ internal class KakaoGuideController(
   private var traffic: MotoTrafficRail? = null
   private var viewState = KNNaviViewState.NONE
   private var directionPopup: ViewGroup? = null
-  private var mapNight = false
   private var fallback: android.widget.Button? = null
   private var manualRefresh = false
   private var lastMatched: KNLocation? = null
@@ -406,7 +405,7 @@ internal class KakaoGuideController(
       insets
     }
     screen.setContentView(root)
-    // SDK 주행 테마의 선 두께와 외곽선은 유지하면서 교통 테마의 내부색을 공유한다.
+    // 주행 테마의 선 두께와 외곽선을 유지하면서 교통 테마의 내부색을 공유한다.
     naviView.mapComponent.setRouteTheme(
       KNMapRouteTheme.driveDay().apply { lineColors = KNMapRouteTheme.trafficDay().lineColors },
       KNMapRouteTheme.driveNight().apply { lineColors = KNMapRouteTheme.trafficNight().lineColors },
@@ -415,8 +414,7 @@ internal class KakaoGuideController(
     if (arrival == null) naviView.initWithGuidance(engine, trip, activePriority, avoidOptions)
     else naviView.guidance = engine
     val guideMap = naviView.mapComponent.mapView
-    mapNight = guideMap.getNight()
-    traffic?.followMapTheme(mapNight)
+    traffic?.followMapTheme(guideMap.getNight())
     guideMap.setOnTouchListener { _, event ->
       if (event.actionMasked == MotionEvent.ACTION_DOWN) cancelRecenter()
       if (event.actionMasked != MotionEvent.ACTION_UP || !guideMap.usePanningGesture) {
@@ -697,7 +695,6 @@ internal class KakaoGuideController(
       "canRouteEdit" to (started && previewToken == null && remainingVias().size <= 3),
       "busy" to refreshing,
       "volume" to volume,
-      "mapNight" to mapNight,
     ))
   }
 
@@ -1078,9 +1075,8 @@ internal class KakaoGuideController(
   override fun naviViewDidUpdateMapCameraMode(mode: MapViewCameraMode) = Unit
   override fun naviViewDidUpdateUseDarkMode(mode: Boolean) = onMain {
     // SDK는 지도 테마를 적용하기 전에 새 모드를 전달한다.
-    mapNight = mode
-    traffic?.followMapTheme(mode)
-    updatePanel()
+    val rail = traffic ?: return@onMain
+    if (rail.followMapTheme(mode)) publishTraffic(rail)
   }
   override fun naviViewPopupOpenCheck(open: Boolean) = Unit
 

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as appConstants from '../constants/app';
-import releaseNotes from '../config/release-notes.json';
 import releasePolicy from '../config/release-policy.json';
 import { loadModule } from './helpers/loadModule';
+
+const releaseNotes = { '1.3.3': { title: '모토맵 1.3.3이 새로워졌어요', androidBody: ['Android 공지'] } };
 
 const storePolicy = {
   latest_version: '1.3.4',

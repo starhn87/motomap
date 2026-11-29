@@ -85,14 +85,20 @@ static KNMapRouteTheme *RouteTheme(KNMapRouteTheme *base, UIColor *stroke) {
 + (KNMapRouteTheme *)driveThemeDay {
   static KNMapRouteTheme *theme;
   static dispatch_once_t once;
-  dispatch_once(&once, ^{ theme = RouteTheme([KNMapRouteTheme driveDay], Hex(0x18181B)); });
+  dispatch_once(&once, ^{
+    theme = RouteTheme([KNMapRouteTheme driveDay], Hex(0x18181B));
+    theme.lineColors = [self routeThemeDay].lineColors;
+  });
   return theme;
 }
 
 + (KNMapRouteTheme *)driveThemeNight {
   static KNMapRouteTheme *theme;
   static dispatch_once_t once;
-  dispatch_once(&once, ^{ theme = RouteTheme([KNMapRouteTheme driveNight], Hex(0x0A0A0A)); });
+  dispatch_once(&once, ^{
+    theme = RouteTheme([KNMapRouteTheme driveNight], Hex(0x0A0A0A));
+    theme.lineColors = [self routeThemeNight].lineColors;
+  });
   return theme;
 }
 

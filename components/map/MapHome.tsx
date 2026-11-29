@@ -14,13 +14,13 @@ import {
   type PressableStateCallbackType,
 } from 'react-native';
 import { Text } from '@/components/ui/AppText';
-import { memo, startTransition, useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { memo, startTransition, useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { NaverMapView, NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 import type { NaverMapViewRef } from '@mj-studio/react-native-naver-map';
 import Animated, { FadeOut,
   useAnimatedStyle,
   useSharedValue,
-  FadeIn,
+  FadeIn, ReduceMotion,
 } from 'react-native-reanimated';
 
 import { ANDROID_TAB_SIDE_INSET, useTabOcclusion } from '@/components/navigation/tabOcclusion';
@@ -98,6 +98,10 @@ const EMPTY_MARKER_LIST: never[] = [];
 const EMPTY_OPERATIONAL_STATUSES: Record<string, PlaceOperationalStatus> = {};
 const HOME_LOCATION_WAIT_MS = 750;
 
+const MAP_RENDER_EVENT_BRIDGE_VERSION = 55;
+const MAP_RESTORE_FALLBACK_MS = 1800;
+const MAP_RESTORE_FADE = FadeOut.duration(160).reduceMotion(ReduceMotion.System);
+
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 // 장소 선택 시 상세 시트가 마커를 가리지 않도록 카메라 중심을 남쪽으로 내려
@@ -111,7 +115,7 @@ function sheetLatOffset(zoom: number, screenHeightDp: number, lat: number): numb
 
 // overlay: 스택 위에 오버레이로 떴을 때(place-preview) — 뒤로가기 버튼이 붙고,
 // 닫으면 이전 화면(경로 미리보기 등)으로 돌아간다. 탭에서는 false.
-export default function MapHome({ overlay = false }: { overlay?: boolean }) {
+export default function MapHome({ overlay = false, suspendMap = false }: { overlay?: boolean; suspendMap?: boolean }) {
   // 초기 카메라용 좌표 — 딥링크 처리(useMapDeepLinks)와 별개로 첫 프레임에 필요
   const overlayParams = useLocalSearchParams<{
     lat?: string;
@@ -144,13 +148,14 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const [mapViewportHeight, setMapViewportHeight] = useState(screenHeight);
-  const [mapCameraAtMount] = useState<MapCameraSnapshot | null>(() =>
+  const [mapCameraAtMount, setMapCameraAtMount] = useState<MapCameraSnapshot | null>(() =>
     overlay ? null : getLastMapCamera(),
   );
   const hasPlaceTarget = !!(overlayParams.focusPlaceId || overlayParams.kakaoLat);
+  const isAndroidHome = Platform.OS === 'android' && !overlay;
   const [initialUserLocation, setInitialUserLocation] = useState(() => {
     const location = useMapStore.getState().userLocation;
-    if (location || overlay || mapCameraAtMount || hasPlaceTarget || !isMapFocused
+    if (location || !isAndroidHome || mapCameraAtMount || hasPlaceTarget || !isMapFocused
       || !rootNavigation.isFocused() || !providerLocationAllowed('naver')) return location;
     // undefined는 첫 좌표 대기, null은 기본 카메라로 시작할 상태다.
     return undefined;
@@ -188,9 +193,22 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
   const firstRevealFrameRef = useRef<number | null>(null);
   const secondRevealFrameRef = useRef<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [restoringMap, setRestoringMap] = useState(false);
   const [mapPresentationReady, setMapPresentationReady] = useState(false);
   const didCenterOnUserRef = useRef(false);
   const [locationRetry, setLocationRetry] = useState(0);
+  useLayoutEffect(() => {
+    if (!suspendMap) return;
+    setMapReady(false);
+    setRestoringMap(true);
+    setMapCameraAtMount(getLastMapCamera());
+  }, [suspendMap]);
+  useEffect(() => {
+    if (suspendMap || !restoringMap) return;
+    // 타일 요청이 실패해도 지도의 조작을 가리지 않는다.
+    const timeout = setTimeout(() => setRestoringMap(false), MAP_RESTORE_FALLBACK_MS);
+    return () => clearTimeout(timeout);
+  }, [suspendMap, restoringMap]);
   const pendingGuideReturn = useGuideSession((s) => s.preview?.returnPending ? s.preview.snapshot.token : null);
   const [guideReturnAttempt, setGuideReturnAttempt] = useState(0);
   const [guideReturnFailed, setGuideReturnFailed] = useState(false);
@@ -360,10 +378,13 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
       if (!overlay && !didCenterOnUserRef.current) {
         didCenterOnUserRef.current = true;
         // 복원 카메라와 콜드 스타트 딥링크가 최초 위치보다 우선한다.
-        if (!mapCameraAtMount && !hasPlaceTarget && rootNavigation.isFocused()) {
-          if (initialUserLocation?.latitude === userLocation.latitude
+        if (!mapCameraAtMount && !hasPlaceTarget && (!isAndroidHome || rootNavigation.isFocused())) {
+          if (isAndroidHome && initialUserLocation?.latitude === userLocation.latitude
             && initialUserLocation.longitude === userLocation.longitude) return;
-          mapRef.current?.animateCameraTo({ ...userLocation, zoom: DEFAULT_ZOOM, duration: 320, easing: 'EaseOut' });
+          mapRef.current?.animateCameraTo({
+            ...userLocation, zoom: DEFAULT_ZOOM, duration: isAndroidHome ? 320 : 0,
+            easing: isAndroidHome ? 'EaseOut' : undefined,
+          });
           return;
         }
       }
@@ -376,7 +397,7 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
     return useMapStore.subscribe((state, previous) => {
       if (state.userLocation !== previous.userLocation) syncCameraToLocation(state.userLocation);
     });
-  }, [isMapFocused, mapReady, overlay, mapCameraAtMount, hasPlaceTarget, rootNavigation, initialUserLocation]);
+  }, [isMapFocused, mapReady, overlay, mapCameraAtMount, hasPlaceTarget, rootNavigation, initialUserLocation, isAndroidHome]);
 
   // 즐겨찾기 지도 표시 — 켜면 뷰포트·필터와 무관하게 즐겨찾기가 별 마커로 보인다.
   // 일반 장소보다 높은 우선순위의 개별 마커로 그려 탭·선택 강조를 유지한다.
@@ -813,6 +834,10 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
       <NaverMapView
         ref={mapRef}
         style={styles.map}
+        accessibilityElementsHidden={restoringMap}
+        onMapRendered={restoringMap && (KakaoNavi.bridgeVersion ?? 0) >= MAP_RENDER_EVENT_BRIDGE_VERSION
+          ? () => setRestoringMap(false)
+          : undefined}
         onInitialized={() => {
           setMapReady(true);
           // SDK가 정지된 초기 카메라에 changed 이벤트를 생략해도, 사용자가 본
@@ -1044,18 +1069,27 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
 
   return (
     <View
-      style={styles.container}
+      style={[styles.container, Platform.OS === 'ios' && { backgroundColor: colors.background }]}
       onLayout={(e) => {
         const height = e.nativeEvent.layout.height;
         // 탭·가로 화면에서 달라지는 실제 지도 영역을 카메라 보정에도 쓴다.
         if (height > 0) setMapViewportHeight(height);
       }}>
       <MapLocationTracking
-        enabled={isMapFocused && (overlay || mapPresentationReady)}
+        enabled={!suspendMap && isMapFocused && (overlay || mapPresentationReady)}
         retry={locationRetry}
-        releaseHomeStartup={overlay ? undefined : releaseHomeStartup}>
-        {mapContent}
+        releaseHomeStartup={isAndroidHome ? releaseHomeStartup : undefined}>
+        {!suspendMap && mapContent}
       </MapLocationTracking>
+      {!suspendMap && restoringMap && (
+        <Animated.View
+          accessible
+          accessibilityLabel="지도를 불러오는 중"
+          exiting={MAP_RESTORE_FADE}
+          style={[styles.restoreCover, { backgroundColor: colors.background }]}>
+          <ActivityIndicator color={colors.tint} />
+        </Animated.View>
+      )}
 
       {courseReturn && selectedPlaceId === courseReturn.placeId && (
         <CourseReturnChip
@@ -1211,6 +1245,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   initialLocationWait: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  restoreCover: {
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
   },

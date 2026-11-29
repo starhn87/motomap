@@ -68,6 +68,7 @@ async function volumeFixture(initial = 0.4) {
       './useGuidePlaceLabel': { useGuidePlaceLabel: () => ({ place: '목적지', destination: true }) },
       '@/lib/guideDistance': { formatRemainingDistance: () => '' },
       '@/lib/typography': { APP_FONT_FAMILY: 'Pretendard' },
+      './GuideSummaryMetrics': { __esModule: true, default: 'GuideSummaryMetrics' },
     }, {
       setInterval: () => 0, clearInterval: () => {}, Date: { now: () => now },
       setTimeout: (run: () => void, delay: number) => {
