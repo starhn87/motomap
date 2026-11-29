@@ -1,14 +1,14 @@
 import * as SplashScreen from 'expo-splash-screen';
 import * as Updates from 'expo-updates';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { ErrorFallback } from '@/components/ErrorFallback';
 import { captureHandledException } from '@/lib/errorTracking';
 
 import ServiceLoadingScreen from '@/components/ServiceLoadingScreen';
 import ServiceResumeScreen from '@/components/ServiceResumeScreen';
-import { APP_STORE_URL } from '@/constants/app';
+import { getStoreUrl } from '@/constants/app';
 import { getInstalledAppVersion } from '@/lib/appVersion';
 import { fetchServiceStatus, resolveServiceGate } from '@/lib/serviceStatus';
 import { scheduleStartupSplashHide, STARTUP_SPLASH_FADE_MS } from '@/lib/startupSplash';
@@ -35,7 +35,7 @@ type GateStage = 'checking' | 'update' | 'active';
 
 export default function RootLayout() {
   const [stage, setStage] = useState<GateStage>('checking');
-  const [storeUrl, setStoreUrl] = useState(APP_STORE_URL);
+  const [storeUrl, setStoreUrl] = useState(() => getStoreUrl(Platform.OS));
   const requestSequence = useRef(0);
   const resumeController = useRef<ReturnType<typeof setupResumeStoreLink> | null>(null);
   const startupStartedAt = useRef(performance.now());
@@ -47,7 +47,7 @@ export default function RootLayout() {
     setStage('checking');
     const status = await fetchServiceStatus();
     if (requestId !== requestSequence.current) return;
-    if (status) setStoreUrl(status.storeUrl);
+    if (status && Platform.OS !== 'android') setStoreUrl(status.storeUrl);
     const gate = resolveServiceGate(status, getInstalledAppVersion());
     if (gate !== 'check-update') {
       setStage(gate);

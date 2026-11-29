@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
-import { AppState, Linking } from 'react-native';
-import { APP_STORE_URL } from '@/constants/app';
+import { AppState, Linking, Platform } from 'react-native';
+import { getStoreUrl } from '@/constants/app';
 import { RESUME_NOTIFICATION_KEY, RESUME_PENDING_KEY, setupServiceResumeNotification } from './serviceResumeNotification';
 import { createForegroundWaiter } from './foregroundLink';
 import { getNavigationNotificationData } from './notificationNavigation';
@@ -23,7 +23,7 @@ export function setupResumeStoreLink(onOpenFailure?: () => void) {
     clearPendingIntent: () => AsyncStorage.removeItem(RESUME_PENDING_KEY),
     waitForActive: foreground.waitForActive,
     cancelActiveWait: foreground.cancelPending,
-    openStore: () => Linking.openURL(APP_STORE_URL),
+    openStore: () => Linking.openURL(getStoreUrl(Platform.OS)),
     onOpenFailure,
     hasNavigationTarget: (response) => getNavigationNotificationData(response) !== null,
   });

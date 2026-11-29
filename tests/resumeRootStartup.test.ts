@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as appConstants from '../constants/app';
 import { loadModule } from './helpers/loadModule';
 import { resolveServiceGate, type ServiceStatus } from '../lib/serviceStatus';
 import type { ResumeStartupOutcome } from '../lib/serviceResumeNotification';
@@ -12,9 +13,11 @@ const activeStatus: ServiceStatus = {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 function rootFixture(settle: () => Promise<ResumeStartupOutcome>, available = false,
-  download: () => Promise<{ isNew: boolean }> = async () => ({ isNew: true }), checkError = false, status: ServiceStatus | null = activeStatus) {
+  download: () => Promise<{ isNew: boolean }> = async () => ({ isNew: true }), checkError = false,
+  status: ServiceStatus | null = activeStatus, platform: 'ios' | 'android' = 'ios') {
   const effects: Array<() => (() => void) | void> = [];
   const stages: string[] = [];
+  const storeUrls: string[] = [];
   let stateIndex = 0;
   let checks = 0;
   let downloads = 0;
@@ -28,11 +31,16 @@ function rootFixture(settle: () => Promise<ResumeStartupOutcome>, available = fa
       useRef: (value: unknown) => ({ current: value }),
       useState: (value: unknown) => {
         const index = stateIndex++;
-        return [value, (next: string) => { if (index === 0) stages.push(next); }];
+        const initial = typeof value === 'function' ? value() : value;
+        if (index === 1) storeUrls.push(initial);
+        return [initial, (next: string) => {
+          if (index === 0) stages.push(next);
+          if (index === 1) storeUrls.push(next);
+        }];
       },
     },
     'react/jsx-runtime': { jsx: component, jsxs: component },
-    'react-native': { View: component },
+    'react-native': { View: component, Platform: { OS: platform } },
     'expo-router': { ErrorBoundary: component },
     'expo-splash-screen': { preventAutoHideAsync() {}, setOptions() {}, hide() {} },
     'expo-updates': {
@@ -49,7 +57,7 @@ function rootFixture(settle: () => Promise<ResumeStartupOutcome>, available = fa
     '@/components/ServiceResumeScreen': component,
     '@/components/ErrorFallback': { ErrorFallback: component },
     '@/lib/errorTracking': { captureHandledException() {} },
-    '@/constants/app': { APP_STORE_URL: 'https://apps.apple.com/kr/app/id6773636183' },
+    '@/constants/app': appConstants,
     '@/lib/appVersion': { getInstalledAppVersion: () => '1.2.8' },
     '@/lib/serviceStatus': { fetchServiceStatus: async () => status, resolveServiceGate },
     '@/lib/startupSplash': { STARTUP_SPLASH_FADE_MS: 180, scheduleStartupSplashHide() {} },
@@ -57,8 +65,18 @@ function rootFixture(settle: () => Promise<ResumeStartupOutcome>, available = fa
   }, { __DEV__: false, performance: { now: () => 0 } });
   Root();
   const cleanup = effects[0]();
-  return { stages, counts: () => ({ checks, downloads, reloads }), dispose: () => cleanup?.() };
+  return { stages, storeUrls, counts: () => ({ checks, downloads, reloads }), dispose: () => cleanup?.() };
 }
+
+test('Android 필수 업데이트는 구형 상태 응답에 App Store 주소가 있어도 Google Play를 연다', async () => {
+  const root = rootFixture(async () => 'none', false, undefined, false, {
+    ...activeStatus, minimumAppVersion: '1.3.0',
+  }, 'android');
+  await flush();
+  assert.equal(root.stages.at(-1), 'update');
+  assert.deepEqual(root.storeUrls, [appConstants.GOOGLE_PLAY_URL]);
+  root.dispose();
+});
 
 test('루트는 알림 처리 완료 전에 OTA 확인·재시작으로 응답을 잃지 않는다', async () => {
   let finish: (value: ResumeStartupOutcome) => void = () => {};

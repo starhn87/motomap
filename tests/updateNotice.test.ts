@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as appConstants from '../constants/app';
+import releasePolicy from '../config/release-policy.json';
+import { loadModule } from './helpers/loadModule';
+
+const releaseNotes = { '1.3.3': { title: '모토맵 1.3.3이 새로워졌어요', androidBody: ['Android 공지'] } };
+
+const storePolicy = {
+  latest_version: '1.3.4',
+  recommended_version: '1.3.3',
+  minimum_supported_version: '1.2.4',
+  update_message: '업데이트해 주세요.',
+  store_url: appConstants.APP_STORE_URL,
+};
+
+function fixture(platform: 'android' | 'ios', row: typeof storePolicy | null) {
+  const platformQueries: string[] = [];
+  const opened: string[] = [];
+  const shown: { title: string; message: string; press: (() => void) | undefined }[] = [];
+  const stored = new Map([['store-update-prompted', '1.3.4']]);
+  const native = {
+    Platform: { OS: platform },
+    Linking: { openURL: async (url: string) => { opened.push(url); } },
+  };
+  let appleRequests = 0;
+  const compatibility = loadModule<typeof import('../lib/appCompatibility')>('lib/appCompatibility.ts', {
+    'react-native': native,
+    '@/constants/app': appConstants,
+    '@/config/release-policy.json': releasePolicy,
+    '@/lib/supabase': {
+      supabase: {
+        from: () => ({
+          select: () => ({
+            eq: (_column: string, value: string) => {
+              platformQueries.push(value);
+              return { maybeSingle: async () => ({ data: row, error: null }) };
+            },
+          }),
+        }),
+      },
+    },
+  }, {
+    fetch: async () => {
+      appleRequests++;
+      return { ok: true, json: async () => ({ results: [{ version: '1.3.5' }] }) };
+    },
+  });
+  const startup = loadModule<typeof import('../lib/updateCheck')>('lib/updateCheck.ts', {
+    'react-native': native,
+    '@react-native-async-storage/async-storage': {
+      getItem: async (key: string) => stored.get(key) ?? null,
+      setItem: async (key: string, value: string) => { stored.set(key, value); },
+    },
+    '@/constants/app': appConstants,
+    '@/config/release-notes.json': releaseNotes,
+    '@/lib/appCompatibility': compatibility,
+    '@/lib/appVersion': { getInstalledAppVersion: () => '1.3.3' },
+    '@/lib/dialog': {
+      appAlert: (title: string, message: string, buttons?: { onPress?: () => void }[]) => {
+        shown.push({ title, message, press: buttons?.[0]?.onPress });
+      },
+    },
+  }, { __DEV__: false });
+  return { startup, compatibility, shown, opened, stored, platformQueries, appleRequests: () => appleRequests };
+}
+
+test('Android 정책이 비어 있으면 Apple 최신 버전을 조회하지 않고 설치 버전 공지를 표시한다', async () => {
+  const f = fixture('android', null);
+  await f.startup.checkStartupNotices();
+  assert.equal(f.appleRequests(), 0);
+  assert.deepEqual(f.platformQueries, ['android']);
+  assert.equal(f.shown[0]?.title, releaseNotes['1.3.3'].title);
+  assert.equal(await f.compatibility.fetchStoreVersion(), null);
+});
+
+test('Android 최신 버전은 Play 정책으로 한 번 안내하고 Google Play를 연다', async () => {
+  const f = fixture('android', storePolicy);
+  await f.startup.checkStartupNotices();
+  await f.startup.checkStartupNotices();
+  assert.deepEqual(f.platformQueries, ['android', 'android']);
+  assert.equal(f.appleRequests(), 0);
+  assert.equal(f.shown.length, 1);
+  assert.match(f.shown[0].message, /1\.3\.4/);
+  f.shown[0].press?.();
+  assert.deepEqual(f.opened, [appConstants.GOOGLE_PLAY_URL]);
+  assert.equal(f.stored.get('store-update-prompted:android'), '1.3.4');
+  assert.equal(await f.compatibility.fetchStoreVersion(), '1.3.4');
+});
+
+test('Android 필수 업데이트도 정책의 Apple 주소 대신 Google Play를 연다', async () => {
+  const f = fixture('android', {
+    ...storePolicy, recommended_version: '1.3.4', minimum_supported_version: '1.3.4',
+  });
+  await f.startup.checkStartupNotices();
+  assert.equal(f.shown[0]?.title, '업데이트가 필요해요');
+  f.shown[0].press?.();
+  assert.deepEqual(f.opened, [appConstants.GOOGLE_PLAY_URL]);
+});
+
+test('iOS는 Apple 최신 버전과 App Store 링크를 사용한다', async () => {
+  const f = fixture('ios', null);
+  await f.startup.checkStartupNotices();
+  assert.deepEqual(f.platformQueries, ['ios']);
+  assert.equal(f.appleRequests(), 1);
+  assert.match(f.shown[0]?.message ?? '', /1\.3\.5/);
+  f.shown[0]?.press?.();
+  assert.deepEqual(f.opened, [appConstants.APP_STORE_URL]);
+});
