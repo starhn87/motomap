@@ -1,4 +1,3 @@
-import FadingMapMarker from '@/components/map/FadingMapMarker';
 import KakaoNavi from '@/modules/kakao-navi';
 import { useGuideSession } from '@/lib/guideSession';
 import { withLocationUse, locationUseAllowed, providerLocationAllowed } from '@/stores/useLocationPrivacyStore';
@@ -903,7 +902,7 @@ export default function MapHome({ overlay = false }: { overlay?: boolean }) {
                     providerId: shared.provider === 'kakao' ? shared.providerId : undefined })),
             )
             .map((shared) => (
-              <FadingMapMarker
+              <NaverMapMarkerOverlay
                 key={`shared-general-${shared.id}`}
                 latitude={shared.latitude}
                 longitude={shared.longitude}

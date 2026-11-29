@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import FadingMapMarker from './FadingMapMarker';
+import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 
 import { MARKER_IMAGES_CIRCLE } from '@/constants/markerImages';
 import type { Place } from '@/types';
@@ -28,6 +28,8 @@ const RegisteredPlaceMarkers = memo(function RegisteredPlaceMarkers({
 }) {
   return places
     .filter((place) => place.id !== selectedPlaceId)
+    // 거리순이 바뀌어도 기존 오버레이를 지도에서 떼었다 붙이지 않도록 순서를 고정한다.
+    .sort((a, b) => a.id.localeCompare(b.id))
     .map((place) => (
       <RegisteredPlaceMarker
         key={place.id}
@@ -52,7 +54,7 @@ const RegisteredPlaceMarker = memo(function RegisteredPlaceMarker({
   onTap: (place: Place) => void;
 }) {
   return (
-    <FadingMapMarker
+    <NaverMapMarkerOverlay
       latitude={place.latitude}
       longitude={place.longitude}
       image={MARKER_IMAGES_CIRCLE[place.category]}

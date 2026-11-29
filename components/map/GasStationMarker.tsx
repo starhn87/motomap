@@ -1,6 +1,6 @@
 import { View, StyleSheet } from 'react-native';
 import { Text } from '@/components/ui/AppText';
-import FadingMapMarker from './FadingMapMarker';
+import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 
 import { BRAND_BADGES, type GasStation } from '@/lib/api/gasStations';
 
@@ -27,8 +27,7 @@ export default function GasStationMarker({ station, isCheapest, isSelected, rank
   const height = isSelected ? SELECTED_HEIGHT : HEIGHT;
 
   return (
-    <FadingMapMarker
-      fadeIn={!isSelected}
+    <NaverMapMarkerOverlay
       latitude={station.latitude}
       longitude={station.longitude}
       anchor={{ x: 0.5, y: 1 }}
@@ -58,7 +57,7 @@ export default function GasStationMarker({ station, isCheapest, isSelected, rank
         </View>
         </View>
       </View>
-    </FadingMapMarker>
+    </NaverMapMarkerOverlay>
   );
 }
 

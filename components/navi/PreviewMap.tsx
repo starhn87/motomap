@@ -1,4 +1,3 @@
-import FadingMapMarker from '@/components/map/FadingMapMarker';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -332,8 +331,7 @@ export default function PreviewMap({
         const isGoal = matchesGoal(goal, place.latitude, place.longitude, place.id);
         const isFavorite = favoriteIds.has(place.id);
         return (
-          <FadingMapMarker
-            fadeIn={!isGoal}
+          <NaverMapMarkerOverlay
             key={`place:${place.id}`}
             latitude={place.latitude}
             longitude={place.longitude}
@@ -368,8 +366,7 @@ export default function PreviewMap({
       {visibleOnMap.favs.map((favorite) => {
         const isGoal = matchesGoal(goal, favorite.latitude, favorite.longitude);
         return (
-          <FadingMapMarker
-            fadeIn={!isGoal}
+          <NaverMapMarkerOverlay
             key={`fav:${favorite.id}`}
             latitude={favorite.latitude}
             longitude={favorite.longitude}

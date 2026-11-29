@@ -1,4 +1,4 @@
-import FadingMapMarker from './FadingMapMarker';
+import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 
 import { GENERAL_MARKER_CIRCLE, GENERAL_MARKER_CIRCLE_FAV, GENERAL_MARKER_FAV } from '@/constants/markerImages';
 
@@ -15,8 +15,7 @@ interface Props {
 // 선택된 장소는 물방울 핀(하단 앵커라 꼬리 끝이 좌표), 그 외에는 원형.
 export default function TempPlaceMarker({ latitude, longitude, circle, favorite, onTap }: Props) {
   return (
-    <FadingMapMarker
-      fadeIn={circle === true}
+    <NaverMapMarkerOverlay
       latitude={latitude}
       longitude={longitude}
       onTap={onTap}
