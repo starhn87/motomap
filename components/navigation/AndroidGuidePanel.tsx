@@ -15,6 +15,7 @@ import { APP_FONT_FAMILY } from '@/lib/typography';
 
 type Traffic = {
   colors: number[];
+  blockedSamples?: number[];
   unknownColor?: number;
   fraction: number;
   sampledFraction: number;
@@ -36,6 +37,7 @@ type Summary = {
   canRouteEdit?: boolean;
   busy?: boolean;
   volume?: number;
+  mapNight?: boolean;
 };
 
 type Snapshot = { token: string; state: Summary; expanded: boolean; traffic?: Traffic };
@@ -126,14 +128,15 @@ function TrafficRail({ traffic, visible }: { traffic: Traffic; visible: boolean 
     const step = height / profile.colors.length;
     return <View style={[styles.segments, { height }]}>
       {profile.colors.map((color, index) => {
-        const fill = color === profile.unknownColor ? unknownColor : colorString(color);
+        const fill = colorString(color);
+        const blocked = profile.blockedSamples?.includes(index) ?? fill === '#851f29';
         return <View key={index} style={[styles.segment, {
           bottom: step * index,
           // 픽셀 반올림으로 인접 구간 사이에 가는 선이 생기지 않게 겹친다.
           height: step + 0.5,
           backgroundColor: fill,
         }]}>
-          {fill === '#851f29' && Array.from({ length: Math.ceil(step / 6) }, (_, stripe) => <View
+          {blocked && Array.from({ length: Math.ceil(step / 6) }, (_, stripe) => <View
             key={stripe} style={[styles.blockedStripe, { top: stripe * 6 + 1.5 }]} />)}
         </View>;
       })}
@@ -246,8 +249,9 @@ function Volume({ value, tone, onChange }: {
 }
 
 export default function AndroidGuidePanel({ token }: { token: string }) {
-  const tone = useColorScheme() === 'dark' ? DARK : LIGHT;
+  const systemDark = useColorScheme() === 'dark';
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const tone = (snapshot?.state.mapNight ?? systemDark) ? DARK : LIGHT;
   const [toast, setToast] = useState('');
   const [showGoal, setShowGoal] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);

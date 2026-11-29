@@ -8,7 +8,10 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.animation.AlphaAnimation
+import android.view.animation.Animation
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.view.WindowManager
@@ -18,6 +21,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.animation.doOnEnd
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.LocationServices
@@ -59,6 +63,7 @@ import com.kakaomobility.knsdk.trip.kntrip.KNTrip
 import com.kakaomobility.knsdk.trip.kntrip.knroute.KNRoute
 import com.kakaomobility.knsdk.ui.view.KNNaviView
 import com.kakaomobility.knsdk.map.knmaprenderer.objects.KNMapCameraUpdate
+import com.kakaomobility.knsdk.map.uicustomsupport.renewal.theme.base.KNMapRouteTheme
 import com.kakaomobility.knsdk.ui.component.KNComponentCurPositionView
 import com.kakaomobility.knsdk.ui.component.MapViewCameraMode
 import com.kakaomobility.knsdk.ui.view.KNNaviView_GuideStateDelegate
@@ -82,6 +87,8 @@ class KakaoGuideActivity : AppCompatActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    showStatusBar()
     val current = session?.takeIf { it.id == intent.getStringExtra(EXTRA_SESSION_ID) }
     val controller = current?.controller
     if (controller == null || !controller.attach(this)) {
@@ -93,6 +100,19 @@ class KakaoGuideActivity : AppCompatActivity() {
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() = controller.handleBack()
     })
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) showStatusBar()
+  }
+
+  private fun showStatusBar() {
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+      isAppearanceLightStatusBars = false
+      isAppearanceLightNavigationBars = false
+      show(WindowInsetsCompat.Type.statusBars())
+    }
   }
 
   override fun onResume() {
@@ -153,7 +173,8 @@ internal class KakaoGuideController(
   private var guideRoot: FrameLayout? = null
   private var traffic: MotoTrafficRail? = null
   private var viewState = KNNaviViewState.NONE
-  private var directionPopup: View? = null
+  private var directionPopup: ViewGroup? = null
+  private var mapNight = false
   private var fallback: android.widget.Button? = null
   private var manualRefresh = false
   private var lastMatched: KNLocation? = null
@@ -173,6 +194,11 @@ internal class KakaoGuideController(
       directionPopup?.visibility = View.INVISIBLE
     } else {
       directionPopup?.takeIf { it.visibility == View.VISIBLE }?.let { popup ->
+        // SDK가 회전 팝업의 내용에 적용하는 무한 투명도 반복만 제거한다.
+        popup.getChildAt(0)?.let { content ->
+          val animation = content.animation
+          if (animation is AlphaAnimation && animation.repeatCount == Animation.INFINITE) content.clearAnimation()
+        }
         val parent = popup.parent as? View ?: return@let
         // SDK의 회전 팝업 제약은 하단 조작부 숨김 전후로 다시 계산된다.
         // SDK 계층과 데이터 갱신을 유지하고 실제 그리는 위치만 지도 기준점에 고정한다.
@@ -316,10 +342,18 @@ internal class KakaoGuideController(
     engine.safetyGuideDelegate = this
     engine.voiceGuideDelegate = this
     engine.citsGuideDelegate = this
-    val root = FrameLayout(screen).apply { addView(naviView, FrameLayout.LayoutParams(-1, -1)) }
+    val root = FrameLayout(screen).apply {
+      setBackgroundColor(0xFF18181B.toInt())
+      addView(naviView, FrameLayout.LayoutParams(-1, -1))
+    }
+    val statusBarBackground = View(screen).apply {
+      setBackgroundColor(0xFF18181B.toInt())
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+      root.addView(this, FrameLayout.LayoutParams(-1, 0, Gravity.TOP))
+    }
     guideRoot = root
     viewState = KNNaviViewState.NONE
-    directionPopup = naviView.findViewById<View>(NaviResources.id.component_cur_direction_popup)?.apply {
+    directionPopup = naviView.findViewById<ViewGroup>(NaviResources.id.component_cur_direction_popup)?.apply {
       val params = layoutParams as ConstraintLayout.LayoutParams
       params.width = dp(160)
       params.height = dp(134)
@@ -359,14 +393,30 @@ internal class KakaoGuideController(
     )
     ViewCompat.setOnApplyWindowInsetsListener(root) { target, insets ->
       val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-      target.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+      val statusTop = insets.getInsetsIgnoringVisibility(
+        WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout(),
+      ).top
+      // SDK가 기본 상태 표시줄 높이를 이미 확보하므로 컷아웃 등으로 늘어난 차이만 적용한다.
+      val extraTop = (statusTop - naviView.statusbarHeight).coerceAtLeast(0)
+      target.setPadding(bars.left, extraTop, bars.right, bars.bottom)
+      val backgroundHeight = statusTop - extraTop
+      if (statusBarBackground.layoutParams.height != backgroundHeight) {
+        statusBarBackground.layoutParams = statusBarBackground.layoutParams.apply { height = backgroundHeight }
+      }
       insets
     }
     screen.setContentView(root)
+    // SDK 주행 테마의 선 두께와 외곽선은 유지하면서 교통 테마의 내부색을 공유한다.
+    naviView.mapComponent.setRouteTheme(
+      KNMapRouteTheme.driveDay().apply { lineColors = KNMapRouteTheme.trafficDay().lineColors },
+      KNMapRouteTheme.driveNight().apply { lineColors = KNMapRouteTheme.trafficNight().lineColors },
+      KNMapRouteTheme.trafficDay(), KNMapRouteTheme.trafficNight(),
+    )
     if (arrival == null) naviView.initWithGuidance(engine, trip, activePriority, avoidOptions)
     else naviView.guidance = engine
     val guideMap = naviView.mapComponent.mapView
-    traffic?.followMapTheme(guideMap.getNight())
+    mapNight = guideMap.getNight()
+    traffic?.followMapTheme(mapNight)
     guideMap.setOnTouchListener { _, event ->
       if (event.actionMasked == MotionEvent.ACTION_DOWN) cancelRecenter()
       if (event.actionMasked != MotionEvent.ACTION_UP || !guideMap.usePanningGesture) {
@@ -647,6 +697,7 @@ internal class KakaoGuideController(
       "canRouteEdit" to (started && previewToken == null && remainingVias().size <= 3),
       "busy" to refreshing,
       "volume" to volume,
+      "mapNight" to mapNight,
     ))
   }
 
@@ -1027,8 +1078,9 @@ internal class KakaoGuideController(
   override fun naviViewDidUpdateMapCameraMode(mode: MapViewCameraMode) = Unit
   override fun naviViewDidUpdateUseDarkMode(mode: Boolean) = onMain {
     // SDK는 지도 테마를 적용하기 전에 새 모드를 전달한다.
-    val rail = traffic ?: return@onMain
-    if (rail.followMapTheme(mode)) publishTraffic(rail)
+    mapNight = mode
+    traffic?.followMapTheme(mode)
+    updatePanel()
   }
   override fun naviViewPopupOpenCheck(open: Boolean) = Unit
 

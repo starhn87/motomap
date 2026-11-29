@@ -40,6 +40,7 @@ internal fun vehicleGpsDisplay(width: Int, height: Int, readPixel: (Int, Int) ->
 
 internal data class MotoTrafficSnapshot(
   val colors: List<Int>,
+  val blockedSamples: List<Int>,
   val unknownColor: Int,
   val fraction: Float,
   val sampledFraction: Float,
@@ -64,8 +65,8 @@ internal class MotoTrafficRail(context: Context) : View(context) {
   private val path = Path()
   private val colors = KNTrafficState.entries.associateBy { it.value }
   private val dayColors = KNMapRouteTheme.trafficDay().lineColors
-  private val nightUnknown = KNMapRouteTheme.trafficNight().lineColors.unknown
-  private var unknown = dayColors.unknown
+  private val nightColors = KNMapRouteTheme.trafficNight().lineColors
+  private var lineColors = dayColors
   private var route: KNRoute? = null
   private var routeGeneration = 0
   private var profile: Profile? = null
@@ -94,9 +95,9 @@ internal class MotoTrafficRail(context: Context) : View(context) {
   }
 
   fun followMapTheme(night: Boolean): Boolean {
-    val next = if (night) nightUnknown else dayColors.unknown
-    if (unknown == next) return false
-    unknown = next
+    val next = if (night) nightColors else dayColors
+    if (lineColors === next) return false
+    lineColors = next
     invalidate()
     return true
   }
@@ -253,7 +254,7 @@ internal class MotoTrafficRail(context: Context) : View(context) {
     canvas.drawRect(outline, paint)
     val liveBottom = outline.top + outline.height() * displayedFraction
     canvas.clipRect(outline.left, outline.top, outline.right, liveBottom)
-    paint.color = unknown
+    paint.color = lineColors.unknown
     canvas.drawRect(outline, paint)
     previousProfile?.let { drawProfile(canvas, it, unit) }
     drawProfile(canvas, currentProfile, unit)
@@ -275,17 +276,18 @@ internal class MotoTrafficRail(context: Context) : View(context) {
   }
 
   fun snapshot(heightDp: Int): MotoTrafficSnapshot? = profile?.let {
-    MotoTrafficSnapshot(it.states.map(::trafficColor), unknown, targetFraction, it.fraction,
+    val blocked = it.states.indices.filter { index -> it.states[index] == KNTrafficState.KNTrafficState_Blocked }
+    MotoTrafficSnapshot(it.states.map(::trafficColor), blocked, lineColors.unknown, targetFraction, it.fraction,
       routeGeneration, positioned, gpsAvailable, visible, heightDp)
   }
 
   private fun trafficColor(state: KNTrafficState): Int = when (state) {
-    KNTrafficState.KNTrafficState_Red -> 0xFFF7404A.toInt()
-    KNTrafficState.KNTrafficState_Orange -> 0xFFFF990D.toInt()
-    KNTrafficState.KNTrafficState_Yellow -> 0xFFFFD926.toInt()
-    KNTrafficState.KNTrafficState_Blue -> dayColors.normal
-    KNTrafficState.KNTrafficState_Blocked -> 0xFF851F29.toInt()
-    else -> unknown
+    KNTrafficState.KNTrafficState_Red -> lineColors.trafficJamVeryHeavy
+    KNTrafficState.KNTrafficState_Orange -> lineColors.trafficJamHeavy
+    KNTrafficState.KNTrafficState_Yellow -> lineColors.trafficJamModerate
+    KNTrafficState.KNTrafficState_Blue -> lineColors.normal
+    KNTrafficState.KNTrafficState_Blocked -> lineColors.blocked
+    else -> lineColors.unknown
   }
 
   private fun drawProfile(canvas: Canvas, profile: Profile, unit: Float) {

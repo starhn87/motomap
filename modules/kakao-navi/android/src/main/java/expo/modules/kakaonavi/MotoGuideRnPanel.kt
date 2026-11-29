@@ -136,6 +136,7 @@ internal class MotoGuideRnPanel(
     traffic?.let { data ->
       putBundle("traffic", Bundle().apply {
         putIntArray("colors", data.colors.toIntArray())
+        putIntArray("blockedSamples", data.blockedSamples.toIntArray())
         putInt("unknownColor", data.unknownColor)
         putDouble("fraction", data.fraction.toDouble())
         putDouble("sampledFraction", data.sampledFraction.toDouble())

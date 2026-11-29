@@ -279,7 +279,9 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
     .end svg { width: 18px; height: 18px; }
     .end:active { opacity: .82; background: var(--brand); }
     @media (max-width: 320px) { .arrival { font-size: 24px; } .timeUnit { font-size: 16px; } .distance { font-size: 18px; } }
-    @media (prefers-color-scheme: dark) { :root { --bg: #0a0a0a; --floating-bg: rgba(10,10,10,.8); --bar-bg: #18181b; --toast-bg: #0a0a0a; --ink: #fafafa; --route-inactive: #484b50; --muted: #a1a1aa; --line: #27272a; --brand: #fafafa; --on-brand: #0a0a0a; --volume-blue: #3984ff; --track: #3f3f46; } .volumeRange { color: #d4d4d8; } }
+    :root[data-map-theme="night"] { color-scheme: dark; --bg: #0a0a0a; --floating-bg: rgba(10,10,10,.8); --bar-bg: #18181b; --toast-bg: #0a0a0a; --ink: #fafafa; --route-inactive: #484b50; --muted: #a1a1aa; --line: #27272a; --brand: #fafafa; --on-brand: #0a0a0a; --volume-blue: #3984ff; --track: #3f3f46; }
+    :root[data-map-theme="night"] .volumeRange { color: #d4d4d8; }
+    :root[data-map-theme="day"] { color-scheme: light; }
   </style>
 </head>
 <body>
@@ -397,6 +399,7 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
           toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2200);
         },
         render(state) {
+          document.documentElement.dataset.mapTheme = state.mapNight ? 'night' : 'day';
           const wasMenuOpen = menuOpen;
           menuOpen = !!state.menuOpen;
           expanded = !!state.expanded;
