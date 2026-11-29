@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
+import FadingMapMarker from './FadingMapMarker';
 
 import { MARKER_IMAGES_CIRCLE } from '@/constants/markerImages';
 import type { Place } from '@/types';
@@ -52,7 +52,7 @@ const RegisteredPlaceMarker = memo(function RegisteredPlaceMarker({
   onTap: (place: Place) => void;
 }) {
   return (
-    <NaverMapMarkerOverlay
+    <FadingMapMarker
       latitude={place.latitude}
       longitude={place.longitude}
       image={MARKER_IMAGES_CIRCLE[place.category]}

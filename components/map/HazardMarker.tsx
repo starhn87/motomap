@@ -1,4 +1,4 @@
-import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
+import FadingMapMarker from './FadingMapMarker';
 
 import {
   HAZARD_MARKER_GLOBAL_Z_INDEX,
@@ -18,7 +18,7 @@ export default function HazardMarker({
   onTap?: () => void;
 }) {
   return (
-    <NaverMapMarkerOverlay
+    <FadingMapMarker
       latitude={hazard.latitude}
       longitude={hazard.longitude}
       anchor={{ x: 0.5, y: 0.5 }}
