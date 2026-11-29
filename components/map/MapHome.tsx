@@ -39,8 +39,7 @@ import { useColorScheme } from '@/components/useColorScheme';
 import CategoryFilter from '@/components/map/CategoryFilter';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
-  MARKER_IMAGES,
-  MARKER_IMAGES_FAV,
+  placeMarkerImage,
   GENERAL_MARKER_CIRCLE,
   GENERAL_MARKER_FAV,
 } from '@/constants/markerImages';
@@ -73,8 +72,8 @@ import { TrackedUserLocationMarker } from '@/components/map/TrackedUserLocationM
 import FavoritePlaceMarkers from '@/components/map/FavoritePlaceMarkers';
 import RegisteredPlaceMarkers, {
   PLACE_MARKER_GLOBAL_Z_INDEX,
-  TEMPORARILY_CLOSED_MARKER_ALPHA,
   markerCaption,
+  markerCaptionColors,
 } from '@/components/map/RegisteredPlaceMarkers';
 import { toast } from '@/lib/toast';
 import { useSharedGeneralPlaces } from '@/hooks/useCommunityPlaceSignals';
@@ -317,6 +316,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
     !gasMode && !showRiderShares,
   );
   const { data: operationalStatuses = EMPTY_OPERATIONAL_STATUSES } = usePlaceOperationalStatuses(isMapFocused);
+  const selectedPlaceClosed = !!selectedPlace && operationalStatuses[selectedPlace.id] === 'temporarily_closed';
   const { data: sharedGeneralPlaces = EMPTY_MARKER_LIST } = useSharedGeneralPlaces(
     mapCenter,
     showRiderShares,
@@ -905,19 +905,14 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
           <NaverMapMarkerOverlay
             latitude={selectedPlace.latitude}
             longitude={selectedPlace.longitude}
-            image={
-              showFavorites && favIds.has(selectedPlace.id)
-                ? MARKER_IMAGES_FAV[selectedPlace.category]
-                : MARKER_IMAGES[selectedPlace.category]
-            }
+            image={placeMarkerImage(selectedPlace.category, {
+              pin: true,
+              favorite: showFavorites && favIds.has(selectedPlace.id),
+              temporarilyClosed: selectedPlaceClosed,
+            })}
             width={38}
             height={44}
             anchor={{ x: 0.5, y: 1 }}
-            alpha={
-              operationalStatuses[selectedPlace.id] === 'temporarily_closed'
-                ? TEMPORARILY_CLOSED_MARKER_ALPHA
-                : 1
-            }
             globalZIndex={PLACE_MARKER_GLOBAL_Z_INDEX}
             zIndex={100}
             isForceShowIcon
@@ -925,13 +920,9 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
             // 선택 마커는 원래 마커를 대신 그리는 것이라 캡션도 함께 가져온다.
             // 겹쳐도 숨기지 않는다 — 지금 보고 있는 곳의 이름은 늘 보여야 한다.
             caption={{
-              text: markerCaption(
-                selectedPlace.name,
-                operationalStatuses[selectedPlace.id] === 'temporarily_closed',
-              ),
+              text: markerCaption(selectedPlace.name, selectedPlaceClosed),
               textSize: 12,
-              color: colorScheme === 'dark' ? '#F9FAFB' : '#111827',
-              haloColor: colorScheme === 'dark' ? '#111827' : '#FFFFFF',
+              ...markerCaptionColors(colorScheme === 'dark', selectedPlaceClosed),
             }}
           />
         )}

@@ -4,7 +4,7 @@ import {
   HAZARD_MARKER_GLOBAL_Z_INDEX,
   HAZARD_MIN_ZOOM,
 } from '@/constants/hazards';
-import { HAZARD_MARKER_IMAGES } from '@/constants/markerImages';
+import { HAZARD_MARKER_IMAGES, STALE_HAZARD_MARKER_IMAGES } from '@/constants/markerImages';
 import type { RoadHazard } from '@/types';
 
 // 노면 위험 마커 — 장소(물방울)와 확실히 구분되도록 삼각 경고 형태로 그린다.
@@ -24,8 +24,7 @@ export default function HazardMarker({
       anchor={{ x: 0.5, y: 0.5 }}
       width={34}
       height={34}
-      image={HAZARD_MARKER_IMAGES[hazard.type]}
-      alpha={hazard.staleness > 0 ? 0.5 : 1}
+      image={(hazard.staleness > 0 ? STALE_HAZARD_MARKER_IMAGES : HAZARD_MARKER_IMAGES)[hazard.type]}
       minZoom={HAZARD_MIN_ZOOM}
       globalZIndex={HAZARD_MARKER_GLOBAL_Z_INDEX}
       zIndex={80}

@@ -14,14 +14,14 @@ import { useColorScheme } from '@/components/useColorScheme';
 import { coordToAddress } from '@/lib/api/kakaoLocal';
 import { DEFAULT_CENTER, DEFAULT_ZOOM } from '@/constants/mapStyle';
 import { useFavoritePlaces } from '@/hooks/useFavorites';
-import { MARKER_IMAGES, MARKER_IMAGES_FAV, GENERAL_MARKER_FAV } from '@/constants/markerImages';
+import { GENERAL_MARKER_FAV, placeMarkerImage } from '@/constants/markerImages';
 import { findGeneralFavorite } from '@/lib/api/favorites';
 import { isInMapRenderWindow, usePlaces, type MapCenter } from '@/hooks/usePlaces';
 import { usePlaceOperationalStatuses } from '@/hooks/usePlaceOperationalStatus';
 import RegisteredPlaceMarkers, {
   PLACE_MARKER_GLOBAL_Z_INDEX,
-  TEMPORARILY_CLOSED_MARKER_ALPHA,
   markerCaption,
+  markerCaptionColors,
 } from '@/components/map/RegisteredPlaceMarkers';
 import FavoritePlaceMarkers from '@/components/map/FavoritePlaceMarkers';
 import TempPlaceMarker from '@/components/map/TempPlaceMarker';
@@ -233,18 +233,17 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
             <NaverMapMarkerOverlay
               latitude={selectedRegistered.latitude}
               longitude={selectedRegistered.longitude}
-              image={favoriteIds.has(selectedRegistered.id)
-                ? MARKER_IMAGES_FAV[selectedRegistered.category]
-                : MARKER_IMAGES[selectedRegistered.category]}
+              image={placeMarkerImage(selectedRegistered.category, {
+                pin: true, favorite: favoriteIds.has(selectedRegistered.id), temporarilyClosed: selectedClosed,
+              })}
               width={38}
               height={44}
               anchor={{ x: 0.5, y: 1 }}
-              alpha={selectedClosed ? TEMPORARILY_CLOSED_MARKER_ALPHA : 1}
               globalZIndex={PLACE_MARKER_GLOBAL_Z_INDEX}
               zIndex={100}
               isForceShowIcon
               isHideCollidedSymbols
-              caption={{ text: markerCaption(selectedRegistered.name, selectedClosed), textSize: 12, ...captionColors }} />
+              caption={{ text: markerCaption(selectedRegistered.name, selectedClosed), textSize: 12, ...markerCaptionColors(dark, selectedClosed) }} />
           )}
           {detail?.kind === 'general' && (selectedGeneralFavorite ? (
             <NaverMapMarkerOverlay

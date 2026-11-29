@@ -11,6 +11,17 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'assets', 'images', 'markers');
 mkdirSync(outDir, { recursive: true });
 
+async function writeDimmedMarker(name, opacity) {
+  const { data, info } = await sharp(join(outDir, `${name}.png`)).ensureAlpha()
+    .raw().toBuffer({ resolveWithObject: true });
+  for (let channel = 3; channel < data.length; channel += 4) {
+    data[channel] = Math.round(data[channel] * opacity);
+  }
+  await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } })
+    .png().toFile(join(outDir, `${name}_dimmed.png`));
+}
+
+
 // constants/categories.ts 와 동일한 색
 const CATEGORIES = {
   cafe: '#A16207',
@@ -116,6 +127,10 @@ for (const [category, color] of Object.entries(CATEGORIES)) {
   await sharp(Buffer.from(favSvg)).png().toFile(join(outDir, `${category}_fav.png`));
   await sharp(Buffer.from(circle(STAR_PATH, STAR_FILL))).png().toFile(join(outDir, `${category}_circle_fav.png`));
   console.log(`${category}_fav.png / _circle_fav.png 생성`);
+  if (category !== 'general') {
+    await Promise.all(['', '_fav', '_circle', '_circle_fav']
+      .map((variant) => writeDimmedMarker(category + variant, 0.52)));
+  }
 }
 
 // 34dp 표시용 @3x 경고 삼각형. 느낌표도 path 도형으로 만들어 폰트 렌더링
@@ -128,6 +143,7 @@ for (const [type, color] of Object.entries(HAZARD_COLORS)) {
   <circle cx="51" cy="76" r="5" fill="#FFFFFF"/>
 </svg>`;
   await sharp(Buffer.from(svg)).png().toFile(join(outDir, `hazard_${type}.png`));
+  await writeDimmedMarker(`hazard_${type}`, 0.5);
   console.log(`hazard_${type}.png 생성`);
 }
 
