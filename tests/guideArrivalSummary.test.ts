@@ -5,14 +5,13 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 
 // 네이티브 Surface 입력으로 실제 패널 JSX를 실행하고 화면에 남는 글자를 확인한다.
-function renderPanel(platform: 'IOS', state: Record<string, unknown>, showGoal = false) {
+type Style = { fontFamily?: string; fontSize?: number; fontWeight?: string; width?: number; height?: number; paddingHorizontal?: number };
+type Measurements = { textStyles?: Map<string, Style>; controls?: Map<string, Style>; padding?: number };
+
+function renderPanel(platform: 'IOS', state: Record<string, unknown>, showGoal = false, measured?: Measurements) {
   let hook = 0;
   const element = (type: unknown, props: Record<string, unknown>) => ({ type, props });
-  const module = { exports: {} as { default?: (props: unknown) => unknown } };
-  const code = ts.transpileModule(readFileSync(new URL(`../components/navigation/${platform}GuidePanel.tsx`, import.meta.url), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  runInNewContext(code, { module, exports: module.exports, require: (name: string) => {
+  function require(name: string): unknown {
     if (name === 'react/jsx-runtime') return { jsx: element, jsxs: element, Fragment: 'Fragment' };
     if (name === 'react') return {
       useEffect() {}, useRef: (value: unknown) => ({ current: value }),
@@ -30,25 +29,44 @@ function renderPanel(platform: 'IOS', state: Record<string, unknown>, showGoal =
           { place: goal || '목적지', destination: true },
     };
     if (name === 'react-native') return {
-      View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Pressable', ScrollView: 'ScrollView',
+      Platform: { OS: 'ios' }, View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Pressable', ScrollView: 'ScrollView',
       StyleSheet: { create: (value: unknown) => value }, useColorScheme: () => 'light',
       PanResponder: { create: () => ({ panHandlers: {} }) },
     };
     if (name === 'expo-modules-core') return { requireOptionalNativeModule: () => null };
     if (name.startsWith('@expo/vector-icons/')) return () => null;
-    if (name === '@/lib/typography') return { APP_FONT_FAMILY: 'Pretendard' };
+    if (name === '@/lib/typography') return { APP_FONT_FAMILY: 'Pretendard', APP_FONT_STYLE: { fontFamily: 'Pretendard' } };
+    if (name === '@/lib/guideDistance') return load<typeof import('../lib/guideDistance')>('../lib/guideDistance.ts');
+    if (name === './GuideSummaryMetrics') return load<{ default: (props: unknown) => unknown }>('../components/navigation/GuideSummaryMetrics.tsx');
     if (name.endsWith('.png')) return 0;
     throw new Error(`Unexpected panel import: ${name}`);
-  } });
+  }
+  function load<T>(path: string): T {
+    const module = { exports: {} as T };
+    const code = ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    runInNewContext(code, { module, exports: module.exports, require });
+    return module.exports;
+  }
+  const panel = load<{ default: (props: unknown) => unknown }>(`../components/navigation/${platform}GuidePanel.tsx`);
   function text(node: any): string {
     if (node == null || typeof node === 'boolean') return '';
     if (typeof node === 'string' || typeof node === 'number') return String(node);
     if (Array.isArray(node)) return node.map(text).join('');
     if (typeof node.type === 'function') return text(node.type(node.props));
     if (node.props.accessibilityElementsHidden || node.props.importantForAccessibility === 'no-hide-descendants') return '';
-    return text(node.props.children);
+    const content = text(node.props.children);
+    if (measured) {
+      const raw = typeof node.props.style === 'function' ? node.props.style({ pressed: false }) : node.props.style;
+      const style: Style = Object.assign({}, ...[raw].flat(Infinity).filter(Boolean));
+      if (node.type === 'Text' && style.fontFamily) measured.textStyles?.set(content, style);
+      if (node.type === 'Pressable' && node.props.accessibilityLabel) measured.controls?.set(node.props.accessibilityLabel, style);
+      if (style.paddingHorizontal === 4) measured.padding = style.paddingHorizontal;
+    }
+    return content;
   }
-  return text(module.exports.default!({ token: 'arrival-test', menu: false }));
+  return text(panel.default({ token: 'arrival-test', menu: false }));
 }
 
 const summary = { goalName: '도착 카페', currentLocationName: '테헤란로', remainingTime: 45, remainingDistance: 120 };
@@ -86,4 +104,22 @@ test('iOS 지도 탐색 상태가 숫자여도 하단 요약과 현재 위치로
   const following = renderPanel('IOS', { ...summary, showRecenter: 0 });
   assert.doesNotMatch(following, /현재 위치로/);
   assert.match(following, /테헤란로/);
+});
+
+test('iOS 하단 바는 가장자리 4pt에 48pt 버튼을 두고 시간·거리의 서체를 통일한다', () => {
+  const measured: Measurements = { textStyles: new Map(), controls: new Map() };
+  assert.match(renderPanel('IOS', { ...summary, remainingTime: 3661, remainingDistance: 1250 }, false, measured), /1시간2분1\.3km/);
+  assert.equal(measured.padding, 4);
+  for (const label of ['현재 경로 새로고침', '길안내 메뉴 열기']) {
+    assert.equal(measured.controls?.get(label)?.width, 48);
+    assert.equal(measured.controls?.get(label)?.height, 48);
+  }
+  for (const [label, fontSize, fontWeight] of [
+    ['1시간2분', 28, '700'], ['1.3km', 28, '700'], ['시간', 18, '600'], ['분', 18, '600'], ['km', 18, '600'],
+  ] as const) {
+    const style = measured.textStyles?.get(label);
+    assert.equal(style?.fontFamily, 'Pretendard');
+    assert.equal(style?.fontSize, fontSize);
+    assert.equal(style?.fontWeight, fontWeight);
+  }
 });

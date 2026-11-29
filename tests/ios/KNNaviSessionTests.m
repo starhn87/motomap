@@ -24,6 +24,9 @@
 - (void)updateCurrentLocationWithGuide:(KNGuide_Location *)guide;
 - (void)guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)guide;
 - (void)refreshCurrentRoute;
+- (void)installBottomPanel;
+- (void)startObservingBottomView;
+- (void)showArrivalUIWithMessage:(NSString *)message;
 - (void)finish;
 @property(nonatomic, strong) id gasLayer;
 - (BOOL)hasCurrentRegion;
@@ -119,7 +122,7 @@
 - (void)reRoute { self.refreshCalls++; }
 @end
 
-@interface BottomStateProbe : NSObject
+@interface BottomStateProbe : UIView
 @property(nonatomic, copy) NSDictionary *state;
 @end
 @implementation BottomStateProbe
@@ -145,6 +148,13 @@
 - (void)viewDidAppear:(BOOL)animated {}
 - (void)viewWillDisappear:(BOOL)animated {}
 - (void)dismissViewControllerAnimated:(BOOL)animated completion:(void (^)(void))completion { if (completion) completion(); }
+@end
+
+@interface FallbackControllerProbe : SessionControllerProbe
+@property(nonatomic) NSUInteger refreshCalls;
+@end
+@implementation FallbackControllerProbe
+- (void)refreshCurrentRoute { self.refreshCalls++; }
 @end
 
 @interface ArrivalControllerProbe : SessionControllerProbe
@@ -753,10 +763,74 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
           [controller setValue:nil forKey:@"bottomPanel"];
           [controller willMoveToParentViewController:nil]; [controller.view removeFromSuperview]; [controller removeFromParentViewController];
           [KNNaviBottomPanel setSurfaceFactory:nil event:nil];
-          KNNaviBottomPanel *unavailable = [[KNNaviBottomPanel alloc] initWithFrame:CGRectZero];
+          FallbackControllerProbe *fallback = [FallbackControllerProbe new];
+          SessionViewProbe *view = [SessionViewProbe new];
+          view.bottomView = [UIView new]; view.menuView = [UIView new];
+          fallback.naviView = (id)view;
+          [window.rootViewController addChildViewController:fallback];
+          fallback.view.frame = window.bounds; [window.rootViewController.view addSubview:fallback.view];
+          [fallback didMoveToParentViewController:window.rootViewController];
+          [fallback startObservingBottomView];
+          [fallback installBottomPanel];
+          KNNaviBottomPanel *unavailable = [fallback valueForKey:@"bottomPanel"];
           WaitAsync(^BOOL{ return unavailable.failed; }, NSDate.timeIntervalSinceReferenceDate + 2, ^(BOOL failed) {
-            if (!failed || unavailable.ready) { NSLog(@"FAIL RN fallback"); failures++; }
+            [fallback.view layoutIfNeeded];
+            UILabel *time = [unavailable valueForKey:@"fallbackTime"];
+            UILabel *distance = [unavailable valueForKey:@"fallbackDistance"];
+            if (!failed || unavailable.ready || unavailable.hidden || !view.bottomView.hidden || !view.menuView.hidden ||
+                !time.hidden || ![distance.attributedText.string isEqual:@"안내 준비 중"]) {
+              NSLog(@"FAIL app fallback visibility or initial state"); failures++;
+            }
+            PreviewTripProbe *lostSurfaceTrip = [PreviewTripProbe new];
+            lostSurfaceTrip.remainTime = 3661; lostSurfaceTrip.remainDist = 1250;
+            lostSurfaceTrip.goal = [[KNPOI alloc] initWithName:@"도착 카페" x:300000 y:400000];
+            PreviewGuidanceProbe *lostSurfaceGuide = [PreviewGuidanceProbe new];
+            lostSurfaceGuide.trip = lostSurfaceTrip;
+            [fallback setValue:lostSurfaceTrip forKey:@"trip"];
+            [fallback setValue:lostSurfaceGuide forKey:@"guidance"];
+            [fallback updateBottomPanel];
+            [fallback.view layoutIfNeeded];
+            NSAttributedString *metrics = distance.attributedText;
+            UIFont *value = [metrics attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+            UIFont *unit = [metrics attribute:NSFontAttributeName atIndex:3 effectiveRange:NULL];
+            if (time.hidden || ![time.attributedText.string isEqual:@"1시간2분"] || ![metrics.string isEqual:@"1.3km"] ||
+                ![value.fontName isEqual:@"Pretendard-Bold"] || ![unit.fontName isEqual:@"Pretendard-SemiBold"] ||
+                fabs(value.pointSize - 28) > 0.01 || fabs(unit.pointSize - 18) > 0.01 ||
+                ![[metrics attribute:NSKernAttributeName atIndex:0 effectiveRange:NULL] isEqual:@(-0.6)] ||
+                ![[metrics attribute:NSKernAttributeName atIndex:3 effectiveRange:NULL] isEqual:@0]) {
+              NSLog(@"FAIL fallback metric typography %@ %@ %@ %@", time.attributedText.string, metrics.string, value, unit); failures++;
+            }
+            UIButton *refresh = [unavailable valueForKey:@"fallbackRefresh"];
+            UIView *bar = [unavailable valueForKey:@"fallbackBar"];
+            UIStackView *row = (UIStackView *)bar.subviews.firstObject;
+            UIButton *menu = (UIButton *)row.arrangedSubviews.lastObject;
+            CGRect leftHit = [refresh convertRect:refresh.bounds toView:bar];
+            CGRect rightHit = [menu convertRect:menu.bounds toView:bar];
+            if (fabs(CGRectGetMinX(leftHit) - 4) > 0.01 ||
+                fabs(CGRectGetWidth(bar.bounds) - CGRectGetMaxX(rightHit) - 4) > 0.01 ||
+                MIN(CGRectGetWidth(leftHit), CGRectGetHeight(leftHit)) < 44 ||
+                MIN(CGRectGetWidth(rightHit), CGRectGetHeight(rightHit)) < 44) {
+              NSLog(@"FAIL fallback edge control frames %@ %@", NSStringFromCGRect(leftHit), NSStringFromCGRect(rightHit)); failures++;
+            }
+            NSLog(@"GUIDE_FALLBACK_EDGES left=%@ right=%@ barWidth=%g",
+                  NSStringFromCGRect(leftHit), NSStringFromCGRect(rightHit), CGRectGetWidth(bar.bounds));
+            [refresh sendActionsForControlEvents:UIControlEventTouchUpInside];
+            if (fallback.refreshCalls != 1 || [unavailable pointInside:CGPointMake(40, 12) withEvent:nil]) {
+              NSLog(@"FAIL fallback refresh or touch-through"); failures++;
+            }
+            [fallback naviViewScreenState:DriveTouch];
+            if (!unavailable.hidden) { NSLog(@"FAIL fallback remained visible while browsing"); failures++; }
+            [fallback naviViewScreenState:DriveNormal];
+            lostSurfaceGuide.trip = nil;
+            [fallback showArrivalUIWithMessage:@"목적지 주변입니다."];
+            if (unavailable.hidden || ![time.attributedText.string isEqual:@"1시간2분"] ||
+                ![distance.attributedText.string isEqual:@"1.3km"]) {
+              NSLog(@"FAIL fallback lost last arrival metrics"); failures++;
+            }
+            NSLog(@"GUIDE_FALLBACK_READY value=%g unit=%g time=%@ distance=%@",
+                  value.pointSize, unit.pointSize, time.attributedText.string, distance.attributedText.string);
             [unavailable invalidate];
+            [fallback willMoveToParentViewController:nil]; [fallback.view removeFromSuperview]; [fallback removeFromParentViewController];
             completion(failures);
           });
         });
