@@ -1,4 +1,3 @@
-import FadingMapMarker from '@/components/map/FadingMapMarker';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import GlassButton from '@/components/ui/GlassButton';
 import GlassSurface from '@/components/ui/GlassSurface';
@@ -20,6 +19,7 @@ import { useQuery } from '@tanstack/react-query';
 import BottomSheet, { BottomSheetFlatList } from '@gorhom/bottom-sheet';
 import {
   NaverMapView,
+  NaverMapMarkerOverlay,
   type NaverMapViewRef,
 } from '@mj-studio/react-native-naver-map';
 
@@ -753,8 +753,7 @@ export default function SearchResultsScreen() {
             const temporarilyClosed =
               operationalStatuses[item.place.id] === 'temporarily_closed';
             return (
-              <FadingMapMarker
-                fadeIn={!isSelected}
+              <NaverMapMarkerOverlay
                 key={`place-${item.place.id}`}
                 latitude={item.place.latitude}
                 longitude={item.place.longitude}
