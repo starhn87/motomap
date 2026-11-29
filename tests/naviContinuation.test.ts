@@ -11,7 +11,7 @@ const arrivals: number[] = [];
 const goal = { name: '기존 목적지', latitude: 37.5, longitude: 127.1, placeId: 'original' };
 const nextGoal = { name: '새 목적지', latitude: 37.6, longitude: 127.2, placeId: 'new' };
 
-function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading = false, previousPriority = 2, enabled = true, os = 'ios', androidGuidance = false) {
+function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading = false, previousPriority = 2, enabled = true, os = 'ios', androidGuidance = false, liveIOS = false) {
   let dirty = false, cursor = 0;
   let slots: any[] = [];
   const rootSlots: any[] = [], contentSlots: any[] = [];
@@ -31,11 +31,11 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
   let selectedPriority = 0;
   let kakaoAllowed = true;
   const listeners: Record<string, () => void> = {};
-  let resolveResume!: (value: any) => void, rejectResume!: (error: Error) => void, finishAudit!: () => void;
+  let resolveResume!: (value: any) => void, rejectResume!: (error: Error) => void, rejectStart!: (error: Error) => void, finishAudit!: () => void;
   const native = {
     addListener(event: string, fn: any) { listeners[event] = fn; return { remove() { delete listeners[event]; } }; },
     resumeGuide(...args: any[]) { calls.resumed.push(args); return new Promise((resolve, reject) => { resolveResume = resolve; rejectResume = reject; }); },
-    startGuide() { calls.started++; return Promise.resolve(); },
+    startGuide() { calls.started++; return new Promise<void>((_, reject) => { rejectStart = reject; }); },
   };
   const store: any = { goal, priority: previousPriority, viaPlaces: [], preview: { snapshot: { token: 7, start: noGPS ? null : { latitude: 37.4, longitude: 127 }, goal, vias: [], passedVias: [], priority: previousPriority }, edit, returnPending: false },
     start(g: any, p: any, vias: any) { store.goal = g; store.priority = p; store.viaPlaces = vias; },
@@ -56,7 +56,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/stores/useMyPlacesStore': { useMyPlacesStore: (select: any) => select({ places: {}, load() {} }) },
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-native': { Platform: { OS: os }, View: 'View', Text: 'Text', Pressable: 'Pressable', ActivityIndicator: 'Spinner', StyleSheet: { create: (x: any) => x } },
-    'expo-router': { useLocalSearchParams: () => os === 'android' ? {} : ({ resume: '7' }), useRouter: () => router, useNavigation: () => navigation },
+    'expo-router': { useLocalSearchParams: () => os === 'android' || liveIOS ? {} : ({ resume: '7' }), useRouter: () => router, useNavigation: () => navigation },
     'expo-router/react-navigation': { useIsFocused: () => true, usePreventRemove(blocked: boolean) { calls.blocked = blocked; } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     'react-native-gesture-handler': { Gesture: { Pan: () => chain } },
@@ -100,15 +100,69 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
   }
   const nodes = (node: any): Element[] => Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
   const start = () => nodes(tree).find((node) => node.type === 'Pressable' && node.props.disabled !== undefined)!.props.onPress();
-  const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); render(); };
+  const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+  const flush = async () => { await settle(); render(); };
   const selectGoal = () => { const goalField = nodes(tree).filter((n) => n.type === 'RouteFieldRow').at(-1)!; goalField.props.onPress(); render(); nodes(tree).find((n) => n.type === '@/components/search/PointSearchModal')!.props.onSelect(nextGoal); render(); };
   render();
-  return { calls, store, start, render, flush, selectGoal, listeners, nodes: () => nodes(tree), cancel: () => nodes(tree).find(n => n.type === '@/components/search/PointSearchModal')!.props.onClose(),
+  return { calls, store, start, render, settle, flush, selectGoal, listeners, nodes: () => nodes(tree), cancel: () => nodes(tree).find(n => n.type === '@/components/search/PointSearchModal')!.props.onClose(),
     applied: () => resolveResume({ vias: [], passedVias: [] }),
-    failed: () => rejectResume(new Error('no route')), finishAudit: () => finishAudit?.(),
+    failed: () => rejectResume(new Error('no route')), startRejected: () => rejectStart(new Error('no route')), finishAudit: () => finishAudit?.(),
     revokeKakao: () => { kakaoAllowed = false; },
     unmount: () => effects.forEach((effect) => effect?.cleanup?.()) };
 }
+
+test('iOS 실주행은 미리보기 지도를 렌더에서 뗀 뒤 한 번만 시작하고 실패하면 같은 경로를 다시 그린다', async () => {
+  const f = setup(false, null, false, 2, true, 'ios', false, true);
+  const preview = () => f.nodes().find(node => node.type === '@/components/navi/PreviewMap');
+  const before = preview()?.props;
+  assert.ok(before);
+  f.start(); f.start();
+  await f.settle();
+  assert.equal(f.calls.started, 0, '미리보기 지도가 아직 붙어 있으면 SDK를 시작하지 않는다');
+
+  f.render();
+  assert.equal(preview(), undefined);
+  await f.settle();
+  assert.equal(f.calls.started, 1);
+  f.listeners.onGuideFailed();
+  f.render();
+  assert.deepEqual(preview()?.props.route, before.route);
+  assert.deepEqual(preview()?.props.goal, before.goal);
+
+  f.start(); f.render(); await f.settle();
+  assert.equal(f.calls.started, 2);
+  f.startRejected(); await f.flush();
+  assert.ok(preview());
+  assert.equal(f.calls.errors.length, 1);
+
+  f.start(); f.render(); await f.settle();
+  f.listeners.onGuideStarted(); f.render();
+  assert.equal(preview(), undefined);
+  assert.deepEqual(f.calls.replace, ['/']);
+  f.unmount();
+});
+
+test('Android 실주행과 iOS 안내 중 경로 편집은 시작 확인까지 미리보기 지도를 유지한다', async () => {
+  const android = setup(false, null, false, 2, true, 'android', true);
+  const iosEdit = setup();
+  for (const f of [android, iosEdit]) {
+    f.start(); f.render(); await f.settle();
+    assert.ok(f.nodes().some(node => node.type === '@/components/navi/PreviewMap'));
+    f.unmount();
+  }
+  assert.equal(android.calls.androidStarted.length, 1);
+  assert.equal(android.calls.started, 0);
+  assert.equal(iosEdit.calls.resumed.length, 1);
+});
+
+test('iOS 미리보기를 닫으면 아직 SDK에 전달하지 않은 안내 시작을 취소한다', async () => {
+  const f = setup(false, null, false, 2, true, 'ios', false, true);
+  f.start(); f.render();
+  f.unmount();
+  await f.settle();
+  assert.equal(f.calls.started, 0);
+  assert.equal(f.calls.errors.length, 0);
+});
 
 test('재안내 ack 즉시 목적지를 갱신하고 감사 RPC가 끝나기 전에 복원한다. 새 라이딩 시작을 중복 기록하지 않는다', async () => {
   const f = setup(); f.selectGoal(); f.start(); f.render();

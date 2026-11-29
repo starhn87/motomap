@@ -142,6 +142,8 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
   const [guideStarted, setGuideStarted] = useState(false);
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
+  const pendingLiveStart = useRef<((isCancelled: () => boolean) => void) | null>(null);
+  const releasePreviewBeforeStart = Platform.OS === 'ios' && !continuation && starting;
   // 시작 계측 속성 — 탭 시점에 담아 두고 onGuideStarted 리스너가 찍는다
   const startTrackRef = useRef<Parameters<typeof track.navigationStarted>[0] | null>(null);
 
@@ -151,6 +153,17 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
     const context = continuationRef.current;
     if (context && !resumedRef.current) useGuideSession.getState().requestGuideReturn(context.snapshot.token);
   }, []);
+
+  // 미리보기 지도를 뗀 커밋에서만 iOS 안내 지도를 열기 시작한다.
+  useEffect(() => {
+    if (!releasePreviewBeforeStart) return;
+    const startLiveGuide = pendingLiveStart.current;
+    pendingLiveStart.current = null;
+    if (!startLiveGuide) return;
+    let cancelled = false;
+    startLiveGuide(() => cancelled);
+    return () => { cancelled = true; };
+  }, [releasePreviewBeforeStart]);
 
   // 지점 → 경로: 옵션별 캐시·경유지 축소 사다리·코스 폴백은 훅이 맡는다
   const {
@@ -511,17 +524,25 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
       distance_m: route?.distance,
     };
     const vias = activeVias ?? flatVias;
-    const opening = Platform.OS === 'android'
-      ? startAndroidGuide(start, goal, vias, priority)
-      : ensureKakaoNaviReady().then(() => withLocationUse('navigation', 'kakao', () => KakaoNavi.startGuide(
-          start[0], start[1], goal.longitude, goal.latitude, goal.name, vias, priority, false,
-        )));
-    void opening.catch((err) => {
+    const startError = (err: unknown) => {
       startingRef.current = false; setStarting(false);
       if ((err as { code?: string } | null)?.code !== 'GUIDE_CANCELLED') {
         toast.error('길안내를 시작할 수 없습니다', friendlyRouteError(err));
       }
-    });
+    };
+    if (Platform.OS === 'android') {
+      void startAndroidGuide(start, goal, vias, priority).catch(startError);
+      return;
+    }
+    pendingLiveStart.current = (isCancelled) => {
+      void ensureKakaoNaviReady().then(() => {
+        if (isCancelled()) return;
+        return withLocationUse('navigation', 'kakao', () => {
+          if (isCancelled()) throw new Error('길안내 시작을 취소했어요.');
+          return KakaoNavi.startGuide(start[0], start[1], goal.longitude, goal.latitude, goal.name, vias, priority, false);
+        });
+      }).catch((err) => { if (!isCancelled()) startError(err); });
+    };
   };
 
   usePreventRemove((!!continuation || Platform.OS === 'android') && starting && !guideStarted, () => {});
@@ -569,7 +590,7 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {!guideStarted && (
+      {!guideStarted && !releasePreviewBeforeStart && (
         <PreviewMap
           start={locationBlocked ? null : start}
           goal={goal}

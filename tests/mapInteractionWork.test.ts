@@ -146,3 +146,65 @@ test('확장 중 제목 옆 버튼은 자리를 유지하고 터치와 접근성
     assert.equal(slot.props.accessibilityElementsHidden, expanded);
   }
 });
+
+test('홈 지도 복귀 가림은 네이티브 렌더 완료로 닫히고 지원이 없으면 대기가 끝난다', () => {
+  const path = 'components/map/MapHome.tsx';
+  const cover = findSource(path, node =>
+    ts.isJsxExpression(node) && node.getText().includes('accessibilityLabel="지도를 불러오는 중"')
+      ? node.expression : undefined);
+  const onMapRendered = findSource(path, node =>
+    ts.isJsxAttribute(node) && node.name.getText() === 'onMapRendered' &&
+    node.initializer && ts.isJsxExpression(node.initializer) ? node.initializer.expression : undefined);
+  const restoreEffect = findSource(path, node =>
+    ts.isArrowFunction(node) && ts.isBlock(node.body) &&
+    node.body.getText().includes('setTimeout(() => setRestoringMap(false), MAP_RESTORE_FALLBACK_MS)') &&
+    node.body.statements.length === 3 ? node : undefined);
+
+  let timer: (() => void) | undefined;
+  const scope = {
+    suspendMap: false,
+    restoringMap: true,
+    KakaoNavi: { bridgeVersion: 55 },
+    MAP_RENDER_EVENT_BRIDGE_VERSION: 55,
+    MAP_RESTORE_FALLBACK_MS: 1800,
+    MAP_RESTORE_FADE: {},
+    React: { createElement: (type: unknown, props: unknown) => ({ type, props }) },
+    Animated: { View: 'Cover' },
+    ActivityIndicator: 'Spinner',
+    colors: {},
+    styles: {},
+    setRestoringMap(value: boolean) { scope.restoringMap = value; },
+    setTimeout(cb: () => void, delay: number) {
+      assert.equal(delay, 1800);
+      timer = cb;
+      return 1;
+    },
+    clearTimeout(id: number) {
+      assert.equal(id, 1);
+      timer = undefined;
+    },
+  };
+
+  assert.ok(evaluate(cover, scope)());
+  const nativeReady = evaluate<(() => void) | undefined>(onMapRendered, scope)();
+  assert.ok(nativeReady);
+  nativeReady();
+  assert.equal(evaluate(cover, scope)(), false);
+
+  scope.restoringMap = true;
+  scope.KakaoNavi.bridgeVersion = 54;
+  assert.equal(evaluate(onMapRendered, scope)(), undefined);
+  const wait = evaluate<() => (() => void) | undefined>(restoreEffect, scope)();
+  const cancel = wait();
+  assert.ok(timer);
+  timer();
+  assert.equal(evaluate(cover, scope)(), false);
+  cancel?.();
+  assert.equal(timer, undefined);
+
+  scope.suspendMap = true;
+  scope.restoringMap = true;
+  assert.equal(evaluate(cover, scope)(), false);
+  assert.equal(evaluate<() => unknown>(restoreEffect, scope)()(), undefined);
+  assert.equal(timer, undefined);
+});
