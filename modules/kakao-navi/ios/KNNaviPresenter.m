@@ -814,7 +814,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self refreshHiddenViews];
   CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
   CGRect banner = [self.naviView.curDirView convertRect:self.naviView.curDirView.bounds toView:self.view];
-  self.trafficBar.frame = KNNaviTrafficBarFrame(safe, CGRectGetMaxY(banner), CGRectGetMaxY(self.bottomPanel.frame) - KNNaviBottomCollapsedHeight);
+  CGRect trafficFrame = KNNaviTrafficBarFrame(safe, CGRectGetMaxY(banner), CGRectGetMaxY(self.bottomPanel.frame) - KNNaviBottomCollapsedHeight);
+  self.trafficBar.bounds = (CGRect){CGPointZero, trafficFrame.size};
+  self.trafficBar.center = CGPointMake(CGRectGetMidX(trafficFrame), CGRectGetMidY(trafficFrame));
   [self refreshTrafficBar];
 }
 
@@ -878,7 +880,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   // SDK 조작부를 숨긴 정상 안내에서만 표시한다. 지도 탐색·시트에는 터치 없는 막대도 남기지 않는다.
   BOOL visible = self.bottomPanel.ready && self.mapControlsHidden && !self.bottomPanel.expanded && !self.mapDetached &&
       (!self.hasNaviScreenState || self.naviScreenState == DriveNormal) &&
-      !CGRectIsEmpty(self.trafficBar.frame);
+      !CGRectIsEmpty(self.trafficBar.bounds);
   if (visible && (positionAvailable || !self.trafficBar.states.count)) {
     // 표본이 없는 새 경로는 SDK가 확인한 시작점에서만 전체 경로를 읽는다.
     if (!positionAvailable) {
@@ -894,7 +896,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   }
   BOOL browsing = self.mapDetached || (self.hasNaviScreenState && self.naviScreenState == DriveTouch);
   BOOL animate = self.bottomPanel.ready && !self.bottomPanel.expanded &&
-      !CGRectIsEmpty(self.trafficBar.frame) && (browsing || visible);
+      !CGRectIsEmpty(self.trafficBar.bounds) && (browsing || visible);
   [self.trafficBar setVisible:visible && self.trafficBar.states.count > 0 animated:animate];
 }
 

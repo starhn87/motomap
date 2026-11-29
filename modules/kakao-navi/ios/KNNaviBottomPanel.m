@@ -129,8 +129,9 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 }
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
   CGFloat barTop = MAX(0, self.bounds.size.height - KNNaviBottomCollapsedHeight - self.bottomInset);
-  if (point.y < barTop && (![self.state[@"showRecenter"] boolValue] ||
-      point.y >= 44 || fabs(point.x - self.bounds.size.width / 2) > 66)) return NO;
+  if ([self.state[@"showRecenter"] boolValue]) {
+    if (point.y >= 44 || fabs(point.x - self.bounds.size.width / 2) > 66) return NO;
+  } else if (point.y < barTop) return NO;
   return [super pointInside:point withEvent:event];
 }
 - (NSDictionary *)snapshotForMenu:(BOOL)menu {

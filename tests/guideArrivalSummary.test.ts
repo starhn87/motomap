@@ -19,10 +19,15 @@ function renderPanel(platform: 'IOS', state: Record<string, unknown>, showGoal =
       useMemo: (create: () => unknown) => create(), useCallback: (callback: unknown) => callback,
       useState: (initial: unknown) => {
         const index = hook++;
-        const value = index === 0 ? { state, expanded: false, bottomInset: 0 } : index === 2 ? showGoal
+        const value = index === 0 ? { state, expanded: false, bottomInset: 0 }
           : typeof initial === 'function' ? initial() : initial;
         return [value, () => {}];
       },
+    };
+    if (name === './useGuidePlaceLabel') return {
+      useGuidePlaceLabel: (goal: string | undefined, location: string | undefined, enabled: boolean) =>
+        enabled && !showGoal && location ? { place: location, destination: false } :
+          { place: goal || '목적지', destination: true },
     };
     if (name === 'react-native') return {
       View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Pressable', ScrollView: 'ScrollView',

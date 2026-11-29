@@ -73,22 +73,27 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
 }
 - (void)setVisible:(BOOL)visible animated:(BOOL)animated {
   CGFloat target = visible ? 1 : 0;
+  CGFloat exitX = MAX(36, CGRectGetMaxX(self.superview.bounds) - self.center.x + self.bounds.size.width / 2);
+  CGAffineTransform offscreen = CGAffineTransformMakeTranslation(exitX, 0);
+  CGAffineTransform transform = visible ? CGAffineTransformIdentity : offscreen;
   self.isAccessibilityElement = visible;
   if (!animated || UIAccessibilityIsReduceMotionEnabled()) {
     [self.layer removeAllAnimations];
     self.alpha = target;
+    self.transform = transform;
     self.hidden = !visible;
     return;
   }
   if (!visible && self.hidden) return;
-  if (!self.hidden && self.alpha == target) return;
+  if (!self.hidden && self.alpha == target && CGAffineTransformEqualToTransform(self.transform, transform)) return;
   if (visible && self.hidden) {
     self.alpha = 0;
+    self.transform = offscreen;
     self.hidden = NO;
   }
-  [UIView animateWithDuration:0.18 delay:0
+  [UIView animateWithDuration:0.22 delay:0
       options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-      animations:^{ self.alpha = target; }
+      animations:^{ self.alpha = target; self.transform = transform; }
       completion:^(BOOL finished) {
         if (finished && self.alpha == 0) self.hidden = YES;
       }];
