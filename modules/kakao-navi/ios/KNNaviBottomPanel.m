@@ -1,4 +1,6 @@
 #import "KNNaviBottomPanel.h"
+#import "KNNaviTypography.h"
+#import <CoreText/SFNTLayoutTypes.h>
 #import <math.h>
 
 const CGFloat KNNaviBottomCollapsedHeight = 68;
@@ -24,6 +26,11 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 @property(nonatomic) BOOL expanded;
 @property(nonatomic) CGFloat bottomInset;
 @property(nonatomic) CGFloat menuBottomInset;
+@property(nonatomic, strong) UIView *fallbackBar;
+@property(nonatomic, strong) UILabel *fallbackPlace;
+@property(nonatomic, strong) UILabel *fallbackTime;
+@property(nonatomic, strong) UILabel *fallbackDistance;
+@property(nonatomic, strong) UIButton *fallbackRefresh;
 @end
 
 @implementation KNNaviBottomPanel
@@ -100,6 +107,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
   [self collapse];
   self.failed = YES; self.ready = NO;
   [self detachSurfaces];
+  [self installFallbackBar];
   if (self.onFailure) self.onFailure();
 }
 - (void)detachSurfaces {
@@ -107,6 +115,180 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
   [self.footer removeFromSuperview]; self.footer = nil;
   [self.menu removeFromSuperview]; self.menu = nil;
 }
+static UILabel *FallbackLabel(void) {
+  UILabel *label = [UILabel new];
+  label.numberOfLines = 1;
+  label.textAlignment = NSTextAlignmentCenter;
+  label.adjustsFontSizeToFitWidth = YES;
+  label.minimumScaleFactor = 0.6;
+  [label setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+  return label;
+}
+
+static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSString *unit,
+                         NSDictionary *valueStyle, NSDictionary *unitStyle) {
+  [text appendAttributedString:[[NSAttributedString alloc] initWithString:value attributes:valueStyle]];
+  [text appendAttributedString:[[NSAttributedString alloc] initWithString:unit attributes:unitStyle]];
+}
+
+- (UIButton *)fallbackButton:(NSString *)symbol label:(NSString *)label {
+  UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+  button.accessibilityLabel = label;
+  [button setImage:[UIImage systemImageNamed:symbol
+                        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:23 weight:UIImageSymbolWeightSemibold]]
+          forState:UIControlStateNormal];
+  [button.widthAnchor constraintEqualToConstant:48].active = YES;
+  [button.heightAnchor constraintEqualToConstant:48].active = YES;
+  return button;
+}
+
+- (UIMenu *)fallbackMenu {
+  __weak KNNaviBottomPanel *weakSelf = self;
+  UIDeferredMenuElement *actions = [UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
+    KNNaviBottomPanel *panel = weakSelf;
+    if (!panel.failed || panel.invalidated) { completion(@[]); return; }
+    UIAction *edit = [UIAction actionWithTitle:@"목적지 변경" image:[UIImage systemImageNamed:@"mappin"] identifier:nil handler:^(__kindof UIAction *action) {
+      KNNaviBottomPanel *current = weakSelf;
+      if (!current.invalidated && [current.state[@"canRouteEdit"] boolValue] && ![current.state[@"busy"] boolValue] && current.onAction) current.onAction(@"routeEdit", @{});
+    }];
+    if (![panel.state[@"canRouteEdit"] boolValue] || [panel.state[@"busy"] boolValue]) {
+      edit.attributes = UIMenuElementAttributesDisabled;
+    }
+    NSMutableArray<UIAction *> *levels = [NSMutableArray array];
+    for (NSNumber *level in @[@0, @25, @50, @75, @100]) {
+      UIAction *volume = [UIAction actionWithTitle:[NSString stringWithFormat:@"%@%%", level] image:nil identifier:nil handler:^(__kindof UIAction *action) {
+        KNNaviBottomPanel *current = weakSelf;
+        if (!current.invalidated && current.onAction) current.onAction(@"volume", @{@"value":@(level.doubleValue / 100)});
+      }];
+      if (fabs([panel.state[@"volume"] doubleValue] * 100 - level.doubleValue) < 0.5) volume.state = UIMenuElementStateOn;
+      [levels addObject:volume];
+    }
+    UIMenu *volume = [UIMenu menuWithTitle:@"안내 음량" image:[UIImage systemImageNamed:@"speaker.wave.2"] identifier:nil options:0 children:levels];
+    UIAction *end = [UIAction actionWithTitle:@"길안내 종료" image:[UIImage systemImageNamed:@"xmark"] identifier:nil handler:^(__kindof UIAction *action) {
+      KNNaviBottomPanel *current = weakSelf;
+      if (!current.invalidated && current.onAction) current.onAction(@"end", @{});
+    }];
+    end.attributes = UIMenuElementAttributesDestructive;
+    completion(@[edit, volume, end]);
+  }];
+  return [UIMenu menuWithChildren:@[actions]];
+}
+
+- (void)installFallbackBar {
+  UIView *bar = [UIView new];
+  bar.translatesAutoresizingMaskIntoConstraints = NO;
+  bar.layer.cornerRadius = 16;
+  bar.layer.borderWidth = 1;
+  self.fallbackBar = bar;
+  self.fallbackPlace = FallbackLabel();
+  self.fallbackTime = FallbackLabel();
+  self.fallbackDistance = FallbackLabel();
+  self.fallbackTime.accessibilityIdentifier = @"guide-fallback-time";
+  self.fallbackDistance.accessibilityIdentifier = @"guide-fallback-distance";
+  UIStackView *metrics = [[UIStackView alloc] initWithArrangedSubviews:@[self.fallbackTime, self.fallbackDistance]];
+  metrics.alignment = UIStackViewAlignmentFirstBaseline;
+  metrics.spacing = 6;
+  UIStackView *summary = [[UIStackView alloc] initWithArrangedSubviews:@[self.fallbackPlace, metrics]];
+  summary.axis = UILayoutConstraintAxisVertical;
+  summary.alignment = UIStackViewAlignmentCenter;
+  self.fallbackRefresh = [self fallbackButton:@"arrow.clockwise" label:@"현재 경로 새로고침"];
+  [self.fallbackRefresh addTarget:self action:@selector(refreshFromFallback) forControlEvents:UIControlEventTouchUpInside];
+  UIButton *menu = [self fallbackButton:@"line.3.horizontal" label:@"길안내 메뉴 열기"];
+  menu.menu = [self fallbackMenu];
+  menu.showsMenuAsPrimaryAction = YES;
+  UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[self.fallbackRefresh, summary, menu]];
+  row.translatesAutoresizingMaskIntoConstraints = NO;
+  row.alignment = UIStackViewAlignmentCenter;
+  row.spacing = 2;
+  [bar addSubview:row];
+  [self addSubview:bar];
+  [NSLayoutConstraint activateConstraints:@[
+    [bar.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+    [bar.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+    [bar.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+    [bar.heightAnchor constraintEqualToConstant:KNNaviBottomCollapsedHeight],
+    [row.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor constant:8],
+    [row.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor constant:-8],
+    [row.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
+    [metrics.widthAnchor constraintLessThanOrEqualToAnchor:summary.widthAnchor],
+    [self.fallbackPlace.widthAnchor constraintLessThanOrEqualToAnchor:summary.widthAnchor],
+  ]];
+  [self updateFallbackBar];
+}
+
+- (void)refreshFromFallback {
+  if (!self.invalidated && ![self.state[@"busy"] boolValue] && self.onAction) self.onAction(@"refresh", @{});
+}
+
+- (void)updateFallbackBar {
+  if (!self.fallbackBar) return;
+  BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+  UIColor *charcoal = [UIColor colorWithRed:24/255.0 green:24/255.0 blue:27/255.0 alpha:1];
+  UIColor *paper = [UIColor colorWithWhite:250/255.0 alpha:1];
+  UIColor *ink = dark ? paper : charcoal;
+  self.fallbackBar.backgroundColor = dark ? charcoal : paper;
+  self.fallbackBar.layer.borderColor = (dark
+    ? [UIColor colorWithRed:39/255.0 green:39/255.0 blue:42/255.0 alpha:1]
+    : [UIColor colorWithRed:228/255.0 green:228/255.0 blue:231/255.0 alpha:1]).CGColor;
+  self.fallbackBar.tintColor = ink;
+  self.fallbackRefresh.enabled = ![self.state[@"busy"] boolValue];
+  CGFloat scale = MIN(1.15, [UIFontMetrics.defaultMetrics scaledValueForValue:1 compatibleWithTraitCollection:self.traitCollection]);
+  self.fallbackPlace.font = MMAppSemiboldFont(16 * scale);
+  self.fallbackPlace.textColor = ink;
+  NSString *goal = self.state[@"goalName"];
+  self.fallbackPlace.text = goal.length ? goal : @"목적지";
+
+  NSNumber *seconds = self.state[@"remainingTime"];
+  NSNumber *meters = self.state[@"remainingDistance"];
+  BOOL hasMetrics = seconds && meters && isfinite(seconds.doubleValue) && isfinite(meters.doubleValue) &&
+    seconds.doubleValue >= 0 && meters.doubleValue >= 0;
+  self.fallbackTime.hidden = !hasMetrics;
+  if (!hasMetrics) {
+    self.fallbackTime.attributedText = nil;
+    self.fallbackDistance.attributedText = [[NSAttributedString alloc] initWithString:self.state[@"status"] ?: @"안내 준비 중"
+      attributes:@{NSFontAttributeName:MMAppSemiboldFont(15 * scale), NSForegroundColorAttributeName:ink}];
+    return;
+  }
+
+  UIFont *number = [UIFont fontWithName:@"Pretendard-Bold" size:28 * scale];
+  if (number) {
+    UIFontDescriptor *descriptor = [number.fontDescriptor fontDescriptorByAddingAttributes:@{
+      UIFontDescriptorFeatureSettingsAttribute:@[@{UIFontFeatureTypeIdentifierKey:@(kNumberSpacingType),
+        UIFontFeatureSelectorIdentifierKey:@(kMonospacedNumbersSelector)}]
+    }];
+    number = [UIFont fontWithDescriptor:descriptor size:28 * scale];
+  } else {
+    number = [UIFont monospacedDigitSystemFontOfSize:28 * scale weight:UIFontWeightBold];
+  }
+  NSDictionary *valueStyle = @{NSFontAttributeName:number, NSForegroundColorAttributeName:ink, NSKernAttributeName:@(-0.6)};
+  NSDictionary *unitStyle = @{NSFontAttributeName:MMAppSemiboldFont(18 * scale), NSForegroundColorAttributeName:ink, NSKernAttributeName:@0};
+  NSInteger totalMinutes = (NSInteger)ceil(seconds.doubleValue / 60);
+  NSInteger hours = totalMinutes / 60, minutes = totalMinutes % 60;
+  NSMutableAttributedString *time = [NSMutableAttributedString new];
+  if (hours > 0) AppendMetric(time, [@(hours) stringValue], @"시간", valueStyle, unitStyle);
+  if (hours == 0 || minutes > 0) AppendMetric(time, [@(minutes) stringValue], @"분", valueStyle, unitStyle);
+  self.fallbackTime.attributedText = time;
+
+  double distance = meters.doubleValue;
+  NSMutableAttributedString *length = [NSMutableAttributedString new];
+  if (distance >= 1000) {
+    double kilometers = distance / 1000;
+    // 소수 한 자리의 정확한 중간값은 JS toFixed처럼 위로 올린다.
+    if (fmod(kilometers, 0.5) == 0.25) kilometers = nextafter(kilometers, INFINITY);
+    AppendMetric(length, [NSString stringWithFormat:@"%.1f", kilometers], @"km", valueStyle, unitStyle);
+  } else {
+    NSInteger step = distance <= 100 ? 5 : 20;
+    NSInteger rounded = distance == 0 ? 0 : MAX(step, (NSInteger)floor(distance / step) * step);
+    AppendMetric(length, [@(rounded) stringValue], @"m", valueStyle, unitStyle);
+  }
+  self.fallbackDistance.attributedText = length;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+  [super traitCollectionDidChange:previous];
+  [self updateFallbackBar];
+}
+
 - (void)setBottomInset:(CGFloat)inset {
   if (_bottomInset == MAX(0, inset)) return;
   _bottomInset = MAX(0, inset);
@@ -125,11 +307,12 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 - (void)updateState:(NSDictionary *)state {
   if ([self.state isEqualToDictionary:state]) return;
   self.state = state;
+  [self updateFallbackBar];
   [self publish];
 }
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
   CGFloat barTop = MAX(0, self.bounds.size.height - KNNaviBottomCollapsedHeight - self.bottomInset);
-  if (point.y < barTop && (![self.state[@"showRecenter"] boolValue] ||
+  if (point.y < barTop && (self.failed || ![self.state[@"showRecenter"] boolValue] ||
       point.y >= 44 || fabs(point.x - self.bounds.size.width / 2) > 66)) return NO;
   return [super pointInside:point withEvent:event];
 }
@@ -183,6 +366,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
   self.invalidated = YES;
   self.ready = NO;
   [self detachSurfaces];
+  [self.fallbackBar removeFromSuperview]; self.fallbackBar = nil;
   self.onAction = nil; self.onHeight = nil; self.onFailure = nil; self.onMenuVisibility = nil;
 }
 @end

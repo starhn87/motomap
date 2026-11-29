@@ -665,11 +665,11 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     [vc.panelHiddenViews restore];
     [vc stopForwardingBottomNotice];
     [vc.mapHiddenViews restore]; vc.mapControlsHidden = NO;
-    vc.bottomPanel.hidden = YES;
     [vc.bottomPanel.menuView.layer removeAllAnimations];
     vc.bottomPanel.menuView.hidden = YES;
     [vc.menuBackdrop.layer removeAllAnimations];
     vc.menuBackdrop.hidden = YES;
+    [vc refreshHiddenViews];
     [vc updateCustomControlsVisibility];
     if (vc.arrivalMessage) [vc showArrivalUIWithMessage:vc.arrivalMessage];
     [vc.view setNeedsLayout];
@@ -786,6 +786,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
       self.mapControlsHidden = hidden;
       [self updateBottomPanel];
     }
+  } else if (self.bottomPanel.failed) {
+    [self.panelHiddenViews hideView:self.naviView.bottomView];
+    [self.panelHiddenViews hideView:self.naviView.menuView];
   }
 }
 
@@ -799,7 +802,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     [self.bottomPanel setBottomInset:0];
     CGFloat height = MIN(self.panelHeight ?: (KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight), self.view.bounds.size.height - self.view.safeAreaInsets.top - gap);
     self.bottomPanel.frame = CGRectMake(12, self.view.bounds.size.height - gap - height, MAX(0, self.view.bounds.size.width - 24), height);
-    self.bottomPanel.hidden = !panelReady;
+    [self updateBottomPanelVisibility];
   }
   self.menuBackdrop.frame = self.view.bounds;
   UIView *sheet = self.bottomPanel.menuView;
@@ -948,17 +951,25 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (KNNaviGuideMenuActionsEnabled && self.onMenu != nil) self.onMenu(101);
 }
 
-- (void)updateCustomControlsVisibility {
+- (void)updateBottomPanelVisibility {
   // 지도 이동·전체 경로·구간 정보에서는 SDK 안내 UI와 함께 숨긴다.
   // hidden은 터치와 접근성 탐색도 막으므로 투명한 버튼이 지도 위에 남지 않는다.
   // SDK가 초기 상태 콜백을 생략해도 기존 종료 수단은 유지한다.
-  BOOL visible = !self.bottomPanel.ready && !self.preview && (!self.hasNaviScreenState ||
+  BOOL visible = !self.bottomPanel.ready && !self.preview && !self.finished && (!self.hasNaviScreenState ||
       self.naviScreenState == DriveNormal || self.naviScreenState == SafetyNormal);
   // 정상 모드 enum이 그대로인 패닝에서도 하단 안내 바와 함께 숨긴다.
   // 초기 구성 중 아직 없는 뷰는 숨김 신호로 간주하지 않는다.
-  if (!self.arrivalRecovery.waiting && self.naviView.bottomView.hidden) visible = NO;
+  BOOL sdkRequestedHidden = self.panelHiddenViews
+    ? [self.panelHiddenViews isRequestedHidden:self.naviView.bottomView] : self.naviView.bottomView.hidden;
+  if (!self.arrivalRecovery.waiting && !self.arrivalMessage && sdkRequestedHidden) visible = NO;
   if (self.safetyScreenQuarantined && !self.preview && !self.finished && !self.bottomPanel.ready) visible = YES;
-  self.endButton.hidden = !visible;
+  BOOL showFallback = visible && self.bottomPanel.failed && !self.suspended;
+  self.bottomPanel.hidden = !(self.bottomPanel.ready || showFallback);
+  self.endButton.hidden = !visible || showFallback;
+}
+
+- (void)updateCustomControlsVisibility {
+  [self updateBottomPanelVisibility];
   self.hazardButton.hidden = YES;
   [self refreshTrafficBar];
 }
@@ -966,7 +977,13 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
                        change:(NSDictionary<NSKeyValueChangeKey,id> *)change context:(void *)context {
   if (context == &kMotoMapBottomVisibilityContext) {
-    [self updateCustomControlsVisibility];
+    if (!self.bottomPanel.ready && self.bottomPanel.failed) {
+      // SDK가 요청한 hidden 값을 panelHiddenViews가 기록한 뒤 읽는다.
+      __weak KNNaviViewController *weakSelf = self;
+      dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf updateCustomControlsVisibility]; });
+    } else {
+      [self updateCustomControlsVisibility];
+    }
     return;
   }
   [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
@@ -1412,7 +1429,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (!self.arrivalBanner) {
     self.arrivalCurWasHidden = self.naviView.curDirView.hidden;
     self.arrivalNextWasHidden = self.naviView.nextDirView.hidden;
-    self.arrivalBottomWasHidden = self.naviView.bottomView.hidden;
+    self.arrivalBottomWasHidden = self.panelHiddenViews
+      ? [self.panelHiddenViews isRequestedHidden:self.naviView.bottomView] : self.naviView.bottomView.hidden;
     self.arrivalLabel = [UILabel new];
     self.arrivalLabel.numberOfLines = 0;
     self.arrivalLabel.textAlignment = NSTextAlignmentCenter;
@@ -1444,6 +1462,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   self.naviView.nextDirView.hidden = YES;
   self.naviView.bottomView.hidden = YES;
   [self.naviView trafficMode:NO];
+  if (self.bottomPanel.failed) [self updateBottomPanel];
   [self updateCustomControlsVisibility];
 }
 
@@ -1457,6 +1476,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   self.naviView.nextDirView.hidden = self.arrivalNextWasHidden;
   self.naviView.bottomView.hidden = self.arrivalBottomWasHidden;
   [self.naviView trafficMode:YES];
+  [self updateCustomControlsVisibility];
 }
 
 - (void)retryArrivalRoute {

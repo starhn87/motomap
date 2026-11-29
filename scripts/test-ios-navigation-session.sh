@@ -68,6 +68,7 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>MinimumOSVersion</key><string>16.4</string>
 <key>UIDeviceFamily</key><array><integer>1</integer></array>
 <key>UILaunchScreen</key><dict/>
+<key>UIAppFonts</key><array><string>Pretendard-Bold.otf</string><string>Pretendard-SemiBold.otf</string></array>
 <key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array>
 <key>UIApplicationSceneManifest</key><dict><key>UISceneConfigurations</key><dict>
 <key>UIWindowSceneSessionRoleApplication</key><array><dict>
@@ -76,6 +77,7 @@ cat > "$app/Info.plist" <<'PLIST'
 </dict></array></dict></dict>
 </dict></plist>
 PLIST
+cp "$root/assets/fonts/Pretendard-Bold.otf" "$root/assets/fonts/Pretendard-SemiBold.otf" "$app/"
 mkdir -p "$app/MotoMapNavigationVoice.bundle"
 cp "$root/modules/kakao-navi/ios/Resources/navigation-start.mp3" "$app/MotoMapNavigationVoice.bundle/"
 mkdir -p "$app/MotoMapNavigationUI.bundle"
