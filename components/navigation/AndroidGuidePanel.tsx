@@ -38,7 +38,6 @@ type Summary = {
   canRouteEdit?: boolean;
   busy?: boolean;
   volume?: number;
-  mapNight?: boolean;
 };
 
 type Snapshot = { token: string; state: Summary; expanded: boolean; traffic?: Traffic };
@@ -250,9 +249,8 @@ function Volume({ value, tone, onChange }: {
 }
 
 export default function AndroidGuidePanel({ token }: { token: string }) {
-  const systemDark = useColorScheme() === 'dark';
+  const tone = useColorScheme() === 'dark' ? DARK : LIGHT;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const tone = (snapshot?.state.mapNight ?? systemDark) ? DARK : LIGHT;
   const [toast, setToast] = useState('');
   const [reducedMotion, setReducedMotion] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
