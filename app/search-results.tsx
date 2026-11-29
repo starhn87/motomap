@@ -34,7 +34,7 @@ import TempPlaceMarker from '@/components/map/TempPlaceMarker';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
 import TempPlaceSheet, { type TempPlace } from '@/components/map/TempPlaceSheet';
 import { CATEGORIES } from '@/constants/categories';
-import { MARKER_IMAGES, MARKER_IMAGES_CIRCLE, MARKER_IMAGES_FAV, MARKER_IMAGES_CIRCLE_FAV } from '@/constants/markerImages';
+import { placeMarkerImage } from '@/constants/markerImages';
 import {
   isSameExternalPlace,
   searchAll,
@@ -60,7 +60,6 @@ import { getSearchResultsSheetSnapPoints, SEARCH_AREA_BUTTON_TOP } from '@/lib/s
 // 지도에 뿌리는 결과 상한 — 등록 장소가 광범위한 검색어(예: "카페")일 때
 // 마커 폭주를 막는다. 목록도 같은 상한을 쓴다.
 const MAX_PLACES = 50;
-const TEMPORARILY_CLOSED_MARKER_ALPHA = 0.52;
 
 type ResultItem =
   | { kind: 'place'; place: Place }
@@ -761,12 +760,9 @@ export default function SearchResultsScreen() {
                 anchor={isSelected ? { x: 0.5, y: 1 } : { x: 0.5, y: 0.5 }}
                 width={isSelected ? 38 : 30}
                 height={isSelected ? 44 : 30}
-                alpha={temporarilyClosed ? TEMPORARILY_CLOSED_MARKER_ALPHA : 1}
-                image={
-                  isSelected
-                    ? (isFavorite(item) ? MARKER_IMAGES_FAV : MARKER_IMAGES)[item.place.category]
-                    : (isFavorite(item) ? MARKER_IMAGES_CIRCLE_FAV : MARKER_IMAGES_CIRCLE)[item.place.category]
-                }
+                image={placeMarkerImage(item.place.category, {
+                  pin: isSelected, favorite: isFavorite(item), temporarilyClosed,
+                })}
               />
             );
           }

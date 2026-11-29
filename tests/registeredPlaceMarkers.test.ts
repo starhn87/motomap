@@ -1,15 +1,31 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
 
+interface MarkerElement {
+  type: string | ((props: Record<string, unknown>) => MarkerElement);
+  props: Record<string, unknown>;
+  key: string;
+}
+
+const markerImages = loadModule<{ placeMarkerImage: (category: string, options?: {
+  pin?: boolean; favorite?: boolean; temporarilyClosed?: boolean;
+}) => string }>('constants/markerImages.ts', {}, {
+  require: (name: string) => {
+    assert.ok(existsSync(new URL(`../${name.slice(2)}`, import.meta.url)), name);
+    return name;
+  },
+});
+
 const { default: renderMarkers } = loadModule<{
-  default: (props: { places: { id: string }[]; selectedPlaceId: string | null;
-    operationalStatuses: Record<string, string>; dark: boolean; onTap: () => void }) => { key: string }[];
+  default: (props: { places: { id: string; category?: string }[]; selectedPlaceId: string | null;
+    operationalStatuses: Record<string, string>; dark: boolean; onTap: () => void }) => MarkerElement[];
 }>('components/map/RegisteredPlaceMarkers.tsx', {
   react: { memo: (component: unknown) => component },
-  'react/jsx-runtime': { jsx: (_type: unknown, _props: unknown, key: string) => ({ key }) },
+  'react/jsx-runtime': { jsx: (type: unknown, props: unknown, key: string) => ({ type, props, key }) },
   '@mj-studio/react-native-naver-map': { NaverMapMarkerOverlay: 'Marker' },
-  '@/constants/markerImages': { MARKER_IMAGES_CIRCLE: {} },
+  '@/constants/markerImages': markerImages,
 });
 
 test('카메라 이동으로 거리순이 달라져도 같은 지도 마커의 상대 순서는 유지한다', () => {
@@ -26,4 +42,26 @@ test('카메라 이동으로 거리순이 달라져도 같은 지도 마커의 �
   assert.ok(markerKeys(after).includes('new'));
   assert.deepEqual(markerKeys(renderMarkers({ ...props, places: [c, b, a], selectedPlaceId: 'b' })),
     markerKeys(before).filter((id) => id !== 'b'));
+});
+
+test('새 등록 마커는 이미지가 준비된 뒤 다시 어두워지는 페이드 없이 그린다', () => {
+  const markers = renderMarkers({ places: [{ id: 'open', category: 'cafe' }, { id: 'closed', category: 'cafe' }], selectedPlaceId: null,
+    operationalStatuses: { closed: 'temporarily_closed' }, dark: false, onTap: () => {} });
+  for (const marker of markers) {
+    assert.ok(typeof marker.type === 'function');
+    const overlay = marker.type(marker.props);
+    assert.equal(overlay.type, 'Marker');
+    assert.equal(overlay.props.alpha, undefined);
+    const image = marker.key === 'closed' ? 'cafe_circle_dimmed.png' : 'cafe_circle.png';
+    assert.equal(overlay.props.image, `@/assets/images/markers/${image}`);
+  }
+});
+
+test('임시 휴업 핀과 즐겨찾기도 같은 모양의 흐린 자산을 선택한다', () => {
+  for (const [pin, favorite, variant] of [
+    [true, false, ''], [true, true, '_fav'], [false, true, '_circle_fav'],
+  ] as const) {
+    assert.equal(markerImages.placeMarkerImage('cafe', { pin, favorite, temporarilyClosed: true }),
+      `@/assets/images/markers/cafe${variant}_dimmed.png`);
+  }
 });
