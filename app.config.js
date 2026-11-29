@@ -246,6 +246,7 @@ export default {
     owner: 'ridemapper',
     experiments: {
       typedRoutes: true,
+      inlineModules: { watchedDirectories: ['./native/android'] },
     },
   },
 };

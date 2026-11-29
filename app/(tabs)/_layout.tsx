@@ -1,8 +1,9 @@
 import { APP_FONT_FAMILY } from '@/lib/typography';
-import React from 'react';
+import React, { useCallback } from 'react';
+import { requireOptionalNativeModule } from 'expo';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Tabs } from 'expo-router';
+import { Tabs, useFocusEffect } from 'expo-router';
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
@@ -24,6 +25,10 @@ import {
   ANDROID_TAB_BAR_HEIGHT, ANDROID_TAB_LIFT, ANDROID_TAB_SIDE_INSET,
   FLOATING_TAB_BAR_HEIGHT, FLOATING_TAB_LIFT, TabOcclusionContext, useJsTabOcclusion,
 } from '@/components/navigation/tabOcclusion';
+
+const androidSystemBars = Platform.OS === 'android'
+  ? requireOptionalNativeModule<{ setTheme: (dark: boolean | null) => Promise<void> }>('MotoTabSystemBarsModule')
+  : null;
 
 // 누르는 동안 움츠리고(pressIn) 떼는 순간 한 번만 튕기며 복귀(pressOut).
 // tabPress 는 손을 뗀 뒤에야 발생해 이 구분이 불가능하므로 tabBarButton 을 커스텀해
@@ -97,6 +102,13 @@ function LegacyTabLayout() {
   const insets = useSafeAreaInsets();
   const occlusion = useJsTabOcclusion();
   const android = Platform.OS === 'android';
+  const dark = colorScheme === 'dark';
+
+  useFocusEffect(useCallback(() => {
+    if (!androidSystemBars) return;
+    void androidSystemBars.setTheme(dark).catch(() => {});
+    return () => { void androidSystemBars.setTheme(null).catch(() => {}); };
+  }, [dark]));
 
   const unreadCount = useUnreadCount();
   const mapTab = useTabPressScale();
@@ -108,8 +120,8 @@ function LegacyTabLayout() {
     <TabOcclusionContext.Provider value={occlusion}>
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: android ? colors.tint : colors.tabIconSelected,
-        tabBarInactiveTintColor: colors.tabIconDefault,
+        tabBarActiveTintColor: android ? Colors.dark.text : colors.tabIconSelected,
+        tabBarInactiveTintColor: android ? Colors.dark.textSecondary : colors.tabIconDefault,
         // 레이아웃 높이를 먹지 않는 떠 있는 바. 화면 끝보다 조금 위에 둔다.
         tabBarStyle: {
           position: 'absolute',
@@ -121,7 +133,7 @@ function LegacyTabLayout() {
           borderTopWidth: 0,
           paddingTop: android ? 2 : 4,
           ...(android ? { paddingBottom: 6 } : {}),
-          backgroundColor: colors.surfaceElevated,
+          backgroundColor: android && !dark ? colors.tint : colors.surfaceElevated,
           shadowColor: '#000',
           shadowOffset: { width: 0, height: 6 },
           shadowOpacity: 0.16,
