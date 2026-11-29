@@ -9,6 +9,7 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom);
 
 @interface KNNaviTrafficBar : UIView
 @property(nonatomic, copy, readonly) NSArray<NSNumber *> *states;
+@property(nonatomic) BOOL mapDarkMode;
 @property(nonatomic) BOOL positionAvailable;
 @property(nonatomic) BOOL vehicleGPSValid;
 - (void)updateFromLocation:(KNLocation *)location remainingDistance:(SInt32)distance totalDistance:(SInt32)total time:(NSTimeInterval)time;
