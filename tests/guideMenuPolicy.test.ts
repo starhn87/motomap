@@ -35,3 +35,9 @@ test('Android WebView 폴백의 시간과 거리는 RN과 같은 숫자·단위 
   assert.match(html, /appendMetric\(arrival, minutes % 60, '분'\)/);
   assert.match(html, /appendMetric\(distance, value, unit\)/);
 });
+
+test('Android WebView 폴백은 48 크기 버튼을 하단 양쪽 끝에 놓는다', () => {
+  const html = readFileSync('modules/kakao-navi/android/src/main/assets/motomap-guide/navigation-bottom.html', 'utf8');
+  assert.match(html, /\.bar\s*\{[^}]*grid-template-columns:\s*48px minmax\(0, 1fr\) 48px;[^}]*gap:\s*0;[^}]*padding:\s*0;/);
+  assert.match(html, /\.bar button\s*\{[^}]*width:\s*48px;[^}]*height:\s*48px;/);
+});

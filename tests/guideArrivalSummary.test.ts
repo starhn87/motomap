@@ -7,11 +7,16 @@ import * as guideDistance from '../lib/guideDistance';
 import { loadModule } from './helpers/loadModule';
 
 type TextAppearance = { fontSize?: number; fontWeight?: string; fontFamily?: string };
+type PanelMeasurements = {
+  textStyles?: Map<string, TextAppearance>;
+  buttonSizes?: Map<string, { width: number; height: number }>;
+  footerInsets?: { padding: number; gap: number };
+};
 
 // 네이티브 Surface 입력으로 실제 패널 JSX를 실행하고 화면에 남는 글자를 확인한다.
 function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>, showGoal = false,
   trafficFixture?: { traffic: Record<string, unknown>; marker: { color: string; position: number }[] },
-  textStyles?: Map<string, TextAppearance>) {
+  measurements?: PanelMeasurements) {
   let hook = 0;
   const element = (type: unknown, props: Record<string, unknown>) => ({ type, props });
   const jsxRuntime = { jsx: element, jsxs: element, Fragment: 'Fragment' };
@@ -67,10 +72,20 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       trafficFixture.marker.push({ color: tint.borderColor, position: motion.transform[0].translateY });
     }
     const children = text(node.props.children);
-    if (textStyles && node.type === 'Text') {
+    if (measurements?.textStyles && node.type === 'Text') {
       const styles = [node.props.style].flat();
       const { fontSize, fontWeight, fontFamily } = Object.assign({}, ...styles);
-      textStyles.set(children, { fontSize, fontWeight, fontFamily });
+      measurements.textStyles.set(children, { fontSize, fontWeight, fontFamily });
+    }
+    if (measurements?.buttonSizes) {
+      const style = typeof node.props.style === 'function' ? node.props.style({ pressed: false }) : node.props.style;
+      const merged = Object.assign({}, ...[style].flat());
+      if (node.type === 'Pressable' && node.props.accessibilityLabel) {
+        measurements.buttonSizes.set(node.props.accessibilityLabel, { width: merged.width, height: merged.height });
+      }
+      if (node.type === 'View' && merged.position === 'absolute' && merged.flexDirection === 'row' && merged.height === 68) {
+        measurements.footerInsets = { padding: merged.paddingHorizontal ?? 0, gap: merged.gap ?? 0 };
+      }
     }
     return children;
   }
@@ -97,10 +112,19 @@ test('Android 교통 막대는 저장된 진행 위치에서 지도 자차의 GP
 });
 
 for (const platform of ['IOS', 'Android'] as const) {
+test(`${platform}: 하단 새로고침·메뉴는 48 크기의 터치 영역을 양쪽 끝에 둔다`, () => {
+  const buttonSizes = new Map<string, { width: number; height: number }>();
+  const measurements: PanelMeasurements = { buttonSizes };
+  renderPanel(platform, summary, false, undefined, measurements);
+  assert.deepEqual(buttonSizes.get('현재 경로 새로고침'), { width: 48, height: 48 });
+  assert.deepEqual(buttonSizes.get('길안내 메뉴 열기'), { width: 48, height: 48 });
+  assert.deepEqual(measurements.footerInsets, { padding: platform === 'IOS' ? 4 : 0, gap: 0 });
+});
+
 test(`${platform}: 남은 거리와 시간의 글자 크기·굵기가 일치한다`, () => {
   for (const [meters, distance, unit] of [[120, '120m', 'm'], [1200, '1.2km', 'km']] as const) {
     const textStyles = new Map<string, TextAppearance>();
-    renderPanel(platform, { ...summary, remainingDistance: meters }, false, undefined, textStyles);
+    renderPanel(platform, { ...summary, remainingDistance: meters }, false, undefined, { textStyles });
     const valueStyle = { fontFamily: 'Pretendard', fontSize: 28, fontWeight: '700' };
     const unitStyle = { fontFamily: 'Pretendard', fontSize: 18, fontWeight: '600' };
     assert.deepEqual(textStyles.get('1분'), valueStyle);

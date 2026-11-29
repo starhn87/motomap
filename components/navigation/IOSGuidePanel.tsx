@@ -49,12 +49,12 @@ function Glyph({ name, color, size }: { name: GlyphName; color: string; size: nu
   return <Ionicons name={name === 'goal' ? 'location-outline' : 'navigate'} size={size} color={color} />;
 }
 
-function Control({ label, onPress, disabled, wide, expanded, children }: {
-  label: string; onPress: () => void; disabled?: boolean; wide?: boolean; expanded?: boolean; children: ReactNode;
+function Control({ label, onPress, disabled, expanded, children }: {
+  label: string; onPress: () => void; disabled?: boolean; expanded?: boolean; children: ReactNode;
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
     accessibilityState={{ disabled, expanded }} disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [styles.control, wide && styles.wideControl, (disabled || pressed) && styles.dimmed]}>
+    style={({ pressed }) => [styles.control, (disabled || pressed) && styles.dimmed]}>
     {children}
   </Pressable>;
 }
@@ -206,7 +206,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
               : <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[styles.label, { color: tone.ink }]}>{state.status ?? '안내 준비 중'}</Text>}
           </View>
         </View>
-        <Control label="길안내 메뉴 열기" wide expanded={expanded} onPress={() => act('menu')}>
+        <Control label="길안내 메뉴 열기" expanded={expanded} onPress={() => act('menu')}>
           <Glyph name="menu" size={32} color={tone.ink} />
         </Control>
       </View>
@@ -222,10 +222,9 @@ const styles = StyleSheet.create({
   regular: { fontFamily: 'Pretendard-Regular', fontSize: 12 },
   label: { fontFamily: 'Pretendard-SemiBold', fontSize: 15, flexShrink: 1 },
   control: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  wideControl: { width: 56, height: 56 },
   dimmed: { opacity: 0.45 },
   bar: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 68, borderRadius: 16, borderWidth: 1,
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, gap: 2 },
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
   summary: { flex: 1, minWidth: 0, justifyContent: 'center' },
   inline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   place: { fontFamily: 'Pretendard-SemiBold', fontSize: 16, lineHeight: 23, flexShrink: 1 },
