@@ -236,6 +236,7 @@ export default function WeatherSheet({
             emoji={weather.current.emoji}
             size={40}
             lineHeight={48}
+            sunriseSun
           />
           <View style={styles.gradeInfo}>
             <View style={styles.gradeTitleRow}>

@@ -111,21 +111,55 @@ test('Android 홈 날씨 버튼은 맑은 밤과 구름 많은 밤의 달만 확
   }
 });
 
-test('Android 홈과 시간대별 예보는 온전한 해를 사용하고 구름을 그 위에 유지한다', () => {
+test('Android 홈·날씨 점수·시간대별 예보는 같은 온전한 해와 구름을 사용한다', () => {
   const WeatherEmoji = androidWeatherEmoji();
   const { render } = weatherButton();
+  const jsx = (type: unknown, props: unknown) => ({ type, props });
+  const { default: WeatherSheet } = loadModule<{ default: (props: any) => Element }>('components/map/WeatherSheet.tsx', {
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+    react: { useCallback: (fn: unknown) => fn, useLayoutEffect() {}, useRef: () => ({ current: null }), useState: (value: unknown) => [value] },
+    'react-native': {
+      Platform: { OS: 'android' }, View: 'View', Text: 'Text', StyleSheet: { create: (styles: unknown) => styles },
+      useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
+    },
+    'react-native-gesture-handler': { ScrollView: 'HourlyScrollView' },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
+    '@gorhom/bottom-sheet': { __esModule: true, default: 'BottomSheet', BottomSheetScrollView: 'BottomSheetScrollView' },
+    '@tanstack/react-query': { useQuery: () => ({}) },
+    '@expo/vector-icons/Ionicons': 'Icon',
+    '@/lib/api/kakaoLocal': {},
+    '@/lib/api/air': {},
+    '@/lib/sun': {},
+    '@/constants/Colors': { __esModule: true, default: { light: {} } },
+    '@/components/useColorScheme': { useColorScheme: () => 'light' },
+    '@/components/map/WarningDetailModal': 'WarningDetailModal',
+    '@/components/weather/WeatherEmoji': WeatherEmoji,
+    '@/components/weather/SunShape': {},
+    '@/hooks/useWeatherWarnings': { useWeatherWarnings: () => [] },
+  });
   for (const emoji of ['☀️', '⛅']) {
-    const buttonProps = render({ weather: { current: { temp: 20, emoji }, gradeColor: 'green' }, open: false })
-      .props.children[0].props;
+    const weather = {
+      current: { temp: 20, emoji }, gradeColor: 'green',
+      hourly: [{ at: '2026-11-29T04:00:00Z', emoji, temp: 20, pop: 0 }],
+    };
+    const buttonProps = render({ weather, open: false }).props.children[0].props;
+    const sheet = WeatherSheet({ weather, open: true });
+    const [gradeRow, , , hourlyRow] = sheet.props.children[0].props.children;
+    const scoreIcon = gradeRow.props.children[0];
+    const hourlyIcon = hourlyRow.props.children[0].props.children[1];
+    assert.equal(scoreIcon.type, WeatherEmoji);
+    assert.equal(hourlyIcon.type, WeatherEmoji);
     const defaultLayers: Element[] = WeatherEmoji({ ...buttonProps, homeButton: false }).props.children.props.children;
     const buttonLayers: Element[] = WeatherEmoji(buttonProps).props.children.props.children;
-    const hourlyLayers: Element[] = WeatherEmoji({ emoji, size: 26, lineHeight: 31, sunriseSun: true })
-      .props.children.props.children;
+    const scoreLayers: Element[] = WeatherEmoji(scoreIcon.props).props.children.props.children;
+    const hourlyLayers: Element[] = WeatherEmoji(hourlyIcon.props).props.children.props.children;
     assert.equal(defaultLayers[0].props.name, 'weather-sunny');
     const buttonSun = buttonLayers[0].props.children;
     const hourlySun = hourlyLayers[0].props.children;
     assert.equal(buttonSun.type, 'SunShape');
     assert.equal(hourlySun.type, 'SunShape');
+    assert.equal(scoreLayers[0].props.children?.type, 'SunShape');
+    assert.deepEqual(scoreLayers[0].props.children.props, buttonSun.props);
     assert.equal(buttonSun.props.full, true);
     assert.equal(hourlySun.props.full, true);
     assert.equal(buttonSun.props.color, '#FBBF24');
@@ -134,6 +168,7 @@ test('Android 홈과 시간대별 예보는 온전한 해를 사용하고 구름
     assert.equal(hourlySun.props.scale, buttonSun.props.scale);
     for (let index = 1; index < buttonLayers.length; index++) {
       assert.equal(buttonLayers[index].props.name, defaultLayers[index].props.name);
+      assert.equal(scoreLayers[index].props.name, defaultLayers[index].props.name);
       assert.equal(hourlyLayers[index].props.name, defaultLayers[index].props.name);
     }
   }
