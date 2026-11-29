@@ -28,6 +28,8 @@ const RegisteredPlaceMarkers = memo(function RegisteredPlaceMarkers({
 }) {
   return places
     .filter((place) => place.id !== selectedPlaceId)
+    // 거리순이 바뀌어도 기존 오버레이를 지도에서 떼었다 붙이지 않도록 순서를 고정한다.
+    .sort((a, b) => a.id.localeCompare(b.id))
     .map((place) => (
       <RegisteredPlaceMarker
         key={place.id}
