@@ -116,3 +116,10 @@ Play 17의 앱 소스에 홈 첫 위치 변경을 적용한 후보는 `internal-
 서명 AAB를 만든다. 검증할 값은 앱/runtime 1.3.3, native52/API1, `com.ridemap.app`,
 채널 `internal-play`, Play의 종전 내부 테스트보다 큰 versionCode다. 새 바이너리 설치 뒤
 실행된 업데이트 ID와 홈 첫 카메라를 재확인한다.
+
+### 2026-11-29 · 지도 마커·하단 탭 내부 테스트 후보
+
+미출시 1.3.3 후보에서 내장 모듈 계약을 native53/API1로 올린다. 버전 코드 24의 후속으로
+`internal-play` 프로필을 사용해 `com.ridemap.app` AAB를 만든다. 새 번들은 지도 마커
+깜빡임 수정과 흰색·어두운 띠를 없앤 Android 하단 탭을 포함한다. Play 내부 테스트
+트랙에서 제공 상태를 확인한다.
