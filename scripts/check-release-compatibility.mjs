@@ -111,9 +111,8 @@ if (baseSha && !/^0+$/.test(baseSha)) {
       .split('\n')
       .filter(Boolean);
     const nativeChanged = changed.some((path) =>
-      /^(modules\/[^/]+\/(ios|android)\/|native\/(ios|android)\/|plugins\/|patches\/|app\.config\.js$|eas\.json$)/.test(
-        path,
-      ),
+      path === 'config/kakao-android-r8.pro' ||
+      /^(modules\/[^/]+\/(ios|android)\/|native\/(ios|android)\/|plugins\/|patches\/|app\.config\.js$|eas\.json$)/.test(path),
     );
     const bridgeChanged = changed.some((path) =>
       /^modules\/[^/]+\/(ios|android)\//.test(path),
