@@ -54,9 +54,12 @@ internal class MotoGuidePanel(
 
   private val web = object : WebView(root.context) {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-      if (!expanded && event.actionMasked == MotionEvent.ACTION_DOWN && event.y < height - dp(68)) {
-        if (state["showRecenter"] != true || event.y > dp(44) ||
-          kotlin.math.abs(event.x - width / 2f) > dp(66)) return false
+      if (!expanded && event.actionMasked == MotionEvent.ACTION_DOWN) {
+        val browsing = state["showRecenter"] == true
+        val inBar = !browsing && event.y >= height - dp(68)
+        val inRecenter = browsing && state["fullWidthStatus"] == null && event.y <= dp(44) &&
+          kotlin.math.abs(event.x - width / 2f) <= dp(66)
+        if (!inBar && !inRecenter) return false
       }
       return super.dispatchTouchEvent(event)
     }

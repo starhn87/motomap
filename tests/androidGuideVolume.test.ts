@@ -65,6 +65,7 @@ async function volumeFixture(initial = 0.4) {
       '@expo/vector-icons/Ionicons': 'Ionicons',
       '@expo/vector-icons/MaterialIcons': 'MaterialIcons',
       'expo-modules-core': { requireOptionalNativeModule: () => bridge },
+      './useGuidePlaceLabel': { useGuidePlaceLabel: () => ({ place: '목적지', destination: true }) },
       '@/lib/guideDistance': { formatRemainingDistance: () => '' },
       '@/lib/typography': { APP_FONT_FAMILY: 'Pretendard' },
     }, {

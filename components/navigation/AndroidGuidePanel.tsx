@@ -1,3 +1,4 @@
+import { useGuidePlaceLabel } from './useGuidePlaceLabel';
 import { formatRemainingDistance } from '@/lib/guideDistance';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
@@ -106,7 +107,7 @@ function TrafficRail({ traffic, visible }: { traffic: Traffic; visible: boolean 
   }, [progress, traffic.fraction, traffic.positioned, visible]);
 
   useEffect(() => {
-    opacity.value = withTiming(visible ? 1 : 0, { duration: 170 });
+    opacity.value = withTiming(visible ? 1 : 0, { duration: 220, easing: Easing.out(Easing.cubic) });
   }, [opacity, visible]);
 
   useEffect(() => {
@@ -117,7 +118,7 @@ function TrafficRail({ traffic, visible }: { traffic: Traffic; visible: boolean 
     } else if (!traffic.positioned || (old && traffic.sampledFraction > old.sampledFraction)) setPrevious(null);
   }, [traffic]);
 
-  const visibility = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  const visibility = useAnimatedStyle(() => ({ opacity: opacity.value, transform: [{ translateX: (1 - opacity.value) * 42 }] }));
   const clip = useAnimatedStyle(() => ({ height: contentHeight * progress.value }));
   const marker = useAnimatedStyle(() => ({ transform: [{ translateY: contentHeight * progress.value }] }));
   const gpsAvailable = traffic.gpsAvailable ?? traffic.positioned;
@@ -253,12 +254,17 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const tone = (snapshot?.state.mapNight ?? systemDark) ? DARK : LIGHT;
   const [toast, setToast] = useState('');
-  const [showGoal, setShowGoal] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const ready = useRef(false);
   const motion = useSharedValue(0);
   const expanded = snapshot?.expanded === true;
+  const state = snapshot?.state;
+  const browsing = state?.showRecenter === true;
+  const barHidden = expanded || browsing;
+  const barOffset = useSharedValue(0);
+  const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
+    !!state && !barHidden && state.status === undefined);
 
   useEffect(() => {
     if (!bridge) return;
@@ -291,16 +297,16 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   }, [token]);
 
   useEffect(() => {
-    if (expanded) return;
-    const timer = setInterval(() => setShowGoal(value => !value), 5000);
-    return () => clearInterval(timer);
-  }, [expanded]);
+    barOffset.value = withTiming(browsing ? BAR_HEIGHT + BAR_INSET + 8 : 0,
+      { duration: 220, easing: Easing.out(Easing.cubic) });
+  }, [barOffset, browsing]);
 
   useEffect(() => {
     const duration = reducedMotion ? 0 : expanded ? 220 : 180;
     motion.value = withTiming(expanded ? 1 : 0, { duration, easing: Easing.out(Easing.cubic) });
   }, [expanded, motion, reducedMotion]);
 
+  const barMotion = useAnimatedStyle(() => ({ transform: [{ translateY: barOffset.value }] }));
   const backdrop = useAnimatedStyle(() => ({ opacity: motion.value * 0.33 }));
   const sheet = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - motion.value) * MENU_HEIGHT }] }));
   const act = useCallback((action: Action, value: number | null = null) => {
@@ -313,9 +319,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     },
   }), [act, expanded]);
 
-  if (!snapshot) return null;
-  const state = snapshot.state;
-  const showDestination = showGoal || !state.currentLocationName || state.currentLocationName === '현재 위치' || state.status !== undefined;
+  if (!snapshot || !state) return null;
   const time = state.remainingTime;
   const meters = state.remainingDistance;
   const valid = time !== undefined && meters !== undefined && Number.isFinite(time) && Number.isFinite(meters) && time >= 0 && meters >= 0;
@@ -332,15 +336,16 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
       <Ionicons name="navigate" size={19} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
     </Pressable>}
-    <View pointerEvents={expanded ? 'none' : 'auto'}
-      importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
-      style={[styles.bar, { backgroundColor: tone.bar, borderColor: tone.line }, expanded && styles.hidden]}>
+    <Animated.View pointerEvents={barHidden ? 'none' : 'auto'}
+      importantForAccessibility={barHidden ? 'no-hide-descendants' : 'auto'}
+      style={[styles.bar, { backgroundColor: tone.bar, borderColor: tone.line }, expanded && styles.hidden, barMotion]}>
       {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={[styles.wideStatus, { color: tone.ink }]}>{state.fullWidthStatus}</Text> : <>
         <Control color={tone.ink} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
         <View style={styles.summary} {...sheetDrag.panHandlers}>
-          <View style={styles.inline}>
-            <Ionicons name={showDestination ? 'location-outline' : 'navigate'} size={20} color={tone.ink} />
-            <Text numberOfLines={1} style={[styles.place, { color: tone.ink }]}>{showDestination ? state.goalName ?? '목적지' : state.currentLocationName}</Text>
+          <View style={[styles.inline, styles.placeRow]}>
+            <Ionicons name={destination ? 'location-outline' : 'navigate'} size={21} color={tone.ink} />
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
+              style={[styles.place, { color: tone.ink }]}>{place}</Text>
           </View>
           <View style={[styles.inline, styles.metrics]}>
             <Text numberOfLines={1} style={[valid ? styles.eta : styles.label, { color: tone.ink }]}>
@@ -351,7 +356,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
         </View>
         <Control color={tone.ink} icon="menu" label="길안내 메뉴 열기" onPress={() => act('menu')} expanded={false} />
       </>}
-    </View>
+    </Animated.View>
     {/* 시트와 하단 바를 유지해 전환 프레임에서 뷰를 다시 만들지 않는다. */}
     <View pointerEvents={expanded ? 'box-none' : 'none'}
       importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
@@ -373,14 +378,14 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
         </Pressable>
       </Animated.View>
     </View>
-    {!!toast && <View pointerEvents="none" style={[styles.toast, { bottom: expanded ? 0 : 8, left: expanded ? 0 : 12, right: expanded ? 0 : 12 }]}>
+    {!browsing && !!toast && <View pointerEvents="none" style={[styles.toast, { bottom: expanded ? 0 : 8, left: expanded ? 0 : 12, right: expanded ? 0 : 12 }]}>
       <Text accessibilityLiveRegion="polite" style={styles.endLabel}>{toast}</Text>
     </View>}
   </View>;
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  root: { flex: 1, overflow: 'hidden' },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   metrics: { gap: 10 },
   control: { width: 48, height: 44, alignItems: 'center', justifyContent: 'center' },
@@ -389,7 +394,8 @@ const styles = StyleSheet.create({
   bar: { position: 'absolute', bottom: BAR_INSET, left: 12, right: 12, height: BAR_HEIGHT,
     borderRadius: 16, borderWidth: 1, elevation: 4, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
   summary: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 1 },
-  place: { color: '#52525B', fontFamily: APP_FONT_FAMILY, fontSize: 16, flexShrink: 1 },
+  placeRow: { gap: 6 },
+  place: { fontFamily: APP_FONT_FAMILY, fontWeight: '600', fontSize: 16, lineHeight: 23, includeFontPadding: false, flexShrink: 1 },
   eta: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 22, fontWeight: '700', flexShrink: 1 },
   distance: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 20, fontWeight: '600' },
   label: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600', flexShrink: 1 },

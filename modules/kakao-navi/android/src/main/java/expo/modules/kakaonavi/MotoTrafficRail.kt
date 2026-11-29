@@ -203,8 +203,13 @@ internal class MotoTrafficRail(context: Context) : View(context) {
     if (!drawNative) return
     importantForAccessibility = if (target) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO
     animate().cancel()
-    if (ValueAnimator.areAnimatorsEnabled()) animate().alpha(if (target) 1f else 0f).setDuration(170).start()
-    else alpha = if (target) 1f else 0f
+    val endAlpha = if (target) 1f else 0f
+    val endX = if (target) 0f else ((parent as? View)?.let { it.width - left } ?: width).toFloat()
+    if (ValueAnimator.areAnimatorsEnabled()) animate().alpha(endAlpha).translationX(endX).setDuration(220).start()
+    else {
+      alpha = endAlpha
+      translationX = endX
+    }
   }
 
   fun clear() {
