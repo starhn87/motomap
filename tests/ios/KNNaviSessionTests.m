@@ -798,6 +798,19 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
               NSLog(@"FAIL fallback metric typography %@ %@ %@ %@", time.attributedText.string, metrics.string, value, unit); failures++;
             }
             UIButton *refresh = [unavailable valueForKey:@"fallbackRefresh"];
+            UIView *bar = [unavailable valueForKey:@"fallbackBar"];
+            UIStackView *row = (UIStackView *)bar.subviews.firstObject;
+            UIButton *menu = (UIButton *)row.arrangedSubviews.lastObject;
+            CGRect leftHit = [refresh convertRect:refresh.bounds toView:bar];
+            CGRect rightHit = [menu convertRect:menu.bounds toView:bar];
+            if (fabs(CGRectGetMinX(leftHit) - 4) > 0.01 ||
+                fabs(CGRectGetWidth(bar.bounds) - CGRectGetMaxX(rightHit) - 4) > 0.01 ||
+                MIN(CGRectGetWidth(leftHit), CGRectGetHeight(leftHit)) < 44 ||
+                MIN(CGRectGetWidth(rightHit), CGRectGetHeight(rightHit)) < 44) {
+              NSLog(@"FAIL fallback edge control frames %@ %@", NSStringFromCGRect(leftHit), NSStringFromCGRect(rightHit)); failures++;
+            }
+            NSLog(@"GUIDE_FALLBACK_EDGES left=%@ right=%@ barWidth=%g",
+                  NSStringFromCGRect(leftHit), NSStringFromCGRect(rightHit), CGRectGetWidth(bar.bounds));
             [refresh sendActionsForControlEvents:UIControlEventTouchUpInside];
             if (fallback.refreshCalls != 1 || [unavailable pointInside:CGPointMake(40, 12) withEvent:nil]) {
               NSLog(@"FAIL fallback refresh or touch-through"); failures++;
