@@ -25,6 +25,91 @@ function evaluate<T = unknown>(source: string, scope: Record<string, unknown>): 
   return context.result;
 }
 
+test('홈은 위치를 확인 중일 때 기본 카메라로 네이티브 지도를 먼저 만들지 않는다', () => {
+  const path = 'components/map/MapHome.tsx';
+  const source = findSource(path, node => {
+    if (!ts.isJsxElement(node) || node.openingElement.tagName.getText() !== 'NaverMapView') return;
+    return ts.isParenthesizedExpression(node.parent) ? node.parent.parent : node.parent;
+  });
+  const ast = ts.createSourceFile('render.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const statement = ast.statements[0];
+  assert.ok(ts.isExpressionStatement(statement));
+  assert.ok(ts.isConditionalExpression(statement.expression), '네이티브 지도 마운트에 위치 준비 조건이 필요하다');
+  const waiting = evaluate<boolean>(statement.expression.condition.getText(ast), { initialUserLocation: undefined });
+  const position = { latitude: 35.1796, longitude: 129.0756 };
+  const ready = evaluate<boolean>(statement.expression.condition.getText(ast), { initialUserLocation: position });
+  const camera = findSource(path, node =>
+    ts.isVariableDeclaration(node) && node.name.getText() === 'initialCamera' ? node.initializer : undefined);
+  const resolveCamera = evaluate<typeof position>(camera, {
+    overlayTarget: null, mapCameraAtMount: null, initialUserLocation: position,
+    DEFAULT_CENTER: [126.978, 37.5665], DEFAULT_ZOOM: 12,
+  });
+  assert.equal(waiting(), true);
+  assert.equal(ready(), false);
+  assert.equal(resolveCamera().latitude, position.latitude);
+  assert.equal(resolveCamera().longitude, position.longitude);
+});
+
+test('위치 없이 둘러보거나 복원·목적지 카메라가 있으면 첫 위치를 기다리지 않는다', () => {
+  const source = findSource('components/map/MapHome.tsx', node =>
+    ts.isVariableDeclaration(node) && ts.isArrayBindingPattern(node.name)
+    && node.name.elements[0]?.getText() === 'initialUserLocation'
+    && node.initializer && ts.isCallExpression(node.initializer) ? node.initializer.arguments[0] : undefined);
+  function initialLocation(overrides: Record<string, unknown>) {
+    return evaluate<() => unknown>(source, {
+      useMapStore: { getState: () => ({ userLocation: null }) },
+      isAndroidHome: true, mapCameraAtMount: null, hasPlaceTarget: false, isMapFocused: true,
+      rootNavigation: { isFocused: () => true },
+      providerLocationAllowed: () => true,
+      ...overrides,
+    })()();
+  }
+  assert.equal(initialLocation({}), undefined);
+  assert.equal(initialLocation({ providerLocationAllowed: () => false }), null);
+  assert.equal(initialLocation({ hasPlaceTarget: true }), null);
+  assert.equal(initialLocation({ isAndroidHome: false }), null);
+  assert.equal(initialLocation({ rootNavigation: { isFocused: () => false } }), null);
+  assert.equal(initialLocation({ mapCameraAtMount: { latitude: 35, longitude: 129 } }), null);
+});
+
+test('홈의 첫 위치 대기는 좌표가 준비되거나 750ms가 지나면 끝난다', () => {
+  const path = 'components/map/MapHome.tsx';
+  const source = findSource(path, node =>
+    ts.isCallExpression(node) && node.expression.getText() === 'useEffect'
+    && node.arguments[0]?.getText().includes('subscribe(acceptPosition)') ? node.arguments[0] : undefined);
+  const deadline = findSource(path, node =>
+    ts.isVariableDeclaration(node) && node.name.getText() === 'HOME_LOCATION_WAIT_MS' ? node.initializer : undefined);
+  type Coordinates = { latitude: number; longitude: number };
+  for (const coordinateArrivesFirst of [true, false]) {
+    let initial: Coordinates | null | undefined;
+    let receive: ((state: { userLocation: Coordinates }) => void) | undefined;
+    let expire: (() => void) | undefined;
+    const wait = evaluate<() => () => void>(source, {
+      initialUserLocation: undefined, isMapFocused: true, hasPlaceTarget: false,
+      rootNavigation: { isFocused: () => true }, providerLocationAllowed: () => true,
+      useMapStore: {
+        subscribe(listener: typeof receive) { receive = listener; return () => { receive = undefined; }; },
+        getState: () => ({ userLocation: null }),
+      },
+      setInitialUserLocation: (update: (previous: typeof initial) => typeof initial) => { initial = update(initial); },
+      releaseHomeStartup: () => { if (initial === undefined) initial = null; },
+      HOME_LOCATION_WAIT_MS: evaluate<number>(deadline, {})(),
+      setTimeout(callback: () => void, ms: number) { assert.equal(ms, 750); expire = callback; },
+      clearTimeout() { expire = undefined; },
+    });
+    const cleanup = wait()();
+    assert.equal(initial, undefined);
+    const location = { latitude: 35.1796, longitude: 129.0756 };
+    if (coordinateArrivesFirst) receive?.({ userLocation: location });
+    expire?.();
+    receive?.({ userLocation: location });
+    assert.equal(initial, coordinateArrivesFirst ? location : null);
+    cleanup();
+    assert.equal(receive, undefined);
+    assert.equal(expire, undefined);
+  }
+});
+
 test('같은 날씨 격자의 GPS 좌표들은 지도 화면 구독값을 바꾸지 않는다', () => {
   const source = findSource('components/map/MapHome.tsx', node =>
     ts.isVariableDeclaration(node) && node.name.getText() === 'weatherLat' ? node.initializer : undefined);

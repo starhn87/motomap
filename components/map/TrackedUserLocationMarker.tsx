@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { UserLocationMarker } from '@/components/map/UserLocationMarker';
@@ -39,13 +39,22 @@ function useMarkerTransition<T>(
   return enabled ? displayed ?? target : target;
 }
 
-/**
- * 위치·방향 센서 갱신을 지도 전체 렌더 트리에서 격리한다.
- * 방향은 짧은 간격으로 바뀌지만 정적 장소 마커를 다시 계산할 이유는 없다.
- */
-export function TrackedUserLocationMarker({ enabled, retry, isHome }: { enabled: boolean; retry: number; isHome: boolean }) {
+const MapLocationContext = createContext({ heading: 0, tracking: false });
+
+// 센서 수명은 지도 준비와 분리하고 방향 갱신은 위치 마커에만 전달한다.
+export function MapLocationTracking({ enabled, retry, releaseHomeStartup, children }: {
+  enabled: boolean;
+  retry: number;
+  releaseHomeStartup?: () => void;
+  children: ReactNode;
+}) {
+  const location = useUserLocation(enabled, true, retry, releaseHomeStartup);
+  return <MapLocationContext.Provider value={location}>{children}</MapLocationContext.Provider>;
+}
+
+export function TrackedUserLocationMarker({ isHome }: { isHome: boolean }) {
   const userLocation = useMapStore((state) => state.userLocation);
-  const { heading, tracking } = useUserLocation(enabled, true, retry);
+  const { heading, tracking } = useContext(MapLocationContext);
   const reduceMotion = useReducedMotion();
   const animate = Platform.OS === 'android' && isHome && tracking && !reduceMotion;
   const position = useMarkerTransition(userLocation, animate, 320, markerPositionMotion);
