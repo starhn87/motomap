@@ -28,6 +28,8 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 @property(nonatomic) CGFloat menuBottomInset;
 @property(nonatomic, strong) UIView *fallbackBar;
 @property(nonatomic, strong) UILabel *fallbackPlace;
+@property(nonatomic, copy, nullable) NSString *fallbackShownLocation;
+@property(nonatomic, strong, nullable) NSTimer *fallbackPlaceTimer;
 @property(nonatomic, strong) UILabel *fallbackTime;
 @property(nonatomic, strong) UILabel *fallbackDistance;
 @property(nonatomic, strong) UIButton *fallbackRefresh;
@@ -220,6 +222,35 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   if (!self.invalidated && ![self.state[@"busy"] boolValue] && self.onAction) self.onAction(@"refresh", @{});
 }
 
+- (NSString *)fallbackLocationName {
+  NSString *name = [self.state[@"currentLocationName"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  return name.length && ![name isEqualToString:@"현재 위치"] ? name : nil;
+}
+
+- (void)updateFallbackPlace {
+  NSString *goal = [self.state[@"goalName"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  BOOL guiding = self.state[@"status"] == nil;
+  if (!guiding) self.fallbackShownLocation = nil;
+  if (!guiding || (!self.fallbackShownLocation && ![self fallbackLocationName])) {
+    [self.fallbackPlaceTimer invalidate];
+    self.fallbackPlaceTimer = nil;
+  } else if (!self.fallbackPlaceTimer) {
+    __weak KNNaviBottomPanel *weakSelf = self;
+    // RN처럼 위치가 갱신되어도 표시 중인 이름은 이번 5초 동안 유지한다.
+    self.fallbackPlaceTimer = [NSTimer timerWithTimeInterval:5 repeats:NO block:^(NSTimer *timer) {
+      KNNaviBottomPanel *panel = weakSelf;
+      panel.fallbackShownLocation = panel.fallbackShownLocation ? nil : [panel fallbackLocationName];
+      panel.fallbackPlaceTimer = nil;
+      [panel updateFallbackPlace];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:self.fallbackPlaceTimer forMode:NSRunLoopCommonModes];
+  }
+  NSString *shown = self.fallbackShownLocation;
+  self.fallbackPlace.text = shown ?: (goal.length ? goal : @"목적지");
+  NSString *label = shown ? @"현재 위치" : @"목적지";
+  self.fallbackPlace.accessibilityLabel = [NSString stringWithFormat:@"%@ %@", label, self.fallbackPlace.text];
+}
+
 - (void)updateFallbackBar {
   if (!self.fallbackBar) return;
   BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
@@ -235,8 +266,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   CGFloat scale = MIN(1.15, [UIFontMetrics.defaultMetrics scaledValueForValue:1 compatibleWithTraitCollection:self.traitCollection]);
   self.fallbackPlace.font = MMAppSemiboldFont(16 * scale);
   self.fallbackPlace.textColor = ink;
-  NSString *goal = self.state[@"goalName"];
-  self.fallbackPlace.text = goal.length ? goal : @"목적지";
+  [self updateFallbackPlace];
 
   NSNumber *seconds = self.state[@"remainingTime"];
   NSNumber *meters = self.state[@"remainingDistance"];
@@ -366,6 +396,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   self.invalidated = YES;
   self.ready = NO;
   [self detachSurfaces];
+  [self.fallbackPlaceTimer invalidate]; self.fallbackPlaceTimer = nil;
   [self.fallbackBar removeFromSuperview]; self.fallbackBar = nil;
   self.onAction = nil; self.onHeight = nil; self.onFailure = nil; self.onMenuVisibility = nil;
 }

@@ -785,7 +785,34 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
             lostSurfaceGuide.trip = lostSurfaceTrip;
             [fallback setValue:lostSurfaceTrip forKey:@"trip"];
             [fallback setValue:lostSurfaceGuide forKey:@"guidance"];
+            [fallback setValue:@"테헤란로" forKey:@"currentLocationName"];
+            [fallback setValue:NSDate.date forKey:@"currentLocationAt"];
+            [fallback setValue:NSDate.date forKey:@"currentLocationGPSAt"];
+            [fallback setValue:@YES forKey:@"currentRoadAvailable"];
             [fallback updateBottomPanel];
+            UILabel *place = [unavailable valueForKey:@"fallbackPlace"];
+            NSTimer *first = [unavailable valueForKey:@"fallbackPlaceTimer"];
+            if (![place.text isEqualToString:@"도착 카페"] || !first || first.fireDate.timeIntervalSinceNow < 4.8 || first.fireDate.timeIntervalSinceNow > 5.01) {
+              NSLog(@"FAIL fallback did not start a five-second place cycle"); failures++;
+            }
+            [first fire];
+            NSTimer *second = [unavailable valueForKey:@"fallbackPlaceTimer"];
+            if (![place.text isEqualToString:@"테헤란로"] || !second || second == first) {
+              NSLog(@"FAIL fallback did not show current road"); failures++;
+            }
+            [fallback setValue:@"역삼로" forKey:@"currentLocationName"];
+            [fallback updateBottomPanel];
+            if (![place.text isEqualToString:@"테헤란로"] || second != [unavailable valueForKey:@"fallbackPlaceTimer"]) {
+              NSLog(@"FAIL fallback restarted the place cycle after a GPS update"); failures++;
+            }
+            [second fire];
+            if (![place.text isEqualToString:@"도착 카페"]) {
+              NSLog(@"FAIL fallback did not resume the destination label"); failures++;
+            }
+            [[unavailable valueForKey:@"fallbackPlaceTimer"] fire];
+            if (![place.text isEqualToString:@"역삼로"]) {
+              NSLog(@"FAIL fallback did not show the latest road in the next cycle"); failures++;
+            }
             [fallback.view layoutIfNeeded];
             NSAttributedString *metrics = distance.attributedText;
             UIFont *value = [metrics attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
@@ -819,7 +846,17 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
             if (!unavailable.hidden) { NSLog(@"FAIL fallback remained visible while browsing"); failures++; }
             [fallback naviViewScreenState:DriveNormal];
             lostSurfaceGuide.trip = nil;
+            NSTimer *beforeArrival = [unavailable valueForKey:@"fallbackPlaceTimer"];
             [fallback showArrivalUIWithMessage:@"목적지 주변입니다."];
+            if (![place.text isEqualToString:@"도착 카페"] || beforeArrival.valid || [unavailable valueForKey:@"fallbackPlaceTimer"]) {
+              NSLog(@"FAIL fallback did not pin the destination at arrival"); failures++;
+            }
+            [unavailable updateState:@{@"goalName":@"도착 카페", @"currentLocationName":@"역삼로",
+              @"status":@"복귀 경로를 찾고 있어요", @"remainingTime":@3661, @"remainingDistance":@1250}];
+            if (![place.text isEqualToString:@"도착 카페"] || [unavailable valueForKey:@"fallbackPlaceTimer"]) {
+              NSLog(@"FAIL fallback alternated its label while finding a return route"); failures++;
+            }
+            NSLog(@"GUIDE_FALLBACK_PLACE_CYCLE cycle=5s arrivalAndRecovery=goal");
             if (unavailable.hidden || ![time.attributedText.string isEqual:@"1시간2분"] ||
                 ![distance.attributedText.string isEqual:@"1.3km"]) {
               NSLog(@"FAIL fallback lost last arrival metrics"); failures++;
