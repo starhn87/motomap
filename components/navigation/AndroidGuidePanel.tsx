@@ -62,6 +62,7 @@ const MENU_HEIGHT = 238;
 const BAR_HEIGHT = 68;
 const BAR_INSET = 8;
 const ACCENT = '#22C55E';
+const VOLUME_CONFIRMATION_MS = 500;
 
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -154,36 +155,83 @@ function TrafficRail({ traffic, visible }: { traffic: Traffic; visible: boolean 
   </Animated.View>;
 }
 
-function Volume({ value, tone, onChange }: { value: number; tone: typeof LIGHT; onChange: (value: number) => void }) {
+function Volume({ value, tone, onChange }: {
+  value: number; tone: typeof LIGHT; onChange: (value: number) => Promise<void> | undefined;
+}) {
   const width = useRef(0);
-  const [draft, setDraft] = useState<number | null>(null);
-  const pending = useRef(value);
-  const update = (event: GestureResponderEvent) => {
-    if (width.current <= 0) return;
-    const next = Math.round(Math.max(0, Math.min(1, event.nativeEvent.locationX / width.current)) * 100) / 100;
-    if (next === pending.current) return;
-    pending.current = next;
-    setDraft(next);
-    onChange(next);
+  const drag = useRef<{ left: number; width: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [draft, setDraft] = useState<{ value: number; fallbackAt: number | null } | null>(null);
+  const pending = useRef<typeof draft>(null);
+
+  useEffect(() => {
+    if (dragging || !draft || draft.fallbackAt === null) return;
+    const clearDraft = () => {
+      if (drag.current || pending.current !== draft) return;
+      pending.current = null;
+      setDraft(null);
+    };
+    const wait = draft.fallbackAt - Date.now();
+    if (wait <= 0 || Math.abs(value - draft.value) < 1e-6) {
+      clearDraft();
+      return;
+    }
+    // 네이티브가 요청을 무시하면 호출 완료 후에도 일치하는 스냅샷이 없을 수 있다.
+    const timeout = setTimeout(clearDraft, wait);
+    return () => clearTimeout(timeout);
+  }, [draft, dragging, value]);
+
+  const change = (requested: number) => {
+    const next = Math.round(Math.max(0, Math.min(1, requested)) * 100) / 100;
+    if (Math.abs(next - (pending.current?.value ?? value)) < 1e-6) return;
+    const delivery = onChange(next);
+    if (!delivery) return;
+    const request = { value: next, fallbackAt: null };
+    pending.current = request;
+    setDraft(request);
+    // 중간 스냅샷의 음량이 손을 뗀 뒤에도 마지막 입력을 덮지 않게 한다.
+    const finishRequest = (wait: number) => {
+      if (pending.current !== request) return;
+      const settled = { value: next, fallbackAt: Date.now() + wait };
+      pending.current = settled;
+      setDraft(settled);
+    };
+    void delivery.then(() => finishRequest(VOLUME_CONFIRMATION_MS), () => finishRequest(0));
   };
-  const shown = draft ?? value;
+  const update = (event: GestureResponderEvent) => {
+    const start = drag.current;
+    if (start) change((event.nativeEvent.pageX - start.left) / start.width);
+  };
+  const endDrag = () => {
+    drag.current = null;
+    setDragging(false);
+  };
+  const shown = draft?.value ?? value;
   const percent = Math.round(shown * 100);
   return <>
     <View style={styles.volumeLabel}>
       <Text style={[styles.label, { color: tone.ink }]}>안내 음량</Text><Text style={[styles.label, { color: tone.muted }]}>{percent}%</Text>
     </View>
     <View style={styles.volumeRow}>
-      <Control color={tone.ink} icon={value === 0 ? 'volume-mute-outline' : 'volume-medium-outline'}
-        label={value === 0 ? '안내 음량 100%로 켜기' : '안내 음소거'} onPress={() => onChange(value === 0 ? 1 : 0)} />
+      <Control color={tone.ink} icon={shown === 0 ? 'volume-mute-outline' : 'volume-medium-outline'}
+        label={shown === 0 ? '안내 음량 100%로 켜기' : '안내 음소거'} onPress={() => change(shown === 0 ? 1 : 0)} />
       <View accessible accessibilityRole="adjustable" accessibilityLabel="안내 음량"
         accessibilityValue={{ min: 0, max: 100, now: percent }}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-        onAccessibilityAction={event => onChange(Math.max(0, Math.min(1, value + (event.nativeEvent.actionName === 'increment' ? 0.1 : -0.1))))}
+        onAccessibilityAction={event => change(shown + (event.nativeEvent.actionName === 'increment' ? 0.1 : -0.1))}
         onLayout={event => { width.current = event.nativeEvent.layout.width; }}
         onStartShouldSetResponder={() => true}
-        onResponderGrant={event => { pending.current = value; update(event); }} onResponderMove={update}
-        onResponderRelease={() => setDraft(null)}
-        onResponderTerminate={() => setDraft(null)} style={styles.volumeTouch}>
+        onResponderGrant={event => {
+          if (width.current <= 0) return;
+          const { pageX, locationX } = event.nativeEvent;
+          // 이동 중 히트 뷰가 바뀌어도 터치를 시작한 트랙에서 좌표를 계산한다.
+          drag.current = { left: pageX - locationX, width: width.current };
+          setDragging(true);
+          update(event);
+        }}
+        onResponderMove={update}
+        onResponderRelease={event => { update(event); endDrag(); }}
+        onResponderTerminate={endDrag} style={styles.volumeTouch}>
         <View pointerEvents="none" style={[styles.volumeTrack, { backgroundColor: tone.track }]}>
           <View style={[styles.volumeFill, { backgroundColor: tone.volume, width: `${percent}%` }]} />
           <View style={[styles.volumeThumb, { left: `${percent}%` }]} />
@@ -304,7 +352,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       </Animated.View>
       <Animated.View accessibilityViewIsModal style={[styles.sheet, { backgroundColor: tone.sheet, borderColor: tone.line }, sheet]} testID="android-guide-menu">
         <View {...sheetDrag.panHandlers} style={styles.handleTarget}><View style={styles.handle} /></View>
-        <Volume tone={tone} value={state.volume ?? 1} onChange={value => act('volume', value)} />
+        <Volume tone={tone} value={state.volume ?? 1} onChange={value => bridge?.androidGuidePanelAction(token, 'volume', value)} />
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: !state.canRouteEdit || state.busy }}
           disabled={!state.canRouteEdit || state.busy}
           onPress={() => act('routeEdit')} style={({ pressed }) => [styles.action, { borderColor: tone.line }, (!state.canRouteEdit || state.busy || pressed) && styles.dimmed]}>
