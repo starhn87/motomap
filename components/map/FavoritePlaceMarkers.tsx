@@ -1,4 +1,4 @@
-import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
+import FadingMapMarker from './FadingMapMarker';
 
 import { MARKER_IMAGES_CIRCLE_FAV, GENERAL_MARKER_CIRCLE_FAV } from '@/constants/markerImages';
 import {
@@ -44,7 +44,7 @@ export default function FavoritePlaceMarkers({
         .map((place) => {
           const temporarilyClosed = operationalStatuses[place.id] === 'temporarily_closed';
           return (
-            <NaverMapMarkerOverlay
+            <FadingMapMarker
               key={place.id}
               latitude={place.latitude}
               longitude={place.longitude}
@@ -68,7 +68,7 @@ export default function FavoritePlaceMarkers({
       {general
         .filter((place) => place.id !== selectedGeneralId)
         .map((place) => (
-          <NaverMapMarkerOverlay
+          <FadingMapMarker
             key={`fav-general-${place.id}`}
             latitude={place.latitude}
             longitude={place.longitude}
