@@ -239,7 +239,7 @@ int RunKNNaviSessionTests(void) {
     NSLog(@"FAIL start announcement suppressed"); failures++;
   }
   AVAudioPlayer *decoded = replacement ? [[AVAudioPlayer alloc] initWithData:replacement error:nil] : nil;
-  if (!decoded || decoded.duration < 1 || decoded.numberOfChannels != 1) {
+  if (!decoded || decoded.duration < 1 || decoded.duration > 2 || decoded.numberOfChannels != 1) {
     NSLog(@"FAIL custom intro audio missing or invalid"); failures++;
   }
   if ([controller guidance:nil shouldPlayVoiceGuide:(id)voice replaceSndData:&replacement]) {
