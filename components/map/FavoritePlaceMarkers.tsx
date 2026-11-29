@@ -1,10 +1,10 @@
 import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 
-import { MARKER_IMAGES_CIRCLE_FAV, GENERAL_MARKER_CIRCLE_FAV } from '@/constants/markerImages';
+import { GENERAL_MARKER_CIRCLE_FAV, placeMarkerImage } from '@/constants/markerImages';
 import {
   PLACE_MARKER_GLOBAL_Z_INDEX,
-  TEMPORARILY_CLOSED_MARKER_ALPHA,
   markerCaption,
+  markerCaptionColors,
 } from '@/components/map/RegisteredPlaceMarkers';
 import type { GeneralFavorite } from '@/lib/api/favorites';
 import type { Place } from '@/types';
@@ -33,8 +33,6 @@ export default function FavoritePlaceMarkers({
   const caption = {
     textSize: 13,
     minZoom: 8,
-    color: dark ? '#F9FAFB' : '#111827',
-    haloColor: dark ? '#111827' : '#FFFFFF',
   };
   return (
     <>
@@ -48,17 +46,16 @@ export default function FavoritePlaceMarkers({
               key={place.id}
               latitude={place.latitude}
               longitude={place.longitude}
-              image={MARKER_IMAGES_CIRCLE_FAV[place.category]}
+              image={placeMarkerImage(place.category, { favorite: true, temporarilyClosed })}
               width={30}
               height={30}
               anchor={{ x: 0.5, y: 0.5 }}
-              alpha={temporarilyClosed ? TEMPORARILY_CLOSED_MARKER_ALPHA : 1}
               globalZIndex={PLACE_MARKER_GLOBAL_Z_INDEX}
               zIndex={50}
               isForceShowIcon
               isHideCollidedSymbols
               isHideCollidedCaptions
-              caption={{ ...caption, text: markerCaption(place.name, temporarilyClosed) }}
+              caption={{ ...caption, ...markerCaptionColors(dark, temporarilyClosed), text: markerCaption(place.name, temporarilyClosed) }}
               onTap={() => onTapPlace(place)}
             />
           );
@@ -81,7 +78,7 @@ export default function FavoritePlaceMarkers({
             isForceShowIcon
             isHideCollidedSymbols
             isHideCollidedCaptions
-            caption={{ ...caption, text: place.name }}
+            caption={{ ...caption, ...markerCaptionColors(dark), text: place.name }}
             onTap={() => onTapGeneral(place)}
           />
         ))}
