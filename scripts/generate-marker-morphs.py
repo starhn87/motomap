@@ -9,7 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets" / "images"
 OUTPUT = ASSETS / "marker-morphs"
 FRAME_WIDTH, FRAME_HEIGHT = 48, 64
-ANCHOR_X, ANCHOR_Y = 24, 45
+ANCHOR_X, ANCHOR_Y = 24, 22
+# generate-markers.mjs의 핀 중심 y(18)와 viewBox 높이(46)를 사용한다.
+PIN_ANCHOR_Y = 18 / 46
 SCALE, FRAMES = 2, 9
 CATEGORIES = ("cafe", "restaurant", "rest_stop", "gas_station", "repair_shop",
               "viewpoint", "gear_shop", "camping", "car_wash")
@@ -81,10 +83,9 @@ def morph(circle_profile, pin_profile, progress):
 
 def render_strip(name, circle, pin, pin_size):
     start = endpoint(circle, (30, 30), 0.5)
-    end = endpoint(pin, pin_size, 1)
+    end = endpoint(pin, pin_size, PIN_ANCHOR_Y)
     start_profile = profile(start, ANCHOR_Y * SCALE)
-    # 핀 PNG에서 카테고리 글리프 중심은 위에서 약 36% 지점이다.
-    end_profile = profile(end, (ANCHOR_Y - pin_size[1] * 0.64) * SCALE)
+    end_profile = profile(end, ANCHOR_Y * SCALE)
     strip = Image.new("RGBA", (start.width * FRAMES, start.height))
     for index in range(FRAMES):
         frame = start if index == 0 else end if index == FRAMES - 1 else morph(start_profile, end_profile, index / (FRAMES - 1))
@@ -116,6 +117,7 @@ def main():
     constants = [
         "// scripts/generate-marker-morphs.py에서 생성한다.",
         f"export const MARKER_MORPH_FRAME = {{ width: {FRAME_WIDTH}, height: {FRAME_HEIGHT}, x: {ANCHOR_X}, y: {ANCHOR_Y}, count: {FRAMES} }};",
+        "export const MARKER_MORPH_PIN_ANCHOR_Y = 18 / 46;",
         "",
         "export const MARKER_MORPH_IMAGES: Readonly<Record<string, { source: number; opacity: number }>> = {",
         *entries,

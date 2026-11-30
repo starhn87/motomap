@@ -68,6 +68,7 @@ export type MarkerMotion = {
   point: Point;
   from: Glyph | null;
   to: Glyph | null;
+  reverse: boolean;
   onBegin: () => void;
   onFinish: () => void;
   onError: () => void;
@@ -77,8 +78,7 @@ export function MarkerMotionSprite({ motion }: { motion: MarkerMotion }) {
   const frameRequest = useRef<number | null>(null);
   const loaded = useRef(false);
   const progress = useSharedValue(0);
-  const { from, to, point, onBegin, onFinish, onError } = motion;
-  const reverse = !!from && !!to && from.anchor.y > to.anchor.y;
+  const { from, to, reverse, point, onBegin, onFinish, onError } = motion;
   const circle = reverse ? to : from;
   const pin = reverse ? from : to;
   const strip = circle && pin ? MARKER_MORPH_IMAGES[`${circle.source}:${pin.source}:${pin.width}`] : undefined;

@@ -53,6 +53,7 @@ function setup({ reduceMotion = false, project = true } = {}) {
     },
     '@mj-studio/react-native-naver-map': { NaverMapMarkerOverlay: 'Marker' },
     '@/assets/images/markers/blank.png': 3,
+    '@/constants/markerMorphImages': { MARKER_MORPH_PIN_ANCHOR_Y: 18 / 46 },
     'react-native-reanimated': { useReducedMotion: () => reduceMotion },
     './MarkerMotion': {
       MarkerMotionContext: {},
@@ -66,8 +67,9 @@ function setup({ reduceMotion = false, project = true } = {}) {
   });
 
   const point = { latitude: 37, longitude: 127 };
-  const circle = { ...point, image: 1, width: 30, height: 30, caption: { text: '장소', textSize: 12 } };
-  const pin = { ...point, image: 2, width: 38, height: 44, caption: circle.caption };
+  const circle = { ...point, image: 1, width: 30, height: 30, anchor: { x: 0.5, y: 0.5 },
+    caption: { text: '장소', textSize: 12, minZoom: 8 } };
+  const pin = { ...point, image: 2, width: 38, height: 44, caption: { text: '장소', textSize: 13 } };
   function renderInstance(element: any) {
     for (let i = 0; i < 8; i++) {
       cursor = 0;
@@ -95,7 +97,8 @@ function setup({ reduceMotion = false, project = true } = {}) {
 
 test('모션이 준비되면 지도에는 캡션만 남기고 정적 아이콘을 한 장만 보여 준다', async () => {
   const f = setup();
-  assert.equal(f.render(false).marker.props.image, 1);
+  const resting = f.render(false).marker.props;
+  assert.equal(resting.image, 1);
   assert.equal(f.render(true).marker.props.image, 1);
   await f.projected();
   const pending = f.render(true);
@@ -103,6 +106,7 @@ test('모션이 준비되면 지도에는 캡션만 남기고 정적 아이콘�
   assert.equal(pending.marker.props.alpha, undefined);
   assert.equal(pending.sprite.from.image, 1);
   assert.equal(pending.sprite.to.image, 2);
+  assert.equal(pending.sprite.reverse, false);
 
   pending.sprite.onBegin();
   const during = f.render(true);
@@ -111,8 +115,14 @@ test('모션이 준비되면 지도에는 캡션만 남기고 정적 아이콘�
   assert.equal(during.marker.props.caption.text, '장소');
   assert.equal(during.marker.props.alpha, undefined);
   during.sprite.onFinish();
-  assert.equal(f.render(true).marker.props.image, 2);
-  assert.equal(f.render(true).marker.props.alpha, undefined);
+  const selected = f.render(true).marker.props;
+  assert.equal(selected.image, 2);
+  assert.equal(selected.alpha, undefined);
+  assert.equal(selected.anchor.y, 18 / 46);
+  assert.equal(selected.caption.textSize, resting.caption.textSize);
+  assert.equal(selected.caption.minZoom, resting.caption.minZoom);
+  assert.equal(resting.height * (1 - resting.anchor.y) + resting.caption.offset,
+    selected.height * (1 - selected.anchor.y) + selected.caption.offset);
   assert.ok(f.render(true).sprite);
   assert.equal(f.timer.size, 2);
   f.settle();
@@ -181,19 +191,19 @@ test('정·역방향에 한 프레임 크기의 창으로 정적 이미지 한 �
       useSharedValue: (value: number) => ({ value }),
     },
     '@/constants/markerMorphImages': {
-      MARKER_MORPH_FRAME: { width: 48, height: 64, x: 24, y: 45, count: 9 },
+      MARKER_MORPH_FRAME: { width: 48, height: 64, x: 24, y: 22, count: 9 },
       MARKER_MORPH_IMAGES: { '1:2:38': { source: 4, opacity: 1 } },
     },
     'react/jsx-runtime': { jsx, jsxs: jsx },
   });
   const first = { source: 1, width: 30, height: 30, anchor: { x: 0.5, y: 0.5 } };
-  const last = { source: 2, width: 38, height: 44, anchor: { x: 0.5, y: 1 } };
+  const last = { source: 2, width: 38, height: 44, anchor: { x: 0.5, y: 18 / 46 } };
   for (const [from, to] of [[first, last], [last, first]]) {
     let errors = 0;
     let starts = 0;
     const layer = MarkerMotionSprite({
       motion: {
-        hostName: 'map', point: { x: 150, y: 300 }, from, to,
+        hostName: 'map', point: { x: 150, y: 300 }, from, to, reverse: from === last,
         onBegin: () => { starts++; }, onError: () => { errors++; },
       },
     }).props.children as Element;

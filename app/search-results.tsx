@@ -771,7 +771,7 @@ export default function SearchResultsScreen() {
           cameraCenterRef.current = { latitude: e.latitude, longitude: e.longitude };
           if (e.reason === 'Gesture') setCanSearchArea(true);
         }}>
-        {/* 선택된 하나만 핀(물방울, 하단 앵커), 나머지는 원형 — 지도 탭과
+        {/* 선택된 하나만 물방울 핀, 나머지는 원형 — 지도 탭과
             같은 규칙이라 "핀 = 지금 보고 있는 곳"으로 읽힌다. */}
         {items.map((item) => {
           if (item.kind === 'riding') return null;
