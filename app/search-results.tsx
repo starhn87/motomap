@@ -1,3 +1,4 @@
+import { MarkerMotionContext, MarkerMotionHost, useMapMarkerMotion } from '@/components/map/MarkerMotion';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import GlassButton from '@/components/ui/GlassButton';
 import GlassSurface from '@/components/ui/GlassSurface';
@@ -145,6 +146,7 @@ export default function SearchResultsScreen() {
   const colors = Colors[colorScheme ?? 'light'];
   const insets = useSafeAreaInsets();
   const mapRef = useRef<NaverMapViewRef>(null);
+  const markerMotion = useMapMarkerMotion(mapRef);
   const [mapReady, setMapReady] = useState(false);
   const exactFocusHandledQueryRef = useRef<string | null>(null);
   const zoomRef = useRef(13);
@@ -744,6 +746,7 @@ export default function SearchResultsScreen() {
       onLayout={({ nativeEvent: { layout } }) => {
         if (layout.height > 0) setResultsHeight(layout.height);
       }}>
+      <MarkerMotionContext.Provider value={markerMotion.controller}>
       <NaverMapView
         ref={mapRef}
         style={StyleSheet.absoluteFill}
@@ -761,7 +764,9 @@ export default function SearchResultsScreen() {
             : { latitude: 36.4, longitude: 127.8, zoom: 6 }
         }
         onInitialized={() => setMapReady(true)}
+        onCameraIdle={markerMotion.cameraIdle}
         onCameraChanged={(e) => {
+          markerMotion.cameraChanged();
           if (typeof e.zoom === 'number') zoomRef.current = e.zoom;
           cameraCenterRef.current = { latitude: e.latitude, longitude: e.longitude };
           if (e.reason === 'Gesture') setCanSearchArea(true);
@@ -800,6 +805,8 @@ export default function SearchResultsScreen() {
           );
         })}
       </NaverMapView>
+      </MarkerMotionContext.Provider>
+      <MarkerMotionHost name={markerMotion.controller.hostName} />
 
       {/* 상단 검색어 바 — 상세 시트가 열려 있으면 결과 목록으로, 아니면 검색 화면으로 */}
       <GlassSurface interactive style={[styles.queryBar, { top: insets.top + 8, paddingHorizontal: 0, borderRadius: 23 }]}>

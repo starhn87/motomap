@@ -1,3 +1,4 @@
+import { MarkerMotionContext, MarkerMotionHost, useMapMarkerMotion } from '@/components/map/MarkerMotion';
 import KakaoNavi from '@/modules/kakao-navi';
 import { useGuideSession } from '@/lib/guideSession';
 import { withLocationUse, locationUseAllowed, providerLocationAllowed } from '@/stores/useLocationPrivacyStore';
@@ -188,6 +189,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
       : null;
   });
   const mapRef = useRef<NaverMapViewRef>(null);
+  const markerMotion = useMapMarkerMotion(mapRef);
   const followingRef = useRef(false);
   const handledFocusTransitionRef = useRef<string | null>(null);
   const isMapFocusedRef = useRef(isMapFocused);
@@ -897,6 +899,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
         onTapMap={handleMapTap}
         onTapSymbol={handleSymbolTap}
         onCameraChanged={(e) => {
+          markerMotion.cameraChanged();
           // 드래그하면 따라가기 해제 (프로그램 이동 'Developer' 는 유지)
           if (e.reason === 'Gesture') {
             didCenterOnUserRef.current = true;
@@ -917,6 +920,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
           if (!overlay) setLastMapCamera(camera);
         }}
         onCameraIdle={(e) => {
+          markerMotion.cameraIdle();
           if (!isMapFocused) return;
           const camera = {
             latitude: e.latitude,
@@ -1076,8 +1080,11 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
         enabled={!suspendMap && isMapFocused && (overlay || mapPresentationReady)}
         retry={locationRetry}
         releaseHomeStartup={isAndroidHome ? releaseHomeStartup : undefined}>
-        {!suspendMap && mapContent}
+        <MarkerMotionContext.Provider value={markerMotion.controller}>
+          {!suspendMap && mapContent}
+        </MarkerMotionContext.Provider>
       </MapLocationTracking>
+      {!suspendMap && <MarkerMotionHost name={markerMotion.controller.hostName} />}
       {!suspendMap && restoringMap && (
         <Animated.View
           accessible

@@ -50,6 +50,11 @@ function setup(overrides: Record<string, unknown> = {}) {
     '@/constants/markerImages': { placeMarkerImage: (category: string, options: { favorite?: boolean }) => options.favorite ? 'favorite-pin' : `${category}-pin`, GENERAL_MARKER_FAV: 'general-favorite-pin' },
     '@/lib/api/favorites': { findGeneralFavorite: (list: any[], place: any) => list.find(item => item.name === place.name) },
     '@/components/map/FavoritePlaceMarkers': { __esModule: true, default: 'Favorites' },
+    '@/components/map/MarkerMotion': {
+      MarkerMotionContext: { Provider: 'MarkerMotionProvider' },
+      MarkerMotionHost: 'MarkerMotionHost',
+      useMapMarkerMotion: () => ({ controller: { hostName: 'picker' }, cameraChanged() {}, cameraIdle() {} }),
+    },
     '@/components/map/PlaceMarkerTransition': { SelectedPoiMarker: 'SelectedPoiMarker' },
     '@/assets/images/markers/general.png': 'pin',
     '@/hooks/usePlaces': { usePlaces: (_c: any, center: any, enabled: boolean) => { placeQueries.push({ center, enabled }); return { data: enabled ? registered : undefined }; }, isInMapRenderWindow: () => true },

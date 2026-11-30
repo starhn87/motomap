@@ -1,3 +1,4 @@
+import { MarkerMotionContext, MarkerMotionHost, useMapMarkerMotion } from '@/components/map/MarkerMotion';
 import { View, Pressable, Modal, StyleSheet, ActivityIndicator } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -70,6 +71,7 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
   }, [registered, favorites, mapCenter]);
   const generation = useRef(0);
   const mapRef = useRef<NaverMapViewRef>(null);
+  const markerMotion = useMapMarkerMotion(mapRef);
   const mapReady = useRef(false);
   const projection = useRef(0);
   const [hitAreas, setHitAreas] = useState<{ key: string; name: string; favorite: boolean; open: () => void; x: number; y: number }[]>([]);
@@ -194,11 +196,13 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} onDismiss={onDismiss}>
       {/* 모달 안은 앱 루트의 제스처 영역 밖이라 상세 시트 드래그를 위해 따로 감싼다. */}
       <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.background }]}>
+        <MarkerMotionContext.Provider value={markerMotion.controller}>
         <NaverMapView
           ref={mapRef}
           onInitialized={() => { mapReady.current=true; void projectPlaces(); }}
-          onCameraChanged={() => { projection.current += 1; setHitAreas([]); }}
+          onCameraChanged={() => { markerMotion.cameraChanged(); projection.current += 1; setHitAreas([]); }}
           onCameraIdle={(e) => {
+            markerMotion.cameraIdle();
             // 등록 장소 조회 범위는 메인 지도처럼 카메라가 멈췄을 때만 갱신한다.
             setMapCenter({ latitude: e.latitude, longitude: e.longitude, zoom: e.zoom ?? DEFAULT_ZOOM, region: e.region });
             void projectPlaces();
@@ -273,6 +277,8 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
             />
           )}
         </NaverMapView>
+        </MarkerMotionContext.Provider>
+        <MarkerMotionHost name={markerMotion.controller.hostName} />
 
         {/* SDK 마커 탭이 누락돼도 정지한 지도 위의 실제 터치 영역으로 선택한다. */}
         <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
