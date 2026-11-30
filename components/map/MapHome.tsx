@@ -125,6 +125,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
     kakaoLat?: string;
     kakaoLng?: string;
     focusPlaceId?: string;
+    reportPlaceId?: string;
     focusTs?: string;
     detailExpanded?: string;
   }>();
@@ -1195,6 +1196,9 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
       <PlaceBottomSheet
         place={selectedPlace}
         onClose={closePlaceDetail}
+        openChangeReport={isMapFocused && !!selectedPlace && selectedPlace.id === overlayParams.reportPlaceId
+          ? () => router.setParams({ reportPlaceId: undefined })
+          : undefined}
         highlightReview={highlightReview?.kind === 'place' ? highlightReview : null}
         openExpanded={overlay && overlayParams.detailExpanded === '1'}
       />

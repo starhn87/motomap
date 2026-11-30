@@ -36,6 +36,7 @@ import { useColorScheme } from '@/components/useColorScheme';
 import { router } from 'expo-router';
 import { openNavigation, useNavLaunching } from '@/lib/navigation';
 import { useIsFavorite, useToggleFavorite } from '@/hooks/useFavorites';
+import { openPlaceActionLogin } from '@/lib/placeActionLogin';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { usePlace } from '@/hooks/usePlace';
 import ReviewList from '@/components/review/ReviewList';
@@ -56,6 +57,7 @@ interface Props {
   /** 내 리뷰에서 진입 — 시트를 펼쳐 리뷰 영역으로 이동하고 선택한 리뷰를 강조한다. */
   highlightReview?: { id: string; key: string } | null;
   openExpanded?: boolean;
+  openChangeReport?: () => void;
   /** 지도에서 선택 화면에서 열 때 — 출발·도착·공유 대신 이 버튼 하나와 장소 정보만 보인다. */
   pickAction?: { label: string; onPress: () => void };
 }
@@ -74,6 +76,7 @@ function PlaceBottomSheet({
   onClose,
   highlightReview,
   openExpanded = false,
+  openChangeReport,
   pickAction,
 }: Props) {
   const [hoursExpanded, setHoursExpanded] = useState(false);
@@ -132,11 +135,11 @@ function PlaceBottomSheet({
   const heartScale = useSharedValue(1);
 
   const handleFavorite = async () => {
+    if (!place) return;
     if (!user) {
-      toast.info('로그인이 필요합니다.');
+      openPlaceActionLogin({ kind: 'favorite', place });
       return;
     }
-    if (!place) return;
     if (!isFavorite) {
       heartScale.value = withSequence(
         withTiming(1.35, { duration: 120, easing: Easing.out(Easing.quad) }),
@@ -170,6 +173,12 @@ function PlaceBottomSheet({
   useEffect(() => {
     setChangeReportOpen(false);
   }, [place?.id]);
+
+  useEffect(() => {
+    if (!user || !displayPlace || !openChangeReport || pickAction) return;
+    setChangeReportOpen(true);
+    openChangeReport();
+  }, [user, displayPlace, openChangeReport, pickAction]);
 
   const onReviewLayout = usePlaceReviewFocus(
     highlightReview?.key, reviewExpanded && !reviewsLoading, headerTop + PAGE_HEADER_HEIGHT + HEADER_CONTENT_GAP, scrollRef,
@@ -209,7 +218,7 @@ function PlaceBottomSheet({
     <PlaceSheetHeaderActions
       expanded={expanded}
       isFavorite={isFavorite}
-      showFavorite={!!user}
+      showFavorite={!!user || !pickAction}
       favoriteDisabled={favoritePending}
       favoriteScale={heartScale}
       onFavorite={handleFavorite}
@@ -477,7 +486,7 @@ function PlaceBottomSheet({
             placeId={displayPlace.id}
             onReportPlaceChange={() => {
               if (!user) {
-                toast.info('로그인하면 장소 정보를 제보할 수 있어요.');
+                openPlaceActionLogin({ kind: 'report', place: displayPlace });
                 return;
               }
               setChangeReportOpen(true);

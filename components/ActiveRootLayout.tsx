@@ -18,6 +18,7 @@ import Toast from 'react-native-toast-message';
 import { PostHogErrorBoundary, PostHogProvider } from 'posthog-react-native';
 
 import PendingAccountLinkPrompt from '@/components/auth/PendingAccountLinkPrompt';
+import ResumePlaceLoginAction from '@/components/auth/ResumePlaceLoginAction';
 import LegalConsentScreen from '@/components/auth/LegalConsentScreen';
 import GlassButton from '@/components/ui/GlassButton';
 import BackIcon from '@/components/ui/BackIcon';
@@ -153,9 +154,11 @@ function ActiveRootLayoutNav({ onReady }: { onReady?: () => void }) {
             <Stack.Screen name="course/[id]" options={{ title: '코스 상세' }} />
             <Stack.Screen name="riding/[id]" options={{ title: '라이딩 추천' }} />
             <Stack.Screen name="navi" options={{ headerShown: false, animation: 'fade' }} />
+            <Stack.Screen name="place-action-login" options={{ title: '로그인' }} />
             <Stack.Screen name="place-preview" options={{ headerShown: false }} />
           </Stack>
           <MapOverlayHost />
+          <ResumePlaceLoginAction />
           </HeaderScrollProvider>
         </ThemeProvider>
       </QueryClientProvider>

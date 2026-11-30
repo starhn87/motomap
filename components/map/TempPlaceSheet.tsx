@@ -35,6 +35,7 @@ import Colors, { semantic } from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import { openNavigation, useNavLaunching } from '@/lib/navigation';
 import { toast } from '@/lib/toast';
+import { openPlaceActionLogin } from '@/lib/placeActionLogin';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useGeneralFavorite, useToggleGeneralFavorite } from '@/hooks/useFavorites';
 import { useGasPricesAt } from '@/hooks/useGasStations';
@@ -179,7 +180,7 @@ export default function TempPlaceSheet({ place, onClose, highlightReview, openEx
   const handleFavorite = async () => {
     if (!place) return;
     if (!user) {
-      toast.info('로그인이 필요합니다.');
+      openPlaceActionLogin({ kind: 'generalFavorite', place: resolvedPlace ?? place });
       return;
     }
     if (!isFavorite) {
@@ -279,7 +280,7 @@ export default function TempPlaceSheet({ place, onClose, highlightReview, openEx
     <PlaceSheetHeaderActions
       expanded={expanded}
       isFavorite={isFavorite}
-      showFavorite={!!user}
+      showFavorite={!!user || !pickAction}
       favoriteDisabled={favPending}
       favoriteScale={favoriteScale}
       onFavorite={handleFavorite}
