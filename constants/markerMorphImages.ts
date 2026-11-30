@@ -1,6 +1,5 @@
 // scripts/generate-marker-morphs.py에서 생성한다.
-export const MARKER_MORPH_FRAME = { width: 48, height: 64, x: 24, y: 22, count: 9 };
-export const MARKER_MORPH_PIN_ANCHOR_Y = 18 / 46;
+export const MARKER_MORPH_FRAME = { width: 48, height: 64, x: 24, y: 36, count: 9 };
 
 export const MARKER_MORPH_IMAGES: Readonly<Record<string, { source: number; opacity: number }>> = {
   [`${require('@/assets/images/markers/cafe_circle.png')}:${require('@/assets/images/markers/cafe.png')}:38`]: { source: require('@/assets/images/marker-morphs/cafe.png'), opacity: 1 },

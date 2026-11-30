@@ -13,7 +13,7 @@ interface Props {
 }
 
 // 일반 장소(검색·지도 탭) 임시 마커 — 카테고리 마커와 같은 스타일의 중립색.
-// 검색 결과의 선택 핀은 원형 중심에서 변형되고, 단독 핀은 꼬리 끝이 좌표다.
+// 검색 결과의 선택 핀은 원형 아래 끝을 유지하며 커지고, 단독 핀은 꼬리 끝이 좌표다.
 export default function TempPlaceMarker({ latitude, longitude, circle, favorite, onTap }: Props) {
   const marker = { latitude, longitude, zIndex: 90, onTap };
   const pin = { ...marker, image: favorite ? GENERAL_MARKER_FAV : require('@/assets/images/markers/general.png'), width: 32, height: 37 };

@@ -2,11 +2,10 @@ import { useContext, useLayoutEffect, useState } from 'react';
 import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 import { useReducedMotion } from 'react-native-reanimated';
 
-import { MARKER_MORPH_PIN_ANCHOR_Y } from '@/constants/markerMorphImages';
 import { markerGlyph, MarkerMotionContext, MarkerMotionSprite, type Marker, type MarkerMotion } from './MarkerMotion';
 
 const PIN_ANCHOR = { x: 0.5, y: 1 };
-const MORPH_PIN_ANCHOR = { x: 0.5, y: MARKER_MORPH_PIN_ANCHOR_Y };
+const CIRCLE_ANCHOR = { x: 0.5, y: 0.5 };
 const BLANK_ICON = require('@/assets/images/markers/blank.png');
 const NATIVE_ICON_SETTLE_MS = 64;
 
@@ -97,19 +96,19 @@ function MarkerSelection({ selection, marker }: { selection: string; marker: Mar
 
 // 지도 마커는 유지하고 화면 위 정적 이미지의 합성만 애니메이션한다.
 export default function PlaceMarkerTransition({ circle, pin, selected }: {
-  circle: Marker;
-  pin: Marker;
+  circle: Marker & { height: number };
+  pin: Marker & { height: number };
   selected: boolean;
 }) {
   const shape = selected ? pin : circle;
-  const caption = circle.caption ?? pin.caption;
-  // 원형 캡션도 핀 끝 아래에 두어 확대·축소할 때 글자가 움직이지 않게 한다.
-  const extraOffset = (pin.height ?? 0) * (1 - MORPH_PIN_ANCHOR.y) - (circle.height ?? 0) / 2;
+  const circleAnchor = circle.anchor ?? CIRCLE_ANCHOR;
+  // 원형과 핀의 아래쪽 끝을 맞추면 핀이 위로 펼쳐져도 기존 캡션 간격이 유지된다.
+  const bottom = circle.height * (1 - circleAnchor.y);
   return <MarkerSelection selection={selected ? 'pin' : 'circle'}
     marker={{
       ...shape,
-      anchor: selected ? MORPH_PIN_ANCHOR : circle.anchor,
-      caption: caption && { ...caption, offset: (caption.offset ?? 0) + (selected ? 0 : extraOffset) },
+      anchor: selected ? { x: circleAnchor.x, y: 1 - bottom / pin.height } : circleAnchor,
+      caption: circle.caption ?? pin.caption,
       isHideCollidedCaptions: circle.isHideCollidedCaptions,
     }} />;
 }
