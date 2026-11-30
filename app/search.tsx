@@ -483,9 +483,9 @@ export default function SearchScreen() {
           {input}
         </AndroidSearchBar>
       ) : <View style={styles.searchBarRow}>
-        <GlassButton accessibilityRole="button" accessibilityLabel="뒤로 가기" onPress={() => router.back()}
+        <GlassButton accessibilityRole="button" accessibilityLabel={Platform.OS === 'ios' ? '검색 닫기' : '뒤로 가기'} onPress={() => router.back()}
           style={styles.backButton}>
-            <BackIcon size={24} color={colors.text} />
+          {Platform.OS === 'ios' ? <CloseIcon size={22} color={colors.text} /> : <BackIcon size={24} color={colors.text} />}
         </GlassButton>
         <GlassSurface style={styles.inputContainer}>
           {input}

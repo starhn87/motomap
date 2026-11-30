@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import CloseIcon from '@/components/ui/CloseIcon';
 import GlassButton from '@/components/ui/GlassButton';
 import GlassSurface from '@/components/ui/GlassSurface';
 import {
@@ -416,10 +417,13 @@ export default function PointSearchModal({
             </GlassSurface>
             <GlassButton
               accessibilityRole="button"
+              accessibilityLabel="지점 검색 닫기"
               onPress={onClose}
-              style={{ minWidth: 56, height: 44, borderRadius: 22 }}
-              hitSlop={{ top: 13, bottom: 13, left: 8, right: 8 }}>
-              <Text style={[styles.modalCancel, { color: colors.text }]}>취소</Text>
+              hitSlop={Platform.OS === 'ios' ? undefined : { top: 13, bottom: 13, left: 8, right: 8 }}
+              style={Platform.OS === 'ios' ? styles.modalCloseButton : styles.modalCancelButton}>
+              {Platform.OS === 'ios'
+                ? <CloseIcon size={22} color={colors.text} />
+                : <Text style={[styles.modalCancel, { color: colors.text }]}>취소</Text>}
             </GlassButton>
           </View>
         )}
@@ -662,6 +666,8 @@ const styles = StyleSheet.create({
   iconButtonEnd: {
     marginRight: -9,
   },
+  modalCloseButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 0 },
+  modalCancelButton: { minWidth: 56, height: 44, borderRadius: 22 },
   modalCancel: {
     fontSize: 15,
     fontWeight: '500',

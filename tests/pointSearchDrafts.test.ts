@@ -47,6 +47,7 @@ function setup(platform = 'ios') {
     },
     '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Ionicons' },
     '@/components/ui/GlassButton': { __esModule: true, default: 'GlassButton' },
+    '@/components/ui/CloseIcon': { __esModule: true, default: 'CloseIcon' },
     '@/components/ui/GlassSurface': { __esModule: true, default: 'GlassSurface' },
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
@@ -107,6 +108,19 @@ function setup(platform = 'ios') {
   render();
   return { props, render, find, type, flush, requests, selections, getCloseCount: () => closeCount };
 }
+
+test('iOS 지점 검색은 44pt Glass X로 닫고 검색어 지우기와 구분한다', () => {
+  const f = setup();
+  f.type('남산');
+  const close = f.find('GlassButton')!;
+  assert.equal(close.props.accessibilityLabel, '지점 검색 닫기');
+  assert.equal(close.props.children.type, 'CloseIcon');
+  assert.equal(close.props.style.width, 44);
+  assert.equal(close.props.style.height, 44);
+  close.props.onPress();
+  assert.equal(f.getCloseCount(), 1);
+  assert.equal(f.find('TextInput')!.props.value, '남산');
+});
 
 test('Android 지점 검색은 공용 바에서 취소·음성·검색어 지우기와 입력 초안을 연결한다', async () => {
   const f = setup('android');
