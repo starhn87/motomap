@@ -58,9 +58,10 @@ function useMarkerSelection(key: string, marker: Marker | null) {
         from,
         to,
         reverse: key === 'circle',
-        onBegin: () => { if (active) setReplaceIcon(true); },
+        onBegin: () => { if (active && from) setReplaceIcon(true); },
         onFinish: () => {
           if (!active) return;
+          if (!marker) { stop(); return; }
           setReplaceIcon(false);
           setDisplay(target);
           // 고주사율에서도 지도 렌더러가 최종 아이콘을 그릴 시간을 확보한다.
@@ -80,8 +81,9 @@ function useMarkerSelection(key: string, marker: Marker | null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, controller, reduceMotion]);
 
-  // 지도에는 캡션과 터치 영역만 두고 움직이는 아이콘은 한 장만 보이게 한다.
-  return { native: native && replaceIcon ? { ...native, image: BLANK_ICON } : native, sprite };
+  // 기본 POI는 SDK가 유지한다. 선택 핀이 사라질 때 좌표에 빈 마커를 그리지 않는다.
+  if (native && replaceIcon) return { native: sprite?.to ? { ...native, image: BLANK_ICON } : null, sprite };
+  return { native, sprite };
 }
 
 function MarkerSelection({ selection, marker }: { selection: string; marker: Marker | null }) {

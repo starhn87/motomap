@@ -115,10 +115,10 @@ export function MarkerMotionSprite({ motion }: { motion: MarkerMotion }) {
       const cell = reverse ? FRAME.count - 1 - index : index;
       return { transform: [{ translateX: -cell * FRAME.width }], opacity: strip.opacity };
     }
-    // SDK 기본 심벌 위의 앱 핀은 한 장만 올라오고 물러난다.
+    // SDK 기본 심벌 위의 핀은 꼬리 끝을 붙인 채 위로 펼쳐진다.
     return {
       opacity: to ? progress.value : 1 - progress.value,
-      transform: [{ scale: interpolate(progress.value, [0, 1], to ? [0.88, 1] : [1, 0.88]) }],
+      transform: [{ scale: interpolate(progress.value, [0, 1], to ? [0.65, 1] : [1, 0.65]) }],
     };
   });
 
@@ -135,7 +135,7 @@ export function MarkerMotionSprite({ motion }: { motion: MarkerMotion }) {
         <Animated.Image source={strip?.source ?? glyph.source} resizeMode="stretch" fadeDuration={0} accessible={false}
           onLoad={start} onError={onError} style={[
             { width: strip ? width * FRAME.count : width, height },
-            strip ? { transform: [{ translateX: -initialCell * FRAME.width }] } : undefined,
+            strip ? { transform: [{ translateX: -initialCell * FRAME.width }] } : { transformOrigin: '50% 100%' },
             animatedStyle,
           ]} />
       </View>

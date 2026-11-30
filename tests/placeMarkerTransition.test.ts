@@ -173,6 +173,26 @@ test('동작 줄이기와 기본 POI는 화면 투영 없이 현재 선택을 �
   assert.equal(poi.projectionCount(), 0);
 });
 
+test('기본 POI를 해제하면 핀 모션이 준비된 뒤 지도 핀을 한 번만 걷어낸다', async () => {
+  const f = setup();
+  assert.equal(f.poi(true).marker.props.image, 2);
+  assert.equal(f.poi(false).marker.props.image, 2);
+  await f.projected();
+
+  const pending = f.poi(false);
+  assert.equal(pending.marker.props.image, 2);
+  assert.equal(pending.sprite.from.image, 2);
+  assert.equal(pending.sprite.to, null);
+  pending.sprite.onBegin();
+  assert.equal(f.poi(false).marker, null);
+  assert.ok(f.poi(false).sprite);
+
+  pending.sprite.onFinish();
+  assert.equal(f.poi(false).marker, null);
+  assert.equal(f.poi(false).sprite, undefined);
+  assert.equal(f.timer.size, 0);
+});
+
 test('정·역방향에 한 프레임 크기의 창으로 정적 이미지 한 장만 표시한다', () => {
   type Element = { type: string; props: Record<string, any> };
   const jsx = (type: string, props: Record<string, unknown>): Element => ({ type, props });
