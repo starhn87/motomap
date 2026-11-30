@@ -806,7 +806,7 @@ export default function SearchResultsScreen() {
         })}
       </NaverMapView>
       </MarkerMotionContext.Provider>
-      <MarkerMotionHost name={markerMotion.controller.hostName} />
+      <MarkerMotionHost name={markerMotion.controller.hostName} onLayout={markerMotion.layoutChanged} />
 
       {/* 상단 검색어 바 — 상세 시트가 열려 있으면 결과 목록으로, 아니면 검색 화면으로 */}
       <GlassSurface interactive style={[styles.queryBar, { top: insets.top + 8, paddingHorizontal: 0, borderRadius: 23 }]}>
