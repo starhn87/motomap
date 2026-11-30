@@ -321,7 +321,10 @@ test('지도 마커는 상세만 열고 검색 결과는 지도 높이에 맞춰
   let offset: ts.FunctionDeclaration | undefined, onLayout: ts.Expression | undefined;
   function visit(node: ts.Node) {
     if (ts.isFunctionDeclaration(node) && node.name?.text === 'sheetLatOffset') offset = node;
-    if (ts.isJsxAttribute(node) && node.name.getText(ast) === 'onLayout' && node.initializer && ts.isJsxExpression(node.initializer)) onLayout = node.initializer.expression;
+    if (ts.isJsxAttribute(node) && node.name.getText(ast) === 'onLayout' && node.initializer && ts.isJsxExpression(node.initializer)) {
+      const expression = node.initializer.expression;
+      if (expression?.getText(ast).includes('setMapViewportHeight')) onLayout = expression;
+    }
     if (ts.isVariableDeclaration(node) && node.initializer && ts.isCallExpression(node.initializer)) {
       const name = node.name.getText(ast);
       if (names.includes(name)) handlers.set(name, node.initializer.arguments[0]);

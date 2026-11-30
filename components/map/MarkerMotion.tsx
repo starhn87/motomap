@@ -1,18 +1,18 @@
-import { createContext, useEffect, useId, useMemo, useRef, type RefObject } from 'react';
+import { createContext, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { StyleSheet, View, type ImageLoadEventData, type NativeSyntheticEvent } from 'react-native';
 import { Portal, PortalHost } from '@gorhom/portal';
 import { MARKER_MORPH_FRAME, MARKER_MORPH_IMAGES } from '@/constants/markerMorphImages';
 import type { NaverMapMarkerOverlayProps, NaverMapViewRef } from '@mj-studio/react-native-naver-map';
-import Animated, { Easing, ReduceMotion, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, ReduceMotion, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 export type Marker = NaverMapMarkerOverlayProps;
 type Coordinate = Pick<Marker, 'latitude' | 'longitude'>;
-type Point = { x: number; y: number };
+export type MarkerScreenPoint = { x: number; y: number };
 
 type MarkerMotionController = {
   hostName: string;
   watchCamera: (stop: () => void) => () => void;
-  project: (point: Coordinate) => Promise<Point | null>;
+  project: (point: Coordinate) => Promise<MarkerScreenPoint | null>;
 };
 
 export const MarkerMotionContext = createContext<MarkerMotionController | null>(null);
@@ -42,20 +42,21 @@ export function useMapMarkerMotion(map: RefObject<NaverMapViewRef | null>) {
         listeners.forEach(stop => stop());
       },
       cameraIdle() { moving = false; },
+      layoutChanged() { listeners.forEach(stop => stop()); },
     };
   }, [hostName, map]);
 }
 
-export function MarkerMotionHost({ name }: { name: string }) {
+export function MarkerMotionHost({ name, onLayout }: { name: string; onLayout?: () => void }) {
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <View pointerEvents="none" onLayout={onLayout} style={StyleSheet.absoluteFill}>
       <PortalHost name={name} />
     </View>
   );
 }
 
-type Glyph = { source: number; width: number; height: number; anchor: Point };
-export function markerGlyph(marker: Marker | null): Glyph | null {
+export type MarkerGlyph = { source: number; width: number; height: number; anchor: MarkerScreenPoint };
+export function markerGlyph(marker: Marker | null): MarkerGlyph | null {
   if (typeof marker?.image !== 'number' || !marker.width || !marker.height) return null;
   return { source: marker.image, width: marker.width, height: marker.height, anchor: marker.anchor ?? { x: 0.5, y: 1 } };
 }
@@ -65,9 +66,9 @@ const FRAME = MARKER_MORPH_FRAME;
 
 export type MarkerMotion = {
   hostName: string;
-  point: Point;
-  from: Glyph | null;
-  to: Glyph | null;
+  point: MarkerScreenPoint;
+  from: MarkerGlyph;
+  to: MarkerGlyph;
   reverse: boolean;
   onBegin: () => void;
   onFinish: () => void;
@@ -81,15 +82,14 @@ export function MarkerMotionSprite({ motion }: { motion: MarkerMotion }) {
   const { from, to, reverse, point, onBegin, onFinish, onError } = motion;
   const circle = reverse ? to : from;
   const pin = reverse ? from : to;
-  const strip = circle && pin ? MARKER_MORPH_IMAGES[`${circle.source}:${pin.source}:${pin.width}`] : undefined;
-  const glyph = to ?? from;
+  const strip = MARKER_MORPH_IMAGES[`${circle.source}:${pin.source}:${pin.width}`];
 
   useEffect(() => {
-    if (from && to && !strip) onError();
+    if (!strip) onError();
     return () => {
       if (frameRequest.current !== null) cancelAnimationFrame(frameRequest.current);
     };
-  }, [from, to, strip, onError]);
+  }, [strip, onError]);
 
   const start = ({ nativeEvent: { source } }: NativeSyntheticEvent<ImageLoadEventData>) => {
     if (loaded.current) return;
@@ -110,35 +110,68 @@ export function MarkerMotionSprite({ motion }: { motion: MarkerMotion }) {
   };
 
   const animatedStyle = useAnimatedStyle(() => {
-    if (strip) {
-      const index = Math.round(progress.value * (FRAME.count - 1));
-      const cell = reverse ? FRAME.count - 1 - index : index;
-      return { transform: [{ translateX: -cell * FRAME.width }], opacity: strip.opacity };
-    }
-    // SDK 기본 심벌 위의 핀은 꼬리 끝을 붙인 채 위로 펼쳐진다.
-    return {
-      opacity: to ? progress.value : 1 - progress.value,
-      transform: [{ scale: interpolate(progress.value, [0, 1], to ? [0.65, 1] : [1, 0.65]) }],
-    };
+    const index = Math.round(progress.value * (FRAME.count - 1));
+    const cell = reverse ? FRAME.count - 1 - index : index;
+    return { transform: [{ translateX: -cell * FRAME.width }], opacity: strip?.opacity };
   });
 
-  if (!glyph || (from && to && !strip)) return null;
-  const width = strip ? FRAME.width : glyph.width;
-  const height = strip ? FRAME.height : glyph.height;
-  const x = strip ? FRAME.x : glyph.width * glyph.anchor.x;
-  const y = strip ? FRAME.y : glyph.height * glyph.anchor.y;
+  if (!strip) return null;
+  const { width, height, x, y } = FRAME;
   const initialCell = reverse ? FRAME.count - 1 : 0;
 
   return (
     <Portal hostName={motion.hostName}>
       <View style={{ position: 'absolute', left: point.x - x, top: point.y - y, width, height, overflow: 'hidden' }}>
-        <Animated.Image source={strip?.source ?? glyph.source} resizeMode="stretch" fadeDuration={0} accessible={false}
+        <Animated.Image source={strip.source} resizeMode="stretch" fadeDuration={0} accessible={false}
           onLoad={start} onError={onError} style={[
-            { width: strip ? width * FRAME.count : width, height },
-            strip ? { transform: [{ translateX: -initialCell * FRAME.width }] } : { transformOrigin: '50% 100%' },
+            { width: width * FRAME.count, height, transform: [{ translateX: -initialCell * FRAME.width }] },
             animatedStyle,
           ]} />
       </View>
+    </Portal>
+  );
+}
+
+export function PoiMarkerSprite({ hostName, point, glyph, visible, onHidden, onError }: {
+  hostName: string;
+  point: MarkerScreenPoint;
+  glyph: MarkerGlyph;
+  visible: boolean;
+  onHidden: () => void;
+  onError: () => void;
+}) {
+  const [ready, setReady] = useState(false);
+  const progress = useSharedValue(0);
+  const { width, height, source } = glyph;
+
+  useEffect(() => {
+    if (!ready) {
+      if (!visible) onHidden();
+      return;
+    }
+    progress.value = withTiming(visible ? 1 : 0, {
+      duration: TRANSITION_MS,
+      easing: Easing.inOut(Easing.quad),
+      reduceMotion: ReduceMotion.System,
+    }, finished => { if (finished && !visible) runOnJS(onHidden)(); });
+    return () => cancelAnimation(progress);
+  }, [ready, visible, progress, onHidden]);
+
+  const style = useAnimatedStyle(() => {
+    const scale = 0.65 + 0.35 * progress.value;
+    return { opacity: progress.value, transform: [{ translateY: (1 - scale) * height / 2 }, { scale }] };
+  });
+
+  return (
+    <Portal hostName={hostName}>
+      <Animated.Image accessible={false} source={source} resizeMode="stretch" fadeDuration={0}
+        onLoad={({ nativeEvent }) => {
+          if (nativeEvent.source.width <= 1 || nativeEvent.source.height <= 1) onError();
+          else setReady(true);
+        }} onError={onError} style={[
+          { position: 'absolute', left: point.x - width / 2, top: point.y - height, width, height, opacity: 0 },
+          style,
+        ]} />
     </Portal>
   );
 }

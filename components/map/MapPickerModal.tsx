@@ -278,7 +278,7 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
           )}
         </NaverMapView>
         </MarkerMotionContext.Provider>
-        <MarkerMotionHost name={markerMotion.controller.hostName} />
+        <MarkerMotionHost name={markerMotion.controller.hostName} onLayout={markerMotion.layoutChanged} />
 
         {/* SDK 마커 탭이 누락돼도 정지한 지도 위의 실제 터치 영역으로 선택한다. */}
         <View style={StyleSheet.absoluteFill} pointerEvents="box-none">

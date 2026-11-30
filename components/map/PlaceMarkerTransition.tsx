@@ -1,15 +1,15 @@
-import { useContext, useLayoutEffect, useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 import { useReducedMotion } from 'react-native-reanimated';
 
-import { markerGlyph, MarkerMotionContext, MarkerMotionSprite, type Marker, type MarkerMotion } from './MarkerMotion';
+import { markerGlyph, MarkerMotionContext, MarkerMotionSprite, PoiMarkerSprite, type Marker, type MarkerGlyph, type MarkerMotion, type MarkerScreenPoint } from './MarkerMotion';
 
 const PIN_ANCHOR = { x: 0.5, y: 1 };
 const CIRCLE_ANCHOR = { x: 0.5, y: 0.5 };
 const BLANK_ICON = require('@/assets/images/markers/blank.png');
 const NATIVE_ICON_SETTLE_MS = 64;
 
-function useMarkerSelection(key: string, marker: Marker | null) {
+function useMarkerSelection(key: string, marker: Marker) {
   const controller = useContext(MarkerMotionContext);
   const reduceMotion = useReducedMotion();
   const [display, setDisplay] = useState({ key, marker });
@@ -24,13 +24,10 @@ function useMarkerSelection(key: string, marker: Marker | null) {
     const target = { key, marker };
     const from = markerGlyph(display.marker);
     const to = markerGlyph(marker);
-    const point = marker ?? display.marker;
-    const samePoint = !marker || !display.marker ||
-      (marker.latitude === display.marker.latitude && marker.longitude === display.marker.longitude);
+    const samePoint = marker.latitude === display.marker.latitude && marker.longitude === display.marker.longitude;
 
     // 카메라 이동이나 빠른 재선택에는 화면 좌표의 임시 이미지를 남기지 않는다.
-    if (!controller || reduceMotion || !samePoint || !point ||
-      (display.marker && !from) || (marker && !to)) {
+    if (!controller || reduceMotion || !samePoint || !from || !to) {
       setDisplay(target);
       return;
     }
@@ -49,7 +46,7 @@ function useMarkerSelection(key: string, marker: Marker | null) {
     };
     const unsubscribe = controller.watchCamera(stop);
     const timeout = setTimeout(stop, 400);
-    void controller.project({ latitude: point.latitude, longitude: point.longitude }).then(screen => {
+    void controller.project({ latitude: marker.latitude, longitude: marker.longitude }).then(screen => {
       if (!active) return;
       if (!screen) { stop(); return; }
       setSprite({
@@ -58,10 +55,9 @@ function useMarkerSelection(key: string, marker: Marker | null) {
         from,
         to,
         reverse: key === 'circle',
-        onBegin: () => { if (active && from) setReplaceIcon(true); },
+        onBegin: () => { if (active) setReplaceIcon(true); },
         onFinish: () => {
           if (!active) return;
-          if (!marker) { stop(); return; }
           setReplaceIcon(false);
           setDisplay(target);
           // 고주사율에서도 지도 렌더러가 최종 아이콘을 그릴 시간을 확보한다.
@@ -81,12 +77,10 @@ function useMarkerSelection(key: string, marker: Marker | null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, controller, reduceMotion]);
 
-  // 기본 POI는 SDK가 유지한다. 선택 핀이 사라질 때 좌표에 빈 마커를 그리지 않는다.
-  if (native && replaceIcon) return { native: sprite?.to ? { ...native, image: BLANK_ICON } : null, sprite };
-  return { native, sprite };
+  return { native: replaceIcon ? { ...native, image: BLANK_ICON } : native, sprite };
 }
 
-function MarkerSelection({ selection, marker }: { selection: string; marker: Marker | null }) {
+function MarkerSelection({ selection, marker }: { selection: string; marker: Marker }) {
   const { native, sprite } = useMarkerSelection(selection, marker);
   return (
     <>
@@ -115,8 +109,64 @@ export default function PlaceMarkerTransition({ circle, pin, selected }: {
     }} />;
 }
 
-// 기본 POI는 SDK가 그린다. 선택한 위치의 핀만 움직인다.
+type PoiPlacement = { key: string; point: MarkerScreenPoint | null; glyph: MarkerGlyph };
+
+// 지도 정지 상태에서는 선택·유지·해제 모두 화면의 같은 이미지에서 처리한다.
 export function SelectedPoiMarker({ marker }: { marker: Marker | null }) {
-  const selection = marker ? `${marker.latitude}:${marker.longitude}` : 'none';
-  return <MarkerSelection selection={selection} marker={marker && { ...marker, anchor: PIN_ANCHOR }} />;
+  const controller = useContext(MarkerMotionContext);
+  const reduceMotion = useReducedMotion();
+  const [placement, setPlacement] = useState<PoiPlacement | null>(null);
+  const glyph = marker?.caption ? null : markerGlyph(marker);
+  const key = marker && glyph ? `${marker.latitude}:${marker.longitude}:${glyph.source}` : null;
+  const animated = !!controller && !reduceMotion && (!marker || !!glyph);
+  const selection = useRef(key);
+  const discard = useCallback(() => {
+    if (!selection.current) setPlacement(null);
+  }, []);
+  const useNative = useCallback(() => {
+    setPlacement(current => current?.point ? { ...current, point: null } : current);
+  }, []);
+
+  useLayoutEffect(() => {
+    selection.current = key;
+    if (!animated || !controller) { setPlacement(null); return; }
+    if (!key || !marker || !glyph) {
+      return placement?.point ? controller.watchCamera(discard) : undefined;
+    }
+
+    setPlacement(current => current?.key === key ? current : null);
+    let active = true;
+    const fallBack = () => {
+      if (!active) return;
+      active = false;
+      clearTimeout(timeout);
+      unsubscribe();
+      setPlacement({ key, point: null, glyph });
+    };
+    const unsubscribe = controller.watchCamera(fallBack);
+    const timeout = setTimeout(fallBack, 400);
+    void controller.project(marker).then(point => {
+      if (!active) return;
+      if (!point) { fallBack(); return; }
+      clearTimeout(timeout);
+      setPlacement({ key, point, glyph });
+    }).catch(fallBack);
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      unsubscribe();
+    };
+    // 같은 장소의 주소 갱신이 화면 투영을 다시 만들지 않게 한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [animated, controller, discard, key]);
+
+  const view = animated && placement && (!marker || placement.key === key) ? placement : null;
+  const native = marker && (!animated || (view && !view.point)) ? marker : null;
+  return (
+    <>
+      {native && <NaverMapMarkerOverlay {...native} anchor={PIN_ANCHOR} />}
+      {controller && view?.point && <PoiMarkerSprite key={view.key} hostName={controller.hostName} point={view.point}
+        glyph={view.glyph} visible={!!marker} onHidden={discard} onError={marker ? useNative : discard} />}
+    </>
+  );
 }

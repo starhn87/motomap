@@ -1084,7 +1084,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
           {!suspendMap && mapContent}
         </MarkerMotionContext.Provider>
       </MapLocationTracking>
-      {!suspendMap && <MarkerMotionHost name={markerMotion.controller.hostName} />}
+      {!suspendMap && <MarkerMotionHost name={markerMotion.controller.hostName} onLayout={markerMotion.layoutChanged} />}
       {!suspendMap && restoringMap && (
         <Animated.View
           accessible

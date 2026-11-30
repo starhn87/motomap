@@ -33,6 +33,16 @@ function setup({ reduceMotion = false, project = true } = {}) {
   }>('components/map/PlaceMarkerTransition.tsx', {
     react: {
       useContext: () => project ? controller : null,
+      useCallback<T>(callback: T) {
+        const index = cursor++;
+        if (!(index in values)) values[index] = callback;
+        return values[index] as T;
+      },
+      useRef<T>(value: T) {
+        const index = cursor++;
+        if (!(index in values)) values[index] = { current: value };
+        return values[index];
+      },
       useState<T>(initial: T) {
         const index = cursor++;
         if (!(index in values)) values[index] = initial;
@@ -58,6 +68,7 @@ function setup({ reduceMotion = false, project = true } = {}) {
       MarkerMotionContext: {},
       markerGlyph: (marker: unknown) => marker,
       MarkerMotionSprite: 'MotionSprite',
+      PoiMarkerSprite: 'PoiSprite',
     },
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
   }, {
@@ -77,7 +88,7 @@ function setup({ reduceMotion = false, project = true } = {}) {
       while (changes.length) changes.shift()!();
       if (!dirty) {
         const [marker, sprite] = tree.props.children;
-        return { marker, sprite: sprite?.props.motion };
+        return { marker, sprite: sprite?.props.motion ?? sprite?.props };
       }
     }
     throw new Error('마커 상태가 안정되지 않음');
@@ -85,7 +96,8 @@ function setup({ reduceMotion = false, project = true } = {}) {
 
   return {
     render: (selected: boolean) => renderInstance(render({ circle, pin, selected })),
-    poi: (selected: boolean) => renderInstance(SelectedPoiMarker({ marker: selected ? pin : null })),
+    poi: (selected: boolean) => renderInstance({ type: SelectedPoiMarker,
+      props: { marker: selected ? { ...pin, source: pin.image, caption: undefined } : null } }),
     settle() { Array.from(timer.values()).at(-1)?.(); },
     async projected() { completeProjection({ x: 100, y: 150 }); await Promise.resolve(); },
     cameraChanged: () => watchers.forEach(stop => stop()),
@@ -173,24 +185,32 @@ test('동작 줄이기와 기본 POI는 화면 투영 없이 현재 선택을 �
   assert.equal(poi.projectionCount(), 0);
 });
 
-test('기본 POI를 해제하면 핀 모션이 준비된 뒤 지도 핀을 한 번만 걷어낸다', async () => {
+test('정지한 지도의 기본 POI는 하나의 화면 핀으로 나타나고 함께 사라진다', async () => {
   const f = setup();
-  assert.equal(f.poi(true).marker.props.image, 2);
-  assert.equal(f.poi(false).marker.props.image, 2);
+  assert.equal(f.poi(true).marker, null);
   await f.projected();
-
-  const pending = f.poi(false);
-  assert.equal(pending.marker.props.image, 2);
-  assert.equal(pending.sprite.from.image, 2);
-  assert.equal(pending.sprite.to, null);
-  pending.sprite.onBegin();
-  assert.equal(f.poi(false).marker, null);
-  assert.ok(f.poi(false).sprite);
-
-  pending.sprite.onFinish();
-  assert.equal(f.poi(false).marker, null);
+  const selected = f.poi(true);
+  assert.equal(selected.marker, null);
+  assert.equal(selected.sprite.visible, true);
+  const closing = f.poi(false);
+  assert.equal(closing.marker, null);
+  assert.equal(closing.sprite.visible, false);
+  assert.equal(closing.sprite.point, selected.sprite.point);
+  assert.equal(f.projectionCount(), 1);
+  closing.sprite.onHidden();
   assert.equal(f.poi(false).sprite, undefined);
-  assert.equal(f.timer.size, 0);
+});
+
+test('지도가 움직이면 고정 핀을 폐기하고 좌표에 붙는 지도 핀을 표시한다', async () => {
+  const f = setup();
+  f.poi(true);
+  await f.projected();
+  assert.ok(f.poi(true).sprite);
+  f.cameraChanged();
+  const moved = f.poi(true);
+  assert.equal(moved.marker.props.image, 2);
+  assert.equal(moved.sprite, undefined);
+  assert.equal(f.poi(false).marker, null);
 });
 
 test('정·역방향에 한 프레임 크기의 창으로 정적 이미지 한 장만 표시한다', () => {
