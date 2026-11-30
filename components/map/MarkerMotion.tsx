@@ -1,6 +1,7 @@
-import { createContext, useEffect, useId, useMemo, useState, type RefObject } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { createContext, useEffect, useId, useMemo, useRef, type RefObject } from 'react';
+import { StyleSheet, View, type ImageLoadEventData, type NativeSyntheticEvent } from 'react-native';
 import { Portal, PortalHost } from '@gorhom/portal';
+import { MARKER_MORPH_FRAME, MARKER_MORPH_IMAGES } from '@/constants/markerMorphImages';
 import type { NaverMapMarkerOverlayProps, NaverMapViewRef } from '@mj-studio/react-native-naver-map';
 import Animated, { Easing, ReduceMotion, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
@@ -59,65 +60,85 @@ export function markerGlyph(marker: Marker | null): Glyph | null {
   return { source: marker.image, width: marker.width, height: marker.height, anchor: marker.anchor ?? { x: 0.5, y: 1 } };
 }
 
-const TRANSITION_HALF_MS = 70;
-const SWAP_PROGRESS = 0.5;
+const TRANSITION_MS = 140;
+const FRAME = MARKER_MORPH_FRAME;
 
 export type MarkerMotion = {
   hostName: string;
   point: Point;
   from: Glyph | null;
   to: Glyph | null;
-  onSwap: () => void;
+  onBegin: () => void;
   onFinish: () => void;
   onError: () => void;
 };
 
 export function MarkerMotionSprite({ motion }: { motion: MarkerMotion }) {
-  const [loaded, setLoaded] = useState(0);
+  const frameRequest = useRef<number | null>(null);
+  const loaded = useRef(false);
   const progress = useSharedValue(0);
-  const { from, to, point, onSwap, onFinish, onError } = motion;
-  const expected = (from ? 1 : 0) | (to ? 2 : 0);
+  const { from, to, point, onBegin, onFinish, onError } = motion;
+  const reverse = !!from && !!to && from.anchor.y > to.anchor.y;
+  const circle = reverse ? to : from;
+  const pin = reverse ? from : to;
+  const strip = circle && pin ? MARKER_MORPH_IMAGES[`${circle.source}:${pin.source}:${pin.width}`] : undefined;
+  const glyph = to ?? from;
 
   useEffect(() => {
-    if (loaded !== expected) return;
-    const timing = {
-      duration: TRANSITION_HALF_MS,
-      easing: Easing.inOut(Easing.quad),
-      reduceMotion: ReduceMotion.System,
+    if (from && to && !strip) onError();
+    return () => {
+      if (frameRequest.current !== null) cancelAnimationFrame(frameRequest.current);
     };
-    // 두 이미지가 모두 온전히 그려진 시점에 지도 마커를 한 번만 교체한다.
-    progress.value = withTiming(SWAP_PROGRESS, timing, finished => {
-      if (!finished) return;
-      runOnJS(onSwap)();
-      progress.value = withTiming(1, timing, done => { if (done) runOnJS(onFinish)(); });
-    });
-  }, [loaded, expected, progress, onSwap, onFinish]);
+  }, [from, to, strip, onError]);
 
-  const outgoing = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0, SWAP_PROGRESS, 1], [1, 1, 0]),
-    transform: [{ scale: interpolate(progress.value, [0, SWAP_PROGRESS, 1], [1, 1, 0.91]) }],
-  }));
-  const incoming = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0, SWAP_PROGRESS, 1], [0, 1, 1]),
-    transform: [
-      { translateY: interpolate(progress.value, [0, SWAP_PROGRESS, 1], [3, 0, 0]) },
-      { scale: interpolate(progress.value, [0, SWAP_PROGRESS, 1], [0.92, 1, 1]) },
-    ],
-  }));
-  const position = ({ width, height, anchor }: Glyph) => ({
-    position: 'absolute' as const,
-    width,
-    height,
-    left: point.x - width * anchor.x,
-    top: point.y - height * anchor.y,
+  const start = ({ nativeEvent: { source } }: NativeSyntheticEvent<ImageLoadEventData>) => {
+    if (loaded.current) return;
+    loaded.current = true;
+    // RN은 누락된 이미지도 투명한 1px 대체 이미지로 로드됐다고 알린다.
+    if (source.width <= 1 || source.height <= 1) { onError(); return; }
+    onBegin();
+    // 첫 프레임이 그려지고 지도 아이콘이 교체된 뒤 모션을 시작한다.
+    frameRequest.current = requestAnimationFrame(() => {
+      frameRequest.current = requestAnimationFrame(() => {
+        progress.value = withTiming(1, {
+          duration: TRANSITION_MS,
+          easing: Easing.inOut(Easing.quad),
+          reduceMotion: ReduceMotion.System,
+        }, finished => { if (finished) runOnJS(onFinish)(); });
+      });
+    });
+  };
+
+  const animatedStyle = useAnimatedStyle(() => {
+    if (strip) {
+      const index = Math.round(progress.value * (FRAME.count - 1));
+      const cell = reverse ? FRAME.count - 1 - index : index;
+      return { transform: [{ translateX: -cell * FRAME.width }], opacity: strip.opacity };
+    }
+    // SDK 기본 심벌 위의 앱 핀은 한 장만 올라오고 물러난다.
+    return {
+      opacity: to ? progress.value : 1 - progress.value,
+      transform: [{ scale: interpolate(progress.value, [0, 1], to ? [0.88, 1] : [1, 0.88]) }],
+    };
   });
+
+  if (!glyph || (from && to && !strip)) return null;
+  const width = strip ? FRAME.width : glyph.width;
+  const height = strip ? FRAME.height : glyph.height;
+  const x = strip ? FRAME.x : glyph.width * glyph.anchor.x;
+  const y = strip ? FRAME.y : glyph.height * glyph.anchor.y;
+  const initialCell = reverse ? FRAME.count - 1 : 0;
 
   return (
     <Portal hostName={motion.hostName}>
-      {from && <Animated.Image source={from.source} resizeMode="stretch" accessible={false}
-        onLoad={() => setLoaded(value => value | 1)} onError={onError} style={[position(from), outgoing]} />}
-      {to && <Animated.Image source={to.source} resizeMode="stretch" accessible={false}
-        onLoad={() => setLoaded(value => value | 2)} onError={onError} style={[position(to), incoming]} />}
+      <View style={{ position: 'absolute', left: point.x - x, top: point.y - y, width, height, overflow: 'hidden' }}>
+        <Animated.Image source={strip?.source ?? glyph.source} resizeMode="stretch" fadeDuration={0} accessible={false}
+          onLoad={start} onError={onError} style={[
+            { width: strip ? width * FRAME.count : width, height },
+            strip ? { transform: [{ translateX: -initialCell * FRAME.width }] } : undefined,
+            animatedStyle,
+          ]} />
+      </View>
     </Portal>
   );
 }

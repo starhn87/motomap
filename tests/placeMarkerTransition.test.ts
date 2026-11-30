@@ -4,7 +4,6 @@ import { loadModule } from './helpers/loadModule';
 
 function setup({ reduceMotion = false, project = true } = {}) {
   const jsx = (type: string, props: Record<string, unknown>) => ({ type, props });
-  const frames = new Map<number, () => void>();
   const changes: (() => void)[] = [];
   const values: unknown[] = [];
   const watchers = new Set<() => void>();
@@ -53,6 +52,7 @@ function setup({ reduceMotion = false, project = true } = {}) {
       },
     },
     '@mj-studio/react-native-naver-map': { NaverMapMarkerOverlay: 'Marker' },
+    '@/assets/images/markers/blank.png': 3,
     'react-native-reanimated': { useReducedMotion: () => reduceMotion },
     './MarkerMotion': {
       MarkerMotionContext: {},
@@ -63,8 +63,6 @@ function setup({ reduceMotion = false, project = true } = {}) {
   }, {
     setTimeout: (callback: () => void) => { timer.set(++frameId, callback); return frameId; },
     clearTimeout: (id: number) => timer.delete(id),
-    requestAnimationFrame: (callback: () => void) => { frames.set(++frameId, callback); return frameId; },
-    cancelAnimationFrame: (id: number) => frames.delete(id),
   });
 
   const point = { latitude: 37, longitude: 127 };
@@ -87,19 +85,15 @@ function setup({ reduceMotion = false, project = true } = {}) {
   return {
     render: (selected: boolean) => renderInstance(render({ circle, pin, selected })),
     poi: (selected: boolean) => renderInstance(SelectedPoiMarker({ marker: selected ? pin : null })),
-    frame() {
-      const pending = Array.from(frames.values());
-      frames.clear();
-      pending.forEach(run => run());
-    },
+    settle() { Array.from(timer.values()).at(-1)?.(); },
     async projected() { completeProjection({ x: 100, y: 150 }); await Promise.resolve(); },
     cameraChanged: () => watchers.forEach(stop => stop()),
     projectionCount: () => projectionCount,
-    frames,
+    timer,
   };
 }
 
-test('두 이미지가 겹치는 동안 지도 마커를 한 번만 교체하고 네이티브 불투명도는 그대로 둔다', async () => {
+test('모션이 준비되면 지도에는 캡션만 남기고 정적 아이콘을 한 장만 보여 준다', async () => {
   const f = setup();
   assert.equal(f.render(false).marker.props.image, 1);
   assert.equal(f.render(true).marker.props.image, 1);
@@ -110,17 +104,20 @@ test('두 이미지가 겹치는 동안 지도 마커를 한 번만 교체하고
   assert.equal(pending.sprite.from.image, 1);
   assert.equal(pending.sprite.to.image, 2);
 
-  pending.sprite.onSwap();
+  pending.sprite.onBegin();
   const during = f.render(true);
   assert.equal(during.marker.type, pending.marker.type);
-  assert.equal(during.marker.props.image, 2);
+  assert.equal(during.marker.props.image, 3);
+  assert.equal(during.marker.props.caption.text, '장소');
   assert.equal(during.marker.props.alpha, undefined);
   during.sprite.onFinish();
+  assert.equal(f.render(true).marker.props.image, 2);
   assert.equal(f.render(true).marker.props.alpha, undefined);
-  f.frame();
   assert.ok(f.render(true).sprite);
-  f.frame();
+  assert.equal(f.timer.size, 2);
+  f.settle();
   assert.equal(f.render(true).sprite, undefined);
+  assert.equal(f.timer.size, 0);
   assert.equal(f.projectionCount(), 1);
 });
 
@@ -144,11 +141,11 @@ test('연속 선택 해제 중 오래된 임시 핀이 다시 나타나지 않�
   const { sprite } = f.render(true);
   assert.ok(sprite);
   assert.equal(f.render(false).sprite, undefined);
-  sprite.onSwap();
+  sprite.onBegin();
   sprite.onFinish();
   assert.equal(f.render(false).marker.props.image, 1);
   assert.equal(f.render(false).sprite, undefined);
-  assert.equal(f.frames.size, 0);
+  assert.equal(f.timer.size, 0);
 });
 
 test('동작 줄이기와 기본 POI는 화면 투영 없이 현재 선택을 바로 표시할 수 있다', () => {
@@ -162,4 +159,55 @@ test('동작 줄이기와 기본 POI는 화면 투영 없이 현재 선택을 �
   assert.deepEqual({ ...selected.marker.props.anchor }, { x: 0.5, y: 1 });
   assert.equal(poi.poi(false).marker, null);
   assert.equal(poi.projectionCount(), 0);
+});
+
+test('정·역방향에 한 프레임 크기의 창으로 정적 이미지 한 장만 표시한다', () => {
+  type Element = { type: string; props: Record<string, any> };
+  const jsx = (type: string, props: Record<string, unknown>): Element => ({ type, props });
+  const { MarkerMotionSprite } = loadModule<{
+    MarkerMotionSprite: (props: { motion: unknown }) => Element;
+  }>('components/map/MarkerMotion.tsx', {
+    react: {
+      createContext() {},
+      useRef: (value: unknown) => ({ current: value }),
+      useEffect() {},
+    },
+    'react-native': { StyleSheet: { absoluteFill: {} }, View: 'View' },
+    '@gorhom/portal': { Portal: 'Portal' },
+    'react-native-reanimated': {
+      __esModule: true,
+      default: { Image: 'Image' },
+      useAnimatedStyle: (calculate: () => unknown) => calculate(),
+      useSharedValue: (value: number) => ({ value }),
+    },
+    '@/constants/markerMorphImages': {
+      MARKER_MORPH_FRAME: { width: 48, height: 64, x: 24, y: 45, count: 9 },
+      MARKER_MORPH_IMAGES: { '1:2:38': { source: 4, opacity: 1 } },
+    },
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+  });
+  const first = { source: 1, width: 30, height: 30, anchor: { x: 0.5, y: 0.5 } };
+  const last = { source: 2, width: 38, height: 44, anchor: { x: 0.5, y: 1 } };
+  for (const [from, to] of [[first, last], [last, first]]) {
+    let errors = 0;
+    let starts = 0;
+    const layer = MarkerMotionSprite({
+      motion: {
+        hostName: 'map', point: { x: 150, y: 300 }, from, to,
+        onBegin: () => { starts++; }, onError: () => { errors++; },
+      },
+    }).props.children as Element;
+    assert.equal(layer.props.style.overflow, 'hidden');
+    assert.equal(layer.props.style.width, 48);
+    const image = layer.props.children as Element;
+    assert.equal(image.type, 'Image');
+    assert.equal(image.props.source, 4);
+    assert.equal(image.props.fadeDuration, 0);
+    const initialOffset = image.props.style.at(-1).transform[0].translateX;
+    assert.equal(Math.abs(initialOffset), from === first ? 0 : 384);
+
+    image.props.onLoad({ nativeEvent: { source: { width: 1, height: 1 } } });
+    assert.equal(starts, 0);
+    assert.equal(errors, 1);
+  }
 });

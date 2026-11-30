@@ -5,16 +5,20 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { markerGlyph, MarkerMotionContext, MarkerMotionSprite, type Marker, type MarkerMotion } from './MarkerMotion';
 
 const PIN_ANCHOR = { x: 0.5, y: 1 };
+const BLANK_ICON = require('@/assets/images/markers/blank.png');
+const NATIVE_ICON_SETTLE_MS = 64;
 
 function useMarkerSelection(key: string, marker: Marker | null) {
   const controller = useContext(MarkerMotionContext);
   const reduceMotion = useReducedMotion();
   const [display, setDisplay] = useState({ key, marker });
   const [sprite, setSprite] = useState<MarkerMotion | null>(null);
+  const [replaceIcon, setReplaceIcon] = useState(false);
   const native = !controller || reduceMotion || display.key === key ? marker : display.marker;
 
   useLayoutEffect(() => {
     setSprite(null);
+    setReplaceIcon(false);
     if (display.key === key) return;
     const target = { key, marker };
     const from = markerGlyph(display.marker);
@@ -31,14 +35,15 @@ function useMarkerSelection(key: string, marker: Marker | null) {
     }
 
     let active = true;
-    let settleFrame: number | undefined;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
       if (!active) return;
       active = false;
       clearTimeout(timeout);
       unsubscribe();
-      if (settleFrame !== undefined) cancelAnimationFrame(settleFrame);
+      clearTimeout(settleTimer);
       setDisplay(target);
+      setReplaceIcon(false);
       setSprite(null);
     };
     const unsubscribe = controller.watchCamera(stop);
@@ -51,12 +56,13 @@ function useMarkerSelection(key: string, marker: Marker | null) {
         point: screen,
         from,
         to,
-        onSwap: () => { if (active) setDisplay(target); },
+        onBegin: () => { if (active) setReplaceIcon(true); },
         onFinish: () => {
           if (!active) return;
+          setReplaceIcon(false);
           setDisplay(target);
-          // 지도에 최종 모양이 표시되는 다음 프레임까지 RN 이미지를 유지한다.
-          settleFrame = requestAnimationFrame(() => { settleFrame = requestAnimationFrame(stop); });
+          // 고주사율에서도 지도 렌더러가 최종 아이콘을 그릴 시간을 확보한다.
+          settleTimer = setTimeout(stop, NATIVE_ICON_SETTLE_MS);
         },
         onError: stop,
       });
@@ -66,13 +72,14 @@ function useMarkerSelection(key: string, marker: Marker | null) {
       active = false;
       clearTimeout(timeout);
       unsubscribe();
-      if (settleFrame !== undefined) cancelAnimationFrame(settleFrame);
+      clearTimeout(settleTimer);
     };
     // 선택이 달라지는 순간의 정적 이미지와 좌표만 사용한다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, controller, reduceMotion]);
 
-  return { native, sprite };
+  // 지도에는 캡션과 터치 영역만 두고 움직이는 아이콘은 한 장만 보이게 한다.
+  return { native: native && replaceIcon ? { ...native, image: BLANK_ICON } : native, sprite };
 }
 
 function MarkerSelection({ selection, marker }: { selection: string; marker: Marker | null }) {
@@ -80,7 +87,7 @@ function MarkerSelection({ selection, marker }: { selection: string; marker: Mar
   return (
     <>
       {native && <NaverMapMarkerOverlay {...native} />}
-      {sprite && <MarkerMotionSprite motion={sprite} />}
+      {sprite && <MarkerMotionSprite key={selection} motion={sprite} />}
     </>
   );
 }
