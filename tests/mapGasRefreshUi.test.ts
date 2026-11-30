@@ -36,7 +36,8 @@ function visit(node: ts.Node) {
   if (ts.isJsxExpression(node) && node.expression && ts.isBinaryExpression(node.expression)) {
     let first: ts.Expression = node.expression;
     while (ts.isBinaryExpression(first)) first = first.left;
-    if (ts.isIdentifier(first) && first.text === 'showGasRefresh') expression = node.expression;
+    if (ts.isParenthesizedExpression(first) && ts.isBinaryExpression(first.expression)
+      && first.expression.right.getText(ast) === 'showGasRefresh') expression = node.expression;
   }
   if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
     if (node.name.text === 'styles') styles = node.initializer;
@@ -55,6 +56,7 @@ export default () => ({ tree: (${expression.getText(ast)}), styles, myLocationFo
 type Element = { type: string; props: any };
 function fixture(overrides: Record<string, unknown> = {}) {
   let retries = 0;
+  let settings = 0;
   const module = { exports: {} as { default: () => any } };
   const jsx = (type: string, props: unknown) => ({ type, props });
   new Script(code).runInNewContext({
@@ -65,12 +67,12 @@ function fixture(overrides: Record<string, unknown> = {}) {
     FadeIn: { duration: () => ({}) }, useAnimatedStyle: (fn: () => unknown) => fn(),
     containerHeight: { value: 0 }, sheetPosition: { value: 999999 },
     tabOcclusion: 0, tabOcclusionSv: { value: 0 },
-    showGasRefresh: true, selectedStation: null, placeDetailOpen: false, weatherOpen: false,
+    showGasRefresh: true, gasLocationBlocked: false, selectedStation: null, placeDetailOpen: false, weatherOpen: false,
     gasFetching: false, gasError: null, stations: [],
     colors: { surfaceElevated: 'white', border: 'gray', text: 'black', tint: 'black' },
-    refreshGasHere: () => retries++, ...overrides,
+    refreshGasHere: () => retries++, openLocationSettings: () => settings++, ...overrides,
   });
-  return { ...module.exports.default(), retries: () => retries };
+  return { ...module.exports.default(), retries: () => retries, settings: () => settings };
 }
 function nativeNodes(element: Element, pressed = false): any[] {
   if (!element?.props) return [];
@@ -118,4 +120,17 @@ test('내 위치는 기본 위치를 유지하며 시트가 펼쳐져도 따라 
   assert.equal(expanded.bottom, closed.bottom);
   assert.equal(expanded.display, undefined);
   assert.notEqual(expanded.opacity, 0);
+});
+
+
+test('오피넷 위치 동의가 없으면 유가 재조회 대신 위치 설정을 연다', () => {
+  const view = fixture({ showGasRefresh: false, gasLocationBlocked: true, gasFetching: true });
+  const nodes = nativeNodes(view.tree);
+  const button = nodes.find(node => node.props.accessibilityRole === 'button');
+  assert.equal(button.props.disabled, false);
+  assert.equal(button.props.accessibilityLabel, '유가 조회 위치정보 설정');
+  assert.equal(nodes.some(node => node.type === 'Spinner'), false);
+  button.props.onPress();
+  assert.equal(view.settings(), 1);
+  assert.equal(view.retries(), 0);
 });

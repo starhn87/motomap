@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { fetchRidingWeather } from '@/lib/api/weather';
 import { fetchAirQuality } from '@/lib/api/air';
+import { useProviderLocationAllowed } from '@/hooks/useProviderLocationAllowed';
 import { retryProviderQuery } from '@/lib/providerErrors';
 
 export function weatherGridCoordinate(coordinate?: number | null): number | null {
@@ -15,18 +16,20 @@ export function useWeather(latitude?: number | null, longitude?: number | null) 
   const lng = weatherGridCoordinate(longitude);
 
   const queryClient = useQueryClient();
+  const allowKakao = useProviderLocationAllowed('kakao');
+  const allowAirKorea = useProviderLocationAllowed('airkorea');
 
   // 미세먼지도 여기서 미리 당겨 둔다 — 에어코리아가 수십 초씩 걸리는 시간대가
   // 있어(실측 10~26초) 시트를 열고 나서 시작하면 한참 비어 보인다. 쿼리키는
   // WeatherSheet 의 것과 동일해야 시트가 캐시를 그대로 쓴다.
   useEffect(() => {
-    if (lat === null || lng === null) return;
+    if (lat === null || lng === null || !allowKakao || !allowAirKorea) return;
     void queryClient.prefetchQuery({
       queryKey: ['air-quality', lat.toFixed(2), lng.toFixed(2)],
       queryFn: () => fetchAirQuality(lat, lng),
       staleTime: 30 * 60 * 1000,
     });
-  }, [queryClient, lat, lng]);
+  }, [queryClient, lat, lng, allowKakao, allowAirKorea]);
 
   return useQuery({
     queryKey: ['weather', lat, lng],

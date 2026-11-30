@@ -49,6 +49,7 @@ import {
 } from '@/constants/markerImages';
 import { findGeneralFavorite } from '@/lib/api/favorites';
 import { useFavoritePlaces } from '@/hooks/useFavorites';
+import { useProviderLocationAllowed } from '@/hooks/useProviderLocationAllowed';
 import { useAuthStore } from '@/stores/useAuthStore';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
 import MapOverlayLayer from '@/components/map/MapOverlayLayer';
@@ -334,6 +335,10 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
 
   // 주유소 필터는 DB 대신 오피넷 실시간 유가 레이어를 켠다 — 상태 일체는 훅이 맡는다
   const gasMode = activeFilter === 'gas_station';
+  const gasAllowed = useProviderLocationAllowed('opinet');
+  const weatherAllowed = useProviderLocationAllowed('kma');
+  const gasLocationBlocked = gasMode && !gasAllowed;
+  const openLocationSettings = () => router.push('/location-privacy' as Href);
   const {
     stations,
     cheapestId,
@@ -343,7 +348,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
     selectedStation,
     setSelectedStation,
     refreshHere: refreshGasHere,
-  } = useGasLayer({ active: gasMode, prod: premiumGasOnly ? 'B034' : 'B027', mapCenter, mapReady, screenWidth, screenHeight });
+  } = useGasLayer({ active: gasMode && gasAllowed, prod: premiumGasOnly ? 'B034' : 'B027', mapCenter, mapReady, screenWidth, screenHeight });
 
   const { data: supabasePlaces } = usePlaces(
     activeFilter,
@@ -362,14 +367,19 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
   // 라이딩 날씨 — 내 위치 우선, 없으면 지도 중심 기준
   const weatherLat = useMapStore((state) => weatherGridCoordinate(state.userLocation?.latitude)) ?? mapCenter?.latitude;
   const weatherLng = useMapStore((state) => weatherGridCoordinate(state.userLocation?.longitude)) ?? mapCenter?.longitude;
-  const { data: weather, isError: weatherFailed, isFetching: weatherFetching, refetch: refetchWeather } = useWeather(weatherLat, weatherLng);
+  const { data: weatherData, isError: weatherFailed, isFetching: weatherFetching, refetch: refetchWeather } = useWeather(
+    weatherAllowed ? weatherLat : null,
+    weatherAllowed ? weatherLng : null,
+  );
+  const weather = weatherAllowed ? weatherData : undefined;
   const [weatherOpen, setWeatherOpen] = useState(false);
 
   // 시트를 여는 순간엔 캐시 신선도와 무관하게 서버에 재확인한다 — 발표분이 바뀌었으면
   // 즉시 반영되고, 같으면 EF 캐시가 같은 값을 돌려주므로 비용도 없다
   useEffect(() => {
-    if (weatherOpen) void refetchWeather();
-  }, [weatherOpen, refetchWeather]);
+    if (!weatherAllowed) setWeatherOpen(false);
+    else if (weatherOpen) void refetchWeather();
+  }, [weatherAllowed, weatherOpen, refetchWeather]);
 
   // 위치 갱신은 카메라 명령만 전달한다. 지도 본문은 날씨 격자가 바뀔 때만 갱신한다.
   useEffect(() => {
@@ -807,9 +817,10 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
   // 이름은 줌 8부터 공간이 있을 때 표시한다.
   const PLACE_CAPTION_MIN_ZOOM = 8;
 
-  const weatherAction = (weather || weatherFailed || weatherFetching) && (
+  const weatherAction = (!weatherAllowed || weather || weatherFailed || weatherFetching) && (
     <WeatherFab
       weather={weather}
+      onLocationSettings={weatherAllowed ? undefined : openLocationSettings}
       failed={weatherFailed}
       refreshing={weatherFetching}
       onRetry={() => { void refetchWeather(); }}
@@ -1128,28 +1139,28 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
 
       {!overlay && !android && <>{weatherAction}{favoritesAction}</>}
 
-      {showGasRefresh && !selectedStation && !placeDetailOpen && !weatherOpen && (
+      {(gasLocationBlocked || showGasRefresh) && !selectedStation && !placeDetailOpen && !weatherOpen && (
         <Animated.View entering={FadeIn.duration(200)} style={[styles.gasRefreshAnchor, { bottom: 14 + tabOcclusion }]}>
           <Pressable
-            accessibilityLabel={gasFetching ? '주유소 검색 중' : gasError
+            accessibilityLabel={gasLocationBlocked ? '유가 조회 위치정보 설정' : gasFetching ? '주유소 검색 중' : gasError
               ? stations.length ? '이전 유가가 표시되고 있어요. 이 지역 주유소 다시 검색' : '유가 조회 실패. 이 지역 주유소 다시 검색'
               : '이 지역 주유소 다시 검색'}
             accessibilityRole="button"
-            accessibilityState={{ disabled: gasFetching, busy: gasFetching }}
-            disabled={gasFetching}
-            onPress={refreshGasHere}
+            accessibilityState={{ disabled: !gasLocationBlocked && gasFetching, busy: !gasLocationBlocked && gasFetching }}
+            disabled={!gasLocationBlocked && gasFetching}
+            onPress={gasLocationBlocked ? openLocationSettings : refreshGasHere}
             style={({ pressed }: PressableStateCallbackType) => [
               styles.gasRefreshButton,
               { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
               pressed && styles.controlPressed,
             ]}>
             <View style={styles.gasRefreshIcon}>
-              {gasFetching
+              {!gasLocationBlocked && gasFetching
                 ? <ActivityIndicator size="small" color={colors.tint} />
-                : <Ionicons name="refresh" size={18} color={colors.tint} />}
+                : <Ionicons name={gasLocationBlocked ? "settings-outline" : "refresh"} size={18} color={colors.tint} />}
             </View>
             <Text numberOfLines={1} style={[styles.gasRefreshText, { color: colors.text }]}>
-              {gasFetching ? '검색 중' : gasError
+              {gasLocationBlocked ? '유가 위치 설정' : gasFetching ? '검색 중' : gasError
                 ? stations.length ? '이전 유가 재시도' : '검색 실패 재시도'
                 : '이 지역 재검색'}
             </Text>

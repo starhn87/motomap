@@ -206,6 +206,7 @@ test('날씨 재조회는 기존 캐시를 유지하고 비정상 응답·429는
     react: { useEffect() {} },
     '@tanstack/react-query': { useQuery: (options: QueryOptions) => options, useQueryClient: () => ({}) },
     '@/lib/api/weather': {}, '@/lib/api/air': {}, '@/lib/providerErrors': providerErrors,
+    '@/hooks/useProviderLocationAllowed': { useProviderLocationAllowed: () => true },
   });
   const query = hooks.useWeather(37.5, 127);
   const previous = { current: { temp: 20 } };

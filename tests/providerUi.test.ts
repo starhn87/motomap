@@ -65,6 +65,23 @@ test('날씨 최초 실패·조회 중에도 동일한 버튼 공간과 재시�
   assert.equal(loading.props.style[0].height, 52);
 });
 
+test('날씨 위치 동의가 빠졌을 때 재시도 대신 위치 설정을 연다', () => {
+  const { render } = weatherButton();
+  let opened = 0;
+  const blocked = render({
+    failed: true,
+    refreshing: true,
+    open: false,
+    onLocationSettings: () => opened++,
+    onRetry: () => assert.fail('동의가 없는 상태로 다시 조회했다'),
+  });
+  assert.equal(blocked.props.accessibilityLabel, '날씨 위치정보 설정');
+  assert.equal(blocked.props.children[1].props.children, '위치 설정');
+  assert.equal(blocked.props.disabled, false);
+  blocked.props.onPress();
+  assert.equal(opened, 1);
+});
+
 test('이전 날씨는 명시적으로 표시하고 상세 토글과 공통 지도 버튼 눌림 효과를 유지한다', () => {
   const { render, scales } = weatherButton();
   let opens = 0;
