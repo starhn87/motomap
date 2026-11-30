@@ -10,7 +10,7 @@ function setup(reduceMotion = false) {
   let dependencies: unknown[] | undefined;
   let cleanup: (() => void) | undefined;
   let frameId = 0;
-  const { default: render } = loadModule<{ default: (props: unknown) => any }>('components/map/PlaceMarkerTransition.tsx', {
+  const { default: render, SelectedPoiMarker } = loadModule<{ default: (props: unknown) => any; SelectedPoiMarker: (props: unknown) => any }>('components/map/PlaceMarkerTransition.tsx', {
     react: {
       useState(initial: number) {
         progress ??= initial;
@@ -36,52 +36,33 @@ function setup(reduceMotion = false) {
   });
   const circle = { image: 'circle', width: 30, height: 30, caption: { text: '장소', textSize: 12 } };
   const pin = { image: 'pin', width: 38, height: 44, caption: circle.caption };
-  return {
-    render: (selected: boolean) => render({ circle, pin, selected }).props.children
-      .filter(Boolean).map((marker: any) => marker.props),
-    frame(time: number) {
-      const pending = Array.from(frames.values());
-      frames.clear();
-      pending.forEach(run => run(time));
-    },
-    frames,
-  };
+  return { render: (selected: boolean) => render({ circle, pin, selected }), SelectedPoiMarker, frames };
 }
 
-test('원과 핀은 정적 텍스처를 유지하고 선택과 빠른 해제에서 중간 진행도를 이어간다', () => {
+test('선택과 해제에서 같은 네이티브 마커의 정적 모양을 한 번만 바꾼다', () => {
   const f = setup();
-  assert.equal(f.render(false)[0].image, 'circle');
-  f.render(true);
-  f.frame(0);
-  f.frame(75);
-  const [circle, pin] = f.render(true);
-  assert.equal(circle.alpha, 0.5);
-  assert.equal(pin.alpha, 0.5);
-  assert.equal(circle.caption.text, '');
-  assert.equal(pin.caption.text, '장소');
-  assert.equal(circle.width, 30);
-  assert.equal(pin.height, 44);
-  assert(pin.anchor.y > 0.73 && pin.anchor.y < 1);
+  const circle = f.render(false);
+  const pin = f.render(true);
+  const restored = f.render(false);
 
-  const reversing = f.render(false);
-  assert.equal(reversing[1].alpha, 0.5);
-  assert.equal(f.frames.size, 1);
-  f.frame(80);
-  f.frame(155);
-  assert.equal(f.render(false)[1].alpha, 0.25);
-  f.frame(230);
-  const settled = f.render(false);
-  assert.equal(settled.length, 1);
-  assert.equal(settled[0].alpha, 1);
+  assert.equal(circle.type, 'Marker');
+  assert.equal(pin.type, circle.type);
+  assert.equal(restored.type, circle.type);
+  assert.equal(circle.props.image, 'circle');
+  assert.equal(pin.props.image, 'pin');
+  assert.equal(restored.props.image, circle.props.image);
+  assert.deepEqual({ ...pin.props.anchor }, { x: 0.5, y: 1 });
+  assert.equal(pin.props.caption.text, '장소');
+  assert.equal(circle.props.alpha, undefined);
+  assert.equal(pin.props.alpha, undefined);
   assert.equal(f.frames.size, 0);
 });
 
-test('동작 줄이기일 때는 한 모양만 바로 표시한다', () => {
-  const f = setup(true);
-  assert.equal(f.render(false)[0].image, 'circle');
-  const selected = f.render(true);
-  assert.equal(selected.length, 1);
-  assert.equal(selected[0].image, 'pin');
-  assert.equal(selected[0].anchor.y, 1);
+test('기본 POI 선택 핀은 즉시 표시하고 해제하면 남기지 않는다', () => {
+  const f = setup();
+  const pin = f.SelectedPoiMarker({ marker: { image: 'pin', latitude: 37, longitude: 127 } });
+  assert.equal(pin.type, 'Marker');
+  assert.deepEqual({ ...pin.props.anchor }, { x: 0.5, y: 1 });
+  assert.equal(f.SelectedPoiMarker({ marker: null }), null);
   assert.equal(f.frames.size, 0);
 });
