@@ -15,6 +15,15 @@ function weatherButton() {
   const { code } = transformSync(source, { loader: 'tsx', format: 'cjs', jsx: 'automatic' });
   const module = { exports: {} as { default: (props: Record<string, unknown>) => Element } };
   const scales: { value: number }[] = [];
+  const reanimated = {
+    default: { createAnimatedComponent: (value: unknown) => value },
+    __esModule: true,
+    useSharedValue: (value: number) => { const scale = { value }; scales.push(scale); return scale; },
+    useAnimatedStyle: (fn: () => unknown) => fn(),
+    useReducedMotion: () => false,
+    withTiming: (value: number) => value,
+    Easing: { cubic: 'cubic', out: (value: unknown) => value },
+  };
   const colors = { background: 'black', border: 'gray', text: 'white', textSecondary: 'gray' };
   const dependencies: Record<string, unknown> = {
     'react/jsx-runtime': {
@@ -23,14 +32,8 @@ function weatherButton() {
     },
     'react-native': { ActivityIndicator: 'Spinner', Pressable: 'Pressable', Text: 'Text', StyleSheet: { create: (value: unknown) => value } },
     '@expo/vector-icons/Ionicons': 'Icon',
-    'react-native-reanimated': {
-      default: { createAnimatedComponent: (value: unknown) => value },
-      __esModule: true,
-      useSharedValue: (value: number) => { const scale = { value }; scales.push(scale); return scale; },
-      useAnimatedStyle: (fn: () => unknown) => fn(),
-      withTiming: (value: number) => value,
-      cancelAnimation() {},
-    },
+    'react-native-reanimated': reanimated,
+    '@/hooks/useMapControlPress': loadModule('hooks/useMapControlPress.ts', { 'react-native-reanimated': reanimated }),
     '@/constants/Colors': { light: colors },
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/components/weather/WeatherEmoji': 'WeatherEmoji',
@@ -62,7 +65,7 @@ test('날씨 최초 실패·조회 중에도 동일한 버튼 공간과 재시�
   assert.equal(loading.props.style[0].height, 52);
 });
 
-test('이전 날씨는 명시적으로 표시하고 기존 상세 토글·터치 해제 즉시 복원을 유지한다', () => {
+test('이전 날씨는 명시적으로 표시하고 상세 토글과 공통 지도 버튼 눌림 효과를 유지한다', () => {
   const { render, scales } = weatherButton();
   let opens = 0;
   const weather = { current: { temp: 20, emoji: '☀️' }, gradeColor: 'green' };
@@ -70,7 +73,7 @@ test('이전 날씨는 명시적으로 표시하고 기존 상세 토글·터치
   assert.equal(normal.props.children[0].props.emoji, '☀️');
   assert.equal(normal.props.children[1], false);
   normal.props.onPressIn();
-  assert.equal(scales[0].value, 0.82);
+  assert.equal(scales[0].value, 0.92);
   normal.props.onPressOut();
   assert.equal(scales[0].value, 1);
   const cached = render({ weather, failed: true, open: true, onPress: () => opens++ });

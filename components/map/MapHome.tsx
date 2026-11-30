@@ -56,6 +56,7 @@ import CourseReturnChip from '@/components/map/CourseReturnChip';
 import GasStationMarker from '@/components/map/GasStationMarker';
 import GasStationCard from '@/components/map/GasStationCard';
 import WeatherFab from '@/components/map/WeatherFab';
+import MapControlButton from '@/components/map/MapControlButton';
 import WeatherSheet from '@/components/map/WeatherSheet';
 import * as Location from 'expo-location';
 
@@ -575,7 +576,6 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
     () => (tempPlace ? findGeneralFavorite(favoritePlaces?.general ?? [], tempPlace) : undefined),
     [tempPlace, favoritePlaces],
   );
-
   const selectedRegisteredInLayer = !!selectedPlace && (
     windowedPlaces.some((place) => place.id === selectedPlace.id) ||
     (showFavorites && windowedFavoritePlaces.some((place) => place.id === selectedPlace.id))
@@ -590,6 +590,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
     ? visibleSharedPlaces.find((shared) => Math.abs(shared.latitude - tempPlace.latitude) < 1e-5 &&
       Math.abs(shared.longitude - tempPlace.longitude) < 1e-5)?.id
     : undefined;
+
   const handleBottomSheetClose = useCallback(() => {
     setSelectedPlaceId(null);
     setSelectedPlace(null);
@@ -818,7 +819,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
     />
   );
   const favoritesAction = !!user && (
-    <GlassButton homeMap
+    <MapControlButton homeMap
       accessibilityLabel={showFavorites ? '즐겨찾기 장소 숨기기' : '즐겨찾기 장소 보기'}
       accessibilityRole="button"
       onPress={() => {
@@ -828,13 +829,14 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
         }
         toggleShowFavorites();
       }}
-      style={[styles.favFab, { top: android ? 4 : 162 }]}>
+      containerStyle={[styles.favFabPosition, { top: android ? 4 : 162 }]}
+      style={styles.favFab}>
       <Ionicons
         name={showFavorites ? 'star' : 'star-outline'}
         size={20}
         color={showFavorites ? '#FACC15' : colors.textSecondary}
       />
-    </GlassButton>
+    </MapControlButton>
   );
 
   const mapContent =
@@ -1104,7 +1106,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
           style={[styles.searchAndFilter, { top: topControls, gap: android ? 6 : 4 }]}>
           <View style={styles.searchRow}>
             <SearchEntry />
-            <GlassButton
+            <MapControlButton
               homeMap
               glassEffectStyle="regular"
               accessibilityLabel="길찾기"
@@ -1118,7 +1120,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
                 color={colors.tint}
                 style={{ marginLeft: 2 }}
               />
-            </GlassButton>
+            </MapControlButton>
           </View>
           <CategoryFilter actions={android ? <>{weatherAction}{favoritesAction}</> : undefined} />
         </Animated.View>
@@ -1160,14 +1162,14 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
           styles.myLocationButton,
           myLocationFollowStyle,
         ]}>
-        <GlassButton homeMap={!overlay} glassEffectStyle="regular" accessibilityLabel="내 위치로 이동" accessibilityRole="button" onPress={handleMyLocation}
+        <MapControlButton homeMap={!overlay} glassEffectStyle="regular" accessibilityLabel="내 위치로 이동" accessibilityRole="button" onPress={handleMyLocation}
           style={{ width: 48, height: 48, borderRadius: 24 }}>
         <View style={styles.myLocationIconContainer}>
           <View style={[styles.myLocationCrosshair, { borderColor: colors.tint }]}>
             <View style={[styles.myLocationCenter, { backgroundColor: colors.tint }]} />
           </View>
         </View>
-        </GlassButton>
+        </MapControlButton>
       </Animated.View>
 
       {guideReturnFailed && pendingGuideReturn != null && (
@@ -1275,9 +1277,12 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 3,
   },
-  favFab: {
+  favFabPosition: {
     position: 'absolute',
     right: 16,
+    zIndex: 5,
+  },
+  favFab: {
     width: 44,
     height: 44,
     borderRadius: 22,
@@ -1290,7 +1295,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.15,
     shadowRadius: 4,
     elevation: 4,
-    zIndex: 5,
   },
   // 44pt 버튼의 중심을 내 위치 버튼(bottom 12 + 높이 48)의 중심과 맞춘다.
   gasRefreshAnchor: {

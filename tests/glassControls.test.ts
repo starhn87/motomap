@@ -30,6 +30,9 @@ test('Glass 버튼은 native 상호작용을 켜고 폴백일 때만 눌림 투�
   const compact = module.default({ children: 'icon', compact: true });
   assert.equal(compact.props.children(true).props.style({ pressed: false })[2].minWidth, 36);
   assert.equal(compact.props.children(true).props.style({ pressed: false })[2].minHeight, 36);
+  const customFeedback = module.default({ children: 'icon', pressFeedback: false });
+  assert.equal(customFeedback.props.interactive, false);
+  assert.equal(customFeedback.props.children(false).props.style({ pressed: true })[1].opacity, 1);
 });
 
 test('스와이프는 삭제 버튼만 드러내며 확인 전이나 취소 시에는 삭제하지 않는다', () => {

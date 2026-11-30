@@ -1,17 +1,13 @@
 import { ActivityIndicator, Pressable, StyleSheet } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import Animated, {
-  cancelAnimation,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import type { RidingWeather } from '@/lib/api/weather';
 import WeatherEmoji from '@/components/weather/WeatherEmoji';
+import { useMapControlPress } from '@/hooks/useMapControlPress';
 
 interface Props {
   weather?: RidingWeather;
@@ -30,10 +26,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 export default function WeatherFab({ weather, failed = false, refreshing = false, onRetry, open, onPress, top = 158 }: Props) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
-  const scale = useSharedValue(1);
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
+  const { animatedStyle, onPressIn, onPressOut } = useMapControlPress();
 
   return (
     <AnimatedPressable
@@ -44,13 +37,8 @@ export default function WeatherFab({ weather, failed = false, refreshing = false
       accessibilityState={{ expanded: !!weather && open, disabled: !weather && refreshing, busy: refreshing }}
       disabled={!weather && refreshing}
       onPress={weather ? onPress : onRetry}
-      onPressIn={() => {
-        scale.value = withTiming(0.82, { duration: 90 });
-      }}
-      onPressOut={() => {
-        cancelAnimation(scale);
-        scale.value = 1;
-      }}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
       style={[
         styles.fab,
         animatedStyle,
