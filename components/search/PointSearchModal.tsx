@@ -233,7 +233,7 @@ export default function PointSearchModal({
         if (controller.signal.aborted) return;
         if (sequence === requestSequence.current) {
           setResults([]);
-          setSearchIssue('검색 결과를 불러오지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.');
+          setSearchIssue('검색 결과를 불러오지 못했어요. 연결 상태를 확인해 주세요.');
         }
       } finally {
         if (sequence === requestSequence.current) setSearching(false);
@@ -460,7 +460,12 @@ export default function PointSearchModal({
           keyboardDismissMode="on-drag"
           ListHeaderComponent={
             query.trim() ? (searchIssue ? (
-              <Text style={{ color: colors.textSecondary, padding: 20 }}>{searchIssue}</Text>
+              <View style={styles.searchIssue}>
+                <Text style={{ color: colors.textSecondary }}>{searchIssue}</Text>
+                <Pressable accessibilityRole="button" onPress={() => handleChange(query)} style={styles.searchRetry}>
+                  <Text style={{ color: colors.tint, fontWeight: '700' }}>다시 시도</Text>
+                </Pressable>
+              </View>
             ) : null) : (
               <>
                 {/* 바로가기 한 줄 — 현재 위치·집·회사·즐겨찾기.
@@ -639,6 +644,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 12,
   },
+  searchIssue: { paddingHorizontal: 20, paddingTop: 16 },
+  searchRetry: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
   searchBox: {
     flex: 1,
     flexDirection: 'row',

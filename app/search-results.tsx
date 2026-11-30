@@ -28,6 +28,7 @@ import { useColorScheme } from '@/components/useColorScheme';
 import { useFavoritePlaces } from '@/hooks/useFavorites';
 import { favoriteMatcher, favoritesFirst, mergeFavoriteCandidates } from '@/lib/favoriteMatching';
 import SearchPlaceIcon from '@/components/search/SearchPlaceIcon';
+import { useProviderLocationAllowed } from '@/hooks/useProviderLocationAllowed';
 import EmptyState from '@/components/ui/EmptyState';
 import TempPlaceMarker from '@/components/map/TempPlaceMarker';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
@@ -177,7 +178,8 @@ export default function SearchResultsScreen() {
     }
   }, [initialNear, searchNear]);
 
-  const requestEnabled = !!activeNear && (browseMode || !!query.trim());
+  const locationAllowed = useProviderLocationAllowed('motomap');
+  const requestEnabled = locationAllowed && !!activeNear && (browseMode || !!query.trim());
   const resultsQuery = useQuery({
     queryKey: queryKeys.search.registered(
       searchQuery,
@@ -659,6 +661,27 @@ export default function SearchResultsScreen() {
       </View>
     </View>
   );
+
+  if (!requestEnabled) {
+    const hasQuery = browseMode || !!query.trim();
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        {statusHeader}
+        <EmptyState
+          icon={<Ionicons name="location-outline" size={44} color={colors.textSecondary} />}
+          title={hasQuery ? '주변을 검색할 위치가 필요해요' : '검색어를 입력해 주세요'}
+          hint={hasQuery
+            ? locationAllowed ? '지도 홈에서 지역을 선택한 뒤 다시 검색해 주세요.' : '주변 20km를 검색하려면 위치 이용을 허용해 주세요.'
+            : undefined}
+          actionLabel={hasQuery && !locationAllowed ? '위치정보 설정' : '검색으로 돌아가기'}
+          onAction={() => {
+            if (hasQuery && !locationAllowed) router.push('/location-privacy');
+            else router.back();
+          }}
+        />
+      </View>
+    );
+  }
 
   if (!searchIncomplete && (resolvingExactRemote || exactTransitionPending || redirectingToExact)) {
     return (

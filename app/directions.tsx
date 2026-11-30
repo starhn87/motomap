@@ -156,9 +156,9 @@ export default function DirectionsScreen() {
   }, []);
 
   const swap = () => {
-    if (previewBlocked()) return;
-    const nextOrigin: Point = dest ?? 'current';
-    const nextDest: Point | null = origin === 'current' ? null : origin;
+    if (!dest || previewBlocked()) return;
+    const nextOrigin = dest;
+    const nextDest = origin;
     const nextVias = [...viaPoints].reverse(); // 왕복 반전이니 들르는 순서도 뒤집는다
     setOrigin(nextOrigin);
     setDest(nextDest);
@@ -319,14 +319,14 @@ export default function DirectionsScreen() {
           <Pressable
             accessibilityLabel="출발지와 도착지 바꾸기"
             accessibilityRole={isAndroid ? 'button' : undefined}
-            disabled={busy}
-            accessibilityState={{ disabled: busy }}
+            disabled={!dest || busy}
+            accessibilityState={{ disabled: !dest || busy }}
             onPress={swap}
             hitSlop={isAndroid ? undefined : 8}
             android_ripple={isAndroid ? { color: colors.tint + '24' } : undefined}
             style={[
               isAndroid ? styles.androidFieldAction : styles.swapButton,
-              { borderColor: colors.border, opacity: busy ? 0.4 : 1 },
+              { borderColor: colors.border, opacity: !dest || busy ? 0.4 : 1 },
             ]}>
             <MaterialCommunityIcons name="swap-vertical" size={18} color={colors.textSecondary} />
           </Pressable>

@@ -3,7 +3,7 @@ import { useMyPlacesStore } from '@/stores/useMyPlacesStore';
 import { withLocationUse, providerLocationAllowed, useLocationPrivacyStore } from '@/stores/useLocationPrivacyStore';
 import { useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused, usePreventRemove } from 'expo-router/react-navigation';
@@ -111,7 +111,7 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
   // 안내 시작 때 쓸 목적지 시간표 — 미리보기 동안 미리 받아 둔다
   const arrivalHours = useArrivalHours(goal);
   const [start, setStart] = useState<[number, number] | null>(initial.start); // [lng, lat]
-  const [locationError, setLocationError] = useState(false);
+  const [locationError, setLocationError] = useState<'permission' | 'unavailable' | null>(null);
   const [locationAttempt, setLocationAttempt] = useState(0);
   // 지정 출발지의 이름 — null 이면 현재 위치 출발
   const [startName, setStartName] = useState<string | null>(initial.startName);
@@ -427,10 +427,10 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
   useEffect(() => {
     if (locationBlocked && !startName) setStart(null);
   },[locationBlocked,startName]);
+  const editingStart = editing === 'start';
   useEffect(() => {
-    if (start) return;
-    if (locationBlocked) return;
-    setLocationError(false);
+    if (start || locationBlocked || editingStart) return;
+    setLocationError(null);
     const cached = useMapStore.getState().userLocation;
     if (cached && !continuation) {
       setStart([cached.longitude, cached.latitude]);
@@ -455,15 +455,13 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
       }
     }).catch(() => {
       if (!cancelled) {
-        toast.error(permissionDenied ? '위치 권한이 필요합니다' : '현재 위치를 확인할 수 없습니다');
-        if (continuation) setLocationError(true);
-        else router.back();
+        setLocationError(permissionDenied ? 'permission' : 'unavailable');
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [router, start, locationBlocked, privacyRevision, locationAttempt, continuation]);
+  }, [start, locationBlocked, privacyRevision, locationAttempt, continuation, editingStart]);
 
   const startGuide = (closureConfirmed = false) => {
     if (continuationRef.current && (!GUIDE_ROUTE_EDITING_ENABLED || !supportsKakaoNaviFeature('guide_route_editing'))) {
@@ -765,11 +763,27 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
           </View>
         ) : locationError && !start ? (
           <View style={[styles.routeError, { borderColor: colors.border }]}>
-            <Text style={[styles.routeErrorTitle, { color: colors.text }]}>현재 위치를 기다리고 있어요</Text>
-            <Text style={[styles.routeErrorMessage, { color: colors.textSecondary }]}>목적지와 경유지는 편집할 수 있어요. 위치가 확인되면 경로를 선택해 주세요.</Text>
-            <Pressable accessibilityRole="button" onPress={() => setLocationAttempt(value => value + 1)}>
-              <Text style={[styles.routeErrorAction, { color: colors.tint }]}>현재 위치 다시 확인</Text>
-            </Pressable>
+            <Text style={[styles.routeErrorTitle, { color: colors.text }]}>현재 위치를 확인하지 못했어요</Text>
+            <Text style={[styles.routeErrorMessage, { color: colors.textSecondary }]}>
+              {locationError === 'permission'
+                ? '기기 설정에서 모토맵의 위치 권한을 허용해 주세요.'
+                : '기기의 위치 서비스와 GPS 수신 상태를 확인해 주세요.'}
+            </Text>
+            <View style={styles.routeErrorActions}>
+              <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setLocationAttempt(value => value + 1)}>
+                <Text style={[styles.routeErrorAction, { color: colors.tint }]}>현재 위치 다시 확인</Text>
+              </Pressable>
+              {locationError === 'permission' && (
+                <Pressable accessibilityRole="button" hitSlop={8} onPress={() => { void Linking.openSettings(); }}>
+                  <Text style={[styles.routeErrorAction, { color: colors.tint }]}>기기 설정</Text>
+                </Pressable>
+              )}
+              {!continuation && (
+                <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setEditing('start')}>
+                  <Text style={[styles.routeErrorAction, { color: colors.tint }]}>출발지 직접 선택</Text>
+                </Pressable>
+              )}
+            </View>
           </View>
         ) : routeError && !loading ? (
           <View style={[styles.routeError, { borderColor: colors.border }]}>
@@ -978,7 +992,7 @@ const styles = StyleSheet.create({
   },
   routeErrorTitle: { fontSize: 15, fontWeight: '700' },
   routeErrorMessage: { fontSize: 13, lineHeight: 19 },
-  routeErrorActions: { flexDirection: 'row', gap: 22, marginTop: 4 },
+  routeErrorActions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 22, rowGap: 12, marginTop: 4 },
   routeErrorAction: { fontSize: 13, fontWeight: '700' },
   previewOnly: { textAlign: 'center', paddingVertical: 8, fontSize: 13 },
   startButton: {
