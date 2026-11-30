@@ -61,7 +61,7 @@ import * as Location from 'expo-location';
 
 import TempPlaceSheet, { type TempPlace } from '@/components/map/TempPlaceSheet';
 import { useGeneralPlace } from '@/hooks/useGeneralPlace';
-import TempPlaceMarker from '@/components/map/TempPlaceMarker';
+import PlaceMarkerTransition, { SelectedPoiMarker } from '@/components/map/PlaceMarkerTransition';
 import HazardMarker from '@/components/map/HazardMarker';
 import HazardSheet from '@/components/map/HazardSheet';
 import { coordToAddress } from '@/lib/api/kakaoLocal';
@@ -576,6 +576,20 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
     [tempPlace, favoritePlaces],
   );
 
+  const selectedRegisteredInLayer = !!selectedPlace && (
+    windowedPlaces.some((place) => place.id === selectedPlace.id) ||
+    (showFavorites && windowedFavoritePlaces.some((place) => place.id === selectedPlace.id))
+  );
+  const selectedFavoriteInLayer = showFavorites && !!selectedGeneralFav &&
+    windowedGeneralFavorites.some((place) => place.id === selectedGeneralFav.id);
+  const visibleSharedPlaces = useMemo(() => showRiderShares ? windowedSharedGeneralPlaces.filter((shared) =>
+    !showFavorites || !findGeneralFavorite(favoritePlaces?.general ?? [], { ...shared, generalPlaceId: shared.id,
+      providerId: shared.provider === 'kakao' ? shared.providerId : undefined }),
+  ) : [], [showRiderShares, windowedSharedGeneralPlaces, showFavorites, favoritePlaces]);
+  const selectedSharedId = tempPlace && !selectedFavoriteInLayer
+    ? visibleSharedPlaces.find((shared) => Math.abs(shared.latitude - tempPlace.latitude) < 1e-5 &&
+      Math.abs(shared.longitude - tempPlace.longitude) < 1e-5)?.id
+    : undefined;
   const handleBottomSheetClose = useCallback(() => {
     setSelectedPlaceId(null);
     setSelectedPlace(null);
@@ -789,9 +803,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
       bearing: 0,
     };
 
-  // 등록 장소는 줌과 무관하게 개별 원형 마커로 유지한다. 아이콘은 항상 보이고,
-  // 이름은 줌 8부터 공간이 있을 때만 표시하며 겹친 네이티브 POI가 양보한다.
-  // 선택된 장소는 아래의 별도 핀 마커 하나로만 강조한다.
+  // 이름은 줌 8부터 공간이 있을 때 표시한다.
   const PLACE_CAPTION_MIN_ZOOM = 8;
 
   const weatherAction = (weather || weatherFailed || weatherFetching) && (
@@ -915,60 +927,45 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
 
         {/* 추천 장소 모드는 일반 추천 장소만 보인다. 카테고리 필터와 배타적이므로
             검증된 등록 장소와 같은 탐색 결과로 섞이지 않는다. */}
-        {showRiderShares &&
-          windowedSharedGeneralPlaces
-            .filter(
-              (shared) =>
-                (!tempPlace ||
-                  Math.abs(shared.latitude - tempPlace.latitude) >= 1e-5 ||
-                  Math.abs(shared.longitude - tempPlace.longitude) >= 1e-5) &&
-                (!showFavorites ||
-                  !findGeneralFavorite(favoritePlaces?.general ?? [], { ...shared, generalPlaceId: shared.id,
-                    providerId: shared.provider === 'kakao' ? shared.providerId : undefined })),
-            )
-            .map((shared) => (
-              <NaverMapMarkerOverlay
-                key={`shared-general-${shared.id}`}
-                latitude={shared.latitude}
-                longitude={shared.longitude}
-                image={GENERAL_MARKER_CIRCLE}
-                width={30}
-                height={30}
-                anchor={{ x: 0.5, y: 0.5 }}
-                globalZIndex={PLACE_MARKER_GLOBAL_Z_INDEX - 1}
-                zIndex={5}
-                isForceShowIcon
-                isHideCollidedSymbols
-                isHideCollidedCaptions
-                caption={{
-                  text: shared.name,
-                  textSize: 12,
-                  minZoom: PLACE_CAPTION_MIN_ZOOM,
-                  color: colorScheme === 'dark' ? '#F9FAFB' : '#111827',
-                  haloColor: colorScheme === 'dark' ? '#111827' : '#FFFFFF',
-                }}
-                onTap={() => {
+        {visibleSharedPlaces.map((shared) => {
+          const coordinate = { latitude: shared.latitude, longitude: shared.longitude };
+          const selected = selectedSharedId === shared.id;
+          const providerId = shared.provider === 'kakao' ? shared.providerId : undefined;
+          const favorite = !!findGeneralFavorite(favoritePlaces?.general ?? [], { ...shared, generalPlaceId: shared.id, providerId });
+          const caption = { text: shared.name, textSize: 12, ...markerCaptionColors(colorScheme === 'dark') };
+          return (
+            <PlaceMarkerTransition
+              key={`shared-general-${shared.id}`}
+              selected={selected}
+              circle={{ ...coordinate, image: GENERAL_MARKER_CIRCLE, width: 30, height: 30,
+                anchor: { x: 0.5, y: 0.5 }, globalZIndex: PLACE_MARKER_GLOBAL_Z_INDEX - 1, zIndex: 5,
+                isForceShowIcon: true, isHideCollidedSymbols: true, isHideCollidedCaptions: true,
+                caption: { ...caption, minZoom: PLACE_CAPTION_MIN_ZOOM },
+                onTap: () => {
                   track.generalSharedPlaceSelected({ share_count: shared.shareCount });
                   handleTempPlaceSelect({
                     name: shared.name,
                     address: shared.address,
-                    latitude: shared.latitude,
-                    longitude: shared.longitude,
+                    ...coordinate,
                     phone: shared.phone,
-                    providerId: shared.provider === 'kakao' ? shared.providerId : undefined,
+                    providerId,
                     placeUrl: shared.placeUrl,
                     generalPlaceId: shared.id,
                   });
-                }}
-              />
-            ))}
+                },
+              }}
+              pin={favorite
+                ? { ...coordinate, image: GENERAL_MARKER_FAV, width: 38, height: 44, zIndex: 100, caption: { ...caption, textSize: 13 } }
+                : { ...coordinate, image: require('@/assets/images/markers/general.png'), width: 32, height: 37, zIndex: 90 }}
+            />
+          );
+        })}
 
         {showFavorites && (
           <FavoritePlaceMarkers
             places={windowedFavoritePlaces}
             general={windowedGeneralFavorites}
             selectedPlaceId={selectedPlaceId}
-            // 고른 것은 아래에서 핀으로 다시 그린다 — 안 빼면 원형 위에 핀이 겹친다
             selectedGeneralId={selectedGeneralFav?.id ?? null}
             operationalStatuses={operationalStatuses}
             dark={colorScheme === 'dark'}
@@ -988,9 +985,8 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
           />
         )}
 
-        {/* 선택된 장소 강조 — 원형 대신 핀으로 바꿔 얹는다. 크기만 키우는 것보다
-            대비가 커서 "이걸 골랐다"가 분명하다(네이버 지도식). */}
-        {selectedPlace && (
+        {/* 링크나 검색으로 연 장소는 기존 지도 범위 목록에 없을 수 있다. */}
+        {selectedPlace && !selectedRegisteredInLayer && (
           <NaverMapMarkerOverlay
             latitude={selectedPlace.latitude}
             longitude={selectedPlace.longitude}
@@ -1037,29 +1033,16 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
           />
         ))}
 
-        {/* 일반 장소(임시 목적지) 핀 — 카테고리 마커와 구분되는 전용 디자인.
-            즐겨찾기한 곳이면 깃발 대신 별 핀으로: 등록 장소와 같은 규칙(원형=미선택,
-            핀=선택)이라야 "고른 것"이 한눈에 읽힌다. */}
-        {tempPlace &&
-          (selectedGeneralFav ? (
-            <NaverMapMarkerOverlay
-              latitude={tempPlace.latitude}
-              longitude={tempPlace.longitude}
-              image={GENERAL_MARKER_FAV}
-              width={38}
-              height={44}
-              anchor={{ x: 0.5, y: 1 }}
-              zIndex={100}
-              caption={{
-                text: tempPlace.name,
-                textSize: 13,
-                color: colorScheme === 'dark' ? '#F9FAFB' : '#111827',
-                haloColor: colorScheme === 'dark' ? '#111827' : '#FFFFFF',
-              }}
-            />
-          ) : (
-            <TempPlaceMarker latitude={tempPlace.latitude} longitude={tempPlace.longitude} />
-          ))}
+        <SelectedPoiMarker marker={tempPlace && !selectedFavoriteInLayer && !selectedSharedId ? {
+          latitude: tempPlace.latitude,
+          longitude: tempPlace.longitude,
+          image: selectedGeneralFav ? GENERAL_MARKER_FAV : require('@/assets/images/markers/general.png'),
+          width: selectedGeneralFav ? 38 : 32,
+          height: selectedGeneralFav ? 44 : 37,
+          zIndex: selectedGeneralFav ? 100 : 90,
+          caption: selectedGeneralFav ? { text: tempPlace.name, textSize: 13,
+            ...markerCaptionColors(colorScheme === 'dark') } : undefined,
+        } : null} />
 
         {windowedHazards.map((h) => (
           <HazardMarker key={h.id} hazard={h} onTap={() => setSelectedHazard(h)} />

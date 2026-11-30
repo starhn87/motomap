@@ -103,7 +103,7 @@ index c92093f..b99c200 100644
        registerDirectEvent(this, NaverMapScreenToCoordinateEvent.EVENT_NAME)
        registerDirectEvent(this, NaverMapCoordinateToScreenEvent.EVENT_NAME)
        registerDirectEvent(this, NaverMapClusterLeafTapEvent.EVENT_NAME)
-@@ -156,7 +158,7 @@
+@@ -156,7 +158,7 @@ class RNCNaverMapViewManager(
    override fun getChildAt(
      parent: RNCNaverMapViewWrapper,
      index: Int,
@@ -116,7 +116,7 @@ diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/jav
 index 2a49dc5..7baca62 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt
 +++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt
-@@ -8,7 +8,9 @@
+@@ -8,7 +8,9 @@ import android.view.MotionEvent
  import android.view.View
  import android.widget.FrameLayout
  import androidx.lifecycle.DefaultLifecycleObserver
@@ -126,7 +126,7 @@ index 2a49dc5..7baca62 100644
  import com.facebook.react.uimanager.ThemedReactContext
  import com.mjstudio.reactnativenavermap.util.debugE
  import com.naver.maps.map.MapView
-@@ -27,7 +29,6 @@
+@@ -27,7 +29,6 @@ class RNCNaverMapViewWrapper(
  
    private var isResumed = false
    private var destroyed = false
@@ -134,20 +134,20 @@ index 2a49dc5..7baca62 100644
    private var currentLifecycleOwner: LifecycleOwner? = null
  
    init {
-@@ -50,6 +51,12 @@
-         mapView?.onPause()
-         isResumed = false
-       }
-+    }
-+  }
-+
-+  override fun onDestroy(owner: LifecycleOwner) {
-+    if (currentLifecycleOwner === owner) {
-+      detachLifecycleObserver()
+@@ -53,6 +54,12 @@ class RNCNaverMapViewWrapper(
      }
    }
  
-@@ -101,17 +108,16 @@
++  override fun onDestroy(owner: LifecycleOwner) {
++    if (currentLifecycleOwner === owner) {
++      detachLifecycleObserver()
++    }
++  }
++
+   override fun onAttachedToWindow() {
+     super.onAttachedToWindow()
+     debugE("attachedToWindow start isCreated=$isCreated destroyed=$destroyed hasState=${savedState != null}")
+@@ -101,17 +108,16 @@ class RNCNaverMapViewWrapper(
    }
  
    private fun attachLifecycleObserver() {
@@ -171,6 +171,292 @@ index 2a49dc5..7baca62 100644
      currentLifecycleOwner = null
    }
  
+diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt
+index 509e1ec..691c521 100644
+--- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt
++++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt
+@@ -4,10 +4,11 @@ import android.annotation.SuppressLint
+ import android.graphics.Bitmap
+ import android.graphics.Canvas
+ import android.graphics.Color
++import android.os.Handler
++import android.os.Looper
+ import android.view.View
+ import androidx.core.graphics.createBitmap
+ import androidx.core.view.children
+-import androidx.core.view.isEmpty
+ import com.facebook.react.bridge.ReadableMap
+ import com.facebook.react.uimanager.ThemedReactContext
+ import com.mjstudio.reactnativenavermap.event.NaverMapOverlayTapEvent
+@@ -17,8 +18,6 @@ import com.mjstudio.reactnativenavermap.util.getDoubleOrNull
+ import com.mjstudio.reactnativenavermap.util.getIntOrNull
+ import com.mjstudio.reactnativenavermap.util.image.RNCNaverMapImageRenderableOverlay
+ import com.mjstudio.reactnativenavermap.util.px
+-import com.mjstudio.reactnativenavermap.util.view.TrackableView
+-import com.mjstudio.reactnativenavermap.util.view.ViewChangesTracker
+ import com.naver.maps.map.NaverMap
+ import com.naver.maps.map.overlay.Marker
+ import com.naver.maps.map.overlay.OverlayImage
+@@ -27,12 +26,26 @@ import kotlin.math.max
+ @SuppressLint("ViewConstructor")
+ class RNCNaverMapMarker(
+   val reactContext: ThemedReactContext,
+-) : RNCNaverMapImageRenderableOverlay<Marker>(reactContext),
+-  TrackableView {
++) : RNCNaverMapImageRenderableOverlay<Marker>(reactContext) {
+   private var customView: View? = null
+   private var customViewBitmap: Bitmap? = null
+ 
+   private var isImageSetFromSubview = false
++  private var imageLoading = false
++  private var requestedAlpha = 1f
++  private val captureCustomView = Runnable {
++    val view = customView ?: return@Runnable
++    if (view.width > 0 && view.height > 0 && overlay.width > 0 && overlay.height > 0) {
++      updateCustomView()
++      setImageLoading(false)
++    }
++  }
++  private val customViewLayoutListener =
++    View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
++      if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop || imageLoading) {
++        scheduleCustomViewCapture()
++      }
++    }
+ 
+   private var lastCaptionKey = DEFAULT_CAPTION_KEY
+   private var lastSubCaptionKey = DEFAULT_CAPTION_KEY
+@@ -62,6 +75,7 @@ class RNCNaverMapMarker(
+   override fun onDropViewInstance() {
+     overlay.map = null
+     overlay.onClickListener = null
++    clearCustomView()
+     super.onDropViewInstance()
+   }
+ 
+@@ -79,27 +93,31 @@ class RNCNaverMapMarker(
+         ),
+       )
+     }
+-    ViewChangesTracker.getInstance().addMarker(this)
+     customView = view
+-    updateCustomView()
+-    overlay.alpha = 1f
++    view.addOnLayoutChangeListener(customViewLayoutListener)
++    setImageLoading(true)
++    scheduleCustomViewCapture()
+   }
+ 
+   fun removeCustomView(index: Int) {
+-    customView = null
+-    ViewChangesTracker.getInstance().removeMarker(this)
+-    if (customViewBitmap != null && !customViewBitmap!!.isRecycled) customViewBitmap!!.recycle()
++    clearCustomView()
+     isImageSetFromSubview = false
+     setImageWithLastImage()
+     super.removeView(children.elementAt(index))
+   }
+ 
+-  override fun requestLayout() {
+-    super.requestLayout()
+-    if (isEmpty() && customView != null) {
+-      customView = null
+-      updateCustomView()
+-    }
++  private fun clearCustomView() {
++    MAIN_HANDLER.removeCallbacks(captureCustomView)
++    customView?.removeOnLayoutChangeListener(customViewLayoutListener)
++    customView = null
++    customViewBitmap?.recycle()
++    customViewBitmap = null
++  }
++
++  private fun scheduleCustomViewCapture() {
++    // 앱의 가격 라벨은 그리는 내용이 바뀌면 새 key로 마운트한다.
++    MAIN_HANDLER.removeCallbacks(captureCustomView)
++    MAIN_HANDLER.post(captureCustomView)
+   }
+ 
+   private fun updateCustomView() {
+@@ -123,10 +141,14 @@ class RNCNaverMapMarker(
+ 
+   override fun skipTryRender(): Boolean = isImageSetFromSubview
+ 
+-  override fun updateCustomForTracking(): Boolean = true
++  fun setRequestedAlpha(alpha: Float) {
++    requestedAlpha = alpha
++    if (!imageLoading) setOverlayAlpha(alpha)
++  }
+ 
+-  override fun update() {
+-    updateCustomView()
++  override fun setImageLoading(loading: Boolean) {
++    imageLoading = loading
++    setOverlayAlpha(if (loading) 0f else requestedAlpha)
+   }
+ 
+   override fun setOverlayAlpha(alpha: Float) {
+@@ -173,6 +195,7 @@ class RNCNaverMapMarker(
+   }
+ 
+   companion object {
++    private val MAIN_HANDLER = Handler(Looper.getMainLooper())
+     const val DEFAULT_CAPTION_KEY = "DEFAULT"
+   }
+ }
+diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerManager.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerManager.kt
+index 9bf68dd..43aac0d 100644
+--- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerManager.kt
++++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerManager.kt
+@@ -175,8 +175,8 @@ class RNCNaverMapMarkerManager(
+   override fun setAlpha(
+     view: RNCNaverMapMarker?,
+     value: Double,
+-  ) = view.withOverlay {
+-    it.alpha = value.toFloat()
++  ) {
++    view?.setRequestedAlpha(value.toFloat())
+   }
+ 
+   @ReactProp(name = "isHideCollidedSymbols")
+diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/util/image/RNCNaverMapImageRenderableOverlay.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/util/image/RNCNaverMapImageRenderableOverlay.kt
+index 932f604..33ecd6a 100644
+--- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/util/image/RNCNaverMapImageRenderableOverlay.kt
++++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/util/image/RNCNaverMapImageRenderableOverlay.kt
+@@ -18,9 +18,11 @@ abstract class RNCNaverMapImageRenderableOverlay<T : Overlay>(
+     }
+   }
+   private var lastImage: ReadableMap? = null
++  private var imageGeneration = 0
+ 
+   @CallSuper
+   override fun onDropViewInstance() {
++    imageGeneration++
+     imageHolder?.onDetach()
+   }
+ 
+@@ -30,17 +32,23 @@ abstract class RNCNaverMapImageRenderableOverlay<T : Overlay>(
+ 
+   protected open fun skipTryRender() = false
+ 
++  protected open fun setImageLoading(loading: Boolean) {
++    setOverlayAlpha(if (loading) 0f else 1f)
++  }
++
+   protected fun setImageWithLastImage() {
+     setImage(lastImage)
+   }
+ 
+   fun setImage(image: ReadableMap?) {
+     lastImage = image
++    val generation = ++imageGeneration
+     if (skipTryRender()) return
+-    setOverlayAlpha(0f)
++    setImageLoading(true)
+     getOverlayImage(imageHolder!!, context, image?.toHashMap()) {
++      if (generation != imageGeneration || skipTryRender()) return@getOverlayImage
+       setOverlayImage(it)
+-      setOverlayAlpha(1f)
++      setImageLoading(false)
+     }
+   }
+ }
+diff --git a/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.mm b/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.mm
+index 7f408df..0120fd8 100644
+--- a/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.mm
++++ b/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.mm
+@@ -17,6 +17,9 @@ @interface RNCNaverMapMarker () <RCTRNCNaverMapMarkerViewProtocol>
+ @implementation RNCNaverMapMarker {
+   RNCNaverMapImageCanceller _imageCanceller;
+   BOOL _isImageSetFromSubview;
++  BOOL _imageLoading;
++  float _requestedAlpha;
++  NSUInteger _imageGeneration;
+ }
+ 
+ + (bool)shouldBeRecycled {
+@@ -33,6 +36,7 @@ - (instancetype)init {
+   if ((self = [super init])) {
+     _inner = [NMFMarker new];
+     _isImageSetFromSubview = NO;
++    _requestedAlpha = 1;
+ 
+     _inner.touchHandler = [self](NMFOverlay* overlay) -> BOOL {
+       if (self.emitter) {
+@@ -50,6 +54,7 @@ - (instancetype)initWithFrame:(CGRect)frame {
+   if (self = [super initWithFrame:frame]) {
+     static const auto defaultProps = std::make_shared<const RNCNaverMapMarkerProps>();
+     _props = defaultProps;
++    _requestedAlpha = 1;
+   }
+ 
+   return self;
+@@ -87,6 +92,8 @@ - (void)setImage:(facebook::react::RNCNaverMapMarkerImageStruct)image {
+   if (_isImageSetFromSubview) {
+     return;
+   }
++  _imageLoading = YES;
++  const NSUInteger generation = ++_imageGeneration;
+   _inner.alpha = 0;
+ 
+   // Cancel pending request
+@@ -96,11 +103,15 @@ - (void)setImage:(facebook::react::RNCNaverMapMarkerImageStruct)image {
+   }
+ 
+   _imageCanceller = nmap::getImage(image, ^(NMFOverlayImage* _Nullable image) {
+-    runOnMain([self, image]() {
+-      self.inner.alpha = 1;
++    runOnMain([self, image, generation]() {
++      if (generation != self->_imageGeneration || self->_isImageSetFromSubview) {
++        return;
++      }
+       if (image) {
+         self.inner.iconImage = image;
+       }
++      self->_imageLoading = NO;
++      self.inner.alpha = self->_requestedAlpha;
+       self->_imageCanceller = nil;
+       [self ensureTouchHandler]; // Re-ensure touch handler after image is set
+     });
+@@ -119,16 +130,22 @@ - (void)unmountChildComponentView:(UIView<RCTComponentViewProtocol>*)childCompon
+ }
+ 
+ - (void)insertReactSubview:(UIView*)subview atIndex:(NSInteger)atIndex {
++  const NSUInteger generation = ++_imageGeneration;
+   if (_imageCanceller) {
+     _imageCanceller();
+     _imageCanceller = nil;
+   }
+   _isImageSetFromSubview = YES;
++  _imageLoading = YES;
+   _inner.alpha = 0;
+   // prevent default image is set after this logic in old arch
+-  runOnMain([self, subview]() {
+-    self.inner.alpha = 1;
++  runOnMain([self, subview, generation]() {
++    if (generation != self->_imageGeneration || !self->_isImageSetFromSubview) {
++      return;
++    }
+     self.inner.iconImage = [NMFOverlayImage overlayImageWithImage:[self captureView:subview]];
++    self->_imageLoading = NO;
++    self.inner.alpha = self->_requestedAlpha;
+     [self ensureTouchHandler]; // Re-ensure touch handler after custom marker image is set
+   });
+ }
+@@ -188,8 +205,11 @@ - (void)updateProps:(Props::Shared const&)props oldProps:(Props::Shared const&)o
+     [_inner setFlat:next.isFlatEnabled];
+   if (prev.isIconPerspectiveEnabled != next.isIconPerspectiveEnabled)
+     [_inner setIconPerspectiveEnabled:next.isIconPerspectiveEnabled];
+-  if (prev.alpha != next.alpha)
+-    [_inner setAlpha:next.alpha];
++  if (prev.alpha != next.alpha) {
++    _requestedAlpha = next.alpha;
++    if (!_imageLoading)
++      [_inner setAlpha:_requestedAlpha];
++  }
+   if (prev.isHideCollidedSymbols != next.isHideCollidedSymbols)
+     [_inner setIsHideCollidedSymbols:next.isHideCollidedSymbols];
+   if (prev.isHideCollidedMarkers != next.isHideCollidedMarkers)
 diff --git a/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm b/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm
 index 3083528..81670e5 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm

@@ -50,7 +50,7 @@ function setup(overrides: Record<string, unknown> = {}) {
     '@/constants/markerImages': { placeMarkerImage: (category: string, options: { favorite?: boolean }) => options.favorite ? 'favorite-pin' : `${category}-pin`, GENERAL_MARKER_FAV: 'general-favorite-pin' },
     '@/lib/api/favorites': { findGeneralFavorite: (list: any[], place: any) => list.find(item => item.name === place.name) },
     '@/components/map/FavoritePlaceMarkers': { __esModule: true, default: 'Favorites' },
-    '@/components/map/TempPlaceMarker': { __esModule: true, default: 'TempMarker' },
+    '@/components/map/PlaceMarkerTransition': { SelectedPoiMarker: 'SelectedPoiMarker' },
     '@/assets/images/markers/general.png': 'pin',
     '@/hooks/usePlaces': { usePlaces: (_c: any, center: any, enabled: boolean) => { placeQueries.push({ center, enabled }); return { data: enabled ? registered : undefined }; }, isInMapRenderWindow: () => true },
     '@/hooks/usePlaceOperationalStatus': { usePlaceOperationalStatuses: () => ({ data: {} }) },
@@ -149,24 +149,24 @@ test('길찾기 지점 선택은 핀 없이 열리고, 위험 제보 선택기�
 });
 
 
-test('장소를 고르면 원형 마커 대신 그 장소 핀만 남고, 찍은 지점 핀이 겹치지 않는다', async () => {
+test('보이는 장소 선택은 그 마커 계층에서 전환하고 좌표 핀을 중복 표시하지 않는다', async () => {
   const f = setup();
   f.all('Map')[0].props.onTapMap({ latitude: 37, longitude: 127 }); f.render();
   assert.equal(f.all('Marker').filter(node => node.props.image === 'pin').length, 1, '빈 지도 탭은 좌표 핀');
   f.tapFavorite();
-  assert.equal(f.all('Favorites')[0].props.selectedPlaceId, 'favorite', '고른 즐겨찾기 원형은 뺀다');
-  assert.deepEqual(f.all('Marker').map(node => node.props.image), ['favorite-pin']);
+  assert.equal(f.all('Favorites')[0].props.selectedPlaceId, 'favorite');
+  assert.equal(f.all('Marker').length, 0);
   f.sheet().props.onClose(); f.render();
   assert.equal(f.all('Favorites')[0].props.selectedPlaceId, null);
   assert.equal(f.all('Marker').length, 0);
 
   f.all('Favorites')[0].props.onTapGeneral(f.favorites.general[0]); f.render();
   assert.equal(f.all('Favorites')[0].props.selectedGeneralId, 'fav-general');
-  assert.deepEqual(f.all('Marker').map(node => node.props.image), ['general-favorite-pin']);
+  assert.equal(f.all('SelectedPoiMarker')[0].props.marker, null);
   assert.equal(f.sheet().props.place.generalPlaceId, 'general-saved');
 
   f.sheet().props.onClose(); f.render();
   f.all('Map')[0].props.onTapSymbol({ latitude: 37.51, longitude: 127.01, caption: '동네 국밥' }); f.render();
-  assert.equal(f.all('TempMarker').length, 1, '즐겨찾기 아닌 일반 장소는 메인 지도와 같은 일반 장소 핀');
+  assert.equal(f.all('SelectedPoiMarker')[0].props.marker.image, 'pin');
   assert.equal(f.all('Marker').length, 0);
 });

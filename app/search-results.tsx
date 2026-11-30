@@ -19,7 +19,6 @@ import { useQuery } from '@tanstack/react-query';
 import BottomSheet, { BottomSheetFlatList } from '@gorhom/bottom-sheet';
 import {
   NaverMapView,
-  NaverMapMarkerOverlay,
   type NaverMapViewRef,
 } from '@mj-studio/react-native-naver-map';
 
@@ -35,6 +34,7 @@ import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
 import TempPlaceSheet, { type TempPlace } from '@/components/map/TempPlaceSheet';
 import { CATEGORIES } from '@/constants/categories';
 import { placeMarkerImage } from '@/constants/markerImages';
+import PlaceMarkerTransition from '@/components/map/PlaceMarkerTransition';
 import {
   isSameExternalPlace,
   searchAll,
@@ -748,21 +748,19 @@ export default function SearchResultsScreen() {
         {items.map((item) => {
           if (item.kind === 'riding') return null;
           if (item.kind === 'place') {
-            const isSelected = selectedResultKey === resultKey(item);
             const temporarilyClosed =
               operationalStatuses[item.place.id] === 'temporarily_closed';
+            const coordinate = { latitude: item.place.latitude, longitude: item.place.longitude };
+            const onTap = () => pick(item, true);
+            const markerStyle = { favorite: isFavorite(item), temporarilyClosed };
             return (
-              <NaverMapMarkerOverlay
+              <PlaceMarkerTransition
                 key={`place-${item.place.id}`}
-                latitude={item.place.latitude}
-                longitude={item.place.longitude}
-                onTap={() => pick(item, true)}
-                anchor={isSelected ? { x: 0.5, y: 1 } : { x: 0.5, y: 0.5 }}
-                width={isSelected ? 38 : 30}
-                height={isSelected ? 44 : 30}
-                image={placeMarkerImage(item.place.category, {
-                  pin: isSelected, favorite: isFavorite(item), temporarilyClosed,
-                })}
+                selected={selectedResultKey === resultKey(item)}
+                circle={{ ...coordinate, onTap, image: placeMarkerImage(item.place.category, markerStyle),
+                  width: 30, height: 30, anchor: { x: 0.5, y: 0.5 } }}
+                pin={{ ...coordinate, onTap, image: placeMarkerImage(item.place.category, { ...markerStyle, pin: true }),
+                  width: 38, height: 44 }}
               />
             );
           }

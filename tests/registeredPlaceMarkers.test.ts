@@ -24,7 +24,7 @@ const { default: renderMarkers } = loadModule<{
 }>('components/map/RegisteredPlaceMarkers.tsx', {
   react: { memo: (component: unknown) => component },
   'react/jsx-runtime': { jsx: (type: unknown, props: unknown, key: string) => ({ type, props, key }) },
-  '@mj-studio/react-native-naver-map': { NaverMapMarkerOverlay: 'Marker' },
+  '@/components/map/PlaceMarkerTransition': { __esModule: true, default: 'Transition' },
   '@/constants/markerImages': markerImages,
 });
 
@@ -40,8 +40,9 @@ test('카메라 이동으로 거리순이 달라져도 같은 지도 마커의 �
 
   assert.deepEqual(markerKeys(after).filter((id) => id !== 'new'), markerKeys(before));
   assert.ok(markerKeys(after).includes('new'));
-  assert.deepEqual(markerKeys(renderMarkers({ ...props, places: [c, b, a], selectedPlaceId: 'b' })),
-    markerKeys(before).filter((id) => id !== 'b'));
+  const selected = renderMarkers({ ...props, places: [c, b, a], selectedPlaceId: 'b' });
+  assert.deepEqual(markerKeys(selected), markerKeys(before));
+  assert.equal(selected.find(marker => marker.key === 'b')!.props.selected, true);
 });
 
 test('새 등록 마커는 이미지가 준비된 뒤 다시 어두워지는 페이드 없이 그린다', () => {
@@ -50,10 +51,10 @@ test('새 등록 마커는 이미지가 준비된 뒤 다시 어두워지는 페
   for (const marker of markers) {
     assert.ok(typeof marker.type === 'function');
     const overlay = marker.type(marker.props);
-    assert.equal(overlay.type, 'Marker');
-    assert.equal(overlay.props.alpha, undefined);
+    assert.equal(overlay.type, 'Transition');
+    assert.equal(overlay.props.selected, false);
     const image = marker.key === 'closed' ? 'cafe_circle_dimmed.png' : 'cafe_circle.png';
-    assert.equal(overlay.props.image, `@/assets/images/markers/${image}`);
+    assert.equal((overlay.props.circle as { image: string }).image, `@/assets/images/markers/${image}`);
   }
 });
 
