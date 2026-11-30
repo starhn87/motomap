@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { getNotificationListDestination } from '../lib/notificationNavigation';
 import { loadModule } from './helpers/loadModule';
 
 type Element = { type: any; props: any; key?: string };
@@ -119,6 +120,7 @@ function notificationFixture() {
     'expo-router': { router: { push: (url: string) => pushed.push(url), navigate() {} }, useIsFocused: () => focused, useFocusEffect: state.focusEffect, useLocalSearchParams: () => ({}) },
     '@/constants/Colors': exported({ light: colors }), '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/lib/mapFocus': { focusPlaceOnMap: (...args: any[]) => selected.push(args) },
+    '@/lib/notificationNavigation': { getNotificationListDestination },
     '@/hooks/useNotifications': { useNotifications: (enabled: boolean) => { queryEnabled = enabled; return query; }, useMarkAllRead: () => ({ mutate: markAllRead }) },
     '@/lib/push': { registerPushToken: () => { tokens++; } }, '@/components/ui/EmptyState': exported('Empty'), '@/components/ui/HighlightPulse': exported('Highlight'),
     '@/components/ui/Skeleton': { ...exported('Skeleton'), SkeletonContainer: 'SkeletonContainer' },
@@ -143,13 +145,25 @@ test('알림의 장소·기존 코스·라이딩·앱 내 링크 진입과 하�
   const app = notificationFixture();
   const list = nodes(app.render(true)).find(node => node.type === 'List')!;
   assert.equal(list.props.contentContainerStyle[1].paddingBottom, 96);
-  for (const data of [{ placeId: 'place-a' }, { courseId: 'course-a' }, { guideId: 'guide-a' }, { url: '/settings' }]) {
+  const id = '10000000-0000-0000-0000-000000000001';
+  for (const data of [{ placeId: id }, { courseId: id }, { guideId: id }, { url: '/settings' }]) {
     const highlight = list.props.renderItem({ item: { ...app.query.data[0], data } });
     nodes(highlight.props.children(() => {})).find(node => node.type === 'Button')!.props.onPress();
   }
-  assert.equal(app.selected[0][0], 'place-a');
+  assert.equal(app.selected[0][0], id);
   assert.equal(app.selected[0][1].source, 'notification');
-  assert.deepEqual(app.pushed, ['/course/course-a', '/riding/guide-a', '/settings']);
+  assert.deepEqual(app.pushed, [`/course/${id}`, `/riding/${id}`, '/settings']);
+
+  const report = { ...app.query.data[0], data: { placeChangeReportId: id } };
+  const row = list.props.renderItem({ item: report });
+  let deletes = 0;
+  const contents = nodes(row.props.children(() => deletes++));
+  const card = contents.find(node => node.type === 'Button')!;
+  assert.equal(card.props.onPress, undefined);
+  assert.equal(card.props.accessibilityRole, undefined);
+  assert.equal(contents.some(node => node.props.name === 'chevron-forward'), false);
+  card.props.onAccessibilityAction({ nativeEvent: { actionName: 'delete' } });
+  assert.equal(deletes, 1);
   app.query.isError = true; app.query.data = [];
   assert.equal(app.render(true).props.title, '알림을 불러오지 못했어요');
 });

@@ -7,13 +7,14 @@ import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo
 
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
+import type { AppNotification } from '@/lib/api/notifications';
+import { getNotificationListDestination } from '@/lib/notificationNavigation';
 import { focusPlaceOnMap } from '@/lib/mapFocus';
 import { useNotifications, useMarkAllRead } from '@/hooks/useNotifications';
 import { registerPushToken } from '@/lib/push';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import EmptyState from '@/components/ui/EmptyState';
 import HighlightPulse from '@/components/ui/HighlightPulse';
-import type { AppNotification } from '@/lib/api/notifications';
 import Skeleton, { SkeletonContainer } from '@/components/ui/Skeleton';
 import { useTabOcclusion } from '@/components/navigation/tabOcclusion';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -115,17 +116,9 @@ export default function NotificationsList({ active = true }: { active?: boolean 
     if (unread.size > 0) markAllRead();
   }, [visible, notifications, arrivedUnread, markAllRead]);
 
-  const handlePress = (item: AppNotification) => {
-    if (item.data?.placeId) {
-      focusPlaceOnMap(item.data.placeId, { source: 'notification' });
-    } else if (item.data?.courseId) {
-      router.push(`/course/${item.data.courseId}`);
-    } else if (item.data?.guideId) {
-      router.push(`/riding/${item.data.guideId}`);
-    } else if (item.data?.url?.startsWith('/')) {
-      // 공지의 앱 내 딥링크 — 새 기능 공지가 해당 화면으로 바로 잇는다
-      router.push(item.data.url as never);
-    }
+  const handlePress = (destination: NonNullable<ReturnType<typeof getNotificationListDestination>>) => {
+    if (destination.kind === 'place') focusPlaceOnMap(destination.id, { source: 'notification' });
+    else router.push(destination.path as never);
   };
 
   if (isLoading) {
@@ -175,59 +168,65 @@ export default function NotificationsList({ active = true }: { active?: boolean 
               });
             }, 350);
           }}
-          renderItem={({ item }) => (
-            <SwipeDeleteRow label="알림 삭제" message="이 알림을 삭제할까요?" busy={deletion.isPending}
-              onDelete={() => { if (user) deletion.mutate({ id: item.id, userId: user.id }); }}>
-            {confirmDelete =>
-            <HighlightPulse
-              pulseKey={item.id === highlightId ? (highlightKey ?? undefined) : undefined}
-              delay={800}
-              tint={colors.tint}
-              borderRadius={14}>
-              <Pressable
-                accessibilityActions={[{ name: 'delete', label: '알림 삭제' }]}
-                onAccessibilityAction={event => { if (event.nativeEvent.actionName === 'delete') confirmDelete(); }}
-                onPress={() => handlePress(item)}
-                style={({ pressed }) => [
-                  styles.item,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border,
-                  },
-                  { opacity: pressed ? 0.8 : 1 },
-                ]}>
-                <View style={styles.itemIcon}>
-                  {item.type === 'notice' ? (
-                    <Ionicons name="megaphone-outline" size={20} color={colors.tint} />
-                  ) : item.type === 'feedback_reply' ? (
-                    <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.tint} />
-                  ) : item.type.startsWith('course') || item.type.startsWith('riding_guide') ? (
-                    <MaterialCommunityIcons name="road-variant" size={20} color={colors.tint} />
-                  ) : (
-                    <Ionicons name="location-outline" size={20} color={colors.tint} />
-                  )}
-                </View>
-                <View style={styles.itemBody}>
-                  <View style={styles.itemHeader}>
-                    <Text style={[styles.itemTitle, { color: colors.text }]}>
-                      {item.title}
-                    </Text>
-                    {arrivedUnread?.has(item.id) && (
-                      <View style={[styles.unreadDot, { backgroundColor: colors.tint }]} />
+          renderItem={({ item }) => {
+            const destination = getNotificationListDestination(item.data);
+            return (
+              <SwipeDeleteRow label="알림 삭제" message="이 알림을 삭제할까요?" busy={deletion.isPending}
+                onDelete={() => { if (user) deletion.mutate({ id: item.id, userId: user.id }); }}>
+              {confirmDelete =>
+              <HighlightPulse
+                pulseKey={item.id === highlightId ? (highlightKey ?? undefined) : undefined}
+                delay={800}
+                tint={colors.tint}
+                borderRadius={14}>
+                <Pressable
+                  accessibilityActions={[{ name: 'delete', label: '알림 삭제' }]}
+                  onAccessibilityAction={event => { if (event.nativeEvent.actionName === 'delete') confirmDelete(); }}
+                  accessible
+                  accessibilityRole={destination ? 'button' : undefined}
+                  onPress={destination ? () => handlePress(destination) : undefined}
+                  style={({ pressed }) => [
+                    styles.item,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                    },
+                    destination && pressed && { opacity: 0.8 },
+                  ]}>
+                  <View style={styles.itemIcon}>
+                    {item.type === 'notice' ? (
+                      <Ionicons name="megaphone-outline" size={20} color={colors.tint} />
+                    ) : item.type === 'feedback_reply' ? (
+                      <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.tint} />
+                    ) : item.type.startsWith('course') || item.type.startsWith('riding_guide') ? (
+                      <MaterialCommunityIcons name="road-variant" size={20} color={colors.tint} />
+                    ) : (
+                      <Ionicons name="location-outline" size={20} color={colors.tint} />
                     )}
                   </View>
-                  {/* 알림 목록이 본문 전문을 볼 수 있는 유일한 곳 — 말줄임 없이 그대로 보여준다 */}
-                  <Text style={[styles.itemText, { color: colors.textSecondary }]}>
-                    {item.body}
-                  </Text>
-                  <Text style={[styles.itemTime, { color: colors.textSecondary }]}>
-                    {timeAgo(item.createdAt)}
-                  </Text>
-                </View>
-              </Pressable>
-            </HighlightPulse>}
-            </SwipeDeleteRow>
-          )}
+                  <View style={styles.itemBody}>
+                    <View style={styles.itemHeader}>
+                      <Text style={[styles.itemTitle, { color: colors.text }]}>
+                        {item.title}
+                      </Text>
+                      {arrivedUnread?.has(item.id) && (
+                        <View style={[styles.unreadDot, { backgroundColor: colors.tint }]} />
+                      )}
+                    </View>
+                    {/* 알림 목록이 본문 전문을 볼 수 있는 유일한 곳 — 말줄임 없이 그대로 보여준다 */}
+                    <Text style={[styles.itemText, { color: colors.textSecondary }]}>
+                      {item.body}
+                    </Text>
+                    <Text style={[styles.itemTime, { color: colors.textSecondary }]}>
+                      {timeAgo(item.createdAt)}
+                    </Text>
+                  </View>
+                  {destination && <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />}
+                </Pressable>
+              </HighlightPulse>}
+              </SwipeDeleteRow>
+            );
+          }}
         />
       )}
     </View>
