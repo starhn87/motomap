@@ -27,7 +27,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
       tasks.push(() => { previous?.cleanup?.(); effects[i] = { deps, cleanup: fn() }; }); },
   };
   react.useLayoutEffect = react.useEffect;
-  const calls = { resumed: [] as any[], started: 0, androidStarted: [] as any[], tracked: 0, marker: 0, replace: [] as string[], dismissTo: [] as string[], errors: [] as string[], blocked: false, backed: 0 };
+  const calls = { resumed: [] as any[], started: 0, androidStarted: [] as any[], tracked: 0, marker: 0, replace: [] as string[], dismissTo: [] as string[], errors: [] as string[], blocked: false, backed: 0, gpsAttempts: 0 };
   let selectedPriority = 0;
   let kakaoAllowed = true;
   const listeners: Record<string, () => void> = {};
@@ -61,11 +61,11 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     'react-native-gesture-handler': { Gesture: { Pan: () => chain } },
     'react-native-reanimated': { runOnJS: (fn: any) => fn, useSharedValue: (value: any) => react.useRef({ value }).current },
-    'expo-location': { requestForegroundPermissionsAsync: async () => ({ status: 'granted' }), getCurrentPositionAsync: async () => { throw Error('GPS unavailable'); }, Accuracy: { Balanced: 3 } },
+    'expo-location': { requestForegroundPermissionsAsync: async () => ({ status: 'granted' }), getCurrentPositionAsync: async () => { calls.gpsAttempts++; throw Error('GPS unavailable'); }, Accuracy: { Balanced: 3 } },
     '@/stores/useLocationPrivacyStore': { providerLocationAllowed: () => kakaoAllowed, useLocationPrivacyStore: (s: any) => s({ revision: 0 }),
       async withLocationUse(_purpose: any, _provider: any, work: any) { await work(); await new Promise<void>((resolve) => { finishAudit = resolve; }); } },
     '@/lib/guideSession': { useGuideSession: useSession }, '@/lib/guidePreview': previewHelpers,
-    '@/lib/naviParams': { parseNaviParams() { return { goal, start: [127, 37.4], startName: null, userVias: [], courseVias: [] }; } },
+    '@/lib/naviParams': { parseNaviParams() { return { goal, start: noGPS ? null : [127, 37.4], startName: null, userVias: [], courseVias: [] }; } },
     '@/lib/navigation': {}, '@/lib/mapFocus': { hasMapOverlayInStack: () => false },
     '@/stores/useMapStore': { useMapStore: Object.assign((s: any) => s({ userLocation: null, requestMapReset() {} }), { getState: () => ({ userLocation: null, requestMapReset() {} }) }) },
     '@/hooks/useUserLocation': { useUserLocation() {} },
@@ -212,7 +212,7 @@ test('GPS 재확인 실패해도 안내 편집을 닫지 않고 목적지 편집
   assert.ok(retry);
   retry.props.onPress(); f.render(); await f.flush();
   assert.equal(f.calls.backed, 0);
-  assert.equal(f.calls.errors.length, 2);
+  assert.equal(f.calls.gpsAttempts, 2);
   f.unmount();
 });
 
@@ -332,4 +332,28 @@ test('카카오 위치 동의 철회 뒤 도착한 Android 시작 신호로 세�
   assert.deepEqual(f.calls.replace, []);
   assert.deepEqual(f.calls.dismissTo, []);
   f.unmount();
+});
+
+
+test('새 경로에서 GPS 확인 실패 뒤 닫지 않고 지정 출발지로 이어 간다', async () => {
+  for (const os of ['ios', 'android']) {
+    const f = setup(true, null, false, 2, true, os, true, os === 'ios');
+    await f.flush();
+    assert.equal(f.calls.backed, 0);
+    assert.equal(f.calls.gpsAttempts, 1);
+    const manualStart = f.nodes().find(n => n.type === 'Pressable' && n.props.children?.props?.children === '출발지 직접 선택');
+    assert.ok(manualStart);
+    manualStart.props.onPress();
+    f.render();
+    const pointSearch = f.nodes().find(n => n.type === '@/components/search/PointSearchModal')!;
+    assert.equal(pointSearch.props.visible, true);
+    pointSearch.props.onSelect({ ...nextGoal, name: '지정 출발지' });
+    f.render();
+    const nodes = f.nodes();
+    const fields = nodes.filter(n => n.type === 'RouteFieldRow');
+    assert.equal(JSON.stringify(fields[0]).includes('지정 출발지'), true);
+    assert.equal(JSON.stringify(fields.at(-1)).includes(goal.name), true);
+    assert.equal(nodes.some(n => n.props.children === '현재 위치 다시 확인'), false);
+    f.unmount();
+  }
 });

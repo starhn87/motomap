@@ -10,6 +10,7 @@ import { useColorScheme } from '@/components/useColorScheme';
 import { useGasStationDetail } from '@/hooks/useGasStations';
 import { openNavigation } from '@/lib/navigation';
 import { FUEL_LABELS, formatTradeAt, type FuelCode, type GasStation } from '@/lib/api/gasStations';
+import { openPlaceActionLogin } from '@/lib/placeActionLogin';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useGeneralFavorite, useToggleGeneralFavorite } from '@/hooks/useFavorites';
 import { fullTankCost, myFuelProd, useMyBike } from '@/lib/bike';
@@ -49,19 +50,20 @@ export default function GasStationCard({ station, fuelCode = 'B027', onClose }: 
   const { mutateAsync: toggleFavorite, isPending: favPending } = useToggleGeneralFavorite();
 
   const handleFavorite = async () => {
+    const place = {
+      name: station.name,
+      // 주소는 상세에만 온다. 아직 안 왔으면 이름·좌표로 담는다.
+      address: detail?.address ?? '',
+      latitude: station.latitude,
+      longitude: station.longitude,
+    };
     if (!user) {
-      toast.info('로그인이 필요합니다.');
+      openPlaceActionLogin({ kind: 'generalFavorite', place });
       return;
     }
     try {
       await toggleFavorite({
-        place: {
-          name: station.name,
-          // 주소는 상세에만 온다 — 아직 안 왔으면 빈 값으로 두고 이름·좌표로 담는다
-          address: detail?.address ?? '',
-          latitude: station.latitude,
-          longitude: station.longitude,
-        },
+        place,
         on: !isFavorite,
         favoriteId: favorite?.id,
       });
@@ -105,7 +107,7 @@ export default function GasStationCard({ station, fuelCode = 'B027', onClose }: 
         <View style={styles.headerActions}>
           {/* 여백은 padding 이 아니라 hitSlop 으로 — 아이콘이 줄 높이보다
               커지면 잘린다 */}
-          {!!user && <GlassButton compact
+          <GlassButton compact
             accessibilityLabel={isFavorite ? '주유소 즐겨찾기 해제' : '주유소 즐겨찾기'}
             accessibilityRole="button"
             onPress={handleFavorite}
@@ -117,7 +119,7 @@ export default function GasStationCard({ station, fuelCode = 'B027', onClose }: 
               size={20}
               color={isFavorite ? '#FACC15' : colors.textSecondary}
             />
-          </GlassButton>}
+          </GlassButton>
           <GlassButton compact
             accessibilityLabel="주유소 정보 닫기"
             accessibilityRole="button"

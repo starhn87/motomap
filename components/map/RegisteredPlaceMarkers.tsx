@@ -1,6 +1,6 @@
 import { memo } from 'react';
-import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 
+import PlaceMarkerTransition from '@/components/map/PlaceMarkerTransition';
 import { placeMarkerImage } from '@/constants/markerImages';
 import type { Place } from '@/types';
 
@@ -33,13 +33,14 @@ const RegisteredPlaceMarkers = memo(function RegisteredPlaceMarkers({
   onTap: (place: Place) => void;
 }) {
   return places
-    .filter((place) => place.id !== selectedPlaceId)
+    .slice()
     // 거리순이 바뀌어도 기존 오버레이를 지도에서 떼었다 붙이지 않도록 순서를 고정한다.
     .sort((a, b) => a.id.localeCompare(b.id))
     .map((place) => (
       <RegisteredPlaceMarker
         key={place.id}
         place={place}
+        selected={place.id === selectedPlaceId}
         temporarilyClosed={operationalStatuses[place.id] === 'temporarily_closed'}
         dark={dark}
         onTap={onTap}
@@ -50,37 +51,32 @@ const RegisteredPlaceMarkers = memo(function RegisteredPlaceMarkers({
 // 선택 핀이 바뀌어도 나머지 네이티브 마커에는 새 props를 보내지 않는다.
 const RegisteredPlaceMarker = memo(function RegisteredPlaceMarker({
   place,
+  selected,
   temporarilyClosed,
   dark,
   onTap,
 }: {
   place: Place;
+  selected: boolean;
   temporarilyClosed: boolean;
   dark: boolean;
   onTap: (place: Place) => void;
 }) {
-  return (
-    <NaverMapMarkerOverlay
-      latitude={place.latitude}
-      longitude={place.longitude}
-      image={placeMarkerImage(place.category, { temporarilyClosed })}
-      width={30}
-      height={30}
-      anchor={{ x: 0.5, y: 0.5 }}
-      globalZIndex={PLACE_MARKER_GLOBAL_Z_INDEX}
-      zIndex={10}
-      isForceShowIcon
-      isHideCollidedSymbols
-      isHideCollidedCaptions
-      caption={{
-        text: markerCaption(place.name, temporarilyClosed),
-        textSize: 12,
-        minZoom: 8,
-        ...markerCaptionColors(dark, temporarilyClosed),
-      }}
-      onTap={() => onTap(place)}
-    />
-  );
+  const common = {
+    latitude: place.latitude,
+    longitude: place.longitude,
+    globalZIndex: PLACE_MARKER_GLOBAL_Z_INDEX,
+    isForceShowIcon: true,
+    isHideCollidedSymbols: true,
+  };
+  const caption = { text: markerCaption(place.name, temporarilyClosed), textSize: 12, ...markerCaptionColors(dark, temporarilyClosed) };
+  return <PlaceMarkerTransition selected={selected}
+    circle={{ ...common, image: placeMarkerImage(place.category, { temporarilyClosed }), width: 30, height: 30,
+      anchor: { x: 0.5, y: 0.5 }, zIndex: 10, isHideCollidedCaptions: true, caption: { ...caption, minZoom: 8 },
+      onTap: () => onTap(place) }}
+    pin={{ ...common, image: placeMarkerImage(place.category, { pin: true, temporarilyClosed }),
+      width: 38, height: 44, zIndex: 100, caption }}
+  />;
 });
 
 export default RegisteredPlaceMarkers;

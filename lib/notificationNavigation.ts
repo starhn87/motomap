@@ -1,3 +1,4 @@
+import type { AppNotification } from './api/notifications';
 import { getNotificationResponsePayloads, isServiceResumeResponse, type ResumeResponse } from './serviceResumeNotification';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,4 +18,16 @@ export function getNavigationNotificationData(response: ResumeResponse): Record<
     if (data.type === 'riding_guide_published') return validId(data.guideId);
     return typeof data.type === 'string' && listTypes.has(data.type);
   }) ?? null;
+}
+
+
+/** 활동 탭에서 상세를 열 수 있는 행만 이동 동작을 제공한다. */
+export function getNotificationListDestination(data: AppNotification['data']) {
+  if (validId(data?.placeId)) return { kind: 'place' as const, id: data.placeId };
+  if (validId(data?.courseId)) return { kind: 'course' as const, path: `/course/${data.courseId}` as const };
+  if (validId(data?.guideId)) return { kind: 'guide' as const, path: `/riding/${data.guideId}` as const };
+  if (typeof data?.url === 'string' && data.url.startsWith('/') && !data.url.startsWith('//')) {
+    return { kind: 'link' as const, path: data.url };
+  }
+  return null;
 }

@@ -483,10 +483,11 @@ export default function SearchScreen() {
           {input}
         </AndroidSearchBar>
       ) : <View style={styles.searchBarRow}>
-        <GlassButton accessibilityRole="button" accessibilityLabel="뒤로 가기" onPress={() => router.back()}
-          style={styles.backButton}>
+        {Platform.OS !== 'ios' && (
+          <GlassButton accessibilityRole="button" accessibilityLabel="뒤로 가기" onPress={() => router.back()} style={styles.backButton}>
             <BackIcon size={24} color={colors.text} />
-        </GlassButton>
+          </GlassButton>
+        )}
         <GlassSurface style={styles.inputContainer}>
           {input}
           {/* 인식 중에는 숨긴다 — 다음 중간 결과가 어차피 덮어써서 지운 게 무의미하다 */}
@@ -503,6 +504,11 @@ export default function SearchScreen() {
             />
           </Pressable>
         </GlassSurface>
+        {Platform.OS === 'ios' && (
+          <GlassButton accessibilityRole="button" accessibilityLabel="검색 닫기" onPress={() => router.back()} style={styles.backButton}>
+            <CloseIcon size={22} color={colors.text} />
+          </GlassButton>
+        )}
       </View>}
 
       {(myPlacesEnabled || !!user) && <View style={[styles.myPlacesRow, { paddingHorizontal: 20, paddingBottom: 12 }]}>

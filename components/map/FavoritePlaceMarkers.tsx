@@ -1,6 +1,5 @@
-import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
-
-import { GENERAL_MARKER_CIRCLE_FAV, placeMarkerImage } from '@/constants/markerImages';
+import PlaceMarkerTransition from '@/components/map/PlaceMarkerTransition';
+import { GENERAL_MARKER_CIRCLE_FAV, GENERAL_MARKER_FAV, placeMarkerImage } from '@/constants/markerImages';
 import {
   PLACE_MARKER_GLOBAL_Z_INDEX,
   markerCaption,
@@ -9,8 +8,7 @@ import {
 import type { GeneralFavorite } from '@/lib/api/favorites';
 import type { Place } from '@/types';
 
-// 즐겨찾기(등록·일반) 원형 마커. 메인 지도와 지도에서 선택이 같은 모양·캡션을 쓴다.
-// 고른 마커는 각 화면이 핀으로 다시 그리므로 여기서는 뺀다(원형 위에 핀이 겹치지 않게).
+// 즐겨찾기 원형과 선택 핀을 같은 좌표에서 전환한다.
 export default function FavoritePlaceMarkers({
   places,
   general,
@@ -30,58 +28,50 @@ export default function FavoritePlaceMarkers({
   onTapPlace: (place: Place) => void;
   onTapGeneral: (place: GeneralFavorite) => void;
 }) {
-  const caption = {
-    textSize: 13,
-    minZoom: 8,
+  const common = {
+    globalZIndex: PLACE_MARKER_GLOBAL_Z_INDEX,
+    isForceShowIcon: true,
+    isHideCollidedSymbols: true,
   };
+  const circle = {
+    ...common, width: 30, height: 30, zIndex: 50, isHideCollidedCaptions: true,
+    anchor: { x: 0.5, y: 0.5 },
+  };
+  const pin = { ...common, width: 38, height: 44, zIndex: 100 };
   return (
     <>
       {/* 즐겨찾기는 높은 우선순위로 겹친 일반 마커보다 먼저 보인다. */}
-      {places
-        .filter((place) => place.id !== selectedPlaceId)
-        .map((place) => {
-          const temporarilyClosed = operationalStatuses[place.id] === 'temporarily_closed';
-          return (
-            <NaverMapMarkerOverlay
-              key={place.id}
-              latitude={place.latitude}
-              longitude={place.longitude}
-              image={placeMarkerImage(place.category, { favorite: true, temporarilyClosed })}
-              width={30}
-              height={30}
-              anchor={{ x: 0.5, y: 0.5 }}
-              globalZIndex={PLACE_MARKER_GLOBAL_Z_INDEX}
-              zIndex={50}
-              isForceShowIcon
-              isHideCollidedSymbols
-              isHideCollidedCaptions
-              caption={{ ...caption, ...markerCaptionColors(dark, temporarilyClosed), text: markerCaption(place.name, temporarilyClosed) }}
-              onTap={() => onTapPlace(place)}
-            />
-          );
-        })}
+      {places.map((place) => {
+        const temporarilyClosed = operationalStatuses[place.id] === 'temporarily_closed';
+        const coordinate = { latitude: place.latitude, longitude: place.longitude };
+        const markerStyle = { favorite: true, temporarilyClosed };
+        const caption = { ...markerCaptionColors(dark, temporarilyClosed),
+          text: markerCaption(place.name, temporarilyClosed), textSize: 12 };
+        return (
+          <PlaceMarkerTransition
+            key={place.id}
+            selected={place.id === selectedPlaceId}
+            circle={{ ...coordinate, ...circle, image: placeMarkerImage(place.category, markerStyle),
+              caption: { ...caption, textSize: 13, minZoom: 8 }, onTap: () => onTapPlace(place) }}
+            pin={{ ...coordinate, ...pin, image: placeMarkerImage(place.category, { ...markerStyle, pin: true }), caption }}
+          />
+        );
+      })}
       {/* 등록되지 않은 일반 장소 즐겨찾기 — 카테고리가 없어 색으로 구분되지
           않는다(중립 회색 + 별). 탭하면 등록 장소 대신 임시 카드가 뜬다. */}
-      {general
-        .filter((place) => place.id !== selectedGeneralId)
-        .map((place) => (
-          <NaverMapMarkerOverlay
+      {general.map((place) => {
+        const coordinate = { latitude: place.latitude, longitude: place.longitude };
+        const caption = { ...markerCaptionColors(dark), text: place.name, textSize: 13 };
+        return (
+          <PlaceMarkerTransition
             key={`fav-general-${place.id}`}
-            latitude={place.latitude}
-            longitude={place.longitude}
-            image={GENERAL_MARKER_CIRCLE_FAV}
-            width={30}
-            height={30}
-            anchor={{ x: 0.5, y: 0.5 }}
-            globalZIndex={PLACE_MARKER_GLOBAL_Z_INDEX}
-            zIndex={50}
-            isForceShowIcon
-            isHideCollidedSymbols
-            isHideCollidedCaptions
-            caption={{ ...caption, ...markerCaptionColors(dark), text: place.name }}
-            onTap={() => onTapGeneral(place)}
+            selected={place.id === selectedGeneralId}
+            circle={{ ...coordinate, ...circle, image: GENERAL_MARKER_CIRCLE_FAV,
+              caption: { ...caption, minZoom: 8 }, onTap: () => onTapGeneral(place) }}
+            pin={{ ...coordinate, image: GENERAL_MARKER_FAV, width: 38, height: 44, zIndex: 100, caption }}
           />
-        ))}
+        );
+      })}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { MarkerMotionContext, MarkerMotionHost, useMapMarkerMotion } from '@/components/map/MarkerMotion';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import GlassButton from '@/components/ui/GlassButton';
 import GlassSurface from '@/components/ui/GlassSurface';
@@ -19,7 +20,6 @@ import { useQuery } from '@tanstack/react-query';
 import BottomSheet, { BottomSheetFlatList } from '@gorhom/bottom-sheet';
 import {
   NaverMapView,
-  NaverMapMarkerOverlay,
   type NaverMapViewRef,
 } from '@mj-studio/react-native-naver-map';
 
@@ -29,12 +29,14 @@ import { useColorScheme } from '@/components/useColorScheme';
 import { useFavoritePlaces } from '@/hooks/useFavorites';
 import { favoriteMatcher, favoritesFirst, mergeFavoriteCandidates } from '@/lib/favoriteMatching';
 import SearchPlaceIcon from '@/components/search/SearchPlaceIcon';
+import { useProviderLocationAllowed } from '@/hooks/useProviderLocationAllowed';
 import EmptyState from '@/components/ui/EmptyState';
 import TempPlaceMarker from '@/components/map/TempPlaceMarker';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
 import TempPlaceSheet, { type TempPlace } from '@/components/map/TempPlaceSheet';
 import { CATEGORIES } from '@/constants/categories';
 import { placeMarkerImage } from '@/constants/markerImages';
+import PlaceMarkerTransition from '@/components/map/PlaceMarkerTransition';
 import {
   isSameExternalPlace,
   searchAll,
@@ -144,6 +146,7 @@ export default function SearchResultsScreen() {
   const colors = Colors[colorScheme ?? 'light'];
   const insets = useSafeAreaInsets();
   const mapRef = useRef<NaverMapViewRef>(null);
+  const markerMotion = useMapMarkerMotion(mapRef);
   const [mapReady, setMapReady] = useState(false);
   const exactFocusHandledQueryRef = useRef<string | null>(null);
   const zoomRef = useRef(13);
@@ -177,7 +180,8 @@ export default function SearchResultsScreen() {
     }
   }, [initialNear, searchNear]);
 
-  const requestEnabled = !!activeNear && (browseMode || !!query.trim());
+  const locationAllowed = useProviderLocationAllowed('motomap');
+  const requestEnabled = locationAllowed && !!activeNear && (browseMode || !!query.trim());
   const resultsQuery = useQuery({
     queryKey: queryKeys.search.registered(
       searchQuery,
@@ -660,6 +664,27 @@ export default function SearchResultsScreen() {
     </View>
   );
 
+  if (!requestEnabled) {
+    const hasQuery = browseMode || !!query.trim();
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        {statusHeader}
+        <EmptyState
+          icon={<Ionicons name="location-outline" size={44} color={colors.textSecondary} />}
+          title={hasQuery ? '주변을 검색할 위치가 필요해요' : '검색어를 입력해 주세요'}
+          hint={hasQuery
+            ? locationAllowed ? '지도 홈에서 지역을 선택한 뒤 다시 검색해 주세요.' : '주변 20km를 검색하려면 위치 이용을 허용해 주세요.'
+            : undefined}
+          actionLabel={hasQuery && !locationAllowed ? '위치정보 설정' : '검색으로 돌아가기'}
+          onAction={() => {
+            if (hasQuery && !locationAllowed) router.push('/location-privacy');
+            else router.back();
+          }}
+        />
+      </View>
+    );
+  }
+
   if (!searchIncomplete && (resolvingExactRemote || exactTransitionPending || redirectingToExact)) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -721,6 +746,7 @@ export default function SearchResultsScreen() {
       onLayout={({ nativeEvent: { layout } }) => {
         if (layout.height > 0) setResultsHeight(layout.height);
       }}>
+      <MarkerMotionContext.Provider value={markerMotion.controller}>
       <NaverMapView
         ref={mapRef}
         style={StyleSheet.absoluteFill}
@@ -738,31 +764,31 @@ export default function SearchResultsScreen() {
             : { latitude: 36.4, longitude: 127.8, zoom: 6 }
         }
         onInitialized={() => setMapReady(true)}
+        onCameraIdle={markerMotion.cameraIdle}
         onCameraChanged={(e) => {
+          markerMotion.cameraChanged();
           if (typeof e.zoom === 'number') zoomRef.current = e.zoom;
           cameraCenterRef.current = { latitude: e.latitude, longitude: e.longitude };
           if (e.reason === 'Gesture') setCanSearchArea(true);
         }}>
-        {/* 선택된 하나만 핀(물방울, 하단 앵커), 나머지는 원형 — 지도 탭과
+        {/* 선택된 하나만 물방울 핀, 나머지는 원형 — 지도 탭과
             같은 규칙이라 "핀 = 지금 보고 있는 곳"으로 읽힌다. */}
         {items.map((item) => {
           if (item.kind === 'riding') return null;
           if (item.kind === 'place') {
-            const isSelected = selectedResultKey === resultKey(item);
             const temporarilyClosed =
               operationalStatuses[item.place.id] === 'temporarily_closed';
+            const coordinate = { latitude: item.place.latitude, longitude: item.place.longitude };
+            const onTap = () => pick(item, true);
+            const markerStyle = { favorite: isFavorite(item), temporarilyClosed };
             return (
-              <NaverMapMarkerOverlay
+              <PlaceMarkerTransition
                 key={`place-${item.place.id}`}
-                latitude={item.place.latitude}
-                longitude={item.place.longitude}
-                onTap={() => pick(item, true)}
-                anchor={isSelected ? { x: 0.5, y: 1 } : { x: 0.5, y: 0.5 }}
-                width={isSelected ? 38 : 30}
-                height={isSelected ? 44 : 30}
-                image={placeMarkerImage(item.place.category, {
-                  pin: isSelected, favorite: isFavorite(item), temporarilyClosed,
-                })}
+                selected={selectedResultKey === resultKey(item)}
+                circle={{ ...coordinate, onTap, image: placeMarkerImage(item.place.category, markerStyle),
+                  width: 30, height: 30, anchor: { x: 0.5, y: 0.5 } }}
+                pin={{ ...coordinate, onTap, image: placeMarkerImage(item.place.category, { ...markerStyle, pin: true }),
+                  width: 38, height: 44 }}
               />
             );
           }
@@ -779,6 +805,8 @@ export default function SearchResultsScreen() {
           );
         })}
       </NaverMapView>
+      </MarkerMotionContext.Provider>
+      <MarkerMotionHost name={markerMotion.controller.hostName} onLayout={markerMotion.layoutChanged} />
 
       {/* 상단 검색어 바 — 상세 시트가 열려 있으면 결과 목록으로, 아니면 검색 화면으로 */}
       <GlassSurface interactive style={[styles.queryBar, { top: insets.top + 8, paddingHorizontal: 0, borderRadius: 23 }]}>

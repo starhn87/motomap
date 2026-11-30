@@ -11,7 +11,7 @@ function setup(platform = 'ios') {
   const effects: { deps: unknown[]; cleanup?: () => void }[] = [];
   const scheduled: (() => void)[] = [];
   const timers = new Map<number, () => void>();
-  const requests: { query: string; signal: AbortSignal; resolve: (value: unknown) => void }[] = [];
+  const requests: { query: string; signal: AbortSignal; resolve: (value: unknown) => void; reject: (error: Error) => void }[] = [];
   let stateIndex = 0, effectIndex = 0, timerId = 0, dirty = false;
   let listening = false;
   let closeCount = 0;
@@ -47,6 +47,7 @@ function setup(platform = 'ios') {
     },
     '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Ionicons' },
     '@/components/ui/GlassButton': { __esModule: true, default: 'GlassButton' },
+    '@/components/ui/CloseIcon': { __esModule: true, default: 'CloseIcon' },
     '@/components/ui/GlassSurface': { __esModule: true, default: 'GlassSurface' },
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
@@ -62,7 +63,7 @@ function setup(platform = 'ios') {
     '@/lib/api/externalPlaces': { externalPlaceAttribution: () => '', externalPlaceCounts: () => ({}), externalPlaceSource: () => 'kakao' },
     '@/hooks/useSearchAnchor': { getSearchAnchor: () => ({ near: { latitude: 37, longitude: 127 } }) },
     '@/lib/api/search': { searchUnifiedPlaces: (query: string, _near: unknown, options: { signal: AbortSignal }) =>
-      new Promise((resolve) => requests.push({ query, signal: options.signal, resolve })) },
+      new Promise((resolve, reject) => requests.push({ query, signal: options.signal, resolve, reject })) },
     '@/hooks/useVoiceSearch': { useVoiceSearch: () => ({
       listening,
       toggle() { listening = !listening; },
@@ -107,6 +108,19 @@ function setup(platform = 'ios') {
   render();
   return { props, render, find, type, flush, requests, selections, getCloseCount: () => closeCount };
 }
+
+test('iOS 지점 검색은 44pt Glass X로 닫고 검색어 지우기와 구분한다', () => {
+  const f = setup();
+  f.type('남산');
+  const close = f.find('GlassButton')!;
+  assert.equal(close.props.accessibilityLabel, '지점 검색 닫기');
+  assert.equal(close.props.children.type, 'CloseIcon');
+  assert.equal(close.props.style.width, 44);
+  assert.equal(close.props.style.height, 44);
+  close.props.onPress();
+  assert.equal(f.getCloseCount(), 1);
+  assert.equal(f.find('TextInput')!.props.value, '남산');
+});
 
 test('Android 지점 검색은 공용 바에서 취소·음성·검색어 지우기와 입력 초안을 연결한다', async () => {
   const f = setup('android');
@@ -202,4 +216,25 @@ test('출발·도착·경유 편집에서 지도 선택은 장소 ID를 보존�
   const f = setup(); f.props.draftKey = 'goal'; f.render();
   f.find('MapPickerModal')!.props.onPick({ name: '카페', latitude: 37.5, longitude: 127, address: '주소' }); await f.flush();
   assert.equal(f.selections.length, 1);
+});
+
+
+test('지점 검색 실패 뒤 검색어를 그대로 다시 조회한다', async () => {
+  for (const platform of ['ios', 'android']) {
+    const f = setup(platform);
+    f.type('남산');
+    await f.flush();
+    f.requests[0].reject(new Error('offline'));
+    await f.flush();
+    const list = f.find('FlatList')!;
+    const retry = f.find('Pressable', list.props.ListHeaderComponent)!;
+    assert.equal(retry.props.children.props.children, '다시 시도');
+    assert.equal(f.find('TextInput')!.props.value, '남산');
+    retry.props.onPress();
+    await f.flush();
+    assert.deepEqual(f.requests.map(request => request.query), ['남산', '남산']);
+    f.requests[1].resolve({ places: [], kakaoOnly: [] });
+    await f.flush();
+    assert.equal(f.find('FlatList')!.props.ListHeaderComponent, null);
+  }
 });

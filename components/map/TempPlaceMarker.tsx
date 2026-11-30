@@ -1,5 +1,6 @@
 import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 
+import PlaceMarkerTransition from '@/components/map/PlaceMarkerTransition';
 import { GENERAL_MARKER_CIRCLE, GENERAL_MARKER_CIRCLE_FAV, GENERAL_MARKER_FAV } from '@/constants/markerImages';
 
 interface Props {
@@ -12,18 +13,20 @@ interface Props {
 }
 
 // 일반 장소(검색·지도 탭) 임시 마커 — 카테고리 마커와 같은 스타일의 중립색.
-// 선택된 장소는 물방울 핀(하단 앵커라 꼬리 끝이 좌표), 그 외에는 원형.
+// 검색 결과의 선택 핀은 원형 아래 끝을 유지하며 커지고, 단독 핀은 꼬리 끝이 좌표다.
 export default function TempPlaceMarker({ latitude, longitude, circle, favorite, onTap }: Props) {
+  const marker = { latitude, longitude, zIndex: 90, onTap };
+  const pin = { ...marker, image: favorite ? GENERAL_MARKER_FAV : require('@/assets/images/markers/general.png'), width: 32, height: 37 };
+  if (circle !== undefined) {
+    return <PlaceMarkerTransition selected={!circle}
+      circle={{ ...marker, image: favorite ? GENERAL_MARKER_CIRCLE_FAV : GENERAL_MARKER_CIRCLE,
+        width: 30, height: 30, anchor: { x: 0.5, y: 0.5 } }}
+      pin={pin} />;
+  }
   return (
     <NaverMapMarkerOverlay
-      latitude={latitude}
-      longitude={longitude}
-      onTap={onTap}
-      image={circle ? (favorite ? GENERAL_MARKER_CIRCLE_FAV : GENERAL_MARKER_CIRCLE) : (favorite ? GENERAL_MARKER_FAV : require('@/assets/images/markers/general.png'))}
-      width={circle ? 30 : 32}
-      height={circle ? 30 : 37}
-      anchor={circle ? { x: 0.5, y: 0.5 } : { x: 0.5, y: 1 }}
-      zIndex={90}
+      {...pin}
+      anchor={{ x: 0.5, y: 1 }}
     />
   );
 }

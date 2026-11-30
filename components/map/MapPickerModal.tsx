@@ -1,3 +1,4 @@
+import { MarkerMotionContext, MarkerMotionHost, useMapMarkerMotion } from '@/components/map/MarkerMotion';
 import { View, Pressable, Modal, StyleSheet, ActivityIndicator, Platform } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -23,7 +24,7 @@ import RegisteredPlaceMarkers, {
   markerCaptionColors,
 } from '@/components/map/RegisteredPlaceMarkers';
 import FavoritePlaceMarkers from '@/components/map/FavoritePlaceMarkers';
-import TempPlaceMarker from '@/components/map/TempPlaceMarker';
+import { SelectedPoiMarker } from '@/components/map/PlaceMarkerTransition';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
 import TempPlaceSheet, { type TempPlace } from '@/components/map/TempPlaceSheet';
 import { resolveSymbolPlace } from '@/lib/symbolPlace';
@@ -72,6 +73,7 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
   }, [registered, favorites, mapCenter]);
   const generation = useRef(0);
   const mapRef = useRef<NaverMapViewRef>(null);
+  const markerMotion = useMapMarkerMotion(mapRef);
   const mapReady = useRef(false);
   const projection = useRef(0);
   const [hitAreas, setHitAreas] = useState<{ key: string; name: string; favorite: boolean; open: () => void; x: number; y: number }[]>([]);
@@ -84,6 +86,14 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
   const selectedRegistered = detail?.kind === 'registered' ? detail.place : null;
   const selectedClosed = !!selectedRegistered && operationalStatuses[selectedRegistered.id] === 'temporarily_closed';
   const selectedGeneralFavorite = detail?.kind === 'general' ? findGeneralFavorite(favorites?.general ?? [], detail.place) : undefined;
+  const visibleFavoritePlaces = (favorites?.places ?? []).filter(place => isInMapRenderWindow(place, mapCenter));
+  const visibleGeneralFavorites = (favorites?.general ?? []).filter(place => isInMapRenderWindow(place, mapCenter));
+  const selectedRegisteredInLayer = !!selectedRegistered && (
+    windowedPlaces.some(place => place.id === selectedRegistered.id) ||
+    visibleFavoritePlaces.some(place => place.id === selectedRegistered.id)
+  );
+  const selectedFavoriteInLayer = !!selectedGeneralFavorite &&
+    visibleGeneralFavorites.some(place => place.id === selectedGeneralFavorite.id);
   const dark = colorScheme === 'dark';
   const captionColors = { color: dark ? '#F9FAFB' : '#111827', haloColor: dark ? '#111827' : '#FFFFFF' };
 
@@ -188,11 +198,13 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} onDismiss={onDismiss}>
       {/* 모달 안은 앱 루트의 제스처 영역 밖이라 상세 시트 드래그를 위해 따로 감싼다. */}
       <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.background }]}>
+        <MarkerMotionContext.Provider value={markerMotion.controller}>
         <NaverMapView
           ref={mapRef}
           onInitialized={() => { mapReady.current=true; void projectPlaces(); }}
-          onCameraChanged={() => { projection.current += 1; setHitAreas([]); }}
+          onCameraChanged={() => { markerMotion.cameraChanged(); projection.current += 1; setHitAreas([]); }}
           onCameraIdle={(e) => {
+            markerMotion.cameraIdle();
             // 등록 장소 조회 범위는 메인 지도처럼 카메라가 멈췄을 때만 갱신한다.
             setMapCenter({ latitude: e.latitude, longitude: e.longitude, zoom: e.zoom ?? DEFAULT_ZOOM, region: e.region });
             void projectPlaces();
@@ -221,16 +233,16 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
           )}
           {allowPlaces && (
             <FavoritePlaceMarkers
-              places={(favorites?.places ?? []).filter(place => isInMapRenderWindow(place, mapCenter))}
-              general={(favorites?.general ?? []).filter(place => isInMapRenderWindow(place, mapCenter))}
+              places={visibleFavoritePlaces}
+              general={visibleGeneralFavorites}
               selectedPlaceId={selectedRegistered?.id ?? null}
               selectedGeneralId={selectedGeneralFavorite?.id ?? null}
               operationalStatuses={operationalStatuses} dark={dark}
               onTapPlace={openRegistered}
               onTapGeneral={place => openGeneral(generalFavoritePlace(place))} />
           )}
-          {/* 고른 장소는 메인 지도처럼 원형 대신 핀으로 바꿔 얹는다. */}
-          {selectedRegistered && (
+          {/* 화면 범위 밖에서 선택된 장소도 핀을 유지한다. */}
+          {selectedRegistered && !selectedRegisteredInLayer && (
             <NaverMapMarkerOverlay
               latitude={selectedRegistered.latitude}
               longitude={selectedRegistered.longitude}
@@ -246,19 +258,15 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
               isHideCollidedSymbols
               caption={{ text: markerCaption(selectedRegistered.name, selectedClosed), textSize: 12, ...markerCaptionColors(dark, selectedClosed) }} />
           )}
-          {detail?.kind === 'general' && (selectedGeneralFavorite ? (
-            <NaverMapMarkerOverlay
-              latitude={detail.place.latitude}
-              longitude={detail.place.longitude}
-              image={GENERAL_MARKER_FAV}
-              width={38}
-              height={44}
-              anchor={{ x: 0.5, y: 1 }}
-              zIndex={100}
-              caption={{ text: detail.place.name, textSize: 13, ...captionColors }} />
-          ) : (
-            <TempPlaceMarker latitude={detail.place.latitude} longitude={detail.place.longitude} />
-          ))}
+          <SelectedPoiMarker marker={detail?.kind === 'general' && !selectedFavoriteInLayer ? {
+            latitude: detail.place.latitude,
+            longitude: detail.place.longitude,
+            image: selectedGeneralFavorite ? GENERAL_MARKER_FAV : require('@/assets/images/markers/general.png'),
+            width: selectedGeneralFavorite ? 38 : 32,
+            height: selectedGeneralFavorite ? 44 : 37,
+            zIndex: selectedGeneralFavorite ? 100 : 90,
+            caption: selectedGeneralFavorite ? { text: detail.place.name, textSize: 13, ...captionColors } : undefined,
+          } : null} />
           {/* 빈 지도를 탭해 찍은 지점. 장소를 고르면 위의 장소 핀이 대신한다. */}
           {marker && !detail && (
             <NaverMapMarkerOverlay
@@ -271,6 +279,8 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
             />
           )}
         </NaverMapView>
+        </MarkerMotionContext.Provider>
+        <MarkerMotionHost name={markerMotion.controller.hostName} onLayout={markerMotion.layoutChanged} />
 
         {/* SDK 마커 탭이 누락돼도 정지한 지도 위의 실제 터치 영역으로 선택한다. */}
         <View style={StyleSheet.absoluteFill} pointerEvents="box-none">

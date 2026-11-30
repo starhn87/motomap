@@ -53,11 +53,11 @@ function openMapRoute(params: MapRouteParams) {
 // 만드는 규약 — 호출처마다 흩어져 있던 것을 여기 한 곳으로 모은다.
 export function focusPlaceOnMap(
   placeId: string,
-  opts?: { reviewId?: string; fromCourseId?: string; source?: PlaceSource; place?: Place; preview?: boolean }
+  opts?: { reviewId?: string; fromCourseId?: string; source?: PlaceSource; place?: Place; preview?: boolean; placeChangeReport?: boolean }
 ) {
   // 장소에 닿은 경로를 남긴다 — 어느 발견 경로가 주행까지 이어지는지 가르는 축
   track.placeViewed({ place_id: placeId, source: opts?.source ?? 'search' });
-  if (focusOverride && !opts?.preview) {
+  if (focusOverride && !opts?.preview && !opts?.placeChangeReport) {
     focusOverride(placeId, opts);
     return;
   }
@@ -80,6 +80,7 @@ export function focusPlaceOnMap(
   // 그대로 살린다. navigate('/')는 새 탭 route를 쌓아 지도를 재생성할 수 있다.
   openMapRoute({
     focusPlaceId: placeId,
+    reportPlaceId: opts?.placeChangeReport ? placeId : undefined,
     focusTs: String(Date.now()),
     focusReviewId: opts?.reviewId,
     fromCourseId: opts?.fromCourseId,
@@ -109,6 +110,7 @@ export function focusPointOnMap(point: {
 }, opts?: { reviewId?: string; preview?: boolean }) {
   const params = {
     focusPlaceId: undefined,
+    reportPlaceId: undefined,
     focusReviewId: opts?.reviewId,
     fromCourseId: undefined,
     kakaoName: point.name,

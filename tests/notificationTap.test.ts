@@ -228,3 +228,14 @@ test('알 수 없는 원문·배열·잘못된 ID·비푸시 trigger에서 상�
     response('bad-trigger', null, { type: 'calendar', payload: { body: approved } }),
   ]) assert.equal(navigation.getNavigationNotificationData(r), null);
 });
+
+
+test('활동 알림에서 장소 정보 제보 결과만 있는 카드는 이동 경로가 없다', () => {
+  const destination = navigation.getNotificationListDestination;
+  assert.equal(destination({ placeChangeReportId: placeId }), null);
+  assert.equal(destination({ placeId: 'deleted', url: '//example.org' }), null);
+  assert.equal(destination({ placeId })?.kind, 'place');
+  assert.equal(destination({ courseId: placeId })?.kind, 'course');
+  assert.equal(destination({ guideId: placeId })?.kind, 'guide');
+  assert.equal(destination({ url: '/notifications' })?.kind, 'link');
+});

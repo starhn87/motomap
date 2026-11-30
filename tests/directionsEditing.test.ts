@@ -7,7 +7,7 @@ const goal = { name: '목적지', latitude: 37.4, longitude: 127.1 };
 const via = { name: '경유지', latitude: 37.3, longitude: 127.2 };
 
 // 실제 입력 화면의 선택·삭제·검색 닫기를 실행한다. 라우터/저장소/GPS만 대역이다.
-function setup(platform = 'ios') {
+function setup(platform = 'ios', currentLocation?: { latitude: number; longitude: number }) {
   const values: any[] = [], effects: { deps: unknown[]; cleanup?: () => void }[] = [];
   const scheduled: (() => void)[] = [];
   const launches: any[][] = [];
@@ -38,14 +38,21 @@ function setup(platform = 'ios') {
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', ActivityIndicator: 'Spinner',
       Platform: { OS: platform }, StyleSheet: { create: (x: unknown) => x } },
     'expo-router': { router: { push() {} }, useLocalSearchParams: () => ({}), useFocusEffect() {} },
-    'expo-location': {},
+    'expo-location': {
+      requestForegroundPermissionsAsync: async () => ({ status: 'granted' }),
+      getCurrentPositionAsync: async () => ({ coords: currentLocation }),
+      Accuracy: { Balanced: 3 },
+    },
     '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Icon' },
     '@expo/vector-icons/MaterialCommunityIcons': { __esModule: true, default: 'Icon' },
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/components/ui/CloseIcon': { __esModule: true, default: 'CloseIcon' },
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/components/search/PointSearchModal': { __esModule: true, default: 'PointSearchModal' },
-    '@/stores/useLocationPrivacyStore': { withLocationUse() { throw Error('GPS must not run'); } },
+    '@/stores/useLocationPrivacyStore': { withLocationUse(_purpose: string, _recipient: string, work: () => unknown) {
+      if (!currentLocation) throw Error('GPS must not run');
+      return work();
+    } },
     '@/lib/favoriteMatching': { isFavoritePoint: () => false },
     '@/hooks/useFavorites': { useFavoritePlaces: () => ({}) },
     '@/stores/useMyPlacesStore': { useMyPlacesStore: (select: any) => select({ places: {}, load() {}, save() {} }) },
@@ -77,7 +84,8 @@ function setup(platform = 'ios') {
   };
   const add = () => {
     const button = nodes(tree).find((node) => node.type === 'Pressable' &&
-      nodes(node.props.children).some((child) => child.type === 'Icon' && child.props.name === 'plus'));
+      (node.props.accessibilityLabel === '경유지 추가' ||
+        nodes(node.props.children).some((child) => child.type === 'Icon' && child.props.name === 'plus')));
     if (button) button.props.onPress(); else fields().at(-1)!.props.onAdd();
     render();
   };
@@ -202,4 +210,22 @@ test('경로 요청 중 로딩은 경로 보기 버튼에만 표시하고 순서
   assert.ok(swap, '순서 반전 버튼이 로딩 중 사라짐');
   assert.equal(swap.props.disabled, true);
   resolve(true); await f.flush();
+});
+
+
+test('현재 위치를 출발지에서 도착지로 바꾸며 경유지도 역순으로 잇는다', async () => {
+  for (const platform of ['ios', 'android']) {
+    const currentLocation = { latitude: 37.5, longitude: 127 };
+    const extraVia = { name: '다른 경유지', latitude: 37.35, longitude: 127.2 };
+    const f = setup(platform, currentLocation);
+    await f.select(1, goal);
+    f.add(); await f.select(1, via);
+    f.add(); await f.select(2, extraVia);
+    const swap = f.nodes().find(node => node.props.accessibilityLabel === '출발지와 도착지 바꾸기')!;
+    swap.props.onPress();
+    await f.flush();
+    assert.deepEqual(f.launches.at(-1)!.slice(0, 2).map(point => ({ ...point })), [{ name: '현재 위치', ...currentLocation }, goal]);
+    assert.deepEqual(Array.from(f.launches.at(-1)![2]), [extraVia, via]);
+    assert.equal(f.fields().at(-1)!.props.value, '현재 위치');
+  }
 });

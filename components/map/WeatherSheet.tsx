@@ -17,6 +17,7 @@ import type { RidingWeather } from '@/lib/api/weather';
 import WarningDetailModal from '@/components/map/WarningDetailModal';
 import WeatherEmoji from '@/components/weather/WeatherEmoji';
 import SunShape, { SUNRISE_SUN_COLOR } from '@/components/weather/SunShape';
+import { useProviderLocationAllowed } from '@/hooks/useProviderLocationAllowed';
 import { useWeatherWarnings } from '@/hooks/useWeatherWarnings';
 
 interface Props {
@@ -122,27 +123,34 @@ export default function WeatherSheet({
     }
   };
 
-  const { data: region } = useQuery({
+  const allowKakao = useProviderLocationAllowed('kakao');
+  const allowAirKorea = useProviderLocationAllowed('airkorea');
+  const { data: regionData } = useQuery({
     queryKey: ['weather-region', latitude?.toFixed(2), longitude?.toFixed(2)],
     queryFn: () => coordToRegion(latitude!, longitude!),
-    enabled: open && latitude != null && longitude != null,
+    enabled: open && allowKakao && latitude != null && longitude != null,
     staleTime: 30 * 60 * 1000,
   });
 
+  const region = allowKakao ? regionData : undefined;
+
   // 기상특보 — 매칭·정렬까지 훅이 끝내 준다. 대표 하나만 칩에, 전체는 모달에.
-  const warnings = useWeatherWarnings(latitude, longitude, open);
+  const regionWarnings = useWeatherWarnings(latitude, longitude, open && allowKakao);
+  const warnings = allowKakao ? regionWarnings : [];
   const topWarning = warnings[0];
 
   // 칩 탭 — 발효 특보 전체와 라이딩 유의사항을 카드 모달로
   const [warningDetailOpen, setWarningDetailOpen] = useState(false);
 
   // 미세먼지 — 측정소 데이터가 시간 단위라 30분 캐시면 충분
-  const { data: air } = useQuery({
+  const { data: airData } = useQuery({
     queryKey: ['air-quality', latitude?.toFixed(2), longitude?.toFixed(2)],
     queryFn: () => fetchAirQuality(latitude!, longitude!),
-    enabled: open && latitude != null && longitude != null,
+    enabled: open && allowKakao && allowAirKorea && latitude != null && longitude != null,
     staleTime: 30 * 60 * 1000,
   });
+
+  const air = allowKakao && allowAirKorea ? airData : undefined;
 
   // 일출·일몰은 아이폰 날씨처럼 시간대별 예보 사이에 끼워 넣는다. 첫 예보의
   // 절대 시각을 기준으로 잡아 자정과 기기 시간대가 달라도 날짜가 뒤집히지 않는다.
