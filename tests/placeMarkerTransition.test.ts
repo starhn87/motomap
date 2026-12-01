@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
 
-function setup({ reduceMotion = false, project = true, platform = 'android' } = {}) {
+function setup({ reduceMotion = false, project = true, platform = 'android', hideSymbols = true } = {}) {
   const jsx = (type: string, props: Record<string, unknown>) => ({ type, props });
   const changes: (() => void)[] = [];
   const values: unknown[] = [];
@@ -79,10 +79,15 @@ function setup({ reduceMotion = false, project = true, platform = 'android' } = 
 
   const point = { latitude: 37, longitude: 127 };
   const circle = { ...point, image: 1, width: 30, height: 30, anchor: { x: 0.5, y: 0.5 },
+    isHideCollidedSymbols: hideSymbols, isHideCollidedCaptions: true,
     caption: { text: '장소', textSize: 12, minZoom: 8, offset: 3 } };
-  const pin = { ...point, image: 2, width: 38, height: 44, caption: { text: '장소', textSize: 13 } };
+  const pin = { ...point, image: 2, width: 38, height: 44, isHideCollidedSymbols: hideSymbols,
+    caption: { text: '장소', textSize: 13 } };
   function renderInstance(element: any) {
-    if (element.type === 'Marker') return { marker: element, sprite: undefined };
+    if (element.type === 'Fragment') {
+      const [marker, collisionMarker] = element.props.children;
+      return { marker, sprite: undefined, collisionMarker };
+    }
     for (let i = 0; i < 8; i++) {
       cursor = 0;
       dirty = false;
@@ -108,7 +113,7 @@ function setup({ reduceMotion = false, project = true, platform = 'android' } = 
   };
 }
 
-test('iOS는 등록 장소를 반복 선택해도 한 지도 마커에서 이미지와 앵커만 바꾼다', () => {
+test('iOS는 한 지도 마커에서 아이콘을 바꾸고 원형 크기로 기본 심벌 충돌을 처리한다', () => {
   const f = setup({ platform: 'ios' });
   const resting = f.render(false).marker;
   for (const selected of [true, false, true, false]) {
@@ -116,18 +121,39 @@ test('iOS는 등록 장소를 반복 선택해도 한 지도 마커에서 이미
     assert.equal(frame.marker.type, resting.type);
     assert.equal(frame.marker.props.image, selected ? 2 : 1);
     assert.equal(frame.marker.props.alpha, undefined);
+    assert.equal(frame.marker.props.isHideCollidedSymbols, !selected);
+    assert.equal(frame.marker.props.isHideCollidedCaptions, true);
     assert.deepEqual(frame.marker.props.caption, resting.props.caption);
     assert.equal(frame.marker.props.anchor.y, selected ? 1 - 15 / 44 : 0.5);
     assert.equal(frame.sprite, undefined);
+    if (selected) {
+      const collision = frame.collisionMarker.props;
+      assert.equal(collision.image, 3);
+      assert.equal(collision.isHideCollidedSymbols, true);
+      assert.equal(collision.latitude, resting.props.latitude);
+      assert.equal(collision.longitude, resting.props.longitude);
+      assert.equal(collision.width, resting.props.width);
+      assert.equal(collision.height, resting.props.height);
+      assert.equal(collision.anchor, resting.props.anchor);
+      assert.equal(collision.caption, undefined);
+      assert.equal(collision.onTap, undefined);
+    } else {
+      assert.equal(Boolean(frame.collisionMarker), false);
+    }
   }
   assert.equal(f.projectionCount(), 0);
   assert.equal(f.timer.size, 0);
+
+  const ordinary = setup({ platform: 'ios', hideSymbols: false }).render(true);
+  assert.equal(ordinary.marker.props.isHideCollidedSymbols, false);
+  assert.equal(Boolean(ordinary.collisionMarker), false);
 });
 
 test('안드로이드 모션이 준비되면 지도에는 캡션만 남기고 정적 아이콘을 한 장만 보여 준다', async () => {
   const f = setup();
   const resting = f.render(false).marker.props;
   assert.equal(resting.image, 1);
+  assert.equal(resting.isHideCollidedSymbols, true);
   assert.equal(f.render(true).marker.props.image, 1);
   await f.projected();
   const pending = f.render(true);
@@ -146,6 +172,7 @@ test('안드로이드 모션이 준비되면 지도에는 캡션만 남기고 �
   during.sprite.onFinish();
   const selected = f.render(true).marker.props;
   assert.equal(selected.image, 2);
+  assert.equal(selected.isHideCollidedSymbols, true);
   assert.equal(selected.alpha, undefined);
   assert.equal(selected.anchor.y, 1 - 15 / 44);
   assert.equal(resting.caption.offset, 3);

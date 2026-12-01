@@ -106,7 +106,30 @@ export default function PlaceMarkerTransition({ circle, pin, selected }: {
     isHideCollidedCaptions: circle.isHideCollidedCaptions,
   };
   // iOS는 같은 지도 마커에서 아이콘을 교체해 화면 이미지와의 표시 전환을 피한다.
-  if (Platform.OS === 'ios') return <NaverMapMarkerOverlay {...marker} />;
+  if (Platform.OS === 'ios') {
+    const needsCollisionMarker = selected && circle.isHideCollidedSymbols;
+    return (
+      <>
+        <NaverMapMarkerOverlay {...marker}
+          isHideCollidedSymbols={needsCollisionMarker ? false : marker.isHideCollidedSymbols} />
+        {/* 선택 상태에서도 기본 심벌과의 충돌 범위는 원형 크기로 유지한다. */}
+        {needsCollisionMarker && (
+          <NaverMapMarkerOverlay
+            latitude={circle.latitude}
+            longitude={circle.longitude}
+            width={circle.width}
+            height={circle.height}
+            anchor={circleAnchor}
+            globalZIndex={circle.globalZIndex}
+            zIndex={circle.zIndex}
+            image={BLANK_ICON}
+            isHideCollidedSymbols
+            isForceShowIcon
+          />
+        )}
+      </>
+    );
+  }
   return <MarkerSelection selection={selected ? 'pin' : 'circle'} marker={marker} />;
 }
 
