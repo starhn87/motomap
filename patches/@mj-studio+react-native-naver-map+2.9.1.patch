@@ -362,20 +362,21 @@ index 932f604..33ecd6a 100644
    }
  }
 diff --git a/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.mm b/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.mm
-index 7f408df..0120fd8 100644
+index 7f408df..c980cb1 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.mm
 +++ b/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.mm
-@@ -17,6 +17,9 @@ @interface RNCNaverMapMarker () <RCTRNCNaverMapMarkerViewProtocol>
+@@ -17,6 +17,10 @@ @interface RNCNaverMapMarker () <RCTRNCNaverMapMarkerViewProtocol>
  @implementation RNCNaverMapMarker {
    RNCNaverMapImageCanceller _imageCanceller;
    BOOL _isImageSetFromSubview;
 +  BOOL _imageLoading;
++  BOOL _hasAppliedImage;
 +  float _requestedAlpha;
 +  NSUInteger _imageGeneration;
  }
  
  + (bool)shouldBeRecycled {
-@@ -33,6 +36,7 @@ - (instancetype)init {
+@@ -33,6 +37,7 @@ - (instancetype)init {
    if ((self = [super init])) {
      _inner = [NMFMarker new];
      _isImageSetFromSubview = NO;
@@ -383,7 +384,7 @@ index 7f408df..0120fd8 100644
  
      _inner.touchHandler = [self](NMFOverlay* overlay) -> BOOL {
        if (self.emitter) {
-@@ -50,6 +54,7 @@ - (instancetype)initWithFrame:(CGRect)frame {
+@@ -50,6 +55,7 @@ - (instancetype)initWithFrame:(CGRect)frame {
    if (self = [super initWithFrame:frame]) {
      static const auto defaultProps = std::make_shared<const RNCNaverMapMarkerProps>();
      _props = defaultProps;
@@ -391,34 +392,48 @@ index 7f408df..0120fd8 100644
    }
  
    return self;
-@@ -87,6 +92,8 @@ - (void)setImage:(facebook::react::RNCNaverMapMarkerImageStruct)image {
+@@ -87,7 +93,10 @@ - (void)setImage:(facebook::react::RNCNaverMapMarkerImageStruct)image {
    if (_isImageSetFromSubview) {
      return;
    }
+-  _inner.alpha = 0;
 +  _imageLoading = YES;
 +  const NSUInteger generation = ++_imageGeneration;
-   _inner.alpha = 0;
++  // 교체 이미지가 준비될 때까지 현재 아이콘과 캡션을 유지한다.
++  if (!_hasAppliedImage) _inner.alpha = 0;
  
    // Cancel pending request
-@@ -96,11 +103,15 @@ - (void)setImage:(facebook::react::RNCNaverMapMarkerImageStruct)image {
+   if (_imageCanceller) {
+@@ -95,16 +104,23 @@ - (void)setImage:(facebook::react::RNCNaverMapMarkerImageStruct)image {
+     _imageCanceller = nil;
    }
  
-   _imageCanceller = nmap::getImage(image, ^(NMFOverlayImage* _Nullable image) {
+-  _imageCanceller = nmap::getImage(image, ^(NMFOverlayImage* _Nullable image) {
 -    runOnMain([self, image]() {
 -      self.inner.alpha = 1;
-+    runOnMain([self, image, generation]() {
++  RNCNaverMapImageCanceller cancel = nmap::getImage(image, ^(NMFOverlayImage* _Nullable image) {
++    dispatch_block_t apply = ^{
 +      if (generation != self->_imageGeneration || self->_isImageSetFromSubview) {
 +        return;
 +      }
        if (image) {
          self.inner.iconImage = image;
++        self->_hasAppliedImage = YES;
        }
 +      self->_imageLoading = NO;
 +      self.inner.alpha = self->_requestedAlpha;
        self->_imageCanceller = nil;
        [self ensureTouchHandler]; // Re-ensure touch handler after image is set
-     });
-@@ -119,16 +130,22 @@ - (void)unmountChildComponentView:(UIView<RCTComponentViewProtocol>*)childCompon
+-    });
+-  });
++    };
++    if (NSThread.isMainThread) apply(); else runOnMain(apply);
++  }, _hasAppliedImage);
++  if (_imageLoading && _imageGeneration == generation) _imageCanceller = cancel;
+ }
+ 
+ #pragma clang diagnostic push
+@@ -119,16 +135,23 @@ - (void)unmountChildComponentView:(UIView<RCTComponentViewProtocol>*)childCompon
  }
  
  - (void)insertReactSubview:(UIView*)subview atIndex:(NSInteger)atIndex {
@@ -438,12 +453,13 @@ index 7f408df..0120fd8 100644
 +      return;
 +    }
      self.inner.iconImage = [NMFOverlayImage overlayImageWithImage:[self captureView:subview]];
++    self->_hasAppliedImage = YES;
 +    self->_imageLoading = NO;
 +    self.inner.alpha = self->_requestedAlpha;
      [self ensureTouchHandler]; // Re-ensure touch handler after custom marker image is set
    });
  }
-@@ -188,8 +205,11 @@ - (void)updateProps:(Props::Shared const&)props oldProps:(Props::Shared const&)o
+@@ -188,8 +211,11 @@ - (void)updateProps:(Props::Shared const&)props oldProps:(Props::Shared const&)o
      [_inner setFlat:next.isFlatEnabled];
    if (prev.isIconPerspectiveEnabled != next.isIconPerspectiveEnabled)
      [_inner setIconPerspectiveEnabled:next.isIconPerspectiveEnabled];
@@ -451,12 +467,49 @@ index 7f408df..0120fd8 100644
 -    [_inner setAlpha:next.alpha];
 +  if (prev.alpha != next.alpha) {
 +    _requestedAlpha = next.alpha;
-+    if (!_imageLoading)
++    if (!_imageLoading || (_hasAppliedImage && !_isImageSetFromSubview))
 +      [_inner setAlpha:_requestedAlpha];
 +  }
    if (prev.isHideCollidedSymbols != next.isHideCollidedSymbols)
      [_inner setIsHideCollidedSymbols:next.isHideCollidedSymbols];
    if (prev.isHideCollidedMarkers != next.isHideCollidedMarkers)
+diff --git a/node_modules/@mj-studio/react-native-naver-map/ios/Util/Image/ImageUtil.h b/node_modules/@mj-studio/react-native-naver-map/ios/Util/Image/ImageUtil.h
+index d2ceb98..b1b726a 100644
+--- a/node_modules/@mj-studio/react-native-naver-map/ios/Util/Image/ImageUtil.h
++++ b/node_modules/@mj-studio/react-native-naver-map/ios/Util/Image/ImageUtil.h
+@@ -39,7 +39,7 @@ namespace nmap {
+ 
+ template <IsImageProp T>
+ static RNCNaverMapImageCanceller _Nullable getImage(
+-    const T& image, RNCNaverMapOverlayImageHandler _Nonnull callback) {
++    const T& image, RNCNaverMapOverlayImageHandler _Nonnull callback, bool replaceMarkerIcon = false) {
+ 
+   if (image.symbol.size()) {
+     if (image.symbol == "blue") {
+@@ -83,9 +83,21 @@ static RNCNaverMapImageCanceller _Nullable getImage(
+       callback(imageCache[key]);
+       return ^{
+       };
+-    } else {
+-      return loadImageWith(uri, key, callback);
+     }
++    // 스프라이트 인수인계에 쓰는 RN 로컬 마커는 props 갱신 안에서 교체한다.
++    if (replaceMarkerIcon && rnAssetUri.size()) {
++      NSString* source = getNsStr(uri);
++      NSURL* url = [NSURL URLWithString:source];
++      UIImage* local = url.fileURL ? [UIImage imageWithContentsOfFile:url.path]
++                                   : (url.scheme.length == 0 ? [UIImage imageNamed:source] : nil);
++      if (local) {
++        NMFOverlayImage* overlay = [NMFOverlayImage overlayImageWithImage:local reuseIdentifier:getNsStr(key)];
++        imageCache[key] = overlay;
++        callback(overlay);
++        return nil;
++      }
++    }
++    return loadImageWith(uri, key, callback);
+   }
+ 
+   if (assetName.size()) {
 diff --git a/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm b/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm
 index 3083528..81670e5 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm

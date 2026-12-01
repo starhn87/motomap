@@ -1,5 +1,5 @@
 import { createContext, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
-import { StyleSheet, View, type ImageLoadEventData, type NativeSyntheticEvent } from 'react-native';
+import { Platform, StyleSheet, View, type ImageLoadEventData, type NativeSyntheticEvent } from 'react-native';
 import { Portal, PortalHost } from '@gorhom/portal';
 import { MARKER_MORPH_FRAME, MARKER_MORPH_IMAGES } from '@/constants/markerMorphImages';
 import type { NaverMapMarkerOverlayProps, NaverMapViewRef } from '@mj-studio/react-native-naver-map';
@@ -79,6 +79,7 @@ export function MarkerMotionSprite({ motion }: { motion: MarkerMotion }) {
   const frameRequest = useRef<number | null>(null);
   const loaded = useRef(false);
   const progress = useSharedValue(0);
+  const visible = useSharedValue(Platform.OS !== 'ios');
   const { from, to, reverse, point, onBegin, onFinish, onError } = motion;
   const circle = reverse ? to : from;
   const pin = reverse ? from : to;
@@ -96,23 +97,30 @@ export function MarkerMotionSprite({ motion }: { motion: MarkerMotion }) {
     loaded.current = true;
     // RN은 누락된 이미지도 투명한 1px 대체 이미지로 로드됐다고 알린다.
     if (source.width <= 1 || source.height <= 1) { onError(); return; }
-    onBegin();
-    // 첫 프레임이 그려지고 지도 아이콘이 교체된 뒤 모션을 시작한다.
-    frameRequest.current = requestAnimationFrame(() => {
+    const begin = () => {
+      visible.value = true;
+      onBegin();
       frameRequest.current = requestAnimationFrame(() => {
-        progress.value = withTiming(1, {
-          duration: TRANSITION_MS,
-          easing: Easing.inOut(Easing.quad),
-          reduceMotion: ReduceMotion.System,
-        }, finished => { if (finished) runOnJS(onFinish)(); });
+        frameRequest.current = requestAnimationFrame(() => {
+          progress.value = withTiming(1, {
+            duration: TRANSITION_MS,
+            easing: Easing.inOut(Easing.quad),
+            reduceMotion: ReduceMotion.System,
+          }, finished => { if (finished) runOnJS(onFinish)(); });
+        });
       });
+    };
+    if (Platform.OS !== 'ios') { begin(); return; }
+    // onLoad 뒤 화면 이미지가 준비될 프레임을 먼저 확보한다.
+    frameRequest.current = requestAnimationFrame(() => {
+      frameRequest.current = requestAnimationFrame(begin);
     });
   };
 
   const animatedStyle = useAnimatedStyle(() => {
     const index = Math.round(progress.value * (FRAME.count - 1));
     const cell = reverse ? FRAME.count - 1 - index : index;
-    return { transform: [{ translateX: -cell * FRAME.width }], opacity: strip?.opacity };
+    return { transform: [{ translateX: -cell * FRAME.width }], opacity: visible.value ? strip?.opacity : 0 };
   });
 
   if (!strip) return null;

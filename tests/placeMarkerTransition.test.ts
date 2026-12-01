@@ -10,8 +10,7 @@ function setup({ reduceMotion = false, project = true } = {}) {
   const timer = new Map<number, () => void>();
   let cursor = 0;
   let dirty = false;
-  let dependencies: unknown[] | undefined;
-  let cleanup: (() => void) | undefined;
+  const effects = new Map<number, { dependencies: unknown[]; cleanup?: () => void }>();
   let frameId = 0;
   let projectionCount = 0;
   let completeProjection: (point: { x: number; y: number } | null) => void;
@@ -53,14 +52,16 @@ function setup({ reduceMotion = false, project = true } = {}) {
         }];
       },
       useLayoutEffect(effect: () => (() => void) | undefined, next: unknown[]) {
-        if (dependencies?.every((value, index) => value === next[index])) return;
+        const index = cursor++;
+        const previous = effects.get(index);
+        if (previous?.dependencies.every((value, index) => value === next[index])) return;
         changes.push(() => {
-          cleanup?.();
-          dependencies = next;
-          cleanup = effect();
+          previous?.cleanup?.();
+          effects.set(index, { dependencies: next, cleanup: effect() });
         });
       },
     },
+    'react-native': { Platform: { OS: 'ios' } },
     '@mj-studio/react-native-naver-map': { NaverMapMarkerOverlay: 'Marker' },
     '@/assets/images/markers/blank.png': 3,
     'react-native-reanimated': { useReducedMotion: () => reduceMotion },
@@ -126,6 +127,7 @@ test('모션이 준비되면 지도에는 캡션만 남기고 정적 아이콘�
   assert.equal(during.marker.props.caption.text, '장소');
   assert.equal(during.marker.props.alpha, undefined);
   during.sprite.onFinish();
+  assert.equal(f.timer.size, 1, '최종 네이티브 아이콘 커밋 전에는 스프라이트를 지우는 타이머가 없어야 한다');
   const selected = f.render(true).marker.props;
   assert.equal(selected.image, 2);
   assert.equal(selected.alpha, undefined);
@@ -216,6 +218,8 @@ test('지도가 움직이면 고정 핀을 폐기하고 좌표에 붙는 지도 
 test('정·역방향에 한 프레임 크기의 창으로 정적 이미지 한 장만 표시한다', () => {
   type Element = { type: string; props: Record<string, any> };
   const jsx = (type: string, props: Record<string, unknown>): Element => ({ type, props });
+  const frames: (() => void)[] = [];
+  const nextFrame = () => frames.shift()!();
   const { MarkerMotionSprite } = loadModule<{
     MarkerMotionSprite: (props: { motion: unknown }) => Element;
   }>('components/map/MarkerMotion.tsx', {
@@ -224,19 +228,24 @@ test('정·역방향에 한 프레임 크기의 창으로 정적 이미지 한 �
       useRef: (value: unknown) => ({ current: value }),
       useEffect() {},
     },
-    'react-native': { StyleSheet: { absoluteFill: {} }, View: 'View' },
+    'react-native': { Platform: { OS: 'ios' }, StyleSheet: { absoluteFill: {} }, View: 'View' },
     '@gorhom/portal': { Portal: 'Portal' },
     'react-native-reanimated': {
       __esModule: true,
       default: { Image: 'Image' },
       useAnimatedStyle: (calculate: () => unknown) => calculate(),
       useSharedValue: (value: number) => ({ value }),
+      withTiming: () => 1,
+      Easing: { inOut: () => null },
+      ReduceMotion: { System: true },
     },
     '@/constants/markerMorphImages': {
       MARKER_MORPH_FRAME: { width: 48, height: 64, x: 24, y: 36, count: 9 },
       MARKER_MORPH_IMAGES: { '1:2:38': { source: 4, opacity: 1 } },
     },
     'react/jsx-runtime': { jsx, jsxs: jsx },
+  }, {
+    requestAnimationFrame: (callback: () => void) => frames.push(callback),
   });
   const first = { source: 1, width: 30, height: 30, anchor: { x: 0.5, y: 0.5 } };
   const last = { source: 2, width: 38, height: 44, anchor: { x: 0.5, y: 1 - 15 / 44 } };
@@ -261,5 +270,20 @@ test('정·역방향에 한 프레임 크기의 창으로 정적 이미지 한 �
     image.props.onLoad({ nativeEvent: { source: { width: 1, height: 1 } } });
     assert.equal(starts, 0);
     assert.equal(errors, 1);
+
+    const ready = MarkerMotionSprite({
+      motion: {
+        hostName: 'map', point: { x: 150, y: 300 }, from, to, reverse: from === last,
+        onBegin: () => { starts++; }, onError: () => { errors++; },
+      },
+    }).props.children.props.children as Element;
+    ready.props.onLoad({ nativeEvent: { source: { width: 432, height: 64 } } });
+    assert.equal(starts, 0, 'iOS 이미지 로드 시점보다 먼저 지도 아이콘을 숨기면 깜빡인다');
+    nextFrame();
+    assert.equal(starts, 0, 'iOS 화면에 첫 프레임이 그려지는 동안 지도 아이콘을 유지한다');
+    nextFrame();
+    assert.equal(starts, 1);
+    nextFrame();
+    nextFrame();
   }
 });

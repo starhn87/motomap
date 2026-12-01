@@ -1,4 +1,5 @@
 import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 import { useReducedMotion } from 'react-native-reanimated';
 
@@ -60,8 +61,7 @@ function useMarkerSelection(key: string, marker: Marker) {
           if (!active) return;
           setReplaceIcon(false);
           setDisplay(target);
-          // 고주사율에서도 지도 렌더러가 최종 아이콘을 그릴 시간을 확보한다.
-          settleTimer = setTimeout(stop, NATIVE_ICON_SETTLE_MS);
+          if (Platform.OS !== 'ios') settleTimer = setTimeout(stop, NATIVE_ICON_SETTLE_MS);
         },
         onError: stop,
       });
@@ -76,6 +76,13 @@ function useMarkerSelection(key: string, marker: Marker) {
     // 선택이 달라지는 순간의 정적 이미지와 좌표만 사용한다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, controller, reduceMotion]);
+
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'ios' || !sprite || replaceIcon || display.key !== key) return;
+    // 최종 아이콘이 커밋된 뒤에도 지도 렌더러가 그릴 시간을 준다.
+    const settleTimer = setTimeout(sprite.onError, NATIVE_ICON_SETTLE_MS);
+    return () => clearTimeout(settleTimer);
+  }, [display.key, key, replaceIcon, sprite]);
 
   return { native: replaceIcon ? { ...native, image: BLANK_ICON } : native, sprite };
 }
