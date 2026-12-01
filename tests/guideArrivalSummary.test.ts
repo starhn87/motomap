@@ -15,7 +15,13 @@ type PanelMeasurements = {
 
 // 네이티브 Surface 입력으로 실제 패널 JSX를 실행하고 화면에 남는 글자를 확인한다.
 function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>, showGoal = false,
-  trafficFixture?: { traffic: Record<string, unknown>; marker: { color: string; position: number }[] },
+  trafficFixture?: {
+    traffic: Record<string, unknown>;
+    marker: { color: string; position: number }[];
+    expanded?: boolean;
+    visible?: boolean;
+    bottom?: number;
+  },
   measurements?: PanelMeasurements) {
   let hook = 0;
   const element = (type: unknown, props: Record<string, unknown>) => ({ type, props });
@@ -38,7 +44,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       useMemo: (create: () => unknown) => create(), useCallback: (callback: unknown) => callback,
       useState: (initial: unknown) => {
         const index = hook++;
-        const value = index === 0 ? { state, expanded: false, bottomInset: 0, traffic: trafficFixture?.traffic }
+        const value = index === 0 ? { state, expanded: trafficFixture?.expanded ?? false, bottomInset: 0, traffic: trafficFixture?.traffic }
           : platform === 'IOS' && index === 2 ? showGoal
           : typeof initial === 'function' ? initial() : initial;
         return [value, () => {}];
@@ -78,6 +84,10 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       motion?.transform?.[0]?.translateY !== undefined) {
       trafficFixture.marker.push({ color: tint.borderColor, position: motion.transform[0].translateY });
     }
+    if (trafficFixture && node.props.accessibilityLabel?.includes('경로 교통 흐름')) {
+      trafficFixture.visible = node.props.accessible;
+      trafficFixture.bottom = tint?.bottom;
+    }
     const children = text(node.props.children);
     if (measurements?.textStyles && node.type === 'Text') {
       const styles = [node.props.style].flat();
@@ -116,6 +126,25 @@ test('Android 교통 막대는 저장된 진행 위치에서 지도 자차의 GP
     renderPanel('Android', summary, false, { traffic, marker });
     assert.deepEqual(marker, [{ color, position: 150 }]);
   }
+});
+
+test('Android 교통 막대는 재탐색 메뉴 위에 마지막 진행 위치를 유지한다', () => {
+  const traffic = { colors: [0xffb8bbc0], fraction: 0.5, sampledFraction: 0.5, height: 222,
+    positioned: false, hasVerifiedPosition: true, gpsAvailable: false, visible: true };
+  const fixture = { traffic, marker: [], expanded: true, visible: false, bottom: 0 };
+  renderPanel('Android', { ...summary, status: '경로를 다시 찾고 있어요' }, false, fixture);
+  assert.equal(fixture.visible, true);
+  assert.equal(fixture.bottom, 254);
+  assert.deepEqual(fixture.marker, [{ color: '#A1A1AA', position: 100 }]);
+});
+
+test('Android 교통 막대는 첫 위치 확인 전 화살표를 숨긴다', () => {
+  const traffic = { colors: [], fraction: 1, sampledFraction: 1, height: 222,
+    positioned: false, hasVerifiedPosition: false, gpsAvailable: false, visible: true };
+  const fixture = { traffic, marker: [], visible: false };
+  renderPanel('Android', summary, false, fixture);
+  assert.equal(fixture.visible, true);
+  assert.deepEqual(fixture.marker, []);
 });
 
 for (const platform of ['IOS', 'Android'] as const) {
