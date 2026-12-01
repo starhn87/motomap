@@ -21,6 +21,7 @@ type Traffic = {
   sampledFraction: number;
   routeGeneration?: number;
   positioned: boolean;
+  hasVerifiedPosition?: boolean;
   gpsAvailable?: boolean;
   visible: boolean;
   height: number;
@@ -83,7 +84,8 @@ function colorString(color: number) {
   return `#${(color & 0xFFFFFF).toString(16).padStart(6, '0')}`;
 }
 
-function TrafficRail({ traffic, visible }: { traffic: Traffic; visible: boolean }) {
+function TrafficRail({ traffic, expanded }: { traffic: Traffic; expanded: boolean }) {
+  const { visible } = traffic;
   const progress = useSharedValue(traffic.fraction);
   const opacity = useSharedValue(0);
   const wasPositioned = useRef(false);
@@ -95,8 +97,8 @@ function TrafficRail({ traffic, visible }: { traffic: Traffic; visible: boolean 
     if (traffic.positioned && wasPositioned.current && visible) {
       progress.value = withTiming(traffic.fraction, { duration: 300, easing: Easing.out(Easing.cubic) });
     } else progress.value = traffic.fraction;
-    wasPositioned.current = traffic.positioned;
-  }, [progress, traffic.fraction, traffic.positioned, visible]);
+    wasPositioned.current = traffic.hasVerifiedPosition ?? traffic.positioned;
+  }, [progress, traffic.fraction, traffic.positioned, traffic.hasVerifiedPosition, visible]);
 
   useEffect(() => {
     opacity.value = withTiming(visible ? 1 : 0, { duration: 170 });
@@ -105,9 +107,10 @@ function TrafficRail({ traffic, visible }: { traffic: Traffic; visible: boolean 
   useEffect(() => {
     const old = lastProfile.current;
     lastProfile.current = traffic;
-    if (old?.positioned && traffic.positioned && old.sampledFraction > traffic.sampledFraction) {
+    if (!old || old.routeGeneration !== traffic.routeGeneration) setPrevious(null);
+    else if (old.positioned && traffic.positioned && old.sampledFraction > traffic.sampledFraction) {
       setPrevious(old);
-    } else if (!traffic.positioned || (old && traffic.sampledFraction > old.sampledFraction)) setPrevious(null);
+    } else if (!traffic.positioned || traffic.sampledFraction > old.sampledFraction) setPrevious(null);
   }, [traffic]);
 
   const visibility = useAnimatedStyle(() => ({ opacity: opacity.value }));
@@ -117,6 +120,7 @@ function TrafficRail({ traffic, visible }: { traffic: Traffic; visible: boolean 
   const accent = gpsAvailable ? ACCENT : '#A1A1AA';
   const unknownColor = traffic.unknownColor == null ? LEGACY_UNKNOWN : colorString(traffic.unknownColor);
   const segments = (profile: Traffic) => {
+    if (!profile.colors.length) return null;
     const height = contentHeight * profile.sampledFraction;
     const step = height / profile.colors.length;
     return <View style={[styles.segments, { height }]}>
@@ -140,18 +144,18 @@ function TrafficRail({ traffic, visible }: { traffic: Traffic; visible: boolean 
     importantForAccessibility={visible ? 'yes' : 'no-hide-descendants'}
     accessibilityLabel={!gpsAvailable ? '경로 교통 흐름, GPS 수신 대기' :
       traffic.positioned ? '남은 경로 교통 흐름' : '경로 교통 흐름'}
-    style={[styles.rail, { height: traffic.height }, visibility]}>
+    style={[styles.rail, { height: traffic.height, bottom: expanded ? MENU_HEIGHT + 16 : 92 }, visibility]}>
     <View style={[styles.track, { height: contentHeight }]}>
       <Animated.View style={[styles.liveTrack, { backgroundColor: unknownColor }, clip]}>
         {previous && segments(previous)}
         {segments(traffic)}
       </Animated.View>
     </View>
-    <Animated.View style={[styles.marker, { borderColor: accent }, marker]}>
+    {traffic.hasVerifiedPosition !== false && <Animated.View style={[styles.marker, { borderColor: accent }, marker]}>
       <View style={[styles.arrow, { borderBottomColor: accent }]}>
         <View style={styles.arrowNotch} />
       </View>
-    </Animated.View>
+    </Animated.View>}
   </Animated.View>;
 }
 
@@ -317,8 +321,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     ready.current = true;
     void bridge?.androidGuidePanelRendered(token).catch(() => {});
   }}>
-    {snapshot.traffic && <TrafficRail key={snapshot.traffic.routeGeneration}
-      traffic={snapshot.traffic} visible={snapshot.traffic.visible && !expanded} />}
+    {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} />}
     {!expanded && state.showRecenter && !state.fullWidthStatus && <Pressable
       accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
       style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
@@ -403,7 +406,7 @@ const styles = StyleSheet.create({
   endLabel: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600' },
   toast: { position: 'absolute', height: BAR_HEIGHT, alignItems: 'center', justifyContent: 'center',
     borderRadius: 16, backgroundColor: '#18181B', paddingHorizontal: 16 },
-  rail: { position: 'absolute', right: 12, bottom: 92, width: 24, alignItems: 'center' },
+  rail: { position: 'absolute', right: 12, width: 24, alignItems: 'center' },
   track: { position: 'absolute', top: 11, width: 8, borderRadius: 4, backgroundColor: TRACK,
     borderWidth: 1.5, borderColor: '#FFFFFF', overflow: 'hidden' },
   liveTrack: { overflow: 'hidden' },

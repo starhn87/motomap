@@ -15,7 +15,13 @@ type PanelMeasurements = {
 
 // 네이티브 Surface 입력으로 실제 패널 JSX를 실행하고 화면에 남는 글자를 확인한다.
 function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>, showGoal = false,
-  trafficFixture?: { traffic: Record<string, unknown>; marker: { color: string; position: number }[] },
+  trafficFixture?: {
+    traffic: Record<string, unknown>;
+    marker: { color: string; position: number }[];
+    expanded?: boolean;
+    visible?: boolean;
+    bottom?: number;
+  },
   measurements?: PanelMeasurements) {
   let hook = 0;
   const element = (type: unknown, props: Record<string, unknown>) => ({ type, props });
@@ -38,7 +44,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       useMemo: (create: () => unknown) => create(), useCallback: (callback: unknown) => callback,
       useState: (initial: unknown) => {
         const index = hook++;
-        const value = index === 0 ? { state, expanded: false, bottomInset: 0, traffic: trafficFixture?.traffic } : index === 2 ? showGoal
+        const value = index === 0 ? { state, expanded: trafficFixture?.expanded ?? false, bottomInset: 0, traffic: trafficFixture?.traffic } : index === 2 ? showGoal
           : typeof initial === 'function' ? initial() : initial;
         return [value, () => {}];
       },
@@ -70,6 +76,10 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
     if (trafficFixture && tint?.borderColor && arrowTint?.borderBottomColor === tint.borderColor &&
       motion?.transform?.[0]?.translateY !== undefined) {
       trafficFixture.marker.push({ color: tint.borderColor, position: motion.transform[0].translateY });
+    }
+    if (trafficFixture && node.props.accessibilityLabel?.includes('경로 교통 흐름')) {
+      trafficFixture.visible = node.props.accessible;
+      trafficFixture.bottom = tint?.bottom;
     }
     const children = text(node.props.children);
     if (measurements?.textStyles && node.type === 'Text') {
@@ -109,6 +119,25 @@ test('Android 교통 막대는 저장된 진행 위치에서 지도 자차의 GP
     renderPanel('Android', summary, false, { traffic, marker });
     assert.deepEqual(marker, [{ color, position: 150 }]);
   }
+});
+
+test('Android 교통 막대는 메뉴와 재탐색 중에도 마지막 확인된 위치를 표시한다', () => {
+  const traffic = { colors: [0xffb8bbc0], fraction: 0.5, sampledFraction: 0.5, height: 222,
+    positioned: false, hasVerifiedPosition: true, gpsAvailable: false, visible: true };
+  const fixture = { traffic, marker: [], expanded: true, visible: false, bottom: 0 };
+  renderPanel('Android', { ...summary, status: '경로를 다시 찾고 있어요' }, false, fixture);
+  assert.equal(fixture.visible, true);
+  assert.equal(fixture.bottom, 254);
+  assert.deepEqual(fixture.marker, [{ color: '#A1A1AA', position: 100 }]);
+});
+
+test('Android 교통 막대는 첫 위치가 확인되기 전 화살표를 표시하지 않는다', () => {
+  const traffic = { colors: [], fraction: 1, sampledFraction: 1, height: 222,
+    positioned: false, hasVerifiedPosition: false, gpsAvailable: false, visible: true };
+  const fixture = { traffic, marker: [], visible: false };
+  renderPanel('Android', summary, false, fixture);
+  assert.equal(fixture.visible, true);
+  assert.deepEqual(fixture.marker, []);
 });
 
 for (const platform of ['IOS', 'Android'] as const) {

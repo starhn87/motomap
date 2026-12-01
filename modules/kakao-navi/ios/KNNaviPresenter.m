@@ -713,6 +713,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 - (void)setBottomMenuVisible:(BOOL)visible {
+  [self.view setNeedsLayout];
   [self.view layoutIfNeeded];
   UIView *sheet = self.bottomPanel.menuView;
   CGFloat offset = self.view.bounds.size.height - sheet.center.y + sheet.bounds.size.height / 2;
@@ -817,7 +818,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self refreshHiddenViews];
   CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
   CGRect banner = [self.naviView.curDirView convertRect:self.naviView.curDirView.bounds toView:self.view];
-  self.trafficBar.frame = KNNaviTrafficBarFrame(safe, CGRectGetMaxY(banner), CGRectGetMaxY(self.bottomPanel.frame) - KNNaviBottomCollapsedHeight);
+  CGFloat trafficBottom = self.bottomPanel.expanded
+      ? self.view.bounds.size.height - sheetHeight
+      : CGRectGetMaxY(self.bottomPanel.frame) - KNNaviBottomCollapsedHeight;
+  self.trafficBar.frame = KNNaviTrafficBarFrame(safe, CGRectGetMaxY(banner), trafficBottom);
   [self refreshTrafficBar];
 }
 
@@ -834,7 +838,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 - (void)replaceTrafficRoute:(KNRoute *)previous withRoute:(KNRoute *)next {
-  [self resetTrafficBar];
+  [self clearTrafficLocation];
   // 교체 콜백 직후에도 routesOnGuide가 직전 경로를 반환할 수 있다.
   if (next && next != previous) self.trafficReplacedRoute = previous;
 }
@@ -843,26 +847,17 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (!self.trafficBar) return;
   KNGuide_Location *guide = self.trafficLocationGuide;
   KNRoute *route = self.trafficMatchedRoute;
-  BOOL active = !self.finished && !self.preview && !self.suspended && !self.changingDestination &&
-      !self.arrivalRecovery.waiting && !self.arrivalMessage && !self.safetyScreenQuarantined &&
+  BOOL active = !self.finished && !self.preview && !self.suspended &&
       [KNSDKBridge isLocationUseAllowed] && self.viewIfLoaded.window &&
       UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
   if (!active) {
     [self resetTrafficBar]; return;
   }
   KNRoute *currentRoute = self.guidance.routesOnGuide.firstObject;
-  if (self.trafficRouteChanging || self.guidance.guideState != KNGuideState_OnRouteGuide ||
-      !currentRoute || currentRoute == self.trafficReplacedRoute) {
-    [self clearTrafficLocation];
-    [self.trafficBar setVisible:NO animated:NO];
-    return;
-  }
-  self.trafficReplacedRoute = nil;
-  if (self.trafficDisplayedRoute != currentRoute) {
-    [self.trafficBar reset];
-    self.trafficDisplayedRoute = currentRoute;
-  }
-  KNLocation *origin = route == currentRoute && guide.gpsMatched.valid && [self usableRecoveryGPS:guide.gpsOrigin]
+  BOOL canSample = !self.trafficRouteChanging && !self.changingDestination && !self.safetyScreenQuarantined && !self.arrivalRecovery.waiting &&
+      !self.arrivalMessage && self.guidance.guideState == KNGuideState_OnRouteGuide &&
+      currentRoute && currentRoute != self.trafficReplacedRoute;
+  KNLocation *origin = canSample && route == currentRoute && guide.gpsMatched.valid && [self usableRecoveryGPS:guide.gpsOrigin]
       ? guide.locationForPrimaryRoute : nil;
   SInt32 total = currentRoute.totalDist;
   SInt32 distance = origin ? [currentRoute remainDistFromLocation:origin] : 0;
@@ -878,27 +873,28 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     vehicleGPSValid = self.guidance.locationGuide.gpsMatched.valid;
   }
   self.trafficBar.vehicleGPSValid = vehicleGPSValid;
-  // SDK 조작부를 숨긴 정상 안내에서만 표시한다. 지도 탐색·시트에는 터치 없는 막대도 남기지 않는다.
-  BOOL visible = self.bottomPanel.ready && self.mapControlsHidden && !self.bottomPanel.expanded && !self.mapDetached &&
-      (!self.hasNaviScreenState || self.naviScreenState == DriveNormal) &&
-      !CGRectIsEmpty(self.trafficBar.frame);
-  if (visible && (positionAvailable || !self.trafficBar.states.count)) {
-    // 표본이 없는 새 경로는 SDK가 확인한 시작점에서만 전체 경로를 읽는다.
+  if (canSample && (positionAvailable || (!self.trafficBar.hasVerifiedPosition &&
+      (!self.trafficBar.states.count || self.trafficDisplayedRoute != currentRoute)))) {
+    // 첫 GPS를 받기 전에는 확인된 출발점에서 교통만 읽고 화살표는 그리지 않는다.
     if (!positionAvailable) {
       origin = currentRoute.mainRoadList.firstObject.fromLocation;
       distance = origin ? [currentRoute remainDistFromLocation:origin] : 0;
     }
     if (distance > 0 && total > 0 && (positionAvailable || llabs((int64_t)distance - total) <= 3)) {
+      if (self.trafficDisplayedRoute != currentRoute) [self.trafficBar resampleOnNextPosition];
+      self.trafficDisplayedRoute = currentRoute;
+      self.trafficReplacedRoute = nil;
       [self.trafficBar updateFromLocation:origin
                       remainingDistance:distance
                           totalDistance:total
                                    time:NSProcessInfo.processInfo.systemUptime];
     }
   }
-  BOOL browsing = self.mapDetached || (self.hasNaviScreenState && self.naviScreenState == DriveTouch);
-  BOOL animate = self.bottomPanel.ready && !self.bottomPanel.expanded &&
-      !CGRectIsEmpty(self.trafficBar.frame) && (browsing || visible);
-  [self.trafficBar setVisible:visible && self.trafficBar.states.count > 0 animated:animate];
+  BOOL browsing = self.mapDetached || (self.hasNaviScreenState &&
+      (self.naviScreenState == DriveTouch || self.naviScreenState == DriveFullRoute || self.naviScreenState == SafetyTouch));
+  BOOL hasFrame = !CGRectIsEmpty(self.trafficBar.frame);
+  BOOL guiding = self.guidance || self.trafficDisplayedRoute || self.arrivalMessage;
+  [self.trafficBar setVisible:hasFrame && guiding && !browsing animated:hasFrame && guiding];
 }
 
 - (void)updateBottomPanel {
@@ -1198,7 +1194,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (void)guidanceGuideStarted:(KNGuidance *)aGuidance {
   if (self.finished) return;
   self.trafficRouteChanging = NO;
-  [self resetTrafficBar];
+  [self clearTrafficLocation];
   // 경로 계산 중 기존 엔진의 자동 재탐색 완료는 편집 승인으로 취급하지 않는다.
   if (self.suspended && self.changingDestination && !self.resumeCommitting) {
     [self.naviView guidanceGuideStarted:aGuidance]; return;
@@ -1298,6 +1294,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self replaceTrafficRoute:aFromRoute ?: self.trafficDisplayedRoute withRoute:aToRoute];
   [self.naviView guidanceRouteChanged:aGuidance];
   [self applyCarTheme]; // 재탐색으로 새 경로가 깔릴 때도 자차·경로 테마가 리셋된다
+  [self refreshTrafficBar];
 }
 
 - (void)emitArrivalIfNear:(KNGPSData *)gps {
@@ -1316,7 +1313,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (self.finished) return;
   // 이전 종료 콜백이 새 경로 시작 뒤 늦게 도착한 경우 현재 안내를 덮지 않는다.
   if (aGuidance.guideState == KNGuideState_OnRouteGuide) return;
-  [self resetTrafficBar];
+  [self clearTrafficLocation];
   // 미리보기는 실제 이동·복귀 경로가 없으므로 완료 시 닫고 안전운행 화면은 열지 않는다.
   if (self.preview) { [self finish]; return; }
   // SDK는 이 콜백 전에 경로를 지운다. 안전운행 UI로 전달하거나 옛 회전 안내를
@@ -1539,9 +1536,11 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (void)guidance:(KNGuidance *)aGuidance
     didUpdateRoutes:(NSArray<KNRoute *> *)aRoutes
      multiRouteInfo:(KNMultiRouteInfo *)aMultiRouteInfo {
-  self.trafficRouteChanging = NO;
   KNRoute *primary = aRoutes.firstObject;
-  if (primary && self.trafficDisplayedRoute && primary != self.trafficDisplayedRoute) {
+  if (primary && primary == aGuidance.routesOnGuide.firstObject && primary != self.trafficReplacedRoute &&
+      aGuidance.guideState == KNGuideState_OnRouteGuide) self.trafficRouteChanging = NO;
+  if (!self.trafficRouteChanging && primary && self.trafficDisplayedRoute && primary != self.trafficDisplayedRoute &&
+      primary != self.trafficReplacedRoute) {
     [self replaceTrafficRoute:self.trafficDisplayedRoute withRoute:primary];
   }
   [self.naviView guidance:aGuidance didUpdateRoutes:aRoutes multiRouteInfo:aMultiRouteInfo];

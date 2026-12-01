@@ -40,6 +40,7 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
 @property(nonatomic) SInt32 remainingDistance;
 @property(nonatomic) CGFloat remainingFraction;
 @property(nonatomic) CGFloat sampledFraction;
+@property(nonatomic, readwrite) BOOL hasVerifiedPosition;
 @end
 
 @implementation KNNaviTrafficBar
@@ -100,6 +101,7 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
   self.remainingDistance = 0;
   self.remainingFraction = 1;
   self.sampledFraction = 1;
+  self.hasVerifiedPosition = NO;
   self.accessibilityValue = nil;
   [self setVisible:NO animated:NO];
   [self setNeedsDisplay];
@@ -111,6 +113,9 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
   [self updateAccessibilityValue];
   [self setNeedsDisplay];
 }
+- (void)resampleOnNextPosition {
+  self.sampledAt = -INFINITY;
+}
 - (void)setVehicleGPSValid:(BOOL)valid {
   if (_vehicleGPSValid == valid) return;
   _vehicleGPSValid = valid;
@@ -119,6 +124,7 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
 }
 - (void)updateFromLocation:(KNLocation *)location remainingDistance:(SInt32)distance totalDistance:(SInt32)total time:(NSTimeInterval)time {
   if (!location || distance <= 0 || !isfinite(time)) { [self reset]; return; }
+  if (self.positionAvailable) self.hasVerifiedPosition = YES;
   CGFloat fraction = self.positionAvailable && total > 0 ? MIN(distance, total) / (CGFloat)total : 1;
   if (fraction != self.remainingFraction) {
     self.remainingFraction = fraction;
@@ -206,6 +212,7 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
     }
   }
   CGContextRestoreGState(context);
+  if (!self.hasVerifiedPosition) return;
   CGPoint center = CGPointMake(12, [self positionY]);
   CGRect position = CGRectMake(center.x - 11, center.y - 11, 22, 22);
   UIBezierPath *circle = [UIBezierPath bezierPathWithOvalInRect:CGRectInset(position, 0.75, 0.75)];
