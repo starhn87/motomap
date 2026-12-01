@@ -84,17 +84,17 @@ function setup({ reduceMotion = false, project = true, platform = 'android', hid
   const pin = { ...point, image: 2, width: 38, height: 44, isHideCollidedSymbols: hideSymbols,
     caption: { text: '장소', textSize: 13 } };
   function renderInstance(element: any) {
-    if (element.type === 'Fragment') {
-      const [marker, collisionMarker] = element.props.children;
-      return { marker, sprite: undefined, collisionMarker };
-    }
     for (let i = 0; i < 8; i++) {
       cursor = 0;
       dirty = false;
       const tree = element.type(element.props);
       while (changes.length) changes.shift()!();
       if (!dirty) {
-        const [marker, sprite] = tree.props.children;
+        const [marker, sibling, motion] = tree.props.children;
+        if (tree.props.children.length === 3) {
+          return { marker, sprite: motion?.props.motion, collisionMarker: sibling };
+        }
+        const sprite = sibling;
         return { marker, sprite: sprite?.props.motion ?? sprite?.props };
       }
     }
@@ -114,7 +114,7 @@ function setup({ reduceMotion = false, project = true, platform = 'android', hid
 }
 
 test('iOS는 한 지도 마커에서 아이콘을 바꾸고 원형 크기로 기본 심벌 충돌을 처리한다', () => {
-  const f = setup({ platform: 'ios' });
+  const f = setup({ platform: 'ios', reduceMotion: true });
   const resting = f.render(false).marker;
   for (const selected of [true, false, true, false]) {
     const frame = f.render(selected);
@@ -144,9 +144,48 @@ test('iOS는 한 지도 마커에서 아이콘을 바꾸고 원형 크기로 기
   assert.equal(f.projectionCount(), 0);
   assert.equal(f.timer.size, 0);
 
-  const ordinary = setup({ platform: 'ios', hideSymbols: false }).render(true);
+  const ordinary = setup({ platform: 'ios', hideSymbols: false, reduceMotion: true }).render(true);
   assert.equal(ordinary.marker.props.isHideCollidedSymbols, false);
   assert.equal(Boolean(ordinary.collisionMarker), false);
+});
+
+test('iOS는 같은 모션에서 선택을 되돌리고 늦게 끝난 이전 방향은 반영하지 않는다', async () => {
+  const f = setup({ platform: 'ios' });
+  f.render(false);
+  assert.equal(f.render(true).marker.props.image, 1);
+  await f.projected();
+  const growing = f.render(true).sprite;
+  assert.equal(growing.selected, true);
+  growing.onBegin();
+  const reverse = f.render(false);
+  assert.equal(reverse.marker.props.image, 3);
+  assert.equal(reverse.sprite.selected, false);
+  assert.equal(reverse.sprite.point, growing.point);
+  assert.equal(f.projectionCount(), 1);
+  growing.onFinish(true);
+  assert.equal(f.render(false).marker.props.image, 3);
+  reverse.sprite.onFinish(false);
+  assert.equal(f.render(false).marker.props.image, 1);
+  assert.ok(f.render(false).sprite);
+  f.settle();
+  assert.equal(f.render(false).sprite, undefined);
+});
+
+test('iOS는 지도 이동을 시작하면 선택 아이콘을 같은 지도 마커에 즉시 붙인다', async () => {
+  const f = setup({ platform: 'ios' });
+  f.render(false);
+  f.render(true);
+  await f.projected();
+  const { sprite } = f.render(true);
+  sprite.onBegin();
+  assert.equal(f.render(true).marker.props.image, 3);
+  f.cameraChanged();
+  const moved = f.render(true);
+  assert.equal(moved.marker.props.image, 2);
+  assert.equal(moved.sprite, undefined);
+  assert.equal(moved.collisionMarker.props.width, 30);
+  sprite.onFinish(false);
+  assert.equal(f.render(true).marker.props.image, 2);
 });
 
 test('안드로이드 모션이 준비되면 지도에는 캡션만 남기고 정적 아이콘을 한 장만 보여 준다', async () => {
@@ -258,6 +297,45 @@ test('지도가 움직이면 고정 핀을 폐기하고 좌표에 붙는 지도 
   assert.equal(f.poi(false).marker, null);
 });
 
+test('iOS의 같은 지도 좌표 투영은 순서를 지키고 카메라가 바뀌면 이전 요청을 버린다', async () => {
+  type Point = { latitude: number; longitude: number };
+  type Screen = { isValid: boolean; screenX: number; screenY: number };
+  const pending: { point: Point; resolve: (screen: Screen) => void }[] = [];
+  const map = { coordinateToScreen: (point: Point) => new Promise<Screen>(resolve => pending.push({ point, resolve })) };
+  const { useMapMarkerMotion } = loadModule<typeof import('../components/map/MarkerMotion')>('components/map/MarkerMotion.tsx', {
+    react: {
+      createContext() {},
+      useId: () => 'map',
+      useMemo: (factory: () => unknown) => factory(),
+    },
+    'react-native': { Platform: { OS: 'ios' } },
+    '@gorhom/portal': {},
+    'react-native-reanimated': {},
+    '@/constants/markerMorphImages': {},
+    'react/jsx-runtime': {},
+  });
+  const motion = useMapMarkerMotion({ current: map });
+  const a = { latitude: 37.5, longitude: 127.1 }, b = { latitude: 37.5, longitude: 127.2 };
+  const next = () => new Promise<void>(resolve => setImmediate(resolve));
+  const first = motion.controller.project(a), adjacent = motion.controller.project(b);
+  await next();
+  assert.deepEqual(pending.map(call => call.point), [a]);
+  pending[0].resolve({ isValid: true, screenX: 10, screenY: 20 });
+  assert.equal((await first)?.x, 10);
+  await next();
+  assert.deepEqual(pending.map(call => call.point), [a, b]);
+  pending[1].resolve({ isValid: true, screenX: 30, screenY: 40 });
+  assert.equal((await adjacent)?.x, 30);
+
+  const inFlight = motion.controller.project(a), queued = motion.controller.project(b);
+  await next();
+  motion.cameraChanged();
+  motion.cameraIdle();
+  pending[2].resolve({ isValid: true, screenX: 10, screenY: 20 });
+  assert.deepEqual(await Promise.all([inFlight, queued]), [null, null]);
+  assert.equal(pending.length, 3);
+});
+
 test('정·역방향에 한 프레임 크기의 창으로 정적 이미지 한 장만 표시한다', () => {
   type Element = { type: string; props: Record<string, any> };
   const jsx = (type: string, props: Record<string, unknown>): Element => ({ type, props });
@@ -269,6 +347,7 @@ test('정·역방향에 한 프레임 크기의 창으로 정적 이미지 한 �
     react: {
       createContext() {},
       useRef: (value: unknown) => ({ current: value }),
+      useState: (value: unknown) => [value, () => {}],
       useEffect() {},
     },
     'react-native': { StyleSheet: { absoluteFill: {} }, View: 'View' },

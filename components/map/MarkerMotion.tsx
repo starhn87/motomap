@@ -1,5 +1,5 @@
 import { createContext, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
-import { StyleSheet, View, type ImageLoadEventData, type NativeSyntheticEvent } from 'react-native';
+import { Platform, StyleSheet, View, type ImageLoadEventData, type NativeSyntheticEvent } from 'react-native';
 import { Portal, PortalHost } from '@gorhom/portal';
 import { MARKER_MORPH_FRAME, MARKER_MORPH_IMAGES } from '@/constants/markerMorphImages';
 import type { NaverMapMarkerOverlayProps, NaverMapViewRef } from '@mj-studio/react-native-naver-map';
@@ -17,32 +17,47 @@ type MarkerMotionController = {
 
 export const MarkerMotionContext = createContext<MarkerMotionController | null>(null);
 
-export function useMapMarkerMotion(map: RefObject<NaverMapViewRef | null>) {
+export function useMapMarkerMotion(map: RefObject<Pick<NaverMapViewRef, 'coordinateToScreen'> | null>) {
   const hostName = useId();
   return useMemo(() => {
     let moving = false;
+    let viewRevision = 0;
+    let previousProjection: Promise<MarkerScreenPoint | null> = Promise.resolve(null);
     const listeners = new Set<() => void>();
+    const project = async (point: Coordinate, revision?: number) => {
+      const canProject = () => !moving && (revision === undefined || revision === viewRevision);
+      if (!canProject()) return null;
+      const screen = await map.current?.coordinateToScreen(point);
+      if (!canProject() || !screen?.isValid || !Number.isFinite(screen.screenX) || !Number.isFinite(screen.screenY)) return null;
+      return { x: screen.screenX, y: screen.screenY };
+    };
     const controller: MarkerMotionController = {
       hostName,
       watchCamera(stop) {
         listeners.add(stop);
         return () => { listeners.delete(stop); };
       },
-      async project(point) {
-        if (moving) return null;
-        const screen = await map.current?.coordinateToScreen(point);
-        if (moving || !screen?.isValid || !Number.isFinite(screen.screenX) || !Number.isFinite(screen.screenY)) return null;
-        return { x: screen.screenX, y: screen.screenY };
+      project(point) {
+        if (Platform.OS !== 'ios') return project(point);
+        const revision = viewRevision;
+        // SDK는 한 지도에서 좌표 투영 응답을 받을 슬롯을 하나만 둔다.
+        const result = previousProjection.then(() => project(point, revision));
+        previousProjection = result.catch(() => null);
+        return result;
       },
     };
     return {
       controller,
       cameraChanged() {
         moving = true;
+        viewRevision++;
         listeners.forEach(stop => stop());
       },
       cameraIdle() { moving = false; },
-      layoutChanged() { listeners.forEach(stop => stop()); },
+      layoutChanged() {
+        viewRevision++;
+        listeners.forEach(stop => stop());
+      },
     };
   }, [hostName, map]);
 }
@@ -70,8 +85,9 @@ export type MarkerMotion = {
   from: MarkerGlyph;
   to: MarkerGlyph;
   reverse: boolean;
+  selected?: boolean;
   onBegin: () => void;
-  onFinish: () => void;
+  onFinish: (selected?: boolean) => void;
   onError: () => void;
 };
 
@@ -79,7 +95,9 @@ export function MarkerMotionSprite({ motion }: { motion: MarkerMotion }) {
   const frameRequest = useRef<number | null>(null);
   const loaded = useRef(false);
   const progress = useSharedValue(0);
-  const { from, to, reverse, point, onBegin, onFinish, onError } = motion;
+  const { from, to, reverse, point, selected, onBegin, onFinish, onError } = motion;
+  const visible = useSharedValue(selected === undefined);
+  const [ready, setReady] = useState(false);
   const circle = reverse ? to : from;
   const pin = reverse ? from : to;
   const strip = MARKER_MORPH_IMAGES[`${circle.source}:${pin.source}:${pin.width}`];
@@ -91,11 +109,37 @@ export function MarkerMotionSprite({ motion }: { motion: MarkerMotion }) {
     };
   }, [strip, onError]);
 
+  useEffect(() => {
+    if (!ready || selected === undefined) return;
+    onBegin();
+    const target = selected !== reverse ? 1 : 0;
+    frameRequest.current = requestAnimationFrame(() => {
+      frameRequest.current = requestAnimationFrame(() => {
+        progress.value = withTiming(target, {
+          duration: TRANSITION_MS,
+          easing: Easing.inOut(Easing.quad),
+          reduceMotion: ReduceMotion.System,
+        }, finished => { if (finished) runOnJS(onFinish)(selected); });
+      });
+    });
+    return () => {
+      if (frameRequest.current !== null) cancelAnimationFrame(frameRequest.current);
+      cancelAnimation(progress);
+    };
+  }, [onBegin, onFinish, progress, ready, reverse, selected]);
+
   const start = ({ nativeEvent: { source } }: NativeSyntheticEvent<ImageLoadEventData>) => {
     if (loaded.current) return;
     loaded.current = true;
     // RN은 누락된 이미지도 투명한 1px 대체 이미지로 로드됐다고 알린다.
     if (source.width <= 1 || source.height <= 1) { onError(); return; }
+    if (selected !== undefined) {
+      frameRequest.current = requestAnimationFrame(() => {
+        visible.value = true;
+        frameRequest.current = requestAnimationFrame(() => setReady(true));
+      });
+      return;
+    }
     onBegin();
     frameRequest.current = requestAnimationFrame(() => {
       frameRequest.current = requestAnimationFrame(() => {
@@ -111,7 +155,7 @@ export function MarkerMotionSprite({ motion }: { motion: MarkerMotion }) {
   const animatedStyle = useAnimatedStyle(() => {
     const index = Math.round(progress.value * (FRAME.count - 1));
     const cell = reverse ? FRAME.count - 1 - index : index;
-    return { transform: [{ translateX: -cell * FRAME.width }], opacity: strip?.opacity };
+    return { transform: [{ translateX: -cell * FRAME.width }], opacity: visible.value ? strip?.opacity : 0 };
   });
 
   if (!strip) return null;

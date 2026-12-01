@@ -90,47 +90,126 @@ function MarkerSelection({ selection, marker }: { selection: string; marker: Mar
   );
 }
 
+function IosMarkerSelection({ circle, pin, selected }: { circle: Marker; pin: Marker; selected: boolean }) {
+  const controller = useContext(MarkerMotionContext);
+  const reduceMotion = useReducedMotion();
+  const [nativeSelected, setNativeSelected] = useState(selected);
+  const [motion, setMotion] = useState<{ key: string; sprite: MarkerMotion } | null>(null);
+  const [spriteOwnsIcon, setSpriteOwnsIcon] = useState(false);
+  const revision = useRef(0);
+  const requested = useRef(selected);
+  useLayoutEffect(() => { requested.current = selected; }, [selected]);
+
+  const circleGlyph = markerGlyph(circle);
+  const pinGlyph = markerGlyph(pin);
+  const key = controller && !reduceMotion && circleGlyph && pinGlyph &&
+    circle.latitude === pin.latitude && circle.longitude === pin.longitude
+    ? `${circle.latitude}:${circle.longitude}:${circleGlyph.source}:${pinGlyph.source}:${pinGlyph.width}`
+    : null;
+  const active = key && motion?.key === key ? motion : null;
+  const stop = useCallback(() => {
+    revision.current++;
+    setNativeSelected(requested.current);
+    setSpriteOwnsIcon(false);
+    setMotion(null);
+  }, []);
+
+  useLayoutEffect(() => {
+    if ((motion && !active) || !key || !controller) {
+      stop();
+      return;
+    }
+    if (active) return controller.watchCamera(stop);
+    if (selected === nativeSelected || !circleGlyph || !pinGlyph) return;
+
+    const id = ++revision.current;
+    let current = true;
+    const unsubscribe = controller.watchCamera(stop);
+    const timeout = setTimeout(stop, 400);
+    void controller.project(circle).then(point => {
+      if (!current || revision.current !== id) return;
+      if (!point) { stop(); return; }
+      setMotion({
+        key,
+        sprite: {
+          hostName: controller.hostName,
+          point,
+          from: nativeSelected ? pinGlyph : circleGlyph,
+          to: nativeSelected ? circleGlyph : pinGlyph,
+          reverse: nativeSelected,
+          onBegin: () => { if (revision.current === id) setSpriteOwnsIcon(true); },
+          onFinish: target => {
+            if (revision.current !== id || target !== requested.current) return;
+            setNativeSelected(target);
+            setSpriteOwnsIcon(false);
+          },
+          onError: () => { if (revision.current === id) stop(); },
+        },
+      });
+    }).catch(() => { if (current && revision.current === id) stop(); });
+
+    return () => {
+      current = false;
+      clearTimeout(timeout);
+      unsubscribe();
+    };
+    // key는 애니메이션에 쓸 좌표와 이미지 자산을 식별한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, controller, key, motion, nativeSelected, selected, stop]);
+
+  useLayoutEffect(() => {
+    if (!active || spriteOwnsIcon) return;
+    // 지도 아이콘이 복원된 뒤에 마지막 모션 프레임을 거둔다.
+    const timer = setTimeout(stop, nativeSelected === selected ? NATIVE_ICON_SETTLE_MS : 400);
+    return () => clearTimeout(timer);
+  }, [active, nativeSelected, selected, spriteOwnsIcon, stop]);
+
+  const showPin = key && (!motion || active) ? nativeSelected : selected;
+  const marker = showPin ? pin : circle;
+  const needsCollisionMarker = showPin && circle.isHideCollidedSymbols;
+  return (
+    <>
+      <NaverMapMarkerOverlay {...marker}
+        image={active && spriteOwnsIcon ? BLANK_ICON : marker.image}
+        isHideCollidedSymbols={needsCollisionMarker ? false : marker.isHideCollidedSymbols} />
+      {/* 선택 상태에서도 기본 심벌과의 충돌 범위는 원형 크기로 유지한다. */}
+      {needsCollisionMarker && (
+        <NaverMapMarkerOverlay
+          latitude={circle.latitude}
+          longitude={circle.longitude}
+          width={circle.width}
+          height={circle.height}
+          anchor={circle.anchor}
+          globalZIndex={circle.globalZIndex}
+          zIndex={circle.zIndex}
+          image={BLANK_ICON}
+          isHideCollidedSymbols
+          isForceShowIcon
+        />
+      )}
+      {active && <MarkerMotionSprite motion={{ ...active.sprite, selected }} />}
+    </>
+  );
+}
+
 export default function PlaceMarkerTransition({ circle, pin, selected }: {
   circle: Marker & { height: number };
   pin: Marker & { height: number };
   selected: boolean;
 }) {
-  const shape = selected ? pin : circle;
   const circleAnchor = circle.anchor ?? CIRCLE_ANCHOR;
   // 원형과 핀의 아래쪽 끝을 맞추면 핀이 위로 펼쳐져도 기존 캡션 간격이 유지된다.
   const bottom = circle.height * (1 - circleAnchor.y);
-  const marker = {
-    ...shape,
-    anchor: selected ? { x: circleAnchor.x, y: 1 - bottom / pin.height } : circleAnchor,
+  const caption = {
     caption: circle.caption ?? pin.caption,
     isHideCollidedCaptions: circle.isHideCollidedCaptions,
   };
-  // iOS는 같은 지도 마커에서 아이콘을 교체해 화면 이미지와의 표시 전환을 피한다.
+  const circleMarker = { ...circle, ...caption, anchor: circleAnchor };
+  const pinMarker = { ...pin, ...caption, anchor: { x: circleAnchor.x, y: 1 - bottom / pin.height } };
   if (Platform.OS === 'ios') {
-    const needsCollisionMarker = selected && circle.isHideCollidedSymbols;
-    return (
-      <>
-        <NaverMapMarkerOverlay {...marker}
-          isHideCollidedSymbols={needsCollisionMarker ? false : marker.isHideCollidedSymbols} />
-        {/* 선택 상태에서도 기본 심벌과의 충돌 범위는 원형 크기로 유지한다. */}
-        {needsCollisionMarker && (
-          <NaverMapMarkerOverlay
-            latitude={circle.latitude}
-            longitude={circle.longitude}
-            width={circle.width}
-            height={circle.height}
-            anchor={circleAnchor}
-            globalZIndex={circle.globalZIndex}
-            zIndex={circle.zIndex}
-            image={BLANK_ICON}
-            isHideCollidedSymbols
-            isForceShowIcon
-          />
-        )}
-      </>
-    );
+    return <IosMarkerSelection circle={circleMarker} pin={pinMarker} selected={selected} />;
   }
-  return <MarkerSelection selection={selected ? 'pin' : 'circle'} marker={marker} />;
+  return <MarkerSelection selection={selected ? 'pin' : 'circle'} marker={selected ? pinMarker : circleMarker} />;
 }
 
 type PoiPlacement = { key: string; point: MarkerScreenPoint | null; glyph: MarkerGlyph };

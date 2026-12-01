@@ -1,5 +1,5 @@
 import { MarkerMotionContext, MarkerMotionHost, useMapMarkerMotion } from '@/components/map/MarkerMotion';
-import { View, Pressable, Modal, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Pressable, Modal, StyleSheet, ActivityIndicator, Platform } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -122,12 +122,26 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
       ...(favorites?.general ?? []).map(place => ({ key: `general-${place.id}`, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: true, open: () => openGeneral(generalFavoritePlace(place)) })),
       ...windowedPlaces.map(place => ({ key: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: false, open: () => openRegistered(place) })),
     ].slice(0, MAX_HIT_AREAS);
-    const projected = await Promise.all(points.map(async point => {
+    const projectPoint = async (point: (typeof points)[number]) => {
       try {
+        if (Platform.OS === 'ios') {
+          const screen = await markerMotion.controller.project(point);
+          return screen ? { ...point, ...screen } : null;
+        }
         const screen=await map.coordinateToScreen(point);
         return screen.isValid ? { ...point, x: screen.screenX, y: screen.screenY } : null;
       } catch { return null; }
-    }));
+    };
+    const projected = [];
+    if (Platform.OS === 'ios') {
+      // 한 점씩 요청해 이동 중에는 남은 요청을 취소하고, 선택 모션도 중간에 투영할 수 있게 한다.
+      for (const point of points) {
+        if (request !== projection.current) return;
+        projected.push(await projectPoint(point));
+      }
+    } else {
+      projected.push(...await Promise.all(points.map(projectPoint)));
+    }
     if (request === projection.current) setHitAreas(projected.filter(point => point !== null));
   }
 
@@ -199,7 +213,7 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
         <MarkerMotionContext.Provider value={markerMotion.controller}>
         <NaverMapView
           ref={mapRef}
-          onInitialized={() => { mapReady.current=true; void projectPlaces(); }}
+          onInitialized={() => { mapReady.current=true; markerMotion.cameraIdle(); void projectPlaces(); }}
           onCameraChanged={() => { markerMotion.cameraChanged(); projection.current += 1; setHitAreas([]); }}
           onCameraIdle={(e) => {
             markerMotion.cameraIdle();
@@ -278,7 +292,10 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
           )}
         </NaverMapView>
         </MarkerMotionContext.Provider>
-        <MarkerMotionHost name={markerMotion.controller.hostName} onLayout={markerMotion.layoutChanged} />
+        <MarkerMotionHost name={markerMotion.controller.hostName} onLayout={() => {
+          markerMotion.layoutChanged();
+          if (Platform.OS === 'ios') void projectPlaces();
+        }} />
 
         {/* SDK 마커 탭이 누락돼도 정지한 지도 위의 실제 터치 영역으로 선택한다. */}
         <View style={StyleSheet.absoluteFill} pointerEvents="box-none">

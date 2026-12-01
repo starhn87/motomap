@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
 
-function setup(overrides: Record<string, unknown> = {}) {
+function setup(overrides: Record<string, unknown> = {}, platform = 'android') {
   const values: any[] = [], effects: any[] = [], scheduled: (() => void)[] = [];
   let cursor = 0, effectCursor = 0, dirty = false, tree: any;
   const addresses: { resolve: (address: string) => void }[] = [], picked: any[] = [];
@@ -38,7 +38,7 @@ function setup(overrides: Record<string, unknown> = {}) {
   const mod = loadModule<any>('components/map/MapPickerModal.tsx', {
     '@/components/ui/GlassButton': { __esModule: true, default: 'GlassButton' },
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', Modal: 'Modal', ActivityIndicator: 'Spinner', StyleSheet: { create: (v: any) => v, absoluteFill: {} } },
+    'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', Modal: 'Modal', ActivityIndicator: 'Spinner', Platform: { OS: platform }, StyleSheet: { create: (v: any) => v, absoluteFill: {} } },
     '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Icon' },
     '@mj-studio/react-native-naver-map': { NaverMapView: 'Map', NaverMapMarkerOverlay: 'Marker' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
@@ -53,7 +53,10 @@ function setup(overrides: Record<string, unknown> = {}) {
     '@/components/map/MarkerMotion': {
       MarkerMotionContext: { Provider: 'MarkerMotionProvider' },
       MarkerMotionHost: 'MarkerMotionHost',
-      useMapMarkerMotion: () => ({ controller: { hostName: 'picker' }, cameraChanged() {}, cameraIdle() {} }),
+      useMapMarkerMotion: (map: { current: { projectForMotion: (point: unknown) => unknown } }) => ({
+        controller: { hostName: 'picker', project: (point: unknown) => map.current.projectForMotion(point) },
+        cameraChanged() {}, cameraIdle() {}, layoutChanged() {},
+      }),
     },
     '@/components/map/PlaceMarkerTransition': { SelectedPoiMarker: 'SelectedPoiMarker' },
     '@/assets/images/markers/general.png': 'pin',
@@ -118,6 +121,22 @@ test('지도에서 선택에도 메인 지도처럼 등록(바이크 특화) 장
   layer.props.onTap(layer.props.places[0]); f.render();
   f.sheet().props.pickAction.onPress();
   assert.equal(f.picked[0].placeId, 'repair'); assert.equal(f.picked[0].address, '정비소 주소');
+});
+
+test('iOS 지도 피커는 터치 영역도 마커 모션과 같은 투영 경로에 한 점씩 요청한다', async () => {
+  const f = setup({}, 'ios'), map = f.all('Map')[0];
+  const pending: { name: string; resolve: (screen: { x: number; y: number }) => void }[] = [];
+  map.props.ref.current = { projectForMotion: ({ name }: { name: string }) => new Promise(resolve => pending.push({ name, resolve })) };
+  map.props.onInitialized();
+  assert.deepEqual(pending.map(point => point.name), ['이름 몰랐던 카페']);
+  pending[0].resolve({ x: 120, y: 200 });
+  await f.flush();
+  assert.deepEqual(pending.map(point => point.name), ['이름 몰랐던 카페', '바닷가 풀빌라']);
+  map.props.onCameraChanged();
+  pending[1].resolve({ x: 140, y: 220 });
+  await f.flush();
+  assert.equal(pending.length, 2);
+  assert.equal(f.all('Pressable').filter(node => node.props.accessibilityLabel?.includes('즐겨찾기 선택')).length, 0);
 });
 
 test('장소를 고르면 상세 시트에 경유지 추가 버튼만 두고 하단 확인 바는 숨긴다', async () => {
