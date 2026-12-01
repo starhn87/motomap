@@ -62,6 +62,8 @@ const LEGACY_UNKNOWN = '#B8BBC0';
 const MENU_HEIGHT = 238;
 const BAR_HEIGHT = 68;
 const BAR_INSET = 8;
+const RAIL_WIDTH = 24;
+const RAIL_RIGHT_INSET = 12;
 const ACCENT = '#22C55E';
 const VOLUME_CONFIRMATION_MS = 500;
 
@@ -84,7 +86,9 @@ function colorString(color: number) {
   return `#${(color & 0xFFFFFF).toString(16).padStart(6, '0')}`;
 }
 
-function TrafficRail({ traffic, expanded }: { traffic: Traffic; expanded: boolean }) {
+function TrafficRail({ traffic, expanded, reducedMotion }: {
+  traffic: Traffic; expanded: boolean; reducedMotion: boolean;
+}) {
   const { visible } = traffic;
   const progress = useSharedValue(traffic.fraction);
   const opacity = useSharedValue(0);
@@ -101,8 +105,9 @@ function TrafficRail({ traffic, expanded }: { traffic: Traffic; expanded: boolea
   }, [progress, traffic.fraction, traffic.positioned, traffic.hasVerifiedPosition, visible]);
 
   useEffect(() => {
-    opacity.value = withTiming(visible ? 1 : 0, { duration: 170 });
-  }, [opacity, visible]);
+    const target = visible ? 1 : 0;
+    opacity.value = reducedMotion ? target : withTiming(target, { duration: 220, easing: Easing.inOut(Easing.quad) });
+  }, [opacity, visible, reducedMotion]);
 
   useEffect(() => {
     const old = lastProfile.current;
@@ -113,7 +118,10 @@ function TrafficRail({ traffic, expanded }: { traffic: Traffic; expanded: boolea
     } else if (!traffic.positioned || traffic.sampledFraction > old.sampledFraction) setPrevious(null);
   }, [traffic]);
 
-  const visibility = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  const visibility = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateX: (1 - opacity.value) * (RAIL_WIDTH + RAIL_RIGHT_INSET) }],
+  }));
   const clip = useAnimatedStyle(() => ({ height: contentHeight * progress.value }));
   const marker = useAnimatedStyle(() => ({ transform: [{ translateY: contentHeight * progress.value }] }));
   const gpsAvailable = traffic.gpsAvailable ?? traffic.positioned;
@@ -321,7 +329,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     ready.current = true;
     void bridge?.androidGuidePanelRendered(token).catch(() => {});
   }}>
-    {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} />}
+    {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion} />}
     {!expanded && state.showRecenter && !state.fullWidthStatus && <Pressable
       accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
       style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
@@ -406,7 +414,7 @@ const styles = StyleSheet.create({
   endLabel: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600' },
   toast: { position: 'absolute', height: BAR_HEIGHT, alignItems: 'center', justifyContent: 'center',
     borderRadius: 16, backgroundColor: '#18181B', paddingHorizontal: 16 },
-  rail: { position: 'absolute', right: 12, width: 24, alignItems: 'center' },
+  rail: { position: 'absolute', right: RAIL_RIGHT_INSET, width: RAIL_WIDTH, alignItems: 'center' },
   track: { position: 'absolute', top: 11, width: 8, borderRadius: 4, backgroundColor: TRACK,
     borderWidth: 1.5, borderColor: '#FFFFFF', overflow: 'hidden' },
   liveTrack: { overflow: 'hidden' },

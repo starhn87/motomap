@@ -145,6 +145,10 @@ internal class KakaoGuideController(
   private var installed = false
   private var view: KNNaviView? = null
   private var recenterAnimator: ValueAnimator? = null
+  private var recentering = false
+  private val recenterTrackingTimeout = Runnable {
+    if (cancelRecenter()) updateTraffic()
+  }
   private var guidance: KNGuidance? = null
   private var started = false
   private var ended = false
@@ -371,7 +375,7 @@ internal class KakaoGuideController(
     val guideMap = naviView.mapComponent.mapView
     traffic?.followMapTheme(guideMap.getNight())
     guideMap.setOnTouchListener { _, event ->
-      if (event.actionMasked == MotionEvent.ACTION_DOWN) cancelRecenter()
+      if (event.actionMasked == MotionEvent.ACTION_DOWN && cancelRecenter()) updateTraffic()
       if (event.actionMasked != MotionEvent.ACTION_UP || !guideMap.usePanningGesture) {
         return@setOnTouchListener false
       }
@@ -528,7 +532,7 @@ internal class KakaoGuideController(
       val browsing = viewState == KNNaviViewState.DriveTouch || viewState == KNNaviViewState.DriveFullRoute ||
         viewState == KNNaviViewState.SafetyTouch
       val onRoute = guidance?.guideState == KNGuideState.KNGuideState_OnRouteGuide
-      rail.show((started || onRoute) && !browsing && rail.layoutParams.height >= dp(80))
+      rail.show((started || onRoute) && (!browsing || recentering) && rail.layoutParams.height >= dp(80))
       val route = guidance?.routesOnGuide?.firstOrNull()
       if (!onRoute || refreshing || arrival != null || route == null || route === trafficReplacedRoute?.get()) {
         lastMatched = null
@@ -584,17 +588,28 @@ internal class KakaoGuideController(
   }
 
   private fun recenterGuide() {
+    if (recentering) return
     val map = view?.mapComponent?.mapView ?: return
-    cancelRecenter()
     fun displayedPosition() = map.userLocation?.coordinate?.takeIf {
       it.x.isFinite() && it.y.isFinite() && it.x > 0f && it.y > 0f
+    }
+    fun moveCamera(position: FloatPoint) {
+      try {
+        map.moveCamera(KNMapCameraUpdate().targetTo(position), false, false)
+      } catch (_: RuntimeException) {
+        recenterTrackingTimeout.run()
+      }
     }
     val coordinate = displayedPosition()
     val start = map.coordinate
     val validStart = start.x.isFinite() && start.y.isFinite() && start.x > 0f && start.y > 0f
+    if (coordinate != null) {
+      recentering = true
+      updateTraffic()
+    }
     if (coordinate == null || !validStart || !ValueAnimator.areAnimatorsEnabled()) {
       restoreGuideTracking()
-      if (coordinate != null) map.moveCamera(KNMapCameraUpdate().targetTo(coordinate), false, false)
+      if (coordinate != null) moveCamera(coordinate)
       return
     }
     val startX = start.x
@@ -610,7 +625,7 @@ internal class KakaoGuideController(
           startX + (target.x - startX) * progress,
           startY + (target.y - startY) * progress,
         )
-        map.moveCamera(KNMapCameraUpdate().targetTo(position), false, false)
+        moveCamera(position)
       }
       doOnEnd {
         if (recenterAnimator === it) {
@@ -622,16 +637,30 @@ internal class KakaoGuideController(
     recenterAnimator?.start()
   }
 
-  private fun cancelRecenter() {
-    val animation = recenterAnimator ?: return
+  private fun cancelRecenter(): Boolean {
+    if (!recentering) return false
+    recentering = false
+    handler.removeCallbacks(recenterTrackingTimeout)
+    val animation = recenterAnimator
     recenterAnimator = null
-    animation.cancel()
+    animation?.cancel()
+    return true
   }
 
   private fun restoreGuideTracking() {
     // 숨겨 둔 SDK 버튼의 800ms 클릭 제한 없이 주행 추적 모드를 복구한다.
-    view?.findViewById<KNComponentCurPositionView>(NaviResources.id.component_cur_position)
-      ?.delegate?.curPositionViewToCurLocation()
+    val delegate = view?.findViewById<KNComponentCurPositionView>(NaviResources.id.component_cur_position)?.delegate
+    if (delegate == null) {
+      recenterTrackingTimeout.run()
+      return
+    }
+    // 카메라 이동이 끝나도 SDK 상태 콜백까지 막대가 잠깐 숨지 않게 한다.
+    if (recentering) handler.postDelayed(recenterTrackingTimeout, 500L)
+    try {
+      delegate.curPositionViewToCurLocation()
+    } catch (_: RuntimeException) {
+      recenterTrackingTimeout.run()
+    }
   }
 
   private fun updatePanel(target: MotoGuideControls? = panel) {

@@ -53,12 +53,14 @@ internal data class MotoTrafficSnapshot(
 )
 
 internal class MotoTrafficRail(context: Context) : View(context) {
+  private val hiddenTranslation = 36 * resources.displayMetrics.density
   var drawNative = true
     set(value) {
       field = value
       visibility = if (value) VISIBLE else GONE
       animate().cancel()
       alpha = if (visible) 1f else 0f
+      translationX = if (visible) 0f else hiddenTranslation
       importantForAccessibility = if (value && visible) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO
     }
   private data class Profile(val states: List<KNTrafficState>, val fraction: Float)
@@ -97,6 +99,7 @@ internal class MotoTrafficRail(context: Context) : View(context) {
 
   init {
     alpha = 0f
+    translationX = hiddenTranslation
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
   }
 
@@ -200,8 +203,14 @@ internal class MotoTrafficRail(context: Context) : View(context) {
     if (!drawNative) return
     importantForAccessibility = if (show) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO
     animate().cancel()
-    if (ValueAnimator.areAnimatorsEnabled()) animate().alpha(if (show) 1f else 0f).setDuration(170).start()
-    else alpha = if (show) 1f else 0f
+    val targetAlpha = if (show) 1f else 0f
+    val targetX = if (show) 0f else hiddenTranslation
+    if (ValueAnimator.areAnimatorsEnabled()) {
+      animate().alpha(targetAlpha).translationX(targetX).setDuration(220).start()
+    } else {
+      alpha = targetAlpha
+      translationX = targetX
+    }
   }
 
   fun clear() {
