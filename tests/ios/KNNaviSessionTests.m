@@ -322,6 +322,18 @@ int RunKNNaviSessionTests(void) {
   [arrivalController setValue:arrivalTrip forKey:@"trip"]; [arrivalController setValue:arrivalGuide forKey:@"guidance"];
   BottomStateProbe *arrivalPanel = [BottomStateProbe new];
   [arrivalController setValue:arrivalPanel forKey:@"bottomPanel"];
+  arrivalTrip.remainTime = 0; arrivalTrip.remainDist = 0;
+  [arrivalController updateBottomPanel];
+  if (![arrivalPanel.state[@"remainingTime"] isEqual:@0] || ![arrivalPanel.state[@"remainingDistance"] isEqual:@0]) {
+    NSLog(@"FAIL valid trip zero was not published"); failures++;
+  }
+  arrivalTrip.remainTime = 45; arrivalTrip.remainDist = 120;
+  [arrivalController updateBottomPanel];
+  arrivalTrip.remainTime = -1; arrivalTrip.remainDist = -1;
+  [arrivalController updateBottomPanel];
+  if (![arrivalPanel.state[@"remainingTime"] isEqual:@45] || ![arrivalPanel.state[@"remainingDistance"] isEqual:@120]) {
+    NSLog(@"FAIL invalid SDK summary overwrote the last valid estimate"); failures++;
+  }
   arrivalTrip.remainTime = 45; arrivalTrip.remainDist = 120;
   [arrivalController updateBottomPanel];
   // SDK가 도착 콜백 전에 Trip을 지워도 마지막 하단 요약을 잃지 않는다.
@@ -334,13 +346,25 @@ int RunKNNaviSessionTests(void) {
   } else { NSLog(@"FAIL held guidance has no arrival event before dismissal"); failures++; }
   if (![arrivalPanel.state[@"remainingTime"] isEqual:@45] || ![arrivalPanel.state[@"remainingDistance"] isEqual:@120] ||
       ![arrivalPanel.state[@"goalName"] isEqual:@"도착 검사"]) { NSLog(@"FAIL arrival lost bottom summary"); failures++; }
+  arrivalGuide.guideState = KNGuideState_OnSafetyGuide;
+  arrivalGPS.posTrust = YES;
+  arrivalGPS.pos = DoublePointMake(300400,400000);
+  [arrivalController guidanceGuideEnded:(id)arrivalGuide];
+  if (![arrivalPanel.state[@"remainingDistance"] isEqual:@120]) {
+    NSLog(@"FAIL distant SDK end invented zero distance"); failures++;
+  }
+  arrivalGPS.pos = DoublePointMake(300000,400000);
+  [arrivalController guidanceGuideEnded:(id)arrivalGuide];
+  if (![arrivalPanel.state[@"remainingTime"] isEqual:@0] || ![arrivalPanel.state[@"remainingDistance"] isEqual:@0]) {
+    NSLog(@"FAIL confirmed SDK arrival left stale nonzero summary"); failures++;
+  }
   KNNaviArrivalRecovery *arrivalRecovery = [arrivalController valueForKey:@"arrivalRecovery"];
   [arrivalRecovery beginManualRecoveryAtTime:NSDate.timeIntervalSinceReferenceDate];
   [arrivalController updateBottomPanel];
-  if (![arrivalPanel.state[@"remainingTime"] isEqual:@45] || ![arrivalPanel.state[@"remainingDistance"] isEqual:@120] ||
+  if (![arrivalPanel.state[@"remainingTime"] isEqual:@0] || ![arrivalPanel.state[@"remainingDistance"] isEqual:@0] ||
       ![arrivalPanel.state[@"busy"] boolValue]) { NSLog(@"FAIL recovery request lost bottom summary"); failures++; }
   [arrivalRecovery requestFailed]; [arrivalController updateBottomPanel];
-  if (![arrivalPanel.state[@"remainingDistance"] isEqual:@120]) { NSLog(@"FAIL recovery failure lost bottom summary"); failures++; }
+  if (![arrivalPanel.state[@"remainingDistance"] isEqual:@0]) { NSLog(@"FAIL recovery failure lost bottom summary"); failures++; }
   PreviewTripProbe *replacementTrip = [PreviewTripProbe new];
   replacementTrip.goal = [[KNPOI alloc] initWithName:@"새 도착지" pos:IntPointMake(301000,400000)];
   replacementTrip.remainTime = 180; replacementTrip.remainDist = 900;
@@ -359,6 +383,9 @@ int RunKNNaviSessionTests(void) {
   promptController.naviView = (id)[SessionViewProbe new];
   [promptController setValue:arrivalTrip forKey:@"trip"];
   [promptController setValue:arrivalGuide forKey:@"guidance"];
+  BottomStateProbe *promptPanel = [BottomStateProbe new];
+  [promptController setValue:promptPanel forKey:@"bottomPanel"];
+  [promptController updateBottomPanel];
   UIWindow *promptWindow = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
   promptWindow.rootViewController = promptController; promptWindow.hidden = NO;
   [promptController loadViewIfNeeded];
@@ -369,9 +396,14 @@ int RunKNNaviSessionTests(void) {
   if (promptController.promptPresentations) { NSLog(@"FAIL synthetic guide end opened arrival prompt"); failures++; }
   arrivalGPS.posTrust = NO;
   [promptController guidanceGuideEnded:(id)arrivalGuide];
-  if (promptController.promptPresentations) { NSLog(@"FAIL untrusted GPS opened arrival prompt"); failures++; }
+  if (promptController.promptPresentations || ![promptPanel.state[@"remainingDistance"] isEqual:@120]) {
+    NSLog(@"FAIL untrusted GPS confirmed arrival"); failures++;
+  }
   arrivalGPS.posTrust = YES;
   [promptController considerArrivalPromptWithGPS:(id)arrivalGPS];
+  if (![promptPanel.state[@"remainingTime"] isEqual:@0] || ![promptPanel.state[@"remainingDistance"] isEqual:@0]) {
+    NSLog(@"FAIL delayed trusted arrival fix did not publish zero summary"); failures++;
+  }
   [promptController guidanceGuideEnded:(id)arrivalGuide];
   if (promptController.promptPresentations != 1) { NSLog(@"FAIL real arrival did not open exactly one prompt"); failures++; }
   void (^lateYes)(BOOL) = [promptController.capturedPrompt valueForKey:@"onChoice"];
@@ -863,6 +895,18 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
             }
             NSLog(@"GUIDE_FALLBACK_READY value=%g unit=%g time=%@ distance=%@",
                   value.pointSize, unit.pointSize, time.attributedText.string, distance.attributedText.string);
+            GPSProbe *arrived = [GPSProbe new];
+            arrived.valid = YES; arrived.posTrust = YES;
+            arrived.timestamp = NSDate.date; arrived.pos = DoublePointMake(300000,400000);
+            LocationGuideProbe *terminalLocation = [LocationGuideProbe new];
+            terminalLocation.gpsOrigin = arrived;
+            lostSurfaceGuide.locationGuide = terminalLocation;
+            lostSurfaceGuide.guideState = KNGuideState_OnSafetyGuide;
+            [fallback setValue:@YES forKey:@"arrivalPromptShown"];
+            [fallback guidanceGuideEnded:(id)lostSurfaceGuide];
+            if (time.hidden || ![time.attributedText.string isEqual:@"0분"] || ![distance.attributedText.string isEqual:@"0m"]) {
+              NSLog(@"FAIL UIKit fallback did not render confirmed arrival as zero"); failures++;
+            }
             [unavailable invalidate];
             [fallback willMoveToParentViewController:nil]; [fallback.view removeFromSuperview]; [fallback removeFromParentViewController];
             completion(failures);

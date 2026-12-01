@@ -175,6 +175,14 @@ test(`${platform}: 도착 대기와 복귀 경로 요청 중에도 시간·거�
   }
 });
 
+test(`${platform}: SDK가 확인한 도착 값은 하단에 0분 0m로 표시한다`, () => {
+  const arrival = { ...summary, remainingTime: 0, remainingDistance: 0 };
+  assert.match(renderPanel(platform, arrival), /0분0m/);
+  for (const status of ['', '복귀 경로를 찾고 있어요']) {
+    assert.match(renderPanel(platform, { ...arrival, status }), /도착 카페0분0m/);
+  }
+});
+
 test(`${platform}: 새 안내에서는 새 숫자를 표시하고 위치·목적지 교대를 복원한다`, () => {
   const state = { ...summary, goalName: '새 도착지', remainingTime: 180, remainingDistance: 900 };
   assert.match(renderPanel(platform, state), /테헤란로3분900m/);

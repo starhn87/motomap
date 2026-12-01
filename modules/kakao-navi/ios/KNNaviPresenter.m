@@ -906,7 +906,11 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   NSMutableDictionary *state = [@{@"volume":@(self.volume), @"busy":@(self.changingDestination || self.arrivalRecovery.requesting)} mutableCopy];
   BOOL awaitingArrivalRoute = self.arrivalRecovery.waiting || self.arrivalMessage;
   if (!awaitingArrivalRoute && trip) {
-    self.lastRouteSummary = @{@"remainingDistance":@(trip.remainDist), @"remainingTime":@(trip.remainTime)};
+    SInt32 distance = trip.remainDist;
+    SInt32 time = trip.remainTime;
+    if (distance >= 0 && time >= 0) {
+      self.lastRouteSummary = @{@"remainingDistance":@(distance), @"remainingTime":@(time)};
+    }
   }
   // SDK가 도착 시 Trip을 지워도 마지막으로 확인된 하단 요약은 유지한다.
   [state addEntriesFromDictionary:self.lastRouteSummary ?: @{}];
@@ -1345,14 +1349,19 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 - (void)considerArrivalPromptWithGPS:(KNGPSData *)gps {
-  if (!self.arrivalPromptPending || self.arrivalPromptShown || self.arrivalPrompt ||
-      self.finished || self.preview || self.suspended || self.changingDestination ||
-      !self.arrivalRecovery.waiting || ![KNSDKBridge isLocationUseAllowed] ||
+  if (!self.arrivalPromptPending || self.finished || self.preview || self.suspended || self.changingDestination ||
+      !self.arrivalRecovery.waiting || ![KNSDKBridge isLocationUseAllowed]) return;
+  double distance = [self distanceToDestinationWithGPS:gps];
+  // 실제 SDK 종료 이후 신선하고 신뢰할 수 있는 위치가 들어오면 도착을 확정한다.
+  if (!isfinite(distance) || distance > 300) return;
+  NSDictionary *arrived = @{@"remainingDistance":@0, @"remainingTime":@0};
+  if (![self.lastRouteSummary isEqualToDictionary:arrived]) {
+    self.lastRouteSummary = arrived;
+    [self updateBottomPanel];
+  }
+  if (self.arrivalPromptShown || self.arrivalPrompt ||
       UIApplication.sharedApplication.applicationState != UIApplicationStateActive ||
       !self.viewIfLoaded.window || self.presentedViewController || self.isBeingDismissed || self.isBeingPresented) return;
-  double distance = [self distanceToDestinationWithGPS:gps];
-  // SDK 안내 종료가 먼저 발생한 경우에만, 신선하고 신뢰할 수 있는 목적지 주변 위치로 확인한다.
-  if (!isfinite(distance) || distance > 300) return;
   self.arrivalPromptPending = NO;
   self.arrivalPromptShown = YES;
   NSUInteger generation = self.arrivalPromptGeneration;
