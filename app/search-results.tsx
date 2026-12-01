@@ -1011,8 +1011,8 @@ export default function SearchResultsScreen() {
       </View>
 
       {/* 지도 탭과 같은 상세 시트 — 닫으면 결과 목록으로 돌아온다 */}
-      <PlaceBottomSheet place={selectedPlace} onClose={() => setSelectedPlace(null)} />
-      <TempPlaceSheet place={selectedTemp} onClose={() => setSelectedTemp(null)} />
+      <PlaceBottomSheet place={selectedPlace} replacing={selectedTemp !== null} onClose={() => setSelectedPlace(null)} />
+      <TempPlaceSheet place={selectedTemp} replacing={selectedPlace !== null} onClose={() => setSelectedTemp(null)} />
     </View>
   );
 }
