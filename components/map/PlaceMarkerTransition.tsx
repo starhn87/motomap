@@ -61,7 +61,7 @@ function useMarkerSelection(key: string, marker: Marker) {
           if (!active) return;
           setReplaceIcon(false);
           setDisplay(target);
-          if (Platform.OS !== 'ios') settleTimer = setTimeout(stop, NATIVE_ICON_SETTLE_MS);
+          settleTimer = setTimeout(stop, NATIVE_ICON_SETTLE_MS);
         },
         onError: stop,
       });
@@ -77,13 +77,6 @@ function useMarkerSelection(key: string, marker: Marker) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, controller, reduceMotion]);
 
-  useLayoutEffect(() => {
-    if (Platform.OS !== 'ios' || !sprite || replaceIcon || display.key !== key) return;
-    // 최종 아이콘이 커밋된 뒤에도 지도 렌더러가 그릴 시간을 준다.
-    const settleTimer = setTimeout(sprite.onError, NATIVE_ICON_SETTLE_MS);
-    return () => clearTimeout(settleTimer);
-  }, [display.key, key, replaceIcon, sprite]);
-
   return { native: replaceIcon ? { ...native, image: BLANK_ICON } : native, sprite };
 }
 
@@ -97,7 +90,6 @@ function MarkerSelection({ selection, marker }: { selection: string; marker: Mar
   );
 }
 
-// 지도 마커는 유지하고 화면 위 정적 이미지의 합성만 애니메이션한다.
 export default function PlaceMarkerTransition({ circle, pin, selected }: {
   circle: Marker & { height: number };
   pin: Marker & { height: number };
@@ -107,13 +99,15 @@ export default function PlaceMarkerTransition({ circle, pin, selected }: {
   const circleAnchor = circle.anchor ?? CIRCLE_ANCHOR;
   // 원형과 핀의 아래쪽 끝을 맞추면 핀이 위로 펼쳐져도 기존 캡션 간격이 유지된다.
   const bottom = circle.height * (1 - circleAnchor.y);
-  return <MarkerSelection selection={selected ? 'pin' : 'circle'}
-    marker={{
-      ...shape,
-      anchor: selected ? { x: circleAnchor.x, y: 1 - bottom / pin.height } : circleAnchor,
-      caption: circle.caption ?? pin.caption,
-      isHideCollidedCaptions: circle.isHideCollidedCaptions,
-    }} />;
+  const marker = {
+    ...shape,
+    anchor: selected ? { x: circleAnchor.x, y: 1 - bottom / pin.height } : circleAnchor,
+    caption: circle.caption ?? pin.caption,
+    isHideCollidedCaptions: circle.isHideCollidedCaptions,
+  };
+  // iOS는 같은 지도 마커에서 아이콘을 교체해 화면 이미지와의 표시 전환을 피한다.
+  if (Platform.OS === 'ios') return <NaverMapMarkerOverlay {...marker} />;
+  return <MarkerSelection selection={selected ? 'pin' : 'circle'} marker={marker} />;
 }
 
 type PoiPlacement = { key: string; point: MarkerScreenPoint | null; glyph: MarkerGlyph };

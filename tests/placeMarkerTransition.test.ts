@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
 
-function setup({ reduceMotion = false, project = true } = {}) {
+function setup({ reduceMotion = false, project = true, platform = 'android' } = {}) {
   const jsx = (type: string, props: Record<string, unknown>) => ({ type, props });
   const changes: (() => void)[] = [];
   const values: unknown[] = [];
@@ -61,7 +61,7 @@ function setup({ reduceMotion = false, project = true } = {}) {
         });
       },
     },
-    'react-native': { Platform: { OS: 'ios' } },
+    'react-native': { Platform: { OS: platform } },
     '@mj-studio/react-native-naver-map': { NaverMapMarkerOverlay: 'Marker' },
     '@/assets/images/markers/blank.png': 3,
     'react-native-reanimated': { useReducedMotion: () => reduceMotion },
@@ -82,6 +82,7 @@ function setup({ reduceMotion = false, project = true } = {}) {
     caption: { text: '장소', textSize: 12, minZoom: 8, offset: 3 } };
   const pin = { ...point, image: 2, width: 38, height: 44, caption: { text: '장소', textSize: 13 } };
   function renderInstance(element: any) {
+    if (element.type === 'Marker') return { marker: element, sprite: undefined };
     for (let i = 0; i < 8; i++) {
       cursor = 0;
       dirty = false;
@@ -107,7 +108,23 @@ function setup({ reduceMotion = false, project = true } = {}) {
   };
 }
 
-test('모션이 준비되면 지도에는 캡션만 남기고 정적 아이콘을 한 장만 보여 준다', async () => {
+test('iOS는 등록 장소를 반복 선택해도 한 지도 마커에서 이미지와 앵커만 바꾼다', () => {
+  const f = setup({ platform: 'ios' });
+  const resting = f.render(false).marker;
+  for (const selected of [true, false, true, false]) {
+    const frame = f.render(selected);
+    assert.equal(frame.marker.type, resting.type);
+    assert.equal(frame.marker.props.image, selected ? 2 : 1);
+    assert.equal(frame.marker.props.alpha, undefined);
+    assert.deepEqual(frame.marker.props.caption, resting.props.caption);
+    assert.equal(frame.marker.props.anchor.y, selected ? 1 - 15 / 44 : 0.5);
+    assert.equal(frame.sprite, undefined);
+  }
+  assert.equal(f.projectionCount(), 0);
+  assert.equal(f.timer.size, 0);
+});
+
+test('안드로이드 모션이 준비되면 지도에는 캡션만 남기고 정적 아이콘을 한 장만 보여 준다', async () => {
   const f = setup();
   const resting = f.render(false).marker.props;
   assert.equal(resting.image, 1);
@@ -127,7 +144,6 @@ test('모션이 준비되면 지도에는 캡션만 남기고 정적 아이콘�
   assert.equal(during.marker.props.caption.text, '장소');
   assert.equal(during.marker.props.alpha, undefined);
   during.sprite.onFinish();
-  assert.equal(f.timer.size, 1, '최종 네이티브 아이콘 커밋 전에는 스프라이트를 지우는 타이머가 없어야 한다');
   const selected = f.render(true).marker.props;
   assert.equal(selected.image, 2);
   assert.equal(selected.alpha, undefined);
@@ -228,7 +244,7 @@ test('정·역방향에 한 프레임 크기의 창으로 정적 이미지 한 �
       useRef: (value: unknown) => ({ current: value }),
       useEffect() {},
     },
-    'react-native': { Platform: { OS: 'ios' }, StyleSheet: { absoluteFill: {} }, View: 'View' },
+    'react-native': { StyleSheet: { absoluteFill: {} }, View: 'View' },
     '@gorhom/portal': { Portal: 'Portal' },
     'react-native-reanimated': {
       __esModule: true,
@@ -278,10 +294,6 @@ test('정·역방향에 한 프레임 크기의 창으로 정적 이미지 한 �
       },
     }).props.children.props.children as Element;
     ready.props.onLoad({ nativeEvent: { source: { width: 432, height: 64 } } });
-    assert.equal(starts, 0, 'iOS 이미지 로드 시점보다 먼저 지도 아이콘을 숨기면 깜빡인다');
-    nextFrame();
-    assert.equal(starts, 0, 'iOS 화면에 첫 프레임이 그려지는 동안 지도 아이콘을 유지한다');
-    nextFrame();
     assert.equal(starts, 1);
     nextFrame();
     nextFrame();
