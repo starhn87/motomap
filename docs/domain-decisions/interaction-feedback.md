@@ -885,6 +885,7 @@ AI 추천의 뒤로 가기와 새 대화는 공용 44pt 높이와 `GlassButton`�
 - 날짜: 2026-11-08
 - 상태: 활성
 - 관련: `components/auth/LoginPrompt.tsx`, `components/auth/LegalConsentScreen.tsx`, `components/ui/DialogHost.tsx`
+- 일부 대체됨: 비회원 기록 저장 항목의 표시는 [LOC-004 후속](location-privacy.md)을 따른다.
 
 Android 가입 화면에서 약관 행의 실제 터치 높이가 약 20dp였다. 체크 표시 중심은 작동했지만
 테두리 바로 바깥의 탭은 놓쳤고 접근성 트리에 체크 상태가 노출되지 않았다. 개별·전체 동의 행과
