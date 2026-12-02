@@ -8,7 +8,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { Text } from '@/components/ui/AppText';
-import { useRef, useState } from 'react';
+import { useImperativeHandle, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import EmptyState from '@/components/ui/EmptyState';
@@ -32,6 +32,7 @@ import SwipeDeleteRow from './SwipeDeleteRow';
 import SubmissionFilterMenu, { type SubmissionFilter } from './SubmissionFilterMenu';
 import { useActivityDismissals, useDismissSubmission } from '@/hooks/useActivityActions';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
+import type { ActivityListProps } from './ActivityScreen';
 
 type SubmissionRow = { kind: 'place'; item: MySubmission } | { kind: 'feedback'; item: MyFeedback };
 
@@ -59,13 +60,16 @@ export function SubmissionSkeletonList() {
   );
 }
 
-export default function MySubmissionsList({ active = true }: { active?: boolean }) {
+export default function MySubmissionsList({ active = true, scrollRef }: ActivityListProps) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const user = useAuthStore((s) => s.user);
   const bottomInset = useTabOcclusion();
   const [tab, setTab] = useState<SubmissionFilter>('all');
   const listRef = useRef<FlatList<SubmissionRow>>(null);
+  useImperativeHandle(scrollRef, () => ({
+    scrollToTop: () => listRef.current?.scrollToOffset({ offset: 0, animated: true }),
+  }), []);
   const includePlaces = tab !== 'feedback';
   const includeFeedback = tab !== 'places';
   const headerInset = useContentHeaderInset();

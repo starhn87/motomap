@@ -11,10 +11,17 @@ const nodes = (node: any): Element[] => Array.isArray(node) ? node.flatMap(nodes
 const colors = { text: 'black', tint: 'black', textSecondary: 'gray', background: 'white', surface: 'surface', surfaceElevated: 'white', border: 'gray', surfaceMuted: 'muted' };
 const native = { View: 'View', Text: 'Text', FlatList: 'List', Pressable: 'Button', RefreshControl: 'Refresh', ActivityIndicator: 'Spinner', StyleSheet: { create: (s: any) => s, hairlineWidth: 0.5 } };
 
+function assertScrollsToTop(list: Element, scrollRef: { current?: { scrollToTop(): void } }) {
+  const calls: unknown[] = [];
+  list.props.ref.current = { scrollToOffset: (options: { offset: number; animated: boolean }) => calls.push({ ...options }) };
+  scrollRef.current?.scrollToTop();
+  assert.deepEqual(calls, [{ offset: 0, animated: true }]);
+}
+
 function hooks() {
   let cursor = 0;
   const states: any[] = [], effectDeps: any[] = [], callbacks: any[] = [], refs: any[] = [];
-  let queued: (() => any)[] = [], focusCallback: unknown;
+  let queued: (() => any)[] = [];
   let deferred = false; const transitions: (() => void)[] = [];
   const equal = (a: any[], b: any[]) => a && b && a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
   return {
@@ -23,19 +30,22 @@ function hooks() {
       startTransition: (fn: () => void) => deferred ? transitions.push(fn) : fn(),
       useState: (initial: any) => { const i = cursor++; if (!(i in states)) states[i] = initial; return [states[i], (value: any) => { states[i] = typeof value === 'function' ? value(states[i]) : value; }]; },
       useRef: (initial: any) => { const i = cursor++; return refs[i] ??= { current: initial }; },
+      useImperativeHandle: (ref: any, create: () => any) => { if (ref) ref.current = create(); },
       useMemo: (fn: () => any) => fn(),
       useCallback: (fn: any, deps: any[]) => { const i = cursor++; if (!equal(callbacks[i]?.deps, deps)) callbacks[i] = { fn, deps }; return callbacks[i].fn; },
       useEffect: (fn: () => any, deps: any[]) => { const i = cursor++; if (!equal(effectDeps[i], deps)) { queued.push(fn); effectDeps[i] = deps; } },
     },
     deferTransitions() { deferred = true; },
     flushTransitions() { transitions.splice(0).forEach(fn => fn()); },
-    focusEffect: (fn: () => void) => { if (fn !== focusCallback) { queued.push(fn); focusCallback = fn; } },
     render<T>(fn: () => T): T { cursor = 0; const tree = fn(); const effects = queued; queued = []; effects.forEach(effect => effect()); return tree; },
   };
 }
 
 for (const nativeEnabled of [false, true]) test(`활동은 로그인·방문·포커스 경계를 지킨다 (native=${nativeEnabled})`, () => {
   let user: any = null, focused = true;
+  let activeScrollRef: { current: { scrollToTop(): void } | null } | undefined;
+  const scrollActiveList = () => activeScrollRef?.current?.scrollToTop();
+  const scrolledSections: string[] = [];
   const state = hooks();
   const animations: [number, number][] = [];
   const module = loadModule<any>('components/activity/ActivityScreen.tsx', {
@@ -53,7 +63,7 @@ for (const nativeEnabled of [false, true]) test(`활동은 로그인·방문·�
     '@/lib/nativeUI': { nativeUI: nativeEnabled ? {} : null }, '@/components/ui/NativeChoiceControl': exported('NativeChoice'),
     './SwipeDeleteRow': exported('SwipeDelete'),
     '@/hooks/useActivityActions': { useActivityDismissals: () => ({ data: [], refetch() {} }), useDismissSubmission: () => ({ mutate() {} }), useDeleteActivityNotification: () => ({ mutate() {} }), useDeleteActivityReview: () => ({ mutate() {} }) },
-    'expo-router': { useIsFocused: () => focused },
+    'expo-router': { useIsFocused: () => focused, useScrollToTop: (ref: typeof activeScrollRef) => { activeScrollRef = ref; } },
     '@/constants/Colors': exported({ light: colors }), '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/stores/useAuthStore': { useAuthStore: (select: any) => select({ user }) }, '@/hooks/useNotifications': { useUnreadCount: () => 2 },
     '@/components/auth/LoginPrompt': exported('Login'), './MySubmissionsList': { ...exported('Submissions'), SubmissionSkeletonList: 'SubmissionSkeleton' }, './MyReviewsList': { ...exported('Reviews'), ReviewSkeletonList: 'ReviewSkeleton' }, './NotificationsList': { ...exported('Notifications'), NotificationSkeletonList: 'NotificationSkeleton' },
@@ -63,8 +73,14 @@ for (const nativeEnabled of [false, true]) test(`활동은 로그인·방문·�
   const content = module.default(); assert.equal(content.key, 'actor-a');
   const render = () => state.render(() => content.type(content.props));
   let tree = render();
+  const attachScrollHandle = (type: string) => {
+    const list = nodes(tree).find(node => node.type === type)!;
+    list.props.scrollRef.current = { scrollToTop: () => scrolledSections.push(type) };
+  };
   assert.equal(nodes(tree).find(node => node.type === 'Notifications')?.props.active, true);
   assert.equal(nodes(tree).some(node => node.type === 'Submissions' || node.type === 'Reviews'), false);
+  attachScrollHandle('Notifications');
+  scrollActiveList();
   const segments = nativeEnabled
     ? nodes(tree).find(node => node.type === 'NativeChoice')?.props.options.map((option: any) => option.label)
     : nodes(tree).filter(node => node.props.accessibilityRole === 'tab').map(node => node.props.children.props.label);
@@ -87,16 +103,23 @@ for (const nativeEnabled of [false, true]) test(`활동은 로그인·방문·�
   select('내 제보'); state.flushTransitions(); tree = render();
   assert.equal(nodes(tree).find(node => node.type === 'Submissions')?.props.active, true);
   assert.equal(nodes(tree).find(node => node.type === 'Notifications')?.props.active, false);
+  attachScrollHandle('Submissions');
+  scrollActiveList();
   select('리뷰'); tree = render();
   assert.equal(nodes(tree).some(node => node.type === 'ReviewSkeleton'), true, '첫 목록 준비보다 선택·스켈레톤을 먼저 반영한다');
   assert.equal(nodes(tree).some(node => node.type === 'Reviews'), false);
+  assert.equal(activeScrollRef?.current, null, '목록 준비 중에는 이전 세그먼트의 스크롤을 유지한다');
   state.flushTransitions(); tree = render();
   assert.equal(nodes(tree).find(node => node.type === 'Submissions')?.props.active, false);
   assert.equal(nodes(tree).find(node => node.type === 'Reviews')?.props.active, true);
+  attachScrollHandle('Reviews');
+  scrollActiveList();
   select('알림'); state.flushTransitions(); tree = render();
   assert.equal(nodes(tree).find(node => node.type === 'Notifications')?.props.active, true);
   assert.equal(nodes(tree).find(node => node.type === 'Reviews')?.props.active, false);
   assert.equal(nodes(tree).filter(node => ['Submissions', 'Reviews', 'Notifications'].includes(node.type)).length, 3);
+  scrollActiveList();
+  assert.deepEqual(scrolledSections, ['Notifications', 'Submissions', 'Reviews', 'Notifications']);
   select('리뷰'); tree = render();
   assert.equal(nodes(tree).find(node => node.type === 'Reviews')?.props.active, false, '방문한 목록도 선택 표시 이후에 갱신한다');
   assert.equal(nodes(tree).find(node => node.type === 'Notifications')?.props.active, false);
@@ -121,6 +144,7 @@ function notificationFixture() {
   const selected: any[] = [], pushed: string[] = [];
   const query = { data: [{ id: 'n1', type: 'place_approved', title: '승인', body: '반영', createdAt: '2026-11-03T10:00:00Z', readAt: null }], isLoading: false, isError: false, refetch() {}, isRefetching: false };
   const markAllRead = () => marks++;
+  const deleteNotification = () => {};
   const module = loadModule<any>('components/activity/NotificationsList.tsx', {
     '@/hooks/usePullToRefresh': { usePullToRefresh: (refresh: any) => ({ refreshing: false, onRefresh: refresh }) },
     react: state.react, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': native,
@@ -129,9 +153,9 @@ function notificationFixture() {
     '@/components/ui/HeaderBackdrop': exported('Backdrop'),
     '@/lib/nativeUI': { nativeUI: null }, '@/components/ui/NativeChoiceControl': exported('NativeChoice'),
     './SwipeDeleteRow': exported('SwipeDelete'),
-    '@/hooks/useActivityActions': { useActivityDismissals: () => ({ data: [], refetch() {} }), useDismissSubmission: () => ({ mutate() {} }), useDeleteActivityNotification: () => ({ mutate() {} }), useDeleteActivityReview: () => ({ mutate() {} }) },
+    '@/hooks/useActivityActions': { useDeleteActivityNotification: () => ({ mutate: deleteNotification, isPending: false }) },
     '@expo/vector-icons/MaterialCommunityIcons': exported('Icon'), '@expo/vector-icons/Ionicons': exported('Icon'),
-    'expo-router': { router: { push: (url: string) => pushed.push(url), navigate() {} }, useIsFocused: () => focused, useFocusEffect: state.focusEffect, useLocalSearchParams: () => ({}) },
+    'expo-router': { router: { push: (url: string) => pushed.push(url), navigate() {} }, useLocalSearchParams: () => ({}) },
     '@/constants/Colors': exported({ light: colors }), '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/lib/mapFocus': { focusPlaceOnMap: (...args: any[]) => selected.push(args) },
     '@/lib/notificationNavigation': { getNotificationListDestination },
@@ -141,7 +165,7 @@ function notificationFixture() {
     '@/components/navigation/tabOcclusion': { useTabOcclusion: () => 80 }, '@/stores/useAuthStore': { useAuthStore: (select: any) => select({ user }) },
   });
   return { query, selected, pushed, focus(value: boolean) { focused = value; }, logout() { user = null; },
-    render: (active: boolean) => state.render(() => module.default({ active })),
+    render: (active: boolean, scrollRef?: object) => state.render(() => module.default({ active: active && focused, scrollRef })),
     counts: () => ({ marks, tokens, queryEnabled }) };
 }
 
@@ -157,11 +181,14 @@ test('보지 않은 알림·백그라운드·로그아웃은 읽음 처리와 �
 
 test('알림의 장소·기존 코스·라이딩·앱 내 링크 진입과 하단 여백을 유지한다', () => {
   const app = notificationFixture();
-  const list = nodes(app.render(true)).find(node => node.type === 'List')!;
+  const scrollRef = {};
+  const list = nodes(app.render(true, scrollRef)).find(node => node.type === 'List')!;
+  assertScrollsToTop(list, scrollRef);
   assert.equal(list.props.contentContainerStyle[1].paddingBottom, 96);
   const id = '10000000-0000-0000-0000-000000000001';
   for (const data of [{ placeId: id }, { courseId: id }, { guideId: id }, { url: '/settings' }]) {
-    const highlight = list.props.renderItem({ item: { ...app.query.data[0], data } });
+    const element = list.props.renderItem({ item: { ...app.query.data[0], data } });
+    const highlight = element.type(element.props);
     nodes(highlight.props.children(() => {})).find(node => node.type === 'Button')!.props.onPress();
   }
   assert.equal(app.selected[0][0], id);
@@ -169,7 +196,8 @@ test('알림의 장소·기존 코스·라이딩·앱 내 링크 진입과 하�
   assert.deepEqual(app.pushed, [`/course/${id}`, `/riding/${id}`, '/settings']);
 
   const report = { ...app.query.data[0], data: { placeChangeReportId: id } };
-  const row = list.props.renderItem({ item: report });
+  const element = list.props.renderItem({ item: report });
+  const row = element.type(element.props);
   let deletes = 0;
   const contents = nodes(row.props.children(() => deletes++));
   const card = contents.find(node => node.type === 'Button')!;
@@ -182,9 +210,23 @@ test('알림의 장소·기존 코스·라이딩·앱 내 링크 진입과 하�
   assert.equal(app.render(true).props.title, '알림을 불러오지 못했어요');
 });
 
+test('활동에서 다른 탭으로 이동할 때 알림 카드 props는 그대로다', () => {
+  const app = notificationFixture();
+  const item = app.query.data[0];
+  app.render(true);
+  const renderRow = () => nodes(app.render(true)).find(node => node.type === 'List')!.props.renderItem({ item });
+  const beforeBlur = renderRow();
+  app.focus(false);
+  const afterBlur = renderRow();
+  assert.equal(afterBlur.type, beforeBlur.type);
+  assert.deepEqual(afterBlur.props, beforeBlur.props);
+  assert.equal(app.counts().queryEnabled, false);
+});
+
 test('리뷰 목록은 사용자별 키·페이지 연결을 유지하고 숨긴 동안 추가 페이지를 요청하지 않는다', () => {
   let user: any = { id: 'actor-a' }, config: any, fetches = 0;
   const module = loadModule<any>('components/activity/MyReviewsList.tsx', {
+    react: hooks().react,
     '@/hooks/usePullToRefresh': { usePullToRefresh: (refresh: any) => ({ refreshing: false, onRefresh: refresh }) },
     'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': native,
     '@/components/navigation/headerScroll': { useTrackHeaderScroll: () => () => {} },
@@ -201,9 +243,11 @@ test('리뷰 목록은 사용자별 키·페이지 연결을 유지하고 숨긴
     '@/components/ui/Skeleton': { ...exported('Skeleton'), SkeletonContainer: 'SkeletonContainer' },
     '@/components/review/StarRating': exported('Stars'), '@/components/map/PhotoStrip': exported('Photos'), '@/components/navigation/tabOcclusion': { useTabOcclusion: () => 80 },
   });
-  let tree = module.default({ active: false });
+  const scrollRef = {};
+  let tree = module.default({ active: false, scrollRef });
   assert.deepEqual(Array.from(config.queryKey), ['my-reviews', 'actor-a']); assert.equal(config.enabled, false);
   let list = nodes(tree).find(node => node.type === 'List')!;
+  assertScrollsToTop(list, scrollRef);
   assert.equal(list.props.data.length, 2); list.props.onEndReached(); assert.equal(fetches, 0);
   tree = module.default({ active: true }); assert.equal(config.enabled, true);
   list = nodes(tree).find(node => node.type === 'List')!; list.props.onEndReached(); assert.equal(fetches, 1);
@@ -235,10 +279,12 @@ test('내 제보 전체는 최신순으로 합치고 드롭다운 분류·계정
     '@/lib/mapFocus': {}, '@/lib/toast': {}, '@/stores/useAuthStore': { useAuthStore: (select: any) => select({ user: { id: 'actor-a' } }) },
     '@/components/ui/Skeleton': { ...exported('Skeleton'), SkeletonContainer: 'SkeletonContainer' }, '@/components/navigation/tabOcclusion': { useTabOcclusion: () => 80 },
   });
-  const render = (active: boolean) => { configs = []; return state.render(() => module.default({ active })); };
+  const scrollRef = {};
+  const render = (active: boolean) => { configs = []; return state.render(() => module.default({ active, scrollRef })); };
   let tree = render(true);
   assert.deepEqual(configs.map(config => config.enabled), [true, true]);
   const list = nodes(tree).find(node => node.type === 'List')!;
+  assertScrollsToTop(list, scrollRef);
   assert.ok(list.props.ListHeaderComponent, '분류 필터는 목록과 함께 스크롤되는 헤더다');
   assert.equal(list.props.stickyHeaderIndices, undefined);
   assert.equal(list.props.ListHeaderComponent.props.style.position, undefined);

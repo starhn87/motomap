@@ -8,6 +8,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { Text } from '@/components/ui/AppText';
+import { useImperativeHandle, useRef } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import EmptyState from '@/components/ui/EmptyState';
@@ -26,6 +27,7 @@ import { useTrackHeaderScroll } from '@/components/navigation/headerScroll';
 import SwipeDeleteRow from './SwipeDeleteRow';
 import { useDeleteActivityReview } from '@/hooks/useActivityActions';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
+import type { ActivityListProps } from './ActivityScreen';
 
 export function ReviewSkeletonList() {
   const headerInset = useContentHeaderInset();
@@ -46,8 +48,12 @@ export function ReviewSkeletonList() {
   );
 }
 
-export default function MyReviewsList({ active = true }: { active?: boolean }) {
+export default function MyReviewsList({ active = true, scrollRef }: ActivityListProps) {
   const headerInset = useContentHeaderInset();
+  const listRef = useRef<FlatList<MyReview>>(null);
+  useImperativeHandle(scrollRef, () => ({
+    scrollToTop: () => listRef.current?.scrollToOffset({ offset: 0, animated: true }),
+  }), []);
   const deletion = useDeleteActivityReview();
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -139,6 +145,7 @@ export default function MyReviewsList({ active = true }: { active?: boolean }) {
         />
       ) : (
         <FlatList
+          ref={listRef}
           contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false}
           onScroll={trackHeaderScroll} scrollEventThrottle={16}
           data={reviews}
