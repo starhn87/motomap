@@ -1,5 +1,5 @@
-import { memo, startTransition, useCallback, useMemo, useState, type ComponentType } from 'react';
-import { useIsFocused } from 'expo-router';
+import { memo, startTransition, useCallback, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
+import { useIsFocused, useScrollToTop } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 
@@ -17,7 +17,10 @@ import { nativeUI } from '@/lib/nativeUI';
 import NativeChoiceControl from '@/components/ui/NativeChoiceControl';
 
 type Section = 'submissions' | 'reviews' | 'notifications';
-const SECTIONS: { key: Section; label: string; Content: ComponentType<{ active: boolean }> }[] = [
+type ActivityListHandle = { scrollToTop(): void };
+export type ActivityListProps = { active?: boolean; scrollRef?: Ref<ActivityListHandle> };
+
+const SECTIONS: { key: Section; label: string; Content: ComponentType<ActivityListProps> }[] = [
   { key: 'notifications', label: '알림', Content: memo(NotificationsList) },
   { key: 'submissions', label: '내 제보', Content: memo(MySubmissionsList) },
   { key: 'reviews', label: '리뷰', Content: memo(MyReviewsList) },
@@ -25,6 +28,7 @@ const SECTIONS: { key: Section; label: string; Content: ComponentType<{ active: 
 const INITIAL_SECTION: Section = 'notifications';
 const INITIAL_SECTION_INDEX = SECTIONS.findIndex(item => item.key === INITIAL_SECTION);
 const SECTION_WIDTH = 100 / SECTIONS.length;
+const NO_ACTIVITY_LIST = { current: null };
 
 function SectionLabel({ index, label, progress, color, activeColor }: {
   index: number; label: string; progress: SharedValue<number>; color: string; activeColor: string;
@@ -63,6 +67,13 @@ function ActivityContent() {
     });
   }, [progress]);
   const selectedListReady = renderedSection === section;
+  const lists = {
+    notifications: useRef<ActivityListHandle>(null),
+    submissions: useRef<ActivityListHandle>(null),
+    reviews: useRef<ActivityListHandle>(null),
+  };
+  // 이전에 방문한 목록도 마운트되어 있으므로 현재 목록만 하단 탭 재선택에 연결한다.
+  useScrollToTop(selectedListReady ? lists[section] : NO_ACTIVITY_LIST);
   return <View style={[styles.container, { backgroundColor: colors.background }]}>
     {!selectedListReady && !visited.includes(section) && <HeaderInsetContext.Provider value={headerInset + sectionHeight}>
       {section === 'reviews' ? <ReviewSkeletonList /> : section === 'notifications' ? <NotificationSkeletonList /> : <SubmissionSkeletonList />}
@@ -74,7 +85,7 @@ function ActivityContent() {
         accessibilityElementsHidden={!selectedListReady || !visible}
         importantForAccessibility={selectedListReady && visible ? 'auto' : 'no-hide-descendants'}>
         <HeaderInsetContext.Provider value={headerInset + sectionHeight}>
-          <Content active={focused && key === section && selectedListReady} />
+          <Content active={focused && key === section && selectedListReady} scrollRef={lists[key]} />
         </HeaderInsetContext.Provider>
       </View>;
     })}

@@ -2,8 +2,8 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { View, FlatList, Pressable, RefreshControl, StyleSheet } from 'react-native';
 import { Text } from '@/components/ui/AppText';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router';
+import { memo, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
 
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -22,6 +22,7 @@ import { useContentHeaderInset } from '@/components/navigation/headerInset';
 import { useTrackHeaderScroll } from '@/components/navigation/headerScroll';
 import SwipeDeleteRow from './SwipeDeleteRow';
 import { useDeleteActivityNotification } from '@/hooks/useActivityActions';
+import type { ActivityListProps } from './ActivityScreen';
 
 export function NotificationSkeletonList() {
   const headerInset = useContentHeaderInset();
@@ -56,16 +57,90 @@ function timeAgo(iso: string): string {
   return `${d.getMonth() + 1}.${d.getDate()}`;
 }
 
-export default function NotificationsList({ active = true }: { active?: boolean }) {
+function openNotification(destination: NonNullable<ReturnType<typeof getNotificationListDestination>>) {
+  if (destination.kind === 'place') focusPlaceOnMap(destination.id, { source: 'notification' });
+  else router.push(destination.path as never);
+}
+
+// 탭 포커스만 바뀌면 스와이프 행과 카드 본문은 다시 그리지 않는다.
+const NotificationRow = memo(function NotificationRow({ item, colors, unread, pulseKey, relativeTime, busy, onDelete }: {
+  item: AppNotification;
+  colors: (typeof Colors)[keyof typeof Colors];
+  unread: boolean;
+  pulseKey?: string;
+  relativeTime: string;
+  busy: boolean;
+  onDelete: (id: string) => void;
+}) {
+  const destination = getNotificationListDestination(item.data);
+  return (
+    <SwipeDeleteRow label="알림 삭제" message="이 알림을 삭제할까요?" busy={busy}
+      onDelete={() => onDelete(item.id)}>
+      {confirmDelete =>
+        <HighlightPulse
+          pulseKey={pulseKey}
+          delay={800}
+          tint={colors.tint}
+          borderRadius={14}>
+          <Pressable
+            accessibilityActions={[{ name: 'delete', label: '알림 삭제' }]}
+            onAccessibilityAction={event => { if (event.nativeEvent.actionName === 'delete') confirmDelete(); }}
+            accessible
+            accessibilityRole={destination ? 'button' : undefined}
+            onPress={destination ? () => openNotification(destination) : undefined}
+            style={({ pressed }) => [
+              styles.item,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+              destination && pressed && { opacity: 0.8 },
+            ]}>
+            <View style={styles.itemIcon}>
+              {item.type === 'notice' ? (
+                <Ionicons name="megaphone-outline" size={20} color={colors.tint} />
+              ) : item.type === 'feedback_reply' ? (
+                <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.tint} />
+              ) : item.type.startsWith('course') || item.type.startsWith('riding_guide') ? (
+                <MaterialCommunityIcons name="road-variant" size={20} color={colors.tint} />
+              ) : (
+                <Ionicons name="location-outline" size={20} color={colors.tint} />
+              )}
+            </View>
+            <View style={styles.itemBody}>
+              <View style={styles.itemHeader}>
+                <Text style={[styles.itemTitle, { color: colors.text }]}>
+                  {item.title}
+                </Text>
+                {unread && (
+                  <View style={[styles.unreadDot, { backgroundColor: colors.tint }]} />
+                )}
+              </View>
+              {/* 알림 목록이 본문 전문을 볼 수 있는 유일한 곳 — 말줄임 없이 그대로 보여준다 */}
+              <Text style={[styles.itemText, { color: colors.textSecondary }]}>
+                {item.body}
+              </Text>
+              <Text style={[styles.itemTime, { color: colors.textSecondary }]}>
+                {relativeTime}
+              </Text>
+            </View>
+            {destination && <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />}
+          </Pressable>
+      </HighlightPulse>}
+    </SwipeDeleteRow>
+  );
+});
+
+export default function NotificationsList({ active = true, scrollRef }: ActivityListProps) {
   const headerInset = useContentHeaderInset();
   const deletion = useDeleteActivityNotification();
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
-  const user = useAuthStore(state => state.user);
-  const visible = useIsFocused() && active && !!user;
+  const userId = useAuthStore(state => state.user?.id);
+  const visible = active && !!userId;
   const bottomInset = useTabOcclusion();
   const { data: notifications, isLoading, isError, refetch } = useNotifications(visible);
-  const pull = usePullToRefresh(refetch, user?.id);
+  const pull = usePullToRefresh(refetch, userId);
   const trackHeaderScroll = useTrackHeaderScroll(visible, { hasContent: !!notifications?.length });
   const { mutate: markAllRead } = useMarkAllRead();
   // 들어온 순간 안 읽었던 알림들. 곧바로 읽음 처리하면 목록이 다시 조회되면서
@@ -79,6 +154,9 @@ export default function NotificationsList({ active = true }: { active?: boolean 
   }>();
   const highlightKey = highlightId ? `${highlightId}-${highlightTs ?? ''}` : null;
   const listRef = useRef<FlatList<AppNotification>>(null);
+  useImperativeHandle(scrollRef, () => ({
+    scrollToTop: () => listRef.current?.scrollToOffset({ offset: 0, animated: true }),
+  }), []);
   const scrolledKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -98,15 +176,13 @@ export default function NotificationsList({ active = true }: { active?: boolean 
   // 토큰만 갱신되며, 거부한 적 있으면 조용히 지나간다.
   useEffect(() => {
     if (visible) void registerPushToken(true);
-  }, [visible, user?.id]);
+  }, [visible, userId]);
 
   // 들어올 때마다 스냅샷을 새로 잡는다 — 화면이 재사용되면 이전 방문의 스냅샷이
   // 남아 새 알림에 점이 안 붙고 읽음 처리까지 건너뛴다(뱃지가 계속 남는다).
-  useFocusEffect(
-    useCallback(() => {
-      if (visible) setArrivedUnread(null);
-    }, [visible, user?.id])
-  );
+  useEffect(() => {
+    if (visible) setArrivedUnread(null);
+  }, [visible, userId]);
 
   // 화면에 들어오면 전부 읽음 처리 (뱃지 해소). 표시는 위 스냅샷이 맡는다.
   useEffect(() => {
@@ -116,10 +192,10 @@ export default function NotificationsList({ active = true }: { active?: boolean 
     if (unread.size > 0) markAllRead();
   }, [visible, notifications, arrivedUnread, markAllRead]);
 
-  const handlePress = (destination: NonNullable<ReturnType<typeof getNotificationListDestination>>) => {
-    if (destination.kind === 'place') focusPlaceOnMap(destination.id, { source: 'notification' });
-    else router.push(destination.path as never);
-  };
+  const mutateDelete = deletion.mutate;
+  const deleteFromList = useCallback((id: string) => {
+    if (userId) mutateDelete({ id, userId });
+  }, [mutateDelete, userId]);
 
   if (isLoading) {
     return (
@@ -168,65 +244,10 @@ export default function NotificationsList({ active = true }: { active?: boolean 
               });
             }, 350);
           }}
-          renderItem={({ item }) => {
-            const destination = getNotificationListDestination(item.data);
-            return (
-              <SwipeDeleteRow label="알림 삭제" message="이 알림을 삭제할까요?" busy={deletion.isPending}
-                onDelete={() => { if (user) deletion.mutate({ id: item.id, userId: user.id }); }}>
-              {confirmDelete =>
-              <HighlightPulse
-                pulseKey={item.id === highlightId ? (highlightKey ?? undefined) : undefined}
-                delay={800}
-                tint={colors.tint}
-                borderRadius={14}>
-                <Pressable
-                  accessibilityActions={[{ name: 'delete', label: '알림 삭제' }]}
-                  onAccessibilityAction={event => { if (event.nativeEvent.actionName === 'delete') confirmDelete(); }}
-                  accessible
-                  accessibilityRole={destination ? 'button' : undefined}
-                  onPress={destination ? () => handlePress(destination) : undefined}
-                  style={({ pressed }) => [
-                    styles.item,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                    },
-                    destination && pressed && { opacity: 0.8 },
-                  ]}>
-                  <View style={styles.itemIcon}>
-                    {item.type === 'notice' ? (
-                      <Ionicons name="megaphone-outline" size={20} color={colors.tint} />
-                    ) : item.type === 'feedback_reply' ? (
-                      <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.tint} />
-                    ) : item.type.startsWith('course') || item.type.startsWith('riding_guide') ? (
-                      <MaterialCommunityIcons name="road-variant" size={20} color={colors.tint} />
-                    ) : (
-                      <Ionicons name="location-outline" size={20} color={colors.tint} />
-                    )}
-                  </View>
-                  <View style={styles.itemBody}>
-                    <View style={styles.itemHeader}>
-                      <Text style={[styles.itemTitle, { color: colors.text }]}>
-                        {item.title}
-                      </Text>
-                      {arrivedUnread?.has(item.id) && (
-                        <View style={[styles.unreadDot, { backgroundColor: colors.tint }]} />
-                      )}
-                    </View>
-                    {/* 알림 목록이 본문 전문을 볼 수 있는 유일한 곳 — 말줄임 없이 그대로 보여준다 */}
-                    <Text style={[styles.itemText, { color: colors.textSecondary }]}>
-                      {item.body}
-                    </Text>
-                    <Text style={[styles.itemTime, { color: colors.textSecondary }]}>
-                      {timeAgo(item.createdAt)}
-                    </Text>
-                  </View>
-                  {destination && <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />}
-                </Pressable>
-              </HighlightPulse>}
-              </SwipeDeleteRow>
-            );
-          }}
+          renderItem={({ item }) => <NotificationRow item={item} colors={colors}
+            unread={arrivedUnread?.has(item.id) ?? false}
+            pulseKey={item.id === highlightId ? (highlightKey ?? undefined) : undefined}
+            relativeTime={timeAgo(item.createdAt)} busy={deletion.isPending} onDelete={deleteFromList} />}
         />
       )}
     </View>
