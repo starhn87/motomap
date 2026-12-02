@@ -62,6 +62,7 @@ function setup({ reduceMotion = false, project = true } = {}) {
       },
     },
     '@mj-studio/react-native-naver-map': { NaverMapMarkerOverlay: 'Marker' },
+    'react-native': { Platform: { OS: 'android' } },
     '@/assets/images/markers/blank.png': 3,
     'react-native-reanimated': { useReducedMotion: () => reduceMotion },
     './MarkerMotion': {
@@ -138,7 +139,7 @@ test('모션이 준비되면 지도에는 캡션만 남기고 정적 아이콘�
   const selectedBottom = selected.height * (1 - selected.anchor.y);
   assert.ok(Math.abs(restingBottom - selectedBottom) < 0.001);
   assert.ok(f.render(true).sprite);
-  assert.equal(f.timer.size, 2);
+  assert.equal(f.timer.size, 1, '모션 제한 시간이 지도 아이콘의 합성 대기를 끝내면 안 된다');
   f.settle();
   assert.equal(f.render(true).sprite, undefined);
   assert.equal(f.timer.size, 0);

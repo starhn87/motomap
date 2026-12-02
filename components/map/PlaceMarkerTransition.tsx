@@ -1,4 +1,5 @@
 import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 import { useReducedMotion } from 'react-native-reanimated';
 
@@ -7,7 +8,7 @@ import { markerGlyph, MarkerMotionContext, MarkerMotionSprite, PoiMarkerSprite, 
 const PIN_ANCHOR = { x: 0.5, y: 1 };
 const CIRCLE_ANCHOR = { x: 0.5, y: 0.5 };
 const BLANK_ICON = require('@/assets/images/markers/blank.png');
-const NATIVE_ICON_SETTLE_MS = 64;
+const NATIVE_ICON_SETTLE_MS = Platform.OS === 'android' ? 144 : 64;
 
 function useMarkerSelection(key: string, marker: Marker) {
   const controller = useContext(MarkerMotionContext);
@@ -58,9 +59,10 @@ function useMarkerSelection(key: string, marker: Marker) {
         onBegin: () => { if (active) setReplaceIcon(true); },
         onFinish: () => {
           if (!active) return;
+          if (Platform.OS === 'android') clearTimeout(timeout);
           setReplaceIcon(false);
           setDisplay(target);
-          // 고주사율에서도 지도 렌더러가 최종 아이콘을 그릴 시간을 확보한다.
+          // 지도 렌더러가 최종 아이콘을 합성하는 동안 같은 위치에 마지막 프레임을 유지한다.
           settleTimer = setTimeout(stop, NATIVE_ICON_SETTLE_MS);
         },
         onError: stop,

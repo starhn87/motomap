@@ -1080,7 +1080,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
         enabled={!suspendMap && isMapFocused && (overlay || mapPresentationReady)}
         retry={locationRetry}
         releaseHomeStartup={isAndroidHome ? releaseHomeStartup : undefined}>
-        <MarkerMotionContext.Provider value={markerMotion.controller}>
+        <MarkerMotionContext.Provider value={Platform.OS === 'android' && !isMapFocused ? null : markerMotion.controller}>
           {!suspendMap && mapContent}
         </MarkerMotionContext.Provider>
       </MapLocationTracking>

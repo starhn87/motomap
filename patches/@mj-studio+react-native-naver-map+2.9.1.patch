@@ -84,10 +84,18 @@ index 40f7571..b7be5d0 100644
  
      // Set up a parent view for triggering visibility in subviews that depend on it.
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt
-index c92093f..b99c200 100644
+index c92093f..a9a959c 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt
 +++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt
-@@ -21,6 +21,7 @@ import com.mjstudio.reactnativenavermap.event.NaverMapInitializeEvent
+@@ -6,6 +6,7 @@ import android.view.View
+ import com.facebook.react.bridge.ReactApplicationContext
+ import com.facebook.react.bridge.ReadableMap
+ import com.facebook.react.uimanager.LayoutShadowNode
++import com.facebook.react.uimanager.PixelUtil
+ import com.facebook.react.uimanager.ReactStylesDiffMap
+ import com.facebook.react.uimanager.StateWrapper
+ import com.facebook.react.uimanager.ThemedReactContext
+@@ -21,6 +22,7 @@ import com.mjstudio.reactnativenavermap.event.NaverMapInitializeEvent
  import com.mjstudio.reactnativenavermap.event.NaverMapOptionChangeEvent
  import com.mjstudio.reactnativenavermap.event.NaverMapScreenToCoordinateEvent
  import com.mjstudio.reactnativenavermap.event.NaverMapTapEvent
@@ -95,7 +103,7 @@ index c92093f..b99c200 100644
  import com.mjstudio.reactnativenavermap.module.RNCNaverMapInfoWindowRegistry
  import com.mjstudio.reactnativenavermap.overlay.marker.cluster.RNCNaverMapClusterDataHolder
  import com.mjstudio.reactnativenavermap.overlay.marker.cluster.RNCNaverMapClusterKey
-@@ -124,6 +125,7 @@ class RNCNaverMapViewManager(
+@@ -124,6 +126,7 @@ class RNCNaverMapViewManager(
        registerDirectEvent(this, NaverMapCameraChangeEvent.EVENT_NAME)
        registerDirectEvent(this, NaverMapCameraIdleEvent.EVENT_NAME)
        registerDirectEvent(this, NaverMapTapEvent.EVENT_NAME)
@@ -103,7 +111,7 @@ index c92093f..b99c200 100644
        registerDirectEvent(this, NaverMapScreenToCoordinateEvent.EVENT_NAME)
        registerDirectEvent(this, NaverMapCoordinateToScreenEvent.EVENT_NAME)
        registerDirectEvent(this, NaverMapClusterLeafTapEvent.EVENT_NAME)
-@@ -156,7 +158,7 @@ class RNCNaverMapViewManager(
+@@ -156,7 +159,7 @@ class RNCNaverMapViewManager(
    override fun getChildAt(
      parent: RNCNaverMapViewWrapper,
      index: Int,
@@ -112,6 +120,17 @@ index c92093f..b99c200 100644
  
    override fun removeViewAt(
      parent: RNCNaverMapViewWrapper,
+@@ -737,8 +740,8 @@ class RNCNaverMapViewManager(
+           surfaceId,
+           reactTag,
+           isValid,
+-          if (isValid) coord.x.dp.toDouble() else .0,
+-          if (isValid) coord.y.dp.toDouble() else .0,
++          if (isValid) PixelUtil.toDIPFromPixel(coord.x).toDouble() else .0,
++          if (isValid) PixelUtil.toDIPFromPixel(coord.y).toDouble() else .0,
+         )
+       }
+     }
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt
 index 2a49dc5..7baca62 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt
