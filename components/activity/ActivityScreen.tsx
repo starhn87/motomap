@@ -18,10 +18,12 @@ import NativeChoiceControl from '@/components/ui/NativeChoiceControl';
 
 type Section = 'submissions' | 'reviews' | 'notifications';
 const SECTIONS: { key: Section; label: string; Content: ComponentType<{ active: boolean }> }[] = [
+  { key: 'notifications', label: '알림', Content: memo(NotificationsList) },
   { key: 'submissions', label: '내 제보', Content: memo(MySubmissionsList) },
   { key: 'reviews', label: '리뷰', Content: memo(MyReviewsList) },
-  { key: 'notifications', label: '알림', Content: memo(NotificationsList) },
 ];
+const INITIAL_SECTION: Section = 'submissions';
+const INITIAL_SECTION_INDEX = SECTIONS.findIndex(item => item.key === INITIAL_SECTION);
 const SECTION_WIDTH = 100 / SECTIONS.length;
 
 function SectionLabel({ index, label, progress, color, activeColor }: {
@@ -38,11 +40,11 @@ function ActivityContent() {
   const colors = Colors[useColorScheme() ?? 'light'];
   const focused = useIsFocused();
   const unread = useUnreadCount();
-  const [section, setSection] = useState<Section>('submissions');
-  const [renderedSection, setRenderedSection] = useState<Section>('submissions');
-  const [visited, setVisited] = useState<Section[]>(['submissions']);
+  const [section, setSection] = useState<Section>(INITIAL_SECTION);
+  const [renderedSection, setRenderedSection] = useState<Section>(INITIAL_SECTION);
+  const [visited, setVisited] = useState<Section[]>([INITIAL_SECTION]);
   const [sectionHeight, setSectionHeight] = useState(nativeUI ? 48 : 44);
-  const progress = useSharedValue(0);
+  const progress = useSharedValue(INITIAL_SECTION_INDEX);
   const indicatorStyle = useAnimatedStyle(() => ({
     left: `${progress.value * SECTION_WIDTH}%`,
   }));
