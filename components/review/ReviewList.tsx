@@ -17,7 +17,7 @@ import { useState, useEffect, useMemo } from 'react';
 import Colors, { semantic } from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import { useAuthStore } from '@/stores/useAuthStore';
-import { useToggleReviewLike, useReviews, useUpdateReview, useDeleteReview } from '@/hooks/useReviews';
+import { useToggleReviewLike, useUpdateReview, useDeleteReview, type useReviews } from '@/hooks/useReviews';
 import { useBlockedIds, useBlockUser } from '@/hooks/useBlocks';
 import { pickImages, uploadImage } from '@/lib/uploadImage';
 import { toast } from '@/lib/toast';
@@ -88,6 +88,7 @@ function ReviewPhotoOverlay({ review }: { review: Review }) {
 interface Props {
   onInputFocus?: () => void;
   target: ReviewTarget;
+  reviewQuery: ReturnType<typeof useReviews>;
   allowWriting: boolean;
   /** 이 리뷰로 스크롤·강조 — key(nonce)가 바뀔 때마다 다시 반짝인다 */
   highlight?: { id: string; key: string } | null;
@@ -95,7 +96,7 @@ interface Props {
   onHighlightLayout?: (y: number) => void;
 }
 
-export default function ReviewList({ target, allowWriting, highlight, onHighlightLayout, onInputFocus }: Props) {
+export default function ReviewList({ target, reviewQuery, allowWriting, highlight, onHighlightLayout, onInputFocus }: Props) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const user = useAuthStore((s) => s.user);
@@ -105,7 +106,7 @@ export default function ReviewList({ target, allowWriting, highlight, onHighligh
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
-  } = useReviews(target);
+  } = reviewQuery;
   const reviews = useMemo(() => reviewPages?.pages.flat(), [reviewPages]);
   const { mutate: toggleLike } = useToggleReviewLike(target);
 

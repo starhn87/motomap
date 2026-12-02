@@ -75,3 +75,45 @@ for (const name of ['PlaceBottomSheet', 'TempPlaceSheet']) {
     assert.equal(enabled('enableOverDrag'), false, '고정 본문은 끝점을 넘겨 화면 아래 틈을 만들지 않는다');
   });
 }
+
+test('부가 콘텐츠는 첫 스냅 이후 표시하고 닫힘과 같은 높이의 장소 전환을 처리한다', () => {
+  let settledKey: string | null = null;
+  let index = -1;
+  let selection: string | null = '공원';
+  let pending: (() => void) | undefined;
+  let previous: unknown[] = [];
+  const position = { get: () => index };
+  const { usePlaceSheetFirstSnap } = loadModule<{
+    usePlaceSheetFirstSnap: (key: string | null, initialIndex: number, animatedIndex: typeof position) => {
+      contentReady: boolean; onSnap: (index: number) => void;
+    };
+  }>('components/map/usePlaceSheetFirstSnap.ts', {
+    react: {
+      useState: () => [settledKey, (key: string | null) => { settledKey = key; }],
+      useLayoutEffect(effect: () => void, deps: unknown[]) {
+        if (deps.some((value, i) => value !== previous[i])) pending = effect;
+        previous = deps;
+      },
+    },
+  });
+  const render = (key = selection) => {
+    selection = key;
+    usePlaceSheetFirstSnap(key, 1, position);
+    pending?.();
+    pending = undefined;
+    return usePlaceSheetFirstSnap(key, 1, position);
+  };
+
+  assert.equal(render().contentReady, false);
+  index = 0.65;
+  assert.equal(render().contentReady, false);
+  index = 1;
+  render().onSnap(1);
+  assert.equal(render().contentReady, true);
+  assert.equal(render('카페').contentReady, true);
+  assert.equal(render(null).contentReady, true);
+  index = -1;
+  render().onSnap(-1);
+  assert.equal(render().contentReady, false);
+  assert.equal(render('카페').contentReady, false);
+});
