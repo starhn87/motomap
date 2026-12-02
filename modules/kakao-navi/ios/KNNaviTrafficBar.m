@@ -212,7 +212,7 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
     }
   }
   CGContextRestoreGState(context);
-  if (!self.hasVerifiedPosition) return;
+  // 첫 매칭 전에는 출발점 위치에서 지도 자차와 같은 GPS 색으로 표시한다.
   CGPoint center = CGPointMake(12, [self positionY]);
   CGRect position = CGRectMake(center.x - 11, center.y - 11, 22, 22);
   UIBezierPath *circle = [UIBezierPath bezierPathWithOvalInRect:CGRectInset(position, 0.75, 0.75)];

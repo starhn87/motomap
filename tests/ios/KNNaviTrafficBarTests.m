@@ -192,6 +192,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   NSUInteger before = location.reads;
   [bar updateFromLocation:(KNLocation *)location remainingDistance:4800 totalDistance:4800 time:100];
   CGFloat startY = [bar positionY];
+  check(startY == 229 && TrafficMarkerRGB(bar) == 0xA1A1AA, @"departure marker fits inside the bottom edge");
   [bar updateFromLocation:(KNLocation *)location remainingDistance:4760 totalDistance:4800 time:101];
   check([bar positionY] < startY, @"marker advances between traffic samples");
   CGRect vehicleArrow = [KNNaviTheme vehicleArrowAtCenter:CGPointZero diameter:54].bounds;
@@ -209,6 +210,8 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check(bar.hidden && !bar.states.count && !bar.accessibilityValue, @"reset removes profile and accessibility value");
   [bar updateFromLocation:(KNLocation *)location remainingDistance:20 totalDistance:4800 time:112];
   check(bar.states.count == 20, @"route replacement bypasses old cache");
+  [bar setValue:@0 forKey:@"remainingFraction"];
+  check([bar positionY] == 11 && TrafficMarkerRGB(bar) == 0xA1A1AA, @"destination marker fits above the traffic track");
 
   CGRect frame = KNNaviTrafficBarFrame(CGRectMake(0, 59, 393, 759), 200, 700);
   check(frame.size.width == 24 && frame.size.height <= 240 && CGRectGetMinY(frame) >= 216 && CGRectGetMaxY(frame) == 684 &&
@@ -308,7 +311,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [controller setValue:@YES forKey:@"mapDetached"]; [controller refreshTrafficBar];
   check((activeBar.hidden || activeBar.alpha == 0) && !activeBar.isAccessibilityElement, @"map pan hides strip");
   [controller setValue:@NO forKey:@"mapDetached"]; [controller refreshTrafficBar];
-  check(!activeBar.hidden, @"map recenter restores strip");
+  check(!activeBar.hidden && TrafficMarkerRGB(activeBar) == 0x22C55E, @"map recenter restores strip with its marker");
   panel.expanded = YES; [controller refreshTrafficBar]; check(!activeBar.hidden, @"menu keeps the route strip");
   panel.expanded = NO;
   CGFloat halfway = [activeBar positionY];
@@ -375,6 +378,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   setGuide(); [controller refreshTrafficBar];
   check(!activeBar.hidden && [activeBar positionY] == beforeReplacement && !activeBar.positionAvailable,
         @"new route waits for its own match without dropping the marker to the start");
+  check(TrafficMarkerRGB(activeBar) == 0x22C55E, @"new route waiting for its first match retains the drawn marker");
   [controller setValue:guide forKey:@"trafficLocationGuide"];
   [controller setValue:replacement forKey:@"trafficMatchedRoute"];
   [controller refreshTrafficBar];
@@ -456,11 +460,18 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   setGuide(); [controller refreshTrafficBar];
   check(!activeBar.hidden && activeBar.states.count == 48, @"stationary startup shows known route before first GPS fix");
   check([activeBar.accessibilityValue containsString:@"GPS"], @"route overview does not claim a live current position");
-  check(!activeBar.positionAvailable && !activeBar.hasVerifiedPosition, @"first GPS wait has no position indicator");
+  check(!activeBar.positionAvailable && !activeBar.hasVerifiedPosition &&
+        [activeBar positionY] == activeBar.bounds.size.height - 11 &&
+        TrafficMarkerRGB(activeBar) == 0xA1A1AA, @"first GPS wait draws a gray marker at departure");
   [controller resetTrafficBar];
   route.totalOverride = route.remaining + 20; [controller refreshTrafficBar];
   check(!activeBar.hidden && !activeBar.states.count && !activeBar.positionAvailable,
         @"first main road inside route still shows the neutral rail without claiming a position");
+  check(TrafficMarkerRGB(activeBar) == 0xA1A1AA, @"neutral rail also draws the waiting marker");
+  [controller setValue:@YES forKey:@"mapDetached"]; [controller refreshTrafficBar];
+  check((activeBar.hidden || activeBar.alpha == 0) && !activeBar.isAccessibilityElement, @"map pan hides rail before the first fix");
+  [controller setValue:@NO forKey:@"mapDetached"]; [controller refreshTrafficBar];
+  check(!activeBar.hidden && TrafficMarkerRGB(activeBar) == 0xA1A1AA, @"map recenter restores the waiting marker before the first fix");
   route.totalOverride = 0; [controller refreshTrafficBar];
   check(!activeBar.hidden && !activeBar.positionAvailable, @"verified route origin restores waiting overview");
   guide.gpsOrigin.valid = YES; guide.gpsOrigin.posTrust = YES; guide.gpsOrigin.timestamp = NSDate.date;
@@ -472,9 +483,11 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check(TrafficMarkerRGB(activeBar) == 0x22C55E, @"matched GPS reacquisition restores green before image is readable");
   check(!activeBar.hidden && activeBar.positionAvailable && activeBar.hasVerifiedPosition && ![activeBar.accessibilityValue containsString:@"GPS"],
         @"trusted fix transitions to live remaining profile");
+  map.userLocation.icon = vehicleImages[2];
   guide.gpsOrigin.timestamp = [NSDate dateWithTimeIntervalSinceNow:-11]; [controller refreshTrafficBar];
   check(!activeBar.hidden && !activeBar.positionAvailable && ![controller valueForKey:@"trafficLocationGuide"],
         @"expired position is released while known whole route remains visible");
+  check(TrafficMarkerRGB(activeBar) == 0xA1A1AA, @"GPS loss changes the drawn marker to gray");
   [KNSDKBridge setLocationUseAllowed:NO]; [controller refreshTrafficBar];
   check(activeBar.hidden && !activeBar.states.count, @"location suspension still removes route overview");
   [KNSDKBridge setLocationUseAllowed:allowed];

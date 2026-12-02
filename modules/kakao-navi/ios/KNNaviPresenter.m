@@ -875,7 +875,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   self.trafficBar.vehicleGPSValid = vehicleGPSValid;
   if (canSample && (positionAvailable || (!self.trafficBar.hasVerifiedPosition &&
       (!self.trafficBar.states.count || self.trafficDisplayedRoute != currentRoute)))) {
-    // 첫 GPS를 받기 전에는 확인된 출발점에서 교통만 읽고 화살표는 그리지 않는다.
+    // 첫 경로 매칭 전에는 확인된 출발점에서 교통 표본을 읽는다.
     if (!positionAvailable) {
       origin = currentRoute.mainRoadList.firstObject.fromLocation;
       distance = origin ? [currentRoute remainDistFromLocation:origin] : 0;
