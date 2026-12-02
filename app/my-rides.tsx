@@ -191,7 +191,7 @@ export default function MyRidesScreen() {
         contentContainerStyle={styles.list}
         data={visibleRides}
         extraData={selectedBike}
-        keyExtractor={(item) => item.placeId ?? `pt:${item.name}`}
+        keyExtractor={(item) => item.key}
         ListHeaderComponent={
           <View style={styles.header}>
             <View style={[styles.passport, { backgroundColor: colors.surface, borderColor: colors.border }]}>
