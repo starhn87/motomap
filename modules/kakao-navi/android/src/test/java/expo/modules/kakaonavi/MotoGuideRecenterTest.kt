@@ -4,6 +4,7 @@ import com.kakaomobility.knsdk.map.knmaprenderer.objects.KNMapCameraUpdate
 import com.kakaomobility.knsdk.map.knmapview.idl.KNMapViewApi
 import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MotoGuideRecenterTest {
@@ -11,7 +12,7 @@ class MotoGuideRecenterTest {
     Proxy.newProxyInstance(
       KNMapViewApi::class.java.classLoader, arrayOf(KNMapViewApi::class.java),
     ) { _, method, args ->
-      calls.add(listOf(method.name, *args))
+      calls.add(listOf(method.name, *args, MotoGuideRecenter.easedFrameCount(20)))
       null
     } as KNMapViewApi
 
@@ -27,9 +28,9 @@ class MotoGuideRecenterTest {
       MotoGuideRecenter.moveCamera(map, update, false, true)
     }
     assertEquals(listOf(
-      listOf("moveCamera", update, false, false),
-      listOf("animateCamera", update, 550L, true, false),
-      listOf("moveCamera", update, false, true),
+      listOf("moveCamera", update, false, false, 0),
+      listOf("animateCamera", update, 680L, true, false, 20),
+      listOf("moveCamera", update, false, true, 0),
     ), calls)
   }
 
@@ -40,6 +41,16 @@ class MotoGuideRecenterTest {
     val update = KNMapCameraUpdate()
     MotoGuideRecenter.animate(map) {}
     MotoGuideRecenter.moveCamera(map, update, true, false)
-    assertEquals(listOf(listOf("moveCamera", update, true, false)), calls)
+    assertEquals(listOf(listOf("moveCamera", update, true, false, 0)), calls)
+  }
+
+  @Test
+  fun easedCameraStartsAndStopsGraduallyAndCoversTheOriginalDistance() {
+    val frameCount = 20
+    val scales = (frameCount - 1 downTo 0).map { MotoGuideRecenter.frameScale(frameCount, it) }
+    assertTrue(scales.first() < scales[1] && scales[1] < scales[frameCount / 2])
+    assertTrue(scales.last() < scales[frameCount - 2])
+    assertEquals(frameCount.toFloat(), scales.sum(), 0.0001f)
+    assertEquals(1f, MotoGuideRecenter.frameScale(0, 10))
   }
 }

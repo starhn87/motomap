@@ -154,10 +154,96 @@ abstract class MotomapGuideRecenterVisitor implements AsmClassVisitorFactory<Ins
     }
 }
 
+// SDK가 계산한 카메라 도착점과 프레임 간격은 유지하고 복귀 이동의 프레임별 이동량만 조정한다.
+abstract class MotomapGuideRecenterEasingVisitor implements AsmClassVisitorFactory<InstrumentationParameters.None> {
+    private static final String JOB = 'com/kakaomobility/knsdk/r1/a$a'
+    private static final String DRIVER = 'com.kakaomobility.knsdk.r1.a$e'
+    private static final String BRIDGE = 'expo/modules/kakaonavi/MotoGuideRecenter'
+    private static final String FRAME_COUNT = 'motomapEasedFrameCount'
+    private static final int POSE_DELTAS = 8
+
+    @Override
+    boolean isInstrumentable(ClassData data) {
+        return data.className == JOB.replace('/', '.') || data.className == DRIVER
+    }
+
+    @Override
+    ClassVisitor createClassVisitor(ClassContext context, ClassVisitor nextVisitor) {
+        boolean isJob = context.currentClassData.className == JOB.replace('/', '.')
+        int[] changes = new int[1]
+        return new ClassVisitor(Opcodes.ASM9, nextVisitor) {
+            @Override
+            MethodVisitor visitMethod(int access, String method, String desc, String signature, String[] exceptions) {
+                MethodVisitor nextMethod = super.visitMethod(access, method, desc, signature, exceptions)
+                if (nextMethod == null) return nextMethod
+                if (isJob && method == '<init>') {
+                    return new MethodVisitor(Opcodes.ASM9, nextMethod) {
+                        @Override
+                        void visitInsn(int opcode) {
+                            if (opcode == Opcodes.RETURN) {
+                                changes[0]++
+                                super.visitVarInsn(Opcodes.ALOAD, 0)
+                                super.visitVarInsn(Opcodes.ILOAD, 1)
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC, BRIDGE, 'easedFrameCount', '(I)I', false)
+                                super.visitFieldInsn(Opcodes.PUTFIELD, JOB, FRAME_COUNT, 'I')
+                            }
+                            super.visitInsn(opcode)
+                        }
+                    }
+                }
+                if (method != 'handleMessage' || desc != '(Landroid/os/Message;)V') return nextMethod
+                return new MethodVisitor(Opcodes.ASM9, nextMethod) {
+                    private boolean applyingPose = false
+
+                    @Override
+                    void visitFieldInsn(int opcode, String owner, String name, String descriptor) {
+                        super.visitFieldInsn(opcode, owner, name, descriptor)
+                        // SDK 1.12.8의 프레임 계산 블록은 남은 프레임 수를 먼저 줄인다.
+                        if (opcode == Opcodes.PUTFIELD && owner == JOB && name == 'a' && descriptor == 'I') {
+                            if (applyingPose) throw new GradleException('카카오내비 카메라 프레임 카운터가 변경됐습니다.')
+                            applyingPose = true
+                        }
+                    }
+
+                    @Override
+                    void visitInsn(int opcode) {
+                        if (applyingPose && opcode == Opcodes.FADD && changes[0] < POSE_DELTAS) {
+                            // x·y의 델타만 스택의 이전 위치 아래에 있다.
+                            if (changes[0] < 2) super.visitInsn(Opcodes.SWAP)
+                            super.visitVarInsn(Opcodes.ALOAD, 2)
+                            super.visitFieldInsn(Opcodes.GETFIELD, JOB, FRAME_COUNT, 'I')
+                            super.visitVarInsn(Opcodes.ALOAD, 2)
+                            super.visitFieldInsn(Opcodes.GETFIELD, JOB, 'a', 'I')
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, BRIDGE, 'frameScale', '(II)F', false)
+                            super.visitInsn(Opcodes.FMUL)
+                            if (changes[0] < 2) super.visitInsn(Opcodes.SWAP)
+                            changes[0]++
+                        }
+                        super.visitInsn(opcode)
+                    }
+                }
+            }
+
+            @Override
+            void visitEnd() {
+                if (changes[0] != (isJob ? 1 : POSE_DELTAS)) {
+                    throw new GradleException('카카오내비 복귀 카메라 보간 위치가 변경됐습니다.')
+                }
+                if (isJob) {
+                    super.visitField(Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL | Opcodes.ACC_SYNTHETIC,
+                        FRAME_COUNT, 'I', null, null).visitEnd()
+                }
+                super.visitEnd()
+            }
+        }
+    }
+}
+
 pluginManager.withPlugin('com.android.application') {
     androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         variant.instrumentation.transformClassesWith(MotomapSystemBarsVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.transformClassesWith(MotomapGuideRecenterVisitor, InstrumentationScope.ALL) {}
+        variant.instrumentation.transformClassesWith(MotomapGuideRecenterEasingVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.setAsmFramesComputationMode(
             FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS
         )
