@@ -20,6 +20,38 @@ import kotlin.math.roundToInt
 internal fun remainingTrafficFraction(remaining: Int, total: Int, hasPosition: Boolean): Float =
   if (hasPosition && total > 0) remaining.coerceIn(0, total).toFloat() / total else 1f
 
+internal class TrafficRailProgress {
+  private var sampleTime: Long? = null
+  private var completed = 0
+  var fraction = 1f
+    private set
+  val verified get() = sampleTime != null
+
+  fun accept(remaining: Int, total: Int, time: Long, newRoute: Boolean = false): Boolean {
+    if (remaining <= 0 || remaining > total) return false
+    val nextCompleted = total - remaining
+    val nextFraction = remainingTrafficFraction(remaining, total, true)
+    sampleTime?.let { previous ->
+      if (!newRoute) {
+        if (time == previous && nextFraction == fraction) return true
+        if (time <= previous || nextFraction > fraction) return false
+        // 같은 경로에서 GPS 한 번으로 이동하지 못할 거리를 건너뛰는 원거리 매칭을 거른다.
+        if (nextCompleted - completed > 25 + 60 * ((time - previous) / 1000.0)) return false
+      }
+    }
+    sampleTime = time
+    completed = nextCompleted
+    fraction = nextFraction
+    return true
+  }
+
+  fun clear() {
+    sampleTime = null
+    completed = 0
+    fraction = 1f
+  }
+}
+
 private val vehicleGpsOn = 0xFF22C55E.toInt()
 private val vehicleGpsOff = 0xFFA1A1AA.toInt()
 
@@ -52,7 +84,7 @@ internal data class MotoTrafficSnapshot(
   val height: Int,
 )
 
-internal class MotoTrafficRail(context: Context) : View(context) {
+internal class MotoTrafficRail(context: Context, private val progress: TrafficRailProgress) : View(context) {
   private val hiddenTranslation = 36 * resources.displayMetrics.density
   var drawNative = true
     set(value) {
@@ -79,11 +111,10 @@ internal class MotoTrafficRail(context: Context) : View(context) {
   private var previousProfile: Profile? = null
   private var sampledAt = 0L
   private var sampledRemaining = 0
-  private var displayedFraction = 1f
-  private var targetFraction = 1f
+  private var displayedFraction = progress.fraction
+  private var targetFraction = progress.fraction
   private var positioned = false
-  var hasVerifiedPosition = false
-    private set
+  val hasVerifiedPosition get() = progress.verified
   private var gpsAvailable = false
   private var vehicleImage: Bitmap? = null
   private var vehicleImageGps: Boolean? = null
@@ -126,14 +157,17 @@ internal class MotoTrafficRail(context: Context) : View(context) {
     return true
   }
 
-  fun sample(route: KNRoute, from: KNLocation, hasPosition: Boolean): Boolean {
+  fun sample(route: KNRoute, from: KNLocation, gpsTime: Long? = null, newRoute: Boolean = false): Boolean {
+    val hasPosition = gpsTime != null
     val distance = route.remainDistFromLocation(from)
-    if (distance <= 0 || (hasPosition && distance > route.totalDist)) return false
-    val fraction = remainingTrafficFraction(distance, route.totalDist, hasPosition)
+    if (distance <= 0) return false
+    val wasVerified = hasVerifiedPosition
+    if (gpsTime != null && !progress.accept(distance, route.totalDist, gpsTime, newRoute)) return false
+    if (!hasPosition && wasVerified) return false
+    val fraction = progress.fraction
     val sameRoute = this.route === route
     val samePositionMode = sameRoute && positioned == hasPosition
-    setProgress(fraction, drawNative && visible && hasVerifiedPosition && hasPosition && ValueAnimator.areAnimatorsEnabled())
-    if (hasPosition) hasVerifiedPosition = true
+    setProgress(fraction, drawNative && visible && wasVerified && hasPosition && ValueAnimator.areAnimatorsEnabled())
     val now = SystemClock.elapsedRealtime()
     if (samePositionMode && profile != null &&
       now - sampledAt < 10_000 && abs(distance - sampledRemaining) < maxOf(100, sampledRemaining / 48)
@@ -220,7 +254,7 @@ internal class MotoTrafficRail(context: Context) : View(context) {
     sampledAt = 0L
     sampledRemaining = 0
     positioned = false
-    hasVerifiedPosition = false
+    progress.clear()
     setProgress(1f, false)
     show(false)
     updateDescription()

@@ -22,7 +22,7 @@ const SECTIONS: { key: Section; label: string; Content: ComponentType<{ active: 
   { key: 'submissions', label: '내 제보', Content: memo(MySubmissionsList) },
   { key: 'reviews', label: '리뷰', Content: memo(MyReviewsList) },
 ];
-const INITIAL_SECTION: Section = 'submissions';
+const INITIAL_SECTION: Section = 'notifications';
 const INITIAL_SECTION_INDEX = SECTIONS.findIndex(item => item.key === INITIAL_SECTION);
 const SECTION_WIDTH = 100 / SECTIONS.length;
 

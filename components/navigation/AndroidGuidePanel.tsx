@@ -93,17 +93,20 @@ function TrafficRail({ traffic, expanded, reducedMotion }: {
   const { visible } = traffic;
   const progress = useSharedValue(traffic.fraction);
   const opacity = useSharedValue(0);
-  const wasPositioned = useRef(false);
+  const lastProgress = useRef({ fraction: traffic.fraction, verified: false });
   const lastProfile = useRef<Traffic | null>(null);
   const [previous, setPrevious] = useState<Traffic | null>(null);
   const contentHeight = Math.max(0, traffic.height - 22);
 
   useEffect(() => {
-    if (traffic.positioned && wasPositioned.current && visible) {
-      progress.value = withTiming(traffic.fraction, { duration: 300, easing: Easing.out(Easing.cubic) });
-    } else progress.value = traffic.fraction;
-    wasPositioned.current = traffic.hasVerifiedPosition ?? traffic.positioned;
-  }, [progress, traffic.fraction, traffic.positioned, traffic.hasVerifiedPosition, visible]);
+    const previous = lastProgress.current;
+    if (traffic.fraction !== previous.fraction) {
+      progress.value = previous.verified && !reducedMotion
+        ? withTiming(traffic.fraction, { duration: 300, easing: Easing.out(Easing.cubic) })
+        : traffic.fraction;
+    }
+    lastProgress.current = { fraction: traffic.fraction, verified: traffic.hasVerifiedPosition ?? traffic.positioned };
+  }, [progress, traffic.fraction, traffic.positioned, traffic.hasVerifiedPosition, reducedMotion]);
 
   useEffect(() => {
     const target = visible ? 1 : 0;
@@ -386,7 +389,7 @@ const styles = StyleSheet.create({
   hidden: { opacity: 0 },
   bar: { position: 'absolute', bottom: BAR_INSET, left: 12, right: 12, height: BAR_HEIGHT,
     borderRadius: 16, borderWidth: 1, elevation: 4, flexDirection: 'row', alignItems: 'center' },
-  summary: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 1 },
+  summary: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 1, paddingTop: 4 },
   placeRow: { gap: 6 },
   place: { fontFamily: APP_FONT_FAMILY, fontWeight: '600', fontSize: 16, lineHeight: 23, includeFontPadding: false, flexShrink: 1 },
   label: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600', flexShrink: 1 },

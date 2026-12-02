@@ -63,15 +63,15 @@ for (const nativeEnabled of [false, true]) test(`활동은 로그인·방문·�
   const content = module.default(); assert.equal(content.key, 'actor-a');
   const render = () => state.render(() => content.type(content.props));
   let tree = render();
-  assert.equal(nodes(tree).some(node => node.type === 'Submissions'), true);
-  assert.equal(nodes(tree).some(node => node.type === 'Notifications'), false, '숨긴 알림 사전 마운트 금지');
+  assert.equal(nodes(tree).find(node => node.type === 'Notifications')?.props.active, true, '활동의 기본 화면은 알림이다');
+  assert.equal(nodes(tree).some(node => node.type === 'Submissions'), false, '미방문 제보 사전 마운트 금지');
   const segments = nativeEnabled
     ? nodes(tree).find(node => node.type === 'NativeChoice')?.props.options.map((option: any) => option.label)
     : nodes(tree).filter(node => node.props.accessibilityRole === 'tab').map(node => node.props.children.props.label);
   assert.deepEqual(Array.from(segments), ['알림 2', '내 제보', '리뷰']);
   if (!nativeEnabled) {
     const indicator = nodes(tree).find(node => node.type === 'AnimatedView');
-    assert.equal(parseFloat(indicator?.props.style.at(-1).left), 100 / 3);
+    assert.equal(parseFloat(indicator?.props.style.at(-1).left), 0);
   }
   const select = (label: string) => {
     if (nativeEnabled) {
@@ -85,12 +85,12 @@ for (const nativeEnabled of [false, true]) test(`활동은 로그인·방문·�
   assert.equal(nodes(tree).some(node => node.type === 'ReviewSkeleton'), true, '첫 목록 준비보다 선택·스켈레톤을 먼저 반영한다');
   assert.equal(nodes(tree).some(node => node.type === 'Reviews'), false);
   state.flushTransitions(); tree = render();
-  assert.equal(nodes(tree).find(node => node.type === 'Submissions')?.props.active, false);
+  assert.equal(nodes(tree).find(node => node.type === 'Notifications')?.props.active, false);
   assert.equal(nodes(tree).find(node => node.type === 'Reviews')?.props.active, true);
   select('알림'); state.flushTransitions(); tree = render();
   assert.equal(nodes(tree).find(node => node.type === 'Notifications')?.props.active, true);
   assert.equal(nodes(tree).find(node => node.type === 'Reviews')?.props.active, false);
-  assert.equal(nodes(tree).filter(node => ['Submissions', 'Reviews', 'Notifications'].includes(node.type)).length, 3);
+  assert.equal(nodes(tree).filter(node => ['Reviews', 'Notifications'].includes(node.type)).length, 2);
   select('리뷰'); tree = render();
   assert.equal(nodes(tree).find(node => node.type === 'Reviews')?.props.active, false, '방문한 목록도 선택 표시 이후에 갱신한다');
   assert.equal(nodes(tree).find(node => node.type === 'Notifications')?.props.active, false);
