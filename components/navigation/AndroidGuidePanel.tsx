@@ -159,11 +159,11 @@ function TrafficRail({ traffic, expanded, reducedMotion }: {
         {segments(traffic)}
       </Animated.View>
     </View>
-    {traffic.hasVerifiedPosition !== false && <Animated.View style={[styles.marker, { borderColor: accent }, marker]}>
+    <Animated.View style={[styles.marker, { borderColor: accent }, marker]}>
       <View style={[styles.arrow, { borderBottomColor: accent }]}>
         <View style={styles.arrowNotch} />
       </View>
-    </Animated.View>}
+    </Animated.View>
   </Animated.View>;
 }
 

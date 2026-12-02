@@ -131,13 +131,18 @@ test('Android 교통 막대는 메뉴와 재탐색 중에도 마지막 확인된
   assert.deepEqual(fixture.marker, [{ color: '#A1A1AA', position: 100 }]);
 });
 
-test('Android 교통 막대는 첫 위치가 확인되기 전 화살표를 표시하지 않는다', () => {
-  const traffic = { colors: [], fraction: 1, sampledFraction: 1, height: 222,
-    positioned: false, hasVerifiedPosition: false, gpsAvailable: false, visible: true };
-  const fixture = { traffic, marker: [], visible: false };
-  renderPanel('Android', summary, false, fixture);
-  assert.equal(fixture.visible, true);
-  assert.deepEqual(fixture.marker, []);
+test('Android 교통 막대는 첫 경로 매칭을 기다릴 때 출발점에 화살표를 표시한다', () => {
+  for (const { colors, gpsAvailable, color } of [
+    { colors: [], gpsAvailable: false, color: '#A1A1AA' },
+    { colors: [0xffb8bbc0], gpsAvailable: true, color: '#22C55E' },
+  ]) {
+    const traffic = { colors, fraction: 1, sampledFraction: 1, height: 222,
+      positioned: false, hasVerifiedPosition: false, gpsAvailable, visible: true };
+    const fixture = { traffic, marker: [], visible: false };
+    renderPanel('Android', summary, false, fixture);
+    assert.equal(fixture.visible, true);
+    assert.deepEqual(fixture.marker, [{ color, position: 200 }]);
+  }
 });
 
 for (const platform of ['IOS', 'Android'] as const) {
