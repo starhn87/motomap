@@ -29,6 +29,7 @@ function ui() {
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/components/place/OpenBadge': badge,
+    '@/components/ui/Skeleton': { __esModule: true, default: 'Skeleton' },
     '@/lib/hours': hours,
   });
   return { ...mod, OpenBadge: badge.default };
@@ -104,4 +105,20 @@ test('시계 옆 상태는 점 없이 표시하고 접힌 본문은 측정용으
   nodes(open).find(n => n.props.onLayout).props.onLayout({ nativeEvent: { layout: { height: 183 } } });
   assert.equal(open.props.style.at(-1).height, 183);
   assert.equal(open.props.accessibilityElementsHidden, false);
+});
+
+test('운영시간 조회 중과 정보 없음 상태에서도 실제 운영시간과 같은 행을 유지한다', () => {
+  const mod = ui();
+  const props = { reserve: true, expanded: false, onToggle() {} };
+  const loading = mod.PlaceHoursRow({ ...props, loading: true });
+  const empty = mod.PlaceHoursRow(props);
+  const ready = mod.PlaceHoursRow({ ...props, hours: { mon: [] } });
+  const toggle = nodes(ready).find(n => n.props.onToggle);
+  const readyStyle = mod.PlaceHoursToggle(toggle.props).props.style({ pressed: false });
+  assert.equal(loading.props.style[0].minHeight, readyStyle[0].minHeight);
+  assert.equal(empty.props.style[0].minHeight, readyStyle[0].minHeight);
+  assert.equal(loading.props.style[1].marginBottom, ready.props.style.marginBottom);
+  assert.equal(empty.props.style[1].marginBottom, ready.props.style.marginBottom);
+  assert.ok(nodes(loading).some(n => n.type === 'Skeleton'));
+  assert.ok(text(empty).includes('운영시간 정보 없음'));
 });

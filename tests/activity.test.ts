@@ -65,6 +65,14 @@ for (const nativeEnabled of [false, true]) test(`활동은 로그인·방문·�
   let tree = render();
   assert.equal(nodes(tree).some(node => node.type === 'Submissions'), true);
   assert.equal(nodes(tree).some(node => node.type === 'Notifications'), false, '숨긴 알림 사전 마운트 금지');
+  const segments = nativeEnabled
+    ? nodes(tree).find(node => node.type === 'NativeChoice')?.props.options.map((option: any) => option.label)
+    : nodes(tree).filter(node => node.props.accessibilityRole === 'tab').map(node => node.props.children.props.label);
+  assert.deepEqual(Array.from(segments), ['알림 2', '내 제보', '리뷰']);
+  if (!nativeEnabled) {
+    const indicator = nodes(tree).find(node => node.type === 'AnimatedView');
+    assert.equal(parseFloat(indicator?.props.style.at(-1).left), 100 / 3);
+  }
   const select = (label: string) => {
     if (nativeEnabled) {
       const control = nodes(tree).find(node => node.type === 'NativeChoice')!;
@@ -88,7 +96,7 @@ for (const nativeEnabled of [false, true]) test(`활동은 로그인·방문·�
   assert.equal(nodes(tree).find(node => node.type === 'Notifications')?.props.active, false);
   if (nativeEnabled) assert.equal(nodes(tree).find(node => node.type === 'NativeChoice')?.props.value, 'reviews');
   else {
-    assert.deepEqual(animations.map(([index]) => index), [1, 2, 1]);
+    assert.deepEqual(animations.map(([index]) => index), [2, 0, 2]);
     assert.ok(animations.every(([, duration]) => duration > 0));
     assert.equal(nodes(tree).filter(node => node.type === 'AnimatedView').length, 1);
     assert.ok(nodes(tree).find(node => node.props.accessibilityLabel === '리뷰')?.props.accessibilityState.selected);

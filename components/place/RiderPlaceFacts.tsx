@@ -14,10 +14,11 @@ import { useAuthStore } from '@/stores/useAuthStore';
 
 interface RiderPlaceFactsProps {
   placeId: string;
+  showRideSummary: boolean;
   onReportPlaceChange: () => void;
 }
 
-export default function RiderPlaceFacts({ placeId, onReportPlaceChange }: RiderPlaceFactsProps) {
+export default function RiderPlaceFacts({ placeId, showRideSummary, onReportPlaceChange }: RiderPlaceFactsProps) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const user = useAuthStore((state) => state.user);
@@ -94,7 +95,7 @@ export default function RiderPlaceFacts({ placeId, onReportPlaceChange }: RiderP
           );
         })}
       </View>
-      {rides.total > 0 && (
+      {showRideSummary && rides.total > 0 && (
         <View style={styles.rideBlock}>
           <Text style={[styles.rideCount, { color: colors.textSecondary }]}>
             🏍️ 라이더들이 {rides.total}번 달려온 곳이에요

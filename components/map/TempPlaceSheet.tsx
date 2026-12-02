@@ -3,6 +3,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import PlaceSheetHeaderActions from '@/components/map/PlaceSheetHeaderActions';
 import { usePlaceSheetExit } from './usePlaceSheetExit';
+import { usePlaceSheetFirstSnap } from './usePlaceSheetFirstSnap';
 import { placeSheetOffsetX, placeSheetOffsetY } from './placeSheetPanOffsets';
 import { PlaceSheetBackground, PlaceSheetHeaderOverlay, PlaceSheetHeaderProvider, PlaceSheetNameRow } from '@/components/map/PlaceSheetHeader';
 import { ANDROID_TOP_CONTROL_GAP } from '@/components/navigation/headerSpacing';
@@ -55,7 +56,7 @@ import {
 import { useGeneralPlace } from '@/hooks/useGeneralPlace';
 import { externalPlaceAttribution } from '@/lib/api/externalPlaces';
 import ReviewForm from '@/components/review/ReviewForm';
-import ReviewList, { ReviewListSkeleton } from '@/components/review/ReviewList';
+import ReviewList from '@/components/review/ReviewList';
 import PhotoStrip from '@/components/map/PhotoStrip';
 import { useReviews } from '@/hooks/useReviews';
 import {
@@ -103,6 +104,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
     ? JSON.stringify([selectedPlace.name, selectedPlace.latitude, selectedPlace.longitude]) : null;
   const { sheet: bottomSheetRef, place, requestClose: requestSheetClose, finishClose: handleSheetClosed, closeIfDeselected } =
     usePlaceSheetExit(selectedPlace, selectionKey, animatedIndex, onClose, replacing);
+  const { contentReady, onSnap } = usePlaceSheetFirstSnap(selectionKey, initialIndex, animatedIndex);
   const [hoursExpanded, setHoursExpanded] = useState(false);
   useEffect(() => { setHoursExpanded(false); }, [place?.name, place?.latitude, place?.longitude]);
   const reviewRequested = !!highlightReview;
@@ -136,7 +138,8 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
   const reviewTarget = generalPlaceId
     ? ({ kind: 'general', id: generalPlaceId } as const)
     : null;
-  const { data: reviewPages, isLoading: reviewsLoading } = useReviews(reviewTarget);
+  const reviewQuery = useReviews(reviewTarget);
+  const { data: reviewPages, isLoading: reviewsLoading } = reviewQuery;
   const reviews = useMemo(() => reviewPages?.pages.flat() ?? [], [reviewPages]);
   const photoItems = useMemo(
     () => reviews.flatMap((review) => review.photos.map((url) => ({ url }))),
@@ -146,7 +149,8 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
   const { data: gas, isLoading: gasLoading, isError: gasFailed, isFetching: gasFetching, refetch: refetchGas } = useGasPricesAt(place);
   const isGasStation = !!place && looksLikeGasStation(place.name);
   const canLoadHours = !!place && !isGasStation;
-  const { data: placeHours } = usePlaceHours(
+  const showPriceLoading = gasLoading || (isGasStation && !contentReady);
+  const { data: placeHours, isLoading: hoursLoading } = usePlaceHours(
     place && canLoadHours
       ? {
           sourceKey: poiSourceKey(place.latitude, place.longitude),
@@ -316,7 +320,8 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
     [advanceSheet, colors.tabIconDefault, handleIndicatorStyle],
   );
 
-  const actionRowAlone = !place?.phone && !showsPlaceHoursRow({ hours: placeHours?.hours, businessStatus: placeHours?.businessStatus });
+  const reserveHours = canLoadHours;
+  const actionRowAlone = !reserveHours && !place?.phone && !showsPlaceHoursRow({ hours: placeHours?.hours, businessStatus: placeHours?.businessStatus });
 
   return (
     <PlaceSheetHeaderProvider
@@ -346,6 +351,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
         onClose={handleSheetClosed}
         onChange={(index) => {
           closeIfDeselected(index);
+          onSnap(index);
           if (index >= 0) keyboardInput.reveal();
         }}
         containerStyle={styles.sheetContainer}
@@ -443,11 +449,12 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
 
           <PlacePhoneRow phone={place.phone} />
           <PlaceHoursRow hours={placeHours?.hours} businessStatus={placeHours?.businessStatus}
+            reserve={reserveHours} loading={hoursLoading}
             expanded={hoursExpanded} onToggle={() => setHoursExpanded(value => !value)} />
 
-          {(gasLoading || gasFailed || fuelPrices.length > 0) && (
+          {(showPriceLoading || gasFailed || fuelPrices.length > 0) && (
             <View style={[styles.priceRows, { borderColor: colors.border }]}>
-              {gasLoading
+              {showPriceLoading
                 ? [0, 1, 2].map((i) => (
                     <View key={i} style={styles.priceRow}>
                       <View
@@ -487,17 +494,17 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                       </View>
                     );
                   })}
-              {(gasLoading || fuelPrices.length > 0) && <View style={styles.priceMetadata}>
-                {(tankCost != null || (gasLoading && !!myBike?.tankL)) && (
+              {(showPriceLoading || fuelPrices.length > 0) && <View style={styles.priceMetadata}>
+                {(tankCost != null || (showPriceLoading && !!myBike?.tankL)) && (
                   <Text style={[styles.tradeAt, { color: colors.textSecondary }]}>
                     {tankCost != null ? `가득 약 ${tankCost.toLocaleString()}원 (${myBike!.tankL}L)` : ''}
                   </Text>
                 )}
                 <Text style={[styles.tradeAt, { color: colors.textSecondary }]}>
-                  {!gasLoading && fuelPrices[0] ? formatTradeAt(fuelPrices[0].tradeAt) : ''}
+                  {!showPriceLoading && fuelPrices[0] ? formatTradeAt(fuelPrices[0].tradeAt) : ''}
                 </Text>
               </View>}
-              {gasFailed && (
+              {!showPriceLoading && gasFailed && (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="이 장소의 유가 다시 확인"
@@ -581,55 +588,53 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
             </Pressable>
           )}
 
-          {generalPlaceLoading || reviewsLoading ? (
-            <View style={styles.photoSection}>
-              <Skeleton width={72} height={18} />
-              <Skeleton width={150} height={150} radius={12} />
-            </View>
-          ) : photoItems.length > 0 ? (
+          {contentReady && photoItems.length > 0 && (
             <View style={styles.photoSection}>
               <Text style={[styles.photoSectionTitle, { color: colors.text }]}>
                 사진 {photoItems.length}
               </Text>
               <PhotoStrip items={photoItems} bleed={CONTENT_PADDING} />
             </View>
-          ) : null}
+          )}
 
-          <View key={highlightReview?.key ?? generalPlaceId} style={[styles.reviewSection, { borderTopColor: colors.border }]}
-            onLayout={onReviewLayout}>
-            <View style={styles.reviewSectionHeader}>
-              <Text style={[styles.reviewSectionTitle, { color: colors.text }]}>리뷰</Text>
-              {(generalPlace?.rating ?? 0) > 0 && (
-                <View style={styles.ratingContainer}>
-                  <Text style={styles.ratingStar}>★</Text>
-                  <Text style={[styles.ratingText, { color: colors.text }]}>
-                    {generalPlace!.rating}
-                  </Text>
-                  <Text style={[styles.reviewCount, { color: colors.textSecondary }]}>
-                    ({generalPlace!.reviewCount})
-                  </Text>
-                </View>
+          {contentReady && !generalPlaceLoading && !reviewsLoading ? (
+            <View key={highlightReview?.key ?? generalPlaceId} style={[styles.reviewSection, { borderTopColor: colors.border }]}
+              onLayout={onReviewLayout}>
+              <View style={styles.reviewSectionHeader}>
+                <Text style={[styles.reviewSectionTitle, { color: colors.text }]}>리뷰</Text>
+                {(generalPlace?.rating ?? 0) > 0 && (
+                  <View style={styles.ratingContainer}>
+                    <Text style={styles.ratingStar}>★</Text>
+                    <Text style={[styles.ratingText, { color: colors.text }]}>
+                      {generalPlace!.rating}
+                    </Text>
+                    <Text style={[styles.reviewCount, { color: colors.textSecondary }]}>
+                      ({generalPlace!.reviewCount})
+                    </Text>
+                  </View>
+                )}
+              </View>
+              {!!user && !pickAction && <ReviewForm onInputFocus={keyboardInput.onFocus} target={{ kind: 'general', place: resolvedPlace ?? place }} />}
+              {!!user && !pickAction && <View style={styles.reviewDivider} />}
+              {reviewTarget ? (
+                <ReviewList
+                  reviewQuery={reviewQuery}
+                  onInputFocus={keyboardInput.onFocus}
+                  target={reviewTarget}
+                  allowWriting={!pickAction}
+                  highlight={highlightReview}
+                />
+              ) : (
+                <Text style={[styles.emptyReviews, { color: colors.textSecondary }]}>
+                  {pickAction ? '아직 리뷰가 없어요.'
+                    : user ? '아직 리뷰가 없어요. 첫 리뷰를 남겨보세요.'
+                    : '아직 리뷰가 없어요. 로그인하고 첫 리뷰를 남겨보세요.'}
+                </Text>
               )}
             </View>
-            {!!user && !pickAction && <ReviewForm onInputFocus={keyboardInput.onFocus} target={{ kind: 'general', place: resolvedPlace ?? place }} />}
-            {!!user && !pickAction && <View style={styles.reviewDivider} />}
-            {reviewTarget ? (
-              <ReviewList
-                onInputFocus={keyboardInput.onFocus}
-                target={reviewTarget}
-                allowWriting={!pickAction}
-                highlight={highlightReview}
-              />
-            ) : generalPlaceLoading ? (
-              <ReviewListSkeleton />
-            ) : (
-              <Text style={[styles.emptyReviews, { color: colors.textSecondary }]}>
-                {pickAction ? '아직 리뷰가 없어요.'
-                  : user ? '아직 리뷰가 없어요. 첫 리뷰를 남겨보세요.'
-                  : '아직 리뷰가 없어요. 로그인하고 첫 리뷰를 남겨보세요.'}
-              </Text>
-            )}
-          </View>
+          ) : (
+            <View style={styles.photoSection}><Skeleton width={100} height={16} /></View>
+          )}
 
             <Text style={[styles.attribution, { color: colors.textSecondary }]}>{externalPlaceAttribution([place])}</Text>
             </Animated.View>

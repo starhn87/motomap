@@ -16,6 +16,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import PlaceSheetHeaderActions from '@/components/map/PlaceSheetHeaderActions';
 import { usePlaceSheetExit } from './usePlaceSheetExit';
+import { usePlaceSheetFirstSnap } from './usePlaceSheetFirstSnap';
 import { placeSheetOffsetX, placeSheetOffsetY } from './placeSheetPanOffsets';
 import { PlaceSheetBackground, PlaceSheetHeaderOverlay, PlaceSheetHeaderProvider, PlaceSheetNameRow } from '@/components/map/PlaceSheetHeader';
 import { ANDROID_TOP_CONTROL_GAP } from '@/components/navigation/headerSpacing';
@@ -28,7 +29,7 @@ import BottomSheet, {
 import { useRef, useEffect, useState, useCallback, memo, useMemo } from 'react';
 
 import { placeWebUrl } from '@/constants/app';
-import { PlaceHoursRow, showsPlaceHoursRow } from '@/components/place/PlaceHoursDisclosure';
+import { PlaceHoursRow } from '@/components/place/PlaceHoursDisclosure';
 import { PlaceAddressRow, PlacePhoneRow } from '@/components/place/PlaceContactRows';
 import { usePlaceHours } from '@/hooks/usePlaceHours';
 import Colors, { semantic } from '@/constants/Colors';
@@ -40,6 +41,7 @@ import { useIsFavorite, useToggleFavorite } from '@/hooks/useFavorites';
 import { openPlaceActionLogin } from '@/lib/placeActionLogin';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { usePlace } from '@/hooks/usePlace';
+import { useNearbyPlacesOf } from '@/hooks/usePlaces';
 import ReviewList from '@/components/review/ReviewList';
 import ReviewForm from '@/components/review/ReviewForm';
 import RiderPlaceFacts from '@/components/place/RiderPlaceFacts';
@@ -96,6 +98,7 @@ function PlaceBottomSheet({
   const selectionKey = selectedPlace?.id ?? null;
   const { sheet: bottomSheetRef, place, requestClose: requestSheetClose, finishClose: handleSheetClosed, closeIfDeselected } =
     usePlaceSheetExit(selectedPlace, selectionKey, animatedIndex, onClose, replacing);
+  const { contentReady, onSnap } = usePlaceSheetFirstSnap(selectionKey, initialIndex, animatedIndex);
   const [hoursExpanded, setHoursExpanded] = useState(false);
   useEffect(() => { setHoursExpanded(false); }, [place?.name, place?.latitude, place?.longitude]);
   const reviewRequested = !!highlightReview;
@@ -114,9 +117,12 @@ function PlaceBottomSheet({
   const user = useAuthStore((s) => s.user);
   const { data: latestPlace } = usePlace(place?.id ?? null);
   const reviewTarget = place ? ({ kind: 'place', id: place.id } as const) : null;
-  const { data: reviewPages, isLoading: reviewsLoading } = useReviews(reviewTarget);
+  const reviewQuery = useReviews(reviewTarget);
+  const { data: reviewPages, isLoading: reviewsLoading } = reviewQuery;
   const reviews = useMemo(() => reviewPages?.pages.flat(), [reviewPages]);
   const displayPlace = latestPlace ?? place;
+  const { data: nearby = [], isLoading: nearbyLoading } = useNearbyPlacesOf(pickAction ? null : displayPlace);
+  const lowerSectionsReady = contentReady && !reviewsLoading && !nearbyLoading;
   const operationalStatus = usePlaceOperationalStatus(displayPlace?.id);
   const isFavorite = useIsFavorite(place?.id ?? '');
 
@@ -244,7 +250,7 @@ function PlaceBottomSheet({
   // 메운다. 우리 데이터가 있으면 그게 우선 — 제보자가 직접 확인한 값이고,
   // "우천 휴무" 처럼 구글이 모르는 사정이 담겨 있다.
   //
-  const { data: googleHours } = usePlaceHours(
+  const { data: googleHours, isLoading: hoursLoading } = usePlaceHours(
     !displayPlace || displayPlace.hours
       ? null
       : {
@@ -261,9 +267,7 @@ function PlaceBottomSheet({
   });
 
   const hours = displayPlace?.hours ?? googleHours?.hours ?? undefined;
-  const actionRowAlone = !displayPlace?.phone && !showsPlaceHoursRow({
-    hours, fallbackText: displayPlace?.openingHours, businessStatus: googleHours?.businessStatus, operationalStatus,
-  });
+  const reserveHours = !!displayPlace;
 
   const infoCards = [
     displayPlace?.parkingInfo && {
@@ -305,6 +309,7 @@ function PlaceBottomSheet({
         onClose={handleSheetClosed}
         onChange={(index) => {
           closeIfDeselected(index);
+          onSnap(index);
           keyboardInput.reveal();
         }}
         // 리뷰 입력 시 시트를 최대로 펼쳐 키보드 위 공간을 확보하고,
@@ -348,7 +353,7 @@ function PlaceBottomSheet({
           {/* 출발/도착/공유 — 시트 안 액션 행. 접힌 스냅에서도 보이도록 상단에 둔다 */}
           {pickAction ? (
             // 지도에서 선택(경로 지점 편집) 중에는 출발·도착·공유로 흐름을 벗어나지 않고 이 장소를 고르는 버튼만 둔다.
-            <View style={[styles.actionRow, actionRowAlone && styles.actionRowAlone]}>
+            <View style={styles.actionRow}>
               <TouchableOpacity
                 accessibilityLabel={pickAction.label}
                 accessibilityRole="button"
@@ -359,7 +364,7 @@ function PlaceBottomSheet({
               </TouchableOpacity>
             </View>
           ) : (
-          <View style={[styles.actionRow, actionRowAlone && styles.actionRowAlone]}>
+          <View style={styles.actionRow}>
             <TouchableOpacity
               accessibilityRole="button"
               onPress={() =>
@@ -420,6 +425,7 @@ function PlaceBottomSheet({
           <PlacePhoneRow phone={displayPlace.phone} />
           <PlaceHoursRow hours={hours} fallbackText={displayPlace.openingHours}
             businessStatus={googleHours?.businessStatus} operationalStatus={operationalStatus}
+            reserve={reserveHours} loading={hoursLoading}
             expanded={hoursExpanded} onToggle={() => setHoursExpanded(value => !value)} />
 
           {displayPlace.description ? (
@@ -481,6 +487,7 @@ function PlaceBottomSheet({
           )}
 
           <RiderPlaceFacts
+            showRideSummary={contentReady}
             placeId={displayPlace.id}
             onReportPlaceChange={() => {
               if (!user) {
@@ -491,52 +498,54 @@ function PlaceBottomSheet({
             }}
           />
 
-          {photoItems.length > 0 ? (
+          {contentReady && photoItems.length > 0 && (
             <View style={styles.photoSection}>
               <Text style={[styles.photoSectionTitle, { color: colors.text }]}>
                 사진 {photoItems.length}
               </Text>
               <PhotoStrip items={photoItems} bleed={CONTENT_PADDING} />
             </View>
-          ) : reviewsLoading ? (
-            <View style={styles.photoSection}>
-              <Skeleton width={72} height={18} />
-              <Skeleton width={150} height={150} radius={12} />
-            </View>
-          ) : null}
+          )}
 
-          {displayPlace && !pickAction && <NearbyPlaces place={displayPlace} />}
+          {lowerSectionsReady && !pickAction && (
+            <NearbyPlaces place={displayPlace} nearby={nearby} />
+          )}
 
-          <View
-            style={[styles.reviewSection, { borderTopColor: colors.border }]}
-            key={highlightReview?.key ?? place.id}
-            onLayout={onReviewLayout}>
-            <View style={styles.reviewSectionHeader}>
-              <Text style={[styles.reviewSectionTitle, { color: colors.text }]}>
-                리뷰
-              </Text>
-              {displayPlace.rating > 0 && (
-                <View style={styles.ratingContainer}>
-                  <Text style={styles.ratingStar}>★</Text>
-                  <Text style={[styles.ratingText, { color: colors.text }]}>
-                    {displayPlace.rating}
-                  </Text>
-                  <Text
-                    style={[styles.reviewCount, { color: colors.textSecondary }]}>
-                    ({displayPlace.reviewCount})
-                  </Text>
-                </View>
-              )}
+          {lowerSectionsReady ? (
+            <View
+              style={[styles.reviewSection, { borderTopColor: colors.border }]}
+              key={highlightReview?.key ?? place.id}
+              onLayout={onReviewLayout}>
+              <View style={styles.reviewSectionHeader}>
+                <Text style={[styles.reviewSectionTitle, { color: colors.text }]}>
+                  리뷰
+                </Text>
+                {displayPlace.rating > 0 && (
+                  <View style={styles.ratingContainer}>
+                    <Text style={styles.ratingStar}>★</Text>
+                    <Text style={[styles.ratingText, { color: colors.text }]}>
+                      {displayPlace.rating}
+                    </Text>
+                    <Text
+                      style={[styles.reviewCount, { color: colors.textSecondary }]}>
+                      ({displayPlace.reviewCount})
+                    </Text>
+                  </View>
+                )}
+              </View>
+              {!!user && !pickAction && <ReviewForm onInputFocus={keyboardInput.onFocus} target={{ kind: 'place', id: place.id }} />}
+              {!!user && !pickAction && <View style={styles.reviewDivider} />}
+              <ReviewList
+                reviewQuery={reviewQuery}
+                onInputFocus={keyboardInput.onFocus}
+                target={{ kind: 'place', id: place.id }}
+                allowWriting={!pickAction}
+                highlight={highlightReview}
+              />
             </View>
-            {!!user && !pickAction && <ReviewForm onInputFocus={keyboardInput.onFocus} target={{ kind: 'place', id: place.id }} />}
-            {!!user && !pickAction && <View style={styles.reviewDivider} />}
-            <ReviewList
-              onInputFocus={keyboardInput.onFocus}
-              target={{ kind: 'place', id: place.id }}
-              allowWriting={!pickAction}
-              highlight={highlightReview}
-            />
-          </View>
+          ) : (
+            <View style={styles.photoSection}><Skeleton width={100} height={16} /></View>
+          )}
           </Animated.View>
         </BottomSheetScrollView>
         )}
@@ -666,8 +675,6 @@ const styles = StyleSheet.create({
     marginTop: 6,
     marginBottom: 4,
   },
-  // 아래에 전화·운영시간 행이 없으면 다음 카드·섹션이 버튼에 붙지 않게 띄운다.
-  actionRowAlone: { marginBottom: 16 },
   actionButton: {
     flex: 1,
     minHeight: 36,

@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-nativ
 import { Text } from '@/components/ui/AppText';
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
+import Skeleton from '@/components/ui/Skeleton';
 import OpenBadge, { placeStatusLabel } from '@/components/place/OpenBadge';
 import type { PlaceOperationalStatus } from '@/types';
 import { formatDailyHours, type Hours } from '@/lib/hours';
@@ -27,9 +28,10 @@ type HoursRowProps = {
   hours?: Hours | null; fallbackText?: string | null;
   businessStatus?: string | null; operationalStatus?: PlaceOperationalStatus;
   expanded: boolean; onToggle: () => void;
+  reserve?: boolean; loading?: boolean;
 };
 
-export function PlaceHoursToggle({ hours, businessStatus, operationalStatus, expanded, onToggle }: HoursRowProps) {
+export function PlaceHoursToggle({ hours, businessStatus, operationalStatus, expanded, onToggle, reserve = false, loading = false }: HoursRowProps) {
   const colors = Colors[useColorScheme() ?? 'light'];
   const progress = useSharedValue(expanded ? 1 : 0);
   useEffect(() => { progress.value = withTiming(expanded ? 1 : 0, DISCLOSURE_TIMING); }, [expanded, progress]);
@@ -46,12 +48,19 @@ export function PlaceHoursToggle({ hours, businessStatus, operationalStatus, exp
   );
 }
 
-export function PlaceHoursRow({ hours, fallbackText, businessStatus, operationalStatus, expanded, onToggle }: HoursRowProps) {
+export function PlaceHoursRow({ hours, fallbackText, businessStatus, operationalStatus, expanded, onToggle, reserve = false, loading = false }: HoursRowProps) {
   const hasHours = hasPlaceHours(hours, fallbackText);
   const colors = Colors[useColorScheme() ?? 'light'];
   if (!hasHours) {
     // 시간표가 없어도 확인된 휴업·폐업·이전 사실은 숨기지 않는다.
-    if (!placeStatusLabel(businessStatus, operationalStatus)) return null;
+    if (!placeStatusLabel(businessStatus, operationalStatus)) {
+      if (!reserve) return null;
+      return <View style={[styles.toggle, styles.row]} accessibilityState={loading ? { busy: true } : undefined}>
+        <Ionicons name="time-outline" size={18} color={colors.textSecondary} />
+        {loading ? <Skeleton width={100} height={14} /> :
+          <Text style={{ color: colors.textSecondary, fontSize: 13 }}>운영시간 정보 없음</Text>}
+      </View>;
+    }
     return <View style={[styles.toggle, styles.row]}>
       <Ionicons name="time-outline" size={18} color={colors.textSecondary} />
       <OpenBadge businessStatus={businessStatus} operationalStatus={operationalStatus} inline inlineStart showDot={false} />
