@@ -222,7 +222,7 @@ test('안드로이드 모션이 준비되면 지도에는 캡션만 남기고 �
   const selectedBottom = selected.height * (1 - selected.anchor.y);
   assert.ok(Math.abs(restingBottom - selectedBottom) < 0.001);
   assert.ok(f.render(true).sprite);
-  assert.equal(f.timer.size, 2);
+  assert.equal(f.timer.size, 1, '모션 제한 시간이 지도 아이콘의 합성 대기를 끝내면 안 된다');
   f.settle();
   assert.equal(f.render(true).sprite, undefined);
   assert.equal(f.timer.size, 0);

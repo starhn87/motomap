@@ -159,6 +159,7 @@ internal class KakaoGuideController(
   private var traffic: MotoTrafficRail? = null
   private var viewState = KNNaviViewState.NONE
   private var directionPopup: View? = null
+  private var laneOverlays = emptyList<View>()
   private var fallback: android.widget.Button? = null
   private var manualRefresh = false
   private var lastMatched: KNLocation? = null
@@ -171,6 +172,14 @@ internal class KakaoGuideController(
   private val keepNativeControlsHidden = ViewTreeObserver.OnPreDrawListener {
     nativeControls.forEach {
       if (it.visibility == View.VISIBLE) it.visibility = View.GONE
+    }
+    laneOverlays.forEach { overlay ->
+      if (overlay.visibility != View.VISIBLE) return@forEach
+      val parent = overlay.parent as? View ?: return@forEach
+      // 차선과 하이패스는 SDK 하단 조작부의 표시 상태와 무관하게 하단 바 위에 그린다.
+      val targetBottom = parent.height - parent.paddingBottom - dp(80)
+      val offset = (targetBottom - overlay.bottom).toFloat()
+      if (overlay.translationY != offset) overlay.translationY = offset
     }
     if (arrival != null || isSafetyScreen()) {
       view?.curDirComponent?.visibility = View.INVISIBLE
@@ -342,6 +351,10 @@ internal class KakaoGuideController(
         minHeight = dp(44)
       }
     }
+    laneOverlays = listOfNotNull(
+      naviView.findViewById<View>(NaviResources.id.component_lane),
+      naviView.findViewById<View>(NaviResources.id.component_hipass_info),
+    )
     traffic = MotoTrafficRail(screen).also { rail ->
       root.addView(rail, FrameLayout.LayoutParams(dp(24), dp(240), Gravity.BOTTOM or Gravity.END).apply {
         marginEnd = dp(12)
@@ -1021,6 +1034,7 @@ internal class KakaoGuideController(
     traffic = null
     fallback = null
     directionPopup = null
+    laneOverlays = emptyList()
     view?.stateDelegate = null
     view?.guideStateDelegate = null
     view?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
