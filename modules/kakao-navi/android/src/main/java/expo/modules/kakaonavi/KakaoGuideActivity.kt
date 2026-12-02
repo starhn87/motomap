@@ -1,5 +1,6 @@
 package expo.modules.kakaonavi
 
+import android.animation.ValueAnimator
 import android.app.Application
 import android.os.Bundle
 import android.os.Handler
@@ -750,13 +751,17 @@ internal class KakaoGuideController(
 
   private fun recenterGuide() {
     if (recentering) return
-    val delegate = view?.findViewById<KNComponentCurPositionView>(NaviResources.id.component_cur_position)?.delegate ?: return
+    val naviView = view ?: return
+    val delegate = naviView.findViewById<KNComponentCurPositionView>(NaviResources.id.component_cur_position)?.delegate ?: return
     recentering = true
     updateTraffic()
     handler.postDelayed(recenterTrackingTimeout, 500L)
     try {
-      // 위치와 줌·방향·앵커를 SDK가 한 번의 추적 복귀로 이동한다.
-      delegate.curPositionViewToCurLocation()
+      if (ValueAnimator.areAnimatorsEnabled()) {
+        MotoGuideRecenter.animate(naviView.mapComponent.mapView, delegate::curPositionViewToCurLocation)
+      } else {
+        delegate.curPositionViewToCurLocation()
+      }
     } catch (_: RuntimeException) {
       recenterTrackingTimeout.run()
     }

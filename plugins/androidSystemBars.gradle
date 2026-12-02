@@ -110,9 +110,54 @@ abstract class MotomapSystemBarsVisitor implements AsmClassVisitorFactory<Instru
     }
 }
 
+// 카카오 SDK는 주행 상태로 복귀할 때만 지도 카메라를 즉시 이동한다.
+abstract class MotomapGuideRecenterVisitor implements AsmClassVisitorFactory<InstrumentationParameters.None> {
+    private static final String MAP_COMPONENT = 'com.kakaomobility.knsdk.ui.component.KNComponentMapView'
+    private static final String MAP_API = 'com/kakaomobility/knsdk/map/knmapview/idl/KNMapViewApi'
+    private static final String CAMERA_UPDATE = 'Lcom/kakaomobility/knsdk/map/knmaprenderer/objects/KNMapCameraUpdate;'
+
+    @Override
+    boolean isInstrumentable(ClassData data) {
+        return data.className == MAP_COMPONENT
+    }
+
+    @Override
+    ClassVisitor createClassVisitor(ClassContext context, ClassVisitor nextVisitor) {
+        int[] replacements = new int[1]
+        return new ClassVisitor(Opcodes.ASM9, nextVisitor) {
+
+            @Override
+            MethodVisitor visitMethod(int access, String method, String desc, String signature, String[] exceptions) {
+                MethodVisitor nextMethod = super.visitMethod(access, method, desc, signature, exceptions)
+                if (nextMethod == null || method != 'a' || desc != '(L' + MAP_COMPONENT.replace('.', '/') + ';FZJZI)V') return nextMethod
+                return new MethodVisitor(Opcodes.ASM9, nextMethod) {
+                    @Override
+                    void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
+                        if (opcode == Opcodes.INVOKEINTERFACE && owner == MAP_API &&
+                                name == 'moveCamera' && descriptor == '(' + CAMERA_UPDATE + 'ZZ)V') {
+                            replacements[0]++
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, 'expo/modules/kakaonavi/MotoGuideRecenter',
+                                'moveCamera', '(L' + MAP_API + ';' + CAMERA_UPDATE + 'ZZ)V', false)
+                            return
+                        }
+                        super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+                    }
+                }
+            }
+
+            @Override
+            void visitEnd() {
+                if (replacements[0] != 1) throw new GradleException('카카오내비 복귀 카메라 호출 위치를 확인해 주세요.')
+                super.visitEnd()
+            }
+        }
+    }
+}
+
 pluginManager.withPlugin('com.android.application') {
     androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         variant.instrumentation.transformClassesWith(MotomapSystemBarsVisitor, InstrumentationScope.ALL) {}
+        variant.instrumentation.transformClassesWith(MotomapGuideRecenterVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.setAsmFramesComputationMode(
             FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS
         )
