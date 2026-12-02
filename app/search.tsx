@@ -3,6 +3,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import CloseIcon from '@/components/ui/CloseIcon';
 import {
+  Alert,
   View,
   Pressable,
   StyleSheet,
@@ -40,6 +41,7 @@ import { formatDistance } from '@/constants/course';
 import { haversine } from '@/lib/distance';
 import { focusPlaceOnMap, focusPointOnMap } from '@/lib/mapFocus';
 import { useMapStore } from '@/stores/useMapStore';
+import { useThemeStore } from '@/stores/useThemeStore';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
 import { createAnalyticsId, track } from '@/lib/analytics';
 import Skeleton from '@/components/ui/Skeleton';
@@ -84,14 +86,12 @@ async function promoteRegisteredKakao(list: RecentSearch[]): Promise<RecentSearc
     if (!changed) return null;
     // 승격으로 기존 place 항목과 겹치면 앞선 것만 남긴다
     const seen = new Set<string>();
-    const deduped = next.filter((e) => {
+    return next.filter((e) => {
       const k = recentKey(e);
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     });
-    await saveRecentSearches(deduped);
-    return deduped;
   } catch {
     return null;
   }
@@ -123,6 +123,7 @@ export default function SearchScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const isAndroid = Platform.OS === 'android';
+  const isIOS = Platform.OS === 'ios';
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
 
@@ -165,20 +166,49 @@ export default function SearchScreen() {
   const [recent, setRecent] = useState<RecentSearch[]>([]);
   const [recentExpanded, setRecentExpanded] = useState(false);
   const [recentLoading, setRecentLoading] = useState(true);
+  const recentEdited = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
     loadRecentSearches().then(async (list) => {
       if (cancelled) return;
-      setRecent(list);
       setRecentLoading(false);
+      if (recentEdited.current) return;
+      setRecent(list);
       const promoted = await promoteRegisteredKakao(list);
-      if (!cancelled && promoted) setRecent(promoted);
+      // 조회 도중 바뀐 기록을 오래된 승격 결과로 덮지 않는다.
+      if (!cancelled && !recentEdited.current && promoted) {
+        setRecent(promoted);
+        void saveRecentSearches(promoted);
+      }
     });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const recordRecentSearch = useCallback((entry: RecentSearch) => {
+    recentEdited.current = true;
+    void addRecentSearch(entry);
+  }, []);
+
+  const clearRecent = () => {
+    const clear = () => {
+      recentEdited.current = true;
+      setRecent([]);
+      setRecentExpanded(false);
+      void clearRecentSearches();
+    };
+    if (!isIOS) {
+      clear();
+      return;
+    }
+    const { mode } = useThemeStore.getState();
+    Alert.alert('최근 검색 기록을 지울까요?', '이 기기의 최근 검색 목록이 비워져요.', [
+      { text: '취소', style: 'cancel' },
+      { text: '지우기', style: 'destructive', onPress: clear },
+    ], { userInterfaceStyle: mode === 'system' ? 'unspecified' : mode });
+  };
 
   // 내 장소(집·회사) — 기기 로컬 저장. 탭하면 바로 길안내, 미저장이면 설정
   const myPlaces = useMyPlacesStore((s) => s.places);
@@ -317,11 +347,11 @@ export default function SearchScreen() {
         source: 'search_screen',
       });
     }
-    addRecentSearch({ type: 'place', place });
+    recordRecentSearch({ type: 'place', place });
     // 지도 탭으로 돌아가 마지막 보던 화면에서 장소로 날아간다(딥링크가 복귀 후
     // 실행돼 이동이 눈에 보인다 — 감추지 않는 게 의도)
     focusPlaceOnMap(place.id, { source: 'search', place });
-  }, [inlineSearchId]);
+  }, [inlineSearchId, recordRecentSearch]);
 
   const goToKakaoPlace = useCallback(
     (
@@ -345,7 +375,7 @@ export default function SearchScreen() {
           source: 'search_screen',
         });
       }
-      addRecentSearch({
+      recordRecentSearch({
         type: 'kakao',
         name,
         address,
@@ -368,7 +398,7 @@ export default function SearchScreen() {
         generalPlaceId,
       });
     },
-    [inlineSearchId],
+    [inlineSearchId, recordRecentSearch],
   );
 
   const goToCourse = useCallback((courseId: string, courseName: string, rank?: number) => {
@@ -381,9 +411,9 @@ export default function SearchScreen() {
         source: 'search_screen',
       });
     }
-    addRecentSearch({ type: 'course', id: courseId, name: courseName });
+    recordRecentSearch({ type: 'course', id: courseId, name: courseName });
     router.push(`/course/${courseId}`);
-  }, [inlineSearchId]);
+  }, [inlineSearchId, recordRecentSearch]);
 
   const goToRidingGuide = useCallback(
     (guideId: string, guideTitle: string, rank?: number) => {
@@ -396,10 +426,10 @@ export default function SearchScreen() {
           source: 'search_screen',
         });
       }
-      void addRecentSearch({ type: 'riding', id: guideId, name: guideTitle });
+      recordRecentSearch({ type: 'riding', id: guideId, name: guideTitle });
       router.push(`/riding/${guideId}`);
     },
-    [inlineSearchId],
+    [inlineSearchId, recordRecentSearch],
   );
 
   const browseArea = () => {
@@ -464,7 +494,8 @@ export default function SearchScreen() {
     <TextInput
       accessibilityLabel="장소, 라이딩 검색"
       ref={inputRef}
-      style={[Platform.OS === 'android' ? androidSearchInputStyle : styles.input, { color: colors.text }]}
+      style={[isAndroid ? androidSearchInputStyle : styles.input, isIOS && styles.iosInput, { color: colors.text }]}
+      clearButtonMode={isIOS && !listening ? 'while-editing' : 'never'}
       placeholder={listening ? '듣고 있어요…' : '장소, 라이딩 검색'}
       placeholderTextColor={listening ? colors.tint : colors.textSecondary}
       value={query}
@@ -477,21 +508,22 @@ export default function SearchScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       {/* 검색 입력 바 */}
-      {Platform.OS === 'android' ? (
+      {isAndroid ? (
         <AndroidSearchBar onBack={() => router.back()} onVoice={toggleVoice} listening={listening}
           onClear={canClearQuery ? () => { setQuery(''); inputRef.current?.focus(); } : undefined}>
           {input}
         </AndroidSearchBar>
       ) : <View style={styles.searchBarRow}>
-        {Platform.OS !== 'ios' && (
+        {!isIOS && (
           <GlassButton accessibilityRole="button" accessibilityLabel="뒤로 가기" onPress={() => router.back()} style={styles.backButton}>
             <BackIcon size={24} color={colors.text} />
           </GlassButton>
         )}
-        <GlassSurface style={styles.inputContainer}>
+        <GlassSurface style={[styles.inputContainer, isIOS && styles.iosInputContainer]}>
+          {isIOS && <Ionicons name="search" size={17} color={colors.textSecondary} accessible={false} />}
           {input}
           {/* 인식 중에는 숨긴다 — 다음 중간 결과가 어차피 덮어써서 지운 게 무의미하다 */}
-          {canClearQuery && (
+          {!isIOS && canClearQuery && (
             <Pressable accessibilityRole="button" accessibilityLabel="검색어 지우기" onPress={() => setQuery('')} style={styles.inputAction}>
               <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
             </Pressable>
@@ -504,27 +536,30 @@ export default function SearchScreen() {
             />
           </Pressable>
         </GlassSurface>
-        {Platform.OS === 'ios' && (
-          <GlassButton accessibilityRole="button" accessibilityLabel="검색 닫기" onPress={() => router.back()} style={styles.backButton}>
+        {isIOS && (
+          <GlassButton accessibilityRole="button" accessibilityLabel="검색 닫기" onPress={() => {
+            Keyboard.dismiss();
+            router.back();
+          }} style={styles.backButton}>
             <CloseIcon size={22} color={colors.text} />
           </GlassButton>
         )}
       </View>}
 
-      {(myPlacesEnabled || !!user) && <View style={[styles.myPlacesRow, { paddingHorizontal: 20, paddingBottom: 12 }]}>
+      {(myPlacesEnabled || !!user) && <View style={[styles.myPlacesRow, isIOS && styles.iosMyPlacesRow]}>
         {myPlacesEnabled && (['home', 'work'] as const).map(slot => (
           <Pressable key={slot} accessibilityRole="button" onPress={() => handleMyPlace(slot)}
-            style={({ pressed }) => [styles.myPlaceCard, { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}>
+            style={({ pressed }) => [styles.myPlaceCard, isIOS && styles.iosMyPlaceCard, { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}>
             <Ionicons name={slot === 'home' ? 'home' : 'business'} size={20} color={colors.tint} />
             <Text style={{ color: colors.text }}>{slot === 'home' ? '집' : '회사'}</Text>
           </Pressable>
         ))}
         {!!user && <Pressable accessibilityRole="button" accessibilityState={{ selected: showFavorites }}
           onPress={() => { Keyboard.dismiss(); setShowFavorites(value => !value); }}
-          style={({ pressed }) => [styles.myPlaceCard, { backgroundColor: showFavorites ? colors.tint : colors.surface, borderColor: showFavorites ? colors.tint : colors.border, opacity: pressed ? 0.7 : 1 }]}>
+          style={({ pressed }) => [styles.myPlaceCard, isIOS && styles.iosMyPlaceCard, { backgroundColor: showFavorites ? colors.tint : colors.surface, borderColor: showFavorites ? colors.tint : colors.border, opacity: pressed ? 0.7 : 1 }]}>
           <Ionicons name={showFavorites ? "star" : "star-outline"} size={20} color={showFavorites ? colors.background : colors.tint} />
           <Text style={{ color: showFavorites ? colors.background : colors.text, fontWeight: showFavorites ? '700' : '400' }}>즐겨찾기</Text>
-          {showFavorites && <Ionicons name="checkmark" size={14} color={colors.background} />}
+          {!isIOS && showFavorites && <Ionicons name="checkmark" size={14} color={colors.background} />}
         </Pressable>}
       </View>}
       {showFavorites ? (
@@ -718,11 +753,7 @@ export default function SearchScreen() {
                 '최근 검색',
                 <Pressable
                   hitSlop={8}
-                  onPress={() => {
-                    setRecent([]);
-                    setRecentExpanded(false);
-                    clearRecentSearches();
-                  }}>
+                  onPress={clearRecent}>
                   <Text style={[styles.sectionAction, { color: colors.textSecondary }]}>
                     지우기
                   </Text>
@@ -772,6 +803,7 @@ export default function SearchScreen() {
                     <Pressable
                       hitSlop={8}
                       onPress={() => {
+                        recentEdited.current = true;
                         const next = recent.filter((item) => recentKey(item) !== key);
                         setRecent(next);
                         void saveRecentSearches(next);
@@ -908,9 +940,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     height: 44,
   },
+  iosInputContainer: {
+    paddingRight: 0,
+    minHeight: 44,
+    height: 'auto',
+    gap: 6,
+  },
   input: {
     flex: 1,
     fontSize: 15,
+  },
+  iosInput: {
+    minHeight: 44,
+    paddingVertical: 8,
   },
   inputAction: {
     width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
@@ -926,8 +968,12 @@ const styles = StyleSheet.create({
   myPlacesRow: {
     flexDirection: 'row',
     gap: 10,
+    paddingHorizontal: 20,
+    paddingBottom: 12,
     marginBottom: 12,
   },
+  iosMyPlacesRow: { marginBottom: 0 },
+  iosMyPlaceCard: { justifyContent: 'center' },
   myPlaceCard: {
     flex: 1,
     flexDirection: 'row',

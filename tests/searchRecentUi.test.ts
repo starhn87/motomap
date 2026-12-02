@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { loadModule } from './helpers/loadModule';
+
+const external = { type: 'kakao', name: '테스트 카페', address: '테스트 주소', latitude: 37, longitude: 127 };
+const registered = { id: 'place-1', name: external.name, latitude: 37, longitude: 127, category: 'cafe' };
+
+type Element = { type: string; props: Record<string, any> };
+type AlertButton = { text: string; onPress?: () => void };
+
+function setup(platform: 'ios' | 'android') {
+  const state: any[] = [];
+  const effects: (() => void)[] = [];
+  const alerts: AlertButton[][] = [];
+  const writes: unknown[] = [];
+  let cursor = 0;
+  let mounted = false;
+  let listening = false;
+  let resolvePromotion!: (value: { places: typeof registered[] }) => void;
+  const promotion = new Promise<{ places: typeof registered[] }>(resolve => { resolvePromotion = resolve; });
+  const react = {
+    useState(initial: any) {
+      const index = cursor++;
+      if (!(index in state)) state[index] = initial;
+      return [state[index], (next: any) => { state[index] = typeof next === 'function' ? next(state[index]) : next; }];
+    },
+    useRef(initial: unknown) { return react.useState({ current: initial })[0]; },
+    useEffect(effect: () => void) { if (!mounted) effects.push(effect); },
+    useCallback<T>(fn: T) { return fn; },
+    useMemo<T>(fn: () => T) { return fn(); },
+  };
+  const jsx = (type: string, props: Element['props']): Element => ({ type, props });
+  const module = loadModule<{ default: () => Element }>('app/search.tsx', {
+    ...Object.fromEntries([
+      '@/components/search/PointSearchModal', '@/components/search/SearchPlaceIcon',
+      '@/components/ui/CloseIcon', '@/components/ui/Skeleton', '@/components/ui/GlassSurface',
+      '@/components/ui/GlassButton', '@/components/ui/BackIcon',
+      '@expo/vector-icons/MaterialCommunityIcons', '@expo/vector-icons/Ionicons',
+    ].map(name => [name, { __esModule: true, default: name.split('/').at(-1) }])),
+    react,
+    'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
+    'react-native': {
+      Platform: { OS: platform }, StyleSheet: { create: <T>(value: T) => value },
+      View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView',
+      Keyboard: { dismiss() {} },
+      Alert: { alert(_title: string, _message: string, buttons: AlertButton[]) { alerts.push(buttons); } },
+    },
+    'expo-router': { router: { back() {} }, useFocusEffect() {} },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0 }) },
+    '@/components/search/AndroidSearchBar': { __esModule: true, default: 'AndroidSearchBar' },
+    '@/components/useColorScheme': { useColorScheme: () => 'light' },
+    '@/constants/Colors': { __esModule: true, default: { light: {} } },
+    '@/constants/categories': {}, '@/constants/course': {},
+    '@/hooks/useSearchAnchor': { useSearchAnchor: () => ({}) },
+    '@/hooks/useFavorites': { useFavoritePlaces: () => ({}) },
+    '@/hooks/usePlaces': { useRecommendedPlaces: () => ({}) },
+    '@/hooks/useVoiceSearch': { useVoiceSearch: () => ({ listening }) },
+    '@/hooks/useUnifiedPlaceSearch': { useUnifiedPlaceSearch: () => ({ debouncedQuery: '' }) },
+    '@/stores/useAuthStore': { useAuthStore: () => null },
+    '@/stores/useMapStore': { useMapStore: () => null },
+    '@/stores/useMyPlacesStore': { useMyPlacesStore: (select: (value: object) => unknown) => select({ load() {} }) },
+    '@/stores/useThemeStore': { useThemeStore: { getState: () => ({ mode: 'system' }) } },
+    '@/lib/api/search': { searchAll: () => promotion, isSamePlace: () => true },
+    '@/lib/api/externalPlaces': {}, '@/lib/navigation': {}, '@/lib/mapFocus': {}, '@/lib/toast': {},
+    '@/lib/distance': {}, '@/lib/analytics': {},
+    '@/lib/favoriteMatching': { favoriteMatcher: () => () => false, isFavoritePoint: () => false },
+    '@/lib/recentSearches': {
+      loadRecentSearches: async () => [external],
+      saveRecentSearches: async (list: unknown) => { writes.push(list); },
+      clearRecentSearches: async () => { writes.push('clear'); },
+      recentKey: (entry: typeof external) => entry.name,
+    },
+  });
+  const nodes = (node: any): Element[] => Array.isArray(node) ? node.flatMap(nodes)
+    : node?.props ? [node, ...nodes(node.props.children)] : [];
+  const render = () => {
+    cursor = 0;
+    const tree = module.default();
+    mounted = true;
+    effects.splice(0).forEach(effect => effect());
+    return nodes(tree);
+  };
+  render();
+  return { render, alerts, writes, resolvePromotion, startListening: () => { listening = true; } };
+}
+
+for (const platform of ['ios', 'android'] as const) {
+  test(`${platform} 최근 검색 삭제 후 늦게 끝난 장소 승격이 목록을 복원하지 않는다`, async () => {
+    const app = setup(platform);
+    await Promise.resolve();
+    const before = app.render();
+    const input = before.find(node => node.type === 'TextInput')!;
+    const clear = before.find(node => node.type === 'Pressable' && node.props.children?.props?.children === '지우기')!;
+    assert.equal(input.props.clearButtonMode, platform === 'ios' ? 'while-editing' : 'never');
+    assert.equal(before.some(node => node.type === 'AndroidSearchBar'), platform === 'android');
+    clear.props.onPress();
+    if (platform === 'ios') {
+      assert.deepEqual(app.writes, []);
+      app.alerts[0].find(button => button.text === '지우기')!.onPress!();
+    } else {
+      assert.equal(app.alerts.length, 0);
+    }
+    app.resolvePromotion({ places: [registered] });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    app.startListening();
+    const after = app.render();
+    assert.equal(after.find(node => node.type === 'TextInput')?.props.clearButtonMode, 'never');
+    assert.ok(!after.some(node => node.type === 'Text' && node.props.children === external.name));
+    assert.deepEqual(app.writes, ['clear']);
+  });
+}
