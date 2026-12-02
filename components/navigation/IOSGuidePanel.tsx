@@ -1,12 +1,12 @@
 import GuideSummaryMetrics from './GuideSummaryMetrics';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useGuidePlaceLabel } from './useGuidePlaceLabel';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AccessibilityInfo, Image, PanResponder, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme,
   type GestureResponderEvent,
 } from 'react-native';
-
 
 type Props = { token: string; menu: boolean };
 type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume';
@@ -16,7 +16,7 @@ type GuideState = {
   remainingTime?: number;
   remainingDistance?: number;
   status?: string;
-  showRecenter?: boolean;
+  showRecenter?: boolean | 0 | 1;
   canRouteEdit?: boolean;
   busy?: boolean;
   volume?: number;
@@ -109,7 +109,6 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   const tone = useColorScheme() === 'dark' ? DARK : LIGHT;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [toast, setToast] = useState('');
-  const [showGoal, setShowGoal] = useState(false);
   const ready = useRef(false);
 
   useEffect(() => {
@@ -140,11 +139,11 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   }, [token, menu]);
 
   const expanded = snapshot?.expanded === true;
-  useEffect(() => {
-    if (menu || expanded) return;
-    const timer = setInterval(() => setShowGoal(value => !value), 5000);
-    return () => clearInterval(timer);
-  }, [menu, expanded]);
+  const state = snapshot?.state;
+  const bottomInset = snapshot?.bottomInset ?? 0;
+  const browsing = !menu && Boolean(state?.showRecenter);
+  const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
+    !!state && !menu && !expanded && state.status === undefined);
 
   const act = (action: Action, value: number | null = null) => {
     void bridge?.iosGuidePanelAction(token, action, value).catch(() => {});
@@ -156,11 +155,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
     },
   }));
 
-  if (!snapshot) return null;
-  const { state, bottomInset } = snapshot;
-  const location = state.currentLocationName?.trim();
-  const displayGoal = showGoal || !location || location === '현재 위치' || state.status !== undefined;
-  const place = displayGoal ? state.goalName || '목적지' : location;
+  if (!snapshot || !state) return null;
   const time = state.remainingTime;
   const meters = state.remainingDistance;
   const showMetrics = time !== undefined && meters !== undefined && Number.isFinite(time) && Number.isFinite(meters) && time >= 0 && meters >= 0;
@@ -185,7 +180,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         <Ionicons name="navigate-outline" size={18} color={tone.onAction} /><Text style={[styles.label, { color: tone.onAction }]}>길안내 종료</Text>
       </Pressable>
     </View> : <>
-      {state.showRecenter && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
+      {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
         style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
         <Glyph name="position" size={20} color={tone.ink} />
         <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
@@ -196,13 +191,12 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         </Control>
         <View style={styles.summary} {...drag.panHandlers}>
           <View style={styles.inline}>
-            <Glyph name={displayGoal ? 'goal' : 'position'} size={21} color={tone.ink} />
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${displayGoal ? '목적지' : '현재 위치'} ${place}`}
+            <Glyph name={destination ? 'goal' : 'position'} size={21} color={tone.ink} />
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
               style={[styles.place, { color: tone.ink }]}>{place}</Text>
           </View>
           <View style={styles.metrics}>
-            {showMetrics ? <GuideSummaryMetrics seconds={time} meters={meters} color={tone.ink} />
-              : <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[styles.label, { color: tone.ink }]}>{state.status ?? '안내 준비 중'}</Text>}
+            {showMetrics ? <GuideSummaryMetrics seconds={time} meters={meters} color={tone.ink} /> : <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[styles.label, { color: tone.ink }]}>{state.status ?? '안내 준비 중'}</Text>}
           </View>
         </View>
         <Control label="길안내 메뉴 열기" expanded={expanded} onPress={() => act('menu')}>

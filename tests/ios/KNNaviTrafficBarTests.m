@@ -156,6 +156,8 @@ static uint32_t TrafficMarkerRGB(KNNaviTrafficBar *bar) {
 }
 
 int RunKNNaviTrafficBarTests(UIWindow *window) {
+  BOOL animationsEnabled = UIView.areAnimationsEnabled;
+  [UIView setAnimationsEnabled:NO];
   __block int failures = 0;
   void (^check)(BOOL, NSString *) = ^(BOOL pass, NSString *name) {
     if (!pass) { failures++; NSLog(@"FAIL traffic-bar %@", name); }
@@ -195,15 +197,20 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check(startY == 229 && TrafficMarkerRGB(bar) == 0xA1A1AA, @"departure marker fits inside the bottom edge");
   [bar updateFromLocation:(KNLocation *)location remainingDistance:4760 totalDistance:4800 time:101];
   check([bar positionY] < startY, @"marker advances between traffic samples");
+  CGFloat verifiedY = [bar positionY];
+  [bar updateFromLocation:(KNLocation *)location remainingDistance:4800 totalDistance:4800 time:102];
+  check([bar positionY] == verifiedY, @"a start-point GPS match cannot reset the marker");
+  [bar updateFromLocation:(KNLocation *)location remainingDistance:2000 totalDistance:4800 time:102];
+  check([bar positionY] == verifiedY, @"a distant look-ahead GPS match cannot jump along the route");
   CGRect vehicleArrow = [KNNaviTheme vehicleArrowAtCenter:CGPointZero diameter:54].bounds;
   CGRect railArrow = [KNNaviTheme vehicleArrowAtCenter:CGPointZero diameter:22].bounds;
   check(fabs(vehicleArrow.size.width / 54 - railArrow.size.width / 22) < 0.001 &&
         fabs(vehicleArrow.size.height / 54 - railArrow.size.height / 22) < 0.001,
         @"vehicle and rail share the same arrow proportions");
   check(location.reads == before + 48, @"GPS cadence does not resample");
-  [bar updateFromLocation:(KNLocation *)location remainingDistance:4799 totalDistance:4800 time:110];
+  [bar updateFromLocation:(KNLocation *)location remainingDistance:4760 totalDistance:4800 time:110];
   check(location.reads == before + 96, @"traffic refresh at10sec even stationary");
-  [bar updateFromLocation:(KNLocation *)location remainingDistance:4600 totalDistance:4800 time:111];
+  [bar updateFromLocation:(KNLocation *)location remainingDistance:4600 totalDistance:4800 time:113];
   check(location.reads == before + 144, @"distance advance refreshes profile");
   check(!bar.userInteractionEnabled && [bar.accessibilityValue containsString:@"원활"], @"noninteractive and accessible traffic summary");
   [bar reset];
@@ -282,7 +289,8 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   TrafficGuideProbe *guide = [TrafficGuideProbe new];
   guide.gpsOrigin = [TrafficGPSProbe new];
   guide.gpsOrigin.valid = YES; guide.gpsOrigin.posTrust = YES;
-  guide.gpsOrigin.pos = (DoublePoint){300000, 400000}; guide.gpsOrigin.timestamp = NSDate.date;
+  NSDate *staleSoon = [NSDate dateWithTimeIntervalSinceNow:-9];
+  guide.gpsOrigin.pos = (DoublePoint){300000, 400000}; guide.gpsOrigin.timestamp = staleSoon;
   guide.locationForPrimaryRoute = (KNLocation *)location;
   guide.gpsMatched = [TrafficGPSProbe new];
   guide.gpsMatched.valid = YES;
@@ -365,8 +373,8 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
         @"unverified zero distance keeps the route until arrival is reported");
   route.remaining = 5760;
   setGuide(); [controller refreshTrafficBar];
-  check(activeBar.positionAvailable && [activeBar positionY] > halfway,
-        @"a verified backward move updates progress on the same route");
+  check([activeBar positionY] == halfway,
+        @"a backward match preserves last verified progress on the same route");
 
   TrafficRouteProbe *replacement = [TrafficRouteProbe new]; replacement.remaining = 1200;
   CGFloat beforeReplacement = [activeBar positionY];
@@ -379,6 +387,8 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check(!activeBar.hidden && [activeBar positionY] == beforeReplacement && !activeBar.positionAvailable,
         @"new route waits for its own match without dropping the marker to the start");
   check(TrafficMarkerRGB(activeBar) == 0x22C55E, @"new route waiting for its first match retains the drawn marker");
+  [controller guidanceRouteChanged:(KNGuidance *)guidance fromRoute:(KNRoute *)route fromLocation:(KNLocation *)location
+                             toRoute:(KNRoute *)replacement toLocation:(KNLocation *)location reason:0];
   [controller setValue:guide forKey:@"trafficLocationGuide"];
   [controller setValue:replacement forKey:@"trafficMatchedRoute"];
   [controller refreshTrafficBar];
@@ -400,7 +410,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   guide.gpsOrigin.timestamp = [NSDate dateWithTimeIntervalSinceNow:-11]; [controller refreshTrafficBar];
   check(!activeBar.hidden && activeBar.states.count == 48 && !activeBar.positionAvailable,
         @"stale GPS keeps the same route profile");
-  guide.gpsOrigin.timestamp = NSDate.date;
+  guide.gpsOrigin.timestamp = staleSoon;
   guide.gpsOrigin.posTrust = NO;
   setGuide(); [controller refreshTrafficBar];
   check(!activeBar.hidden && activeBar.states.count == 48 && !activeBar.positionAvailable,
@@ -422,7 +432,6 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
         @"old matched location cannot sample replacement route or make the strip disappear");
   guidance.routesOnGuide = @[route];
   setGuide(); [controller refreshTrafficBar];
-  guide.gpsOrigin.timestamp = [NSDate dateWithTimeIntervalSinceNow:-9];
   [controller setValue:NSDate.date forKey:@"currentLocationGPSAt"];
   [controller setValue:NSDate.date forKey:@"currentLocationAt"];
   [controller updateBottomPanel];
@@ -435,8 +444,10 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check(TrafficMarkerRGB(activeBar) == 0x22C55E, @"route expiry alone cannot override a still-green vehicle");
   guide.gpsOrigin.timestamp = NSDate.date;
   setGuide(); [controller refreshTrafficBar];
+  CGFloat beforeInactive = [activeBar positionY];
   [controller pauseForInactive];
-  check(activeBar.hidden && !activeBar.states.count && ![controller valueForKey:@"trafficLocationGuide"], @"inactive releases route snapshot");
+  check(activeBar.hidden && activeBar.states.count && [activeBar positionY] == beforeInactive &&
+        ![controller valueForKey:@"trafficLocationGuide"], @"inactive hides the strip and preserves verified progress");
   [controller setValue:@YES forKey:@"preview"]; setGuide(); [controller refreshTrafficBar];
   check(activeBar.hidden && !activeBar.states.count, @"simulation excluded");
   [controller setValue:@NO forKey:@"preview"];
@@ -514,5 +525,6 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   NSString *file = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"traffic-bar.png"];
   [UIImagePNGRepresentation(image) writeToFile:file atomically:YES];
   [preview removeFromSuperview];
+  [UIView setAnimationsEnabled:animationsEnabled];
   return failures;
 }

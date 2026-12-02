@@ -346,6 +346,7 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
 @property(nonatomic, strong) KNNaviTrafficBar *trafficBar;
 @property(nonatomic, strong) KNGuide_Location *trafficLocationGuide;
 @property(nonatomic, strong) KNRoute *trafficMatchedRoute;
+@property(nonatomic, strong) KNRoute *trafficRestartRoute;
 @property(nonatomic, strong) KNRoute *trafficDisplayedRoute;
 @property(nonatomic, weak) KNRoute *trafficReplacedRoute;
 @property(nonatomic) BOOL trafficRouteChanging;
@@ -821,7 +822,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   CGFloat trafficBottom = self.bottomPanel.expanded
       ? self.view.bounds.size.height - sheetHeight
       : CGRectGetMaxY(self.bottomPanel.frame) - KNNaviBottomCollapsedHeight;
-  self.trafficBar.frame = KNNaviTrafficBarFrame(safe, CGRectGetMaxY(banner), trafficBottom);
+  CGRect trafficFrame = KNNaviTrafficBarFrame(safe, CGRectGetMaxY(banner), trafficBottom);
+  self.trafficBar.bounds = (CGRect){CGPointZero, trafficFrame.size};
+  self.trafficBar.center = CGPointMake(CGRectGetMidX(trafficFrame), CGRectGetMidY(trafficFrame));
   [self refreshTrafficBar];
 }
 
@@ -834,7 +837,14 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self clearTrafficLocation];
   self.trafficDisplayedRoute = nil;
   self.trafficReplacedRoute = nil;
+  self.trafficRestartRoute = nil;
   [self.trafficBar reset];
+}
+
+- (void)hideTrafficBarWhileInactive {
+  [self clearTrafficLocation];
+  self.trafficBar.positionAvailable = NO;
+  [self.trafficBar setVisible:NO animated:NO];
 }
 
 - (void)replaceTrafficRoute:(KNRoute *)previous withRoute:(KNRoute *)next {
@@ -847,11 +857,12 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (!self.trafficBar) return;
   KNGuide_Location *guide = self.trafficLocationGuide;
   KNRoute *route = self.trafficMatchedRoute;
-  BOOL active = !self.finished && !self.preview && !self.suspended &&
-      [KNSDKBridge isLocationUseAllowed] && self.viewIfLoaded.window &&
-      UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
-  if (!active) {
+  if (self.finished || self.preview || ![KNSDKBridge isLocationUseAllowed]) {
     [self resetTrafficBar]; return;
+  }
+  if (self.suspended || !self.viewIfLoaded.window ||
+      UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+    [self hideTrafficBarWhileInactive]; return;
   }
   KNRoute *currentRoute = self.guidance.routesOnGuide.firstObject;
   BOOL canSample = !self.trafficRouteChanging && !self.changingDestination && !self.safetyScreenQuarantined && !self.arrivalRecovery.waiting &&
@@ -881,18 +892,26 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
       distance = origin ? [currentRoute remainDistFromLocation:origin] : 0;
     }
     if (distance > 0 && total > 0 && (positionAvailable || llabs((int64_t)distance - total) <= 3)) {
-      if (self.trafficDisplayedRoute != currentRoute) [self.trafficBar resampleOnNextPosition];
-      self.trafficDisplayedRoute = currentRoute;
-      self.trafficReplacedRoute = nil;
-      [self.trafficBar updateFromLocation:origin
+      BOOL restart = positionAvailable && self.trafficRestartRoute == currentRoute;
+      if (restart) [self.trafficBar allowProgressRestart];
+      else if (self.trafficDisplayedRoute != currentRoute) [self.trafficBar resampleOnNextPosition];
+      BOOL accepted = [self.trafficBar updateFromLocation:origin
                       remainingDistance:distance
                           totalDistance:total
-                                   time:NSProcessInfo.processInfo.systemUptime];
+                                   time:positionAvailable ? guide.gpsOrigin.timestamp.timeIntervalSince1970 : NSProcessInfo.processInfo.systemUptime];
+      if (accepted) {
+        self.trafficDisplayedRoute = currentRoute;
+        self.trafficReplacedRoute = nil;
+        if (restart) self.trafficRestartRoute = nil;
+      } else {
+        [self clearTrafficLocation];
+        self.trafficBar.positionAvailable = NO;
+      }
     }
   }
   BOOL browsing = self.mapDetached || (self.hasNaviScreenState &&
       (self.naviScreenState == DriveTouch || self.naviScreenState == DriveFullRoute || self.naviScreenState == SafetyTouch));
-  BOOL hasFrame = !CGRectIsEmpty(self.trafficBar.frame);
+  BOOL hasFrame = !CGRectIsEmpty(self.trafficBar.bounds);
   BOOL guiding = self.guidance || self.trafficDisplayedRoute || self.arrivalMessage;
   [self.trafficBar setVisible:hasFrame && guiding && !browsing animated:hasFrame && guiding];
 }
@@ -1203,6 +1222,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (self.suspended && self.changingDestination && !self.resumeCommitting) {
     [self.naviView guidanceGuideStarted:aGuidance]; return;
   }
+  if (self.pendingDestinationTrip || self.arrivalRecovery.waiting) self.trafficRestartRoute = aGuidance.routesOnGuide.firstObject;
   [self cancelArrivalPrompt];
   self.resumeCommitting = NO;
   if (self.changingDestination && self.pendingDestinationTrip) {
@@ -1295,6 +1315,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
                   toLocation:(KNLocation *)aToLocation
                       reason:(KNGuideRouteChangeReason)aChangeReason {
   self.trafficRouteChanging = NO;
+  if (aToRoute != aFromRoute) self.trafficRestartRoute = aToRoute;
   [self replaceTrafficRoute:aFromRoute ?: self.trafficDisplayedRoute withRoute:aToRoute];
   [self.naviView guidanceRouteChanged:aGuidance];
   [self applyCarTheme]; // 재탐색으로 새 경로가 깔릴 때도 자차·경로 테마가 리셋된다
@@ -1637,7 +1658,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 - (void)pauseForInactive {
-  [self resetTrafficBar];
+  [self hideTrafficBarWhileInactive];
   [self cancelArrivalPrompt];
   [self pauseFooterPosition];
 }

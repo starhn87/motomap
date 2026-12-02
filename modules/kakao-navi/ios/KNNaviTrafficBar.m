@@ -41,6 +41,13 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
 @property(nonatomic) CGFloat remainingFraction;
 @property(nonatomic) CGFloat sampledFraction;
 @property(nonatomic, readwrite) BOOL hasVerifiedPosition;
+@property(nonatomic) BOOL progressRestartAllowed;
+@property(nonatomic) SInt32 completedDistance;
+@property(nonatomic) NSTimeInterval progressTime;
+@property(nonatomic, strong) CADisplayLink *progressLink;
+@property(nonatomic) NSTimeInterval animationStart;
+@property(nonatomic) CGFloat animationFrom;
+@property(nonatomic) CGFloat animatedFraction;
 @end
 
 @implementation KNNaviTrafficBar
@@ -61,7 +68,23 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
   return self;
 }
 - (CGFloat)positionY {
-  return 11 + MAX(0, self.bounds.size.height - 22) * self.remainingFraction;
+  CGFloat fraction = self.progressLink ? self.animatedFraction : self.remainingFraction;
+  return 11 + MAX(0, self.bounds.size.height - 22) * fraction;
+}
+- (void)stopProgressAnimation {
+  [self.progressLink invalidate];
+  self.progressLink = nil;
+}
+- (void)animateProgress:(CADisplayLink *)link {
+  CGFloat progress = MIN(MAX((link.timestamp - self.animationStart) / .3, 0), 1);
+  CGFloat ease = 1 - (1 - progress) * (1 - progress) * (1 - progress);
+  self.animatedFraction = self.animationFrom + (self.remainingFraction - self.animationFrom) * ease;
+  if (progress == 1) [self stopProgressAnimation];
+  [self setNeedsDisplay];
+}
+- (void)didMoveToWindow {
+  [super didMoveToWindow];
+  if (!self.window) [self stopProgressAnimation];
 }
 - (void)layoutSubviews {
   [super layoutSubviews];
@@ -74,34 +97,43 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
 }
 - (void)setVisible:(BOOL)visible animated:(BOOL)animated {
   CGFloat target = visible ? 1 : 0;
+  CGFloat exitX = MAX(36, CGRectGetMaxX(self.superview.bounds) - self.center.x + self.bounds.size.width / 2);
+  CGAffineTransform offscreen = CGAffineTransformMakeTranslation(exitX, 0);
+  CGAffineTransform transform = visible ? CGAffineTransformIdentity : offscreen;
   self.isAccessibilityElement = visible;
   if (!animated || UIAccessibilityIsReduceMotionEnabled()) {
     [self.layer removeAllAnimations];
     self.alpha = target;
+    self.transform = transform;
     self.hidden = !visible;
     return;
   }
   if (!visible && self.hidden) return;
-  if (!self.hidden && self.alpha == target) return;
+  if (!self.hidden && self.alpha == target && CGAffineTransformEqualToTransform(self.transform, transform)) return;
   if (visible && self.hidden) {
     self.alpha = 0;
+    self.transform = offscreen;
     self.hidden = NO;
   }
-  [UIView animateWithDuration:0.18 delay:0
+  [UIView animateWithDuration:0.22 delay:0
       options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-      animations:^{ self.alpha = target; }
+      animations:^{ self.alpha = target; self.transform = transform; }
       completion:^(BOOL finished) {
         if (finished && self.alpha == 0) self.hidden = YES;
       }];
 }
 
 - (void)reset {
+  [self stopProgressAnimation];
   self.states = @[];
   self.sampledAt = 0;
   self.remainingDistance = 0;
   self.remainingFraction = 1;
   self.sampledFraction = 1;
   self.hasVerifiedPosition = NO;
+  self.progressRestartAllowed = NO;
+  self.completedDistance = 0;
+  self.progressTime = 0;
   self.accessibilityValue = nil;
   [self setVisible:NO animated:NO];
   [self setNeedsDisplay];
@@ -116,29 +148,61 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
 - (void)resampleOnNextPosition {
   self.sampledAt = -INFINITY;
 }
+- (void)allowProgressRestart {
+  self.progressRestartAllowed = YES;
+  [self resampleOnNextPosition];
+}
 - (void)setVehicleGPSValid:(BOOL)valid {
   if (_vehicleGPSValid == valid) return;
   _vehicleGPSValid = valid;
   [self updateAccessibilityValue];
   [self setNeedsDisplay];
 }
-- (void)updateFromLocation:(KNLocation *)location remainingDistance:(SInt32)distance totalDistance:(SInt32)total time:(NSTimeInterval)time {
-  if (!location || distance <= 0 || !isfinite(time)) { [self reset]; return; }
-  if (self.positionAvailable) self.hasVerifiedPosition = YES;
-  CGFloat fraction = self.positionAvailable && total > 0 ? MIN(distance, total) / (CGFloat)total : 1;
+- (BOOL)updateFromLocation:(KNLocation *)location remainingDistance:(SInt32)distance totalDistance:(SInt32)total time:(NSTimeInterval)time {
+  if (!location || distance <= 0 || distance > total || !isfinite(time)) return NO;
+  CGFloat fraction = distance / (CGFloat)total;
+  BOOL wasVerified = self.hasVerifiedPosition;
+  if (self.positionAvailable) {
+    SInt32 completed = total - distance;
+    if (self.hasVerifiedPosition && !self.progressRestartAllowed) {
+      NSTimeInterval elapsed = time - self.progressTime;
+      if (elapsed < 0 || fraction > self.remainingFraction ||
+          (elapsed == 0 && fraction != self.remainingFraction) ||
+          completed - self.completedDistance > 25 + 60 * elapsed) return NO;
+    }
+    self.hasVerifiedPosition = YES;
+    self.progressRestartAllowed = NO;
+    self.progressTime = time;
+    self.completedDistance = completed;
+  } else {
+    if (self.hasVerifiedPosition) return NO;
+    fraction = 1;
+  }
   if (fraction != self.remainingFraction) {
+    CGFloat current = self.progressLink ? self.animatedFraction : self.remainingFraction;
     self.remainingFraction = fraction;
+    if (wasVerified && self.window && !self.hidden &&
+        UIView.areAnimationsEnabled && !UIAccessibilityIsReduceMotionEnabled()) {
+      self.animationFrom = current;
+      self.animatedFraction = current;
+      self.animationStart = CACurrentMediaTime();
+      if (!self.progressLink) {
+        self.progressLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(animateProgress:)];
+        [self.progressLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+      }
+    } else [self stopProgressAnimation];
     [self setNeedsDisplay];
   }
   // 위치 화살표는 표본 재조회 간격과 별개로 매 GPS에서 움직인다.
   if (self.states.count && time >= self.sampledAt && time - self.sampledAt < 10 &&
-      llabs((int64_t)distance - self.remainingDistance) < MAX(100, self.remainingDistance / 48)) return;
+      llabs((int64_t)distance - self.remainingDistance) < MAX(100, self.remainingDistance / 48)) return YES;
   self.states = KNNaviTrafficStates(location, distance);
   self.remainingDistance = distance;
   self.sampledFraction = fraction;
   self.sampledAt = time;
   [self updateAccessibilityValue];
   [self setNeedsDisplay];
+  return YES;
 }
 - (void)updateAccessibilityValue {
   self.accessibilityLabel = self.positionAvailable ? @"남은 경로 교통 흐름" : @"경로 교통 흐름";
@@ -184,7 +248,7 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
   [[UIColor colorWithRed:0xA1 / 255.0 green:0xA8 / 255.0 blue:0xB1 / 255.0 alpha:1] setFill];
   UIRectFill(track);
   CGRect live = track;
-  live.size.height *= self.remainingFraction;
+  live.size.height *= self.progressLink ? self.animatedFraction : self.remainingFraction;
   CGContextClipToRect(context, live);
   KNRouteColors *lineColors = (self.mapDarkMode ?
       [KNNaviTheme routeThemeNight] : [KNNaviTheme routeThemeDay]).lineColors;

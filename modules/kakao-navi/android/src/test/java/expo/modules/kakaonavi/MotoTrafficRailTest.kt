@@ -5,6 +5,20 @@ import org.junit.Test
 
 class MotoTrafficRailTest {
   @Test
+  fun routeProgressRejectsRegressionsAndIsolatedJumps() {
+    val progress = TrafficRailProgress()
+    assertEquals(true, progress.accept(900, 1000, 1000))
+    assertEquals(false, progress.accept(998, 1000, 2000))
+    assertEquals(false, progress.accept(300, 1000, 2000))
+    assertEquals(.9f, progress.fraction, 0.00001f)
+    assertEquals(false, progress.accept(880, 1000, 900))
+    assertEquals(true, progress.accept(880, 1000, 2000))
+    assertEquals(.88f, progress.fraction, 0.00001f)
+    assertEquals(true, progress.accept(1995, 2000, 3000, newRoute = true))
+    assertEquals(.9975f, progress.fraction, 0.00001f)
+  }
+
+  @Test
   fun readsTheGpsColorsWithinTheVehicleImage() {
     assertEquals(true, vehicleGpsDisplay(148, 170) { x, y ->
       assertEquals(74, x)

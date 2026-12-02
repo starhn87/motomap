@@ -44,10 +44,15 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       useMemo: (create: () => unknown) => create(), useCallback: (callback: unknown) => callback,
       useState: (initial: unknown) => {
         const index = hook++;
-        const value = index === 0 ? { state, expanded: trafficFixture?.expanded ?? false, bottomInset: 0, traffic: trafficFixture?.traffic } : index === 2 ? showGoal
+        const value = index === 0 ? { state, expanded: trafficFixture?.expanded ?? false, bottomInset: 0, traffic: trafficFixture?.traffic }
           : typeof initial === 'function' ? initial() : initial;
         return [value, () => {}];
       },
+    };
+    if (name === './useGuidePlaceLabel') return {
+      useGuidePlaceLabel: (goal: string | undefined, location: string | undefined, active: boolean) =>
+        active && !showGoal && location ? { place: location, destination: false } :
+          { place: goal || '목적지', destination: true },
     };
     if (name === 'react-native') return {
       View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Pressable', ScrollView: 'ScrollView',
@@ -103,6 +108,11 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
 }
 
 const summary = { goalName: '도착 카페', currentLocationName: '테헤란로', remainingTime: 45, remainingDistance: 120 };
+
+test('iOS 지도 탐색 상태가 숫자여도 현재 위치로 버튼을 구분한다', () => {
+  assert.match(renderPanel('IOS', { ...summary, showRecenter: 1 }), /현재 위치로테헤란로1분120m/);
+  assert.doesNotMatch(renderPanel('IOS', { ...summary, showRecenter: 0 }), /현재 위치로/);
+});
 
 test('Android 교통 막대는 저장된 진행 위치에서 지도 자차의 GPS 색을 따른다', () => {
   const snapshots = [

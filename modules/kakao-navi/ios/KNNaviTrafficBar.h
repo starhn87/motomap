@@ -13,10 +13,11 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom);
 @property(nonatomic) BOOL positionAvailable;
 @property(nonatomic, readonly) BOOL hasVerifiedPosition;
 @property(nonatomic) BOOL vehicleGPSValid;
-- (void)updateFromLocation:(KNLocation *)location remainingDistance:(SInt32)distance totalDistance:(SInt32)total time:(NSTimeInterval)time;
+- (BOOL)updateFromLocation:(KNLocation *)location remainingDistance:(SInt32)distance totalDistance:(SInt32)total time:(NSTimeInterval)time;
 - (void)setVisible:(BOOL)visible animated:(BOOL)animated;
 - (void)reset;
 - (void)resampleOnNextPosition;
+- (void)allowProgressRestart;
 @end
 
 NS_ASSUME_NONNULL_END

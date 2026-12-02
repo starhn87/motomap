@@ -1,3 +1,4 @@
+import { useGuidePlaceLabel } from './useGuidePlaceLabel';
 import GuideSummaryMetrics from './GuideSummaryMetrics';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
@@ -92,17 +93,20 @@ function TrafficRail({ traffic, expanded, reducedMotion }: {
   const { visible } = traffic;
   const progress = useSharedValue(traffic.fraction);
   const opacity = useSharedValue(0);
-  const wasPositioned = useRef(false);
+  const lastProgress = useRef({ fraction: traffic.fraction, verified: false });
   const lastProfile = useRef<Traffic | null>(null);
   const [previous, setPrevious] = useState<Traffic | null>(null);
   const contentHeight = Math.max(0, traffic.height - 22);
 
   useEffect(() => {
-    if (traffic.positioned && wasPositioned.current && visible) {
-      progress.value = withTiming(traffic.fraction, { duration: 300, easing: Easing.out(Easing.cubic) });
-    } else progress.value = traffic.fraction;
-    wasPositioned.current = traffic.hasVerifiedPosition ?? traffic.positioned;
-  }, [progress, traffic.fraction, traffic.positioned, traffic.hasVerifiedPosition, visible]);
+    const previous = lastProgress.current;
+    if (traffic.fraction !== previous.fraction) {
+      progress.value = previous.verified && !reducedMotion
+        ? withTiming(traffic.fraction, { duration: 300, easing: Easing.out(Easing.cubic) })
+        : traffic.fraction;
+    }
+    lastProgress.current = { fraction: traffic.fraction, verified: traffic.hasVerifiedPosition ?? traffic.positioned };
+  }, [progress, traffic.fraction, traffic.positioned, traffic.hasVerifiedPosition, reducedMotion]);
 
   useEffect(() => {
     const target = visible ? 1 : 0;
@@ -257,12 +261,15 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const tone = useColorScheme() === 'dark' ? DARK : LIGHT;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [toast, setToast] = useState('');
-  const [showGoal, setShowGoal] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const ready = useRef(false);
   const motion = useSharedValue(0);
   const expanded = snapshot?.expanded === true;
+  const state = snapshot?.state;
+  const browsing = state?.showRecenter === true;
+  const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
+    !!state && !expanded && state.status === undefined);
 
   useEffect(() => {
     if (!bridge) return;
@@ -295,12 +302,6 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   }, [token]);
 
   useEffect(() => {
-    if (expanded) return;
-    const timer = setInterval(() => setShowGoal(value => !value), 5000);
-    return () => clearInterval(timer);
-  }, [expanded]);
-
-  useEffect(() => {
     const duration = reducedMotion ? 0 : expanded ? 220 : 180;
     motion.value = withTiming(expanded ? 1 : 0, { duration, easing: Easing.out(Easing.cubic) });
   }, [expanded, motion, reducedMotion]);
@@ -317,9 +318,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     },
   }), [act, expanded]);
 
-  if (!snapshot) return null;
-  const state = snapshot.state;
-  const showDestination = showGoal || !state.currentLocationName || state.currentLocationName === '현재 위치' || state.status !== undefined;
+  if (!snapshot || !state) return null;
   const time = state.remainingTime;
   const meters = state.remainingDistance;
   const valid = time !== undefined && meters !== undefined && Number.isFinite(time) && Number.isFinite(meters) && time >= 0 && meters >= 0;
@@ -330,7 +329,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     void bridge?.androidGuidePanelRendered(token).catch(() => {});
   }}>
     {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion} />}
-    {!expanded && state.showRecenter && !state.fullWidthStatus && <Pressable
+    {!expanded && browsing && !state.fullWidthStatus && <Pressable
       accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
       style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
       <Ionicons name="navigate" size={19} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
@@ -341,9 +340,10 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={[styles.wideStatus, { color: tone.ink }]}>{state.fullWidthStatus}</Text> : <>
         <Control color={tone.ink} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
         <View style={styles.summary} {...sheetDrag.panHandlers}>
-          <View style={styles.inline}>
-            <Ionicons name={showDestination ? 'location-outline' : 'navigate'} size={20} color={tone.ink} />
-            <Text numberOfLines={1} style={[styles.place, { color: tone.ink }]}>{showDestination ? state.goalName ?? '목적지' : state.currentLocationName}</Text>
+          <View style={[styles.inline, styles.placeRow]}>
+            <Ionicons name={destination ? 'location-outline' : 'navigate'} size={21} color={tone.ink} />
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
+              style={[styles.place, { color: tone.ink }]}>{place}</Text>
           </View>
           <View style={[styles.inline, styles.metrics]}>
             {valid ? <GuideSummaryMetrics seconds={time} meters={meters} color={tone.ink} />
@@ -381,7 +381,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  root: { flex: 1, overflow: 'hidden' },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   metrics: { alignItems: 'baseline', gap: 6 },
   control: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
@@ -389,8 +389,9 @@ const styles = StyleSheet.create({
   hidden: { opacity: 0 },
   bar: { position: 'absolute', bottom: BAR_INSET, left: 12, right: 12, height: BAR_HEIGHT,
     borderRadius: 16, borderWidth: 1, elevation: 4, flexDirection: 'row', alignItems: 'center' },
-  summary: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 1 },
-  place: { color: '#52525B', fontFamily: APP_FONT_FAMILY, fontSize: 16, flexShrink: 1 },
+  summary: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 1, paddingTop: 4 },
+  placeRow: { gap: 6 },
+  place: { fontFamily: APP_FONT_FAMILY, fontWeight: '600', fontSize: 16, lineHeight: 23, includeFontPadding: false, flexShrink: 1 },
   label: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600', flexShrink: 1 },
   wideStatus: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 16, fontWeight: '600', flex: 1, textAlign: 'center' },
   recenter: { position: 'absolute', bottom: 84, width: 132, alignSelf: 'center', height: 44, borderRadius: 22, borderWidth: 1,

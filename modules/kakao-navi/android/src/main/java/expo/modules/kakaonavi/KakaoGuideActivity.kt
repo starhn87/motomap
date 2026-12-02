@@ -8,16 +8,18 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import android.view.animation.PathInterpolator
+import android.view.animation.AlphaAnimation
+import android.view.animation.Animation
 import android.widget.FrameLayout
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.constraintlayout.widget.ConstraintLayout
-import androidx.core.animation.doOnEnd
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.LocationServices
@@ -35,7 +37,7 @@ import com.kakaomobility.knsdk.common.gps.KNGPSData
 import com.kakaomobility.knsdk.common.gps.KNGPSReceiver
 import com.kakaomobility.knsdk.common.objects.KNError
 import com.kakaomobility.knsdk.common.objects.KNPOI
-import com.kakaomobility.knsdk.common.util.FloatPoint
+import com.kakaomobility.knsdk.common.util.IntPoint
 import com.kakaomobility.knsdk.guidance.knguidance.KNGuideRouteChangeReason
 import com.kakaomobility.knsdk.guidance.knguidance.KNGuideState
 import com.kakaomobility.knsdk.guidance.knguidance.KNGuidance
@@ -58,10 +60,11 @@ import com.kakaomobility.knsdk.trip.knrouteconfiguration.KNRouteConfiguration
 import com.kakaomobility.knsdk.trip.kntrip.KNTrip
 import com.kakaomobility.knsdk.trip.kntrip.knroute.KNRoute
 import com.kakaomobility.knsdk.ui.view.KNNaviView
-import com.kakaomobility.knsdk.map.knmaprenderer.objects.KNMapCameraUpdate
+import com.kakaomobility.knsdk.map.uicustomsupport.renewal.KNMapMarker
 import com.kakaomobility.knsdk.map.uicustomsupport.renewal.theme.base.KNMapRouteTheme
 import com.kakaomobility.knsdk.ui.component.KNComponentCurPositionView
 import com.kakaomobility.knsdk.ui.component.MapViewCameraMode
+import com.kakaomobility.knsdk.ui.manager.KNMapObjectFactory
 import com.kakaomobility.knsdk.ui.view.KNNaviView_GuideStateDelegate
 import com.kakaomobility.knsdk.ui.view.KNNaviView_StateDelegate
 import com.kakaomobility.knsdk.ui.view.KNNaviViewState
@@ -69,8 +72,24 @@ import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import java.lang.ref.WeakReference
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+
+// iOS SDK 차선 영역의 거리 행 26pt와 차선 행 50pt.
+private const val LANE_HEIGHT_DP = 76
+private const val LANE_CODE_HEIGHT_DP = 50
+private val MULTIROUTE_MARKER_TAG = KNMapObjectFactory.TAG_MULTIROUTE.hashCode()
+
+internal fun laneNoticeShift(
+  noticeTop: Float, noticeBottom: Float,
+  laneTop: Int, laneBottom: Int, gap: Int, headerBottom: Int, mapTop: Int,
+): Int {
+  if (noticeBottom <= laneTop - gap || noticeTop >= laneBottom + gap) return 0
+  val shift = ceil(noticeBottom - laneTop + gap).toInt()
+  // 좁은 창에서도 회전 안내는 가리지 않는다.
+  return if (noticeTop - shift >= headerBottom) shift else ceil(noticeBottom - mapTop + gap).toInt()
+}
 
 class KakaoGuideActivity : AppCompatActivity() {
   companion object {
@@ -83,6 +102,8 @@ class KakaoGuideActivity : AppCompatActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    showStatusBar()
     val current = session?.takeIf { it.id == intent.getStringExtra(EXTRA_SESSION_ID) }
     val controller = current?.controller
     if (controller == null || !controller.attach(this)) {
@@ -94,6 +115,19 @@ class KakaoGuideActivity : AppCompatActivity() {
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() = controller.handleBack()
     })
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) showStatusBar()
+  }
+
+  private fun showStatusBar() {
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+      isAppearanceLightStatusBars = false
+      isAppearanceLightNavigationBars = false
+      show(WindowInsetsCompat.Type.statusBars())
+    }
   }
 
   override fun onResume() {
@@ -144,7 +178,6 @@ internal class KakaoGuideController(
   private var request: KakaoGuideSession? = initial
   private var installed = false
   private var view: KNNaviView? = null
-  private var recenterAnimator: ValueAnimator? = null
   private var recentering = false
   private val recenterTrackingTimeout = Runnable {
     if (cancelRecenter()) updateTraffic()
@@ -157,8 +190,18 @@ internal class KakaoGuideController(
   private var panelStartedAt = 0L
   private var guideRoot: FrameLayout? = null
   private var traffic: MotoTrafficRail? = null
+  private val trafficProgress = TrafficRailProgress()
+  private var trafficRestartRoute: KNRoute? = null
   private var viewState = KNNaviViewState.NONE
-  private var directionPopup: View? = null
+  private var directionPopup: ViewGroup? = null
+  private var laneGuide: View? = null
+  private var laneCode: View? = null
+  private var deferredLaneLayout = false
+  private var shiftedNotice: KNMapMarker? = null
+  private var noticeBaseY = 0
+  private var noticeShift = 0
+  private val lanePosition = IntArray(2)
+  private val noticePosition = IntArray(2)
   private var laneOverlays = emptyList<View>()
   private var fallback: android.widget.Button? = null
   private var manualRefresh = false
@@ -173,6 +216,16 @@ internal class KakaoGuideController(
     nativeControls.forEach {
       if (it.visibility == View.VISIBLE) it.visibility = View.GONE
     }
+    val lane = laneGuide?.takeIf { it.visibility == View.VISIBLE }
+    lane?.let(::sizeLaneGuide)
+    val laneNeedsLayout = lane != null && lane.height != dp(LANE_HEIGHT_DP)
+    if (laneNeedsLayout && !deferredLaneLayout) {
+      // SDK가 표시와 동시에 기본 높이를 넣으면, 올바른 높이로 배치된 다음 프레임에 그린다.
+      deferredLaneLayout = true
+      lane?.requestLayout()
+      return@OnPreDrawListener false
+    }
+    if (!laneNeedsLayout) deferredLaneLayout = false
     laneOverlays.forEach { overlay ->
       if (overlay.visibility != View.VISIBLE) return@forEach
       val parent = overlay.parent as? View ?: return@forEach
@@ -181,12 +234,18 @@ internal class KakaoGuideController(
       val offset = (targetBottom - overlay.bottom).toFloat()
       if (overlay.translationY != offset) overlay.translationY = offset
     }
+    positionLaneNotice()
     if (arrival != null || isSafetyScreen()) {
       view?.curDirComponent?.visibility = View.INVISIBLE
       view?.nextDirComponent?.visibility = View.INVISIBLE
       directionPopup?.visibility = View.INVISIBLE
     } else {
       directionPopup?.takeIf { it.visibility == View.VISIBLE }?.let { popup ->
+        // SDK가 회전 팝업의 내용에 적용하는 무한 투명도 반복만 제거한다.
+        popup.getChildAt(0)?.let { content ->
+          val animation = content.animation
+          if (animation is AlphaAnimation && animation.repeatCount == Animation.INFINITE) content.clearAnimation()
+        }
         val parent = popup.parent as? View ?: return@let
         // SDK의 회전 팝업 제약은 하단 조작부 숨김 전후로 다시 계산된다.
         // SDK 계층과 데이터 갱신을 유지하고 실제 그리는 위치만 지도 기준점에 고정한다.
@@ -201,6 +260,71 @@ internal class KakaoGuideController(
     }
     true
   }
+
+  private fun sizeLaneGuide(lane: View) {
+    val height = dp(LANE_HEIGHT_DP)
+    if (lane.layoutParams.height != height) lane.layoutParams = lane.layoutParams.apply { this.height = height }
+    laneCode?.let { code ->
+      val metrics = code.layoutParams as? ConstraintLayout.LayoutParams ?: return@let
+      val codeHeight = dp(LANE_CODE_HEIGHT_DP)
+      val top = height - codeHeight
+      if (metrics.height != codeHeight || metrics.topMargin != top) {
+        metrics.height = codeHeight
+        metrics.topMargin = top
+        code.layoutParams = metrics
+      }
+    }
+  }
+
+  private fun positionLaneNotice() {
+    val lane = laneGuide
+    if (lane == null || !lane.isShown) {
+      restoreLaneNotice()
+      return
+    }
+    val naviView = view ?: return
+    val map = naviView.mapComponent.mapView
+    val marker = map.getMarkers().lastOrNull { it.tag == MULTIROUTE_MARKER_TAG && it.isVisible }
+    if (marker !== shiftedNotice) restoreLaneNotice()
+    val icon = marker?.icon ?: return
+    val projection = map.katecToScreen(marker.coordinate) ?: return
+    if (!projection.x.isFinite() || !projection.y.isFinite()) return
+    val offset = marker.pixelOffset
+    // SDK가 테마·화면 밀도를 변경해 마커 오프셋을 다시 지정할 수 있다.
+    if (marker !== shiftedNotice || offset.y != noticeBaseY + noticeShift) noticeBaseY = offset.y
+    map.getLocationOnScreen(noticePosition)
+    lane.getLocationOnScreen(lanePosition)
+    val mapTop = noticePosition[1]
+    val centerX = noticePosition[0] + projection.x + offset.x
+    // 카카오 지도 마커의 앵커는 (0.5, 1), 픽셀 Y 오프셋의 양수 방향은 위쪽이다.
+    val noticeTop = mapTop + projection.y - noticeBaseY
+    val gap = dp(8)
+    val halfWidth = icon.width / 2f
+    val shift = if (centerX + halfWidth > lanePosition[0] - gap &&
+        centerX - halfWidth < lanePosition[0] + lane.width + gap) {
+      val header = naviView.curDirComponent
+      val headerBottom = if (header.isShown) {
+        header.getLocationOnScreen(noticePosition)
+        noticePosition[1] + header.height
+      } else mapTop
+      laneNoticeShift(noticeTop, noticeTop + icon.height,
+        lanePosition[1], lanePosition[1] + lane.height, gap, headerBottom, mapTop)
+    } else 0
+    val targetY = noticeBaseY + shift
+    if (offset.y != targetY) marker.pixelOffset = IntPoint(offset.x, targetY)
+    shiftedNotice = marker.takeIf { shift != 0 }
+    noticeShift = shift
+  }
+
+  private fun restoreLaneNotice() {
+    shiftedNotice?.let { marker ->
+      val offset = marker.pixelOffset
+      if (offset.y == noticeBaseY + noticeShift) marker.pixelOffset = IntPoint(offset.x, noticeBaseY)
+    }
+    shiftedNotice = null
+    noticeShift = 0
+  }
+
   private var guideTrip: KNTrip? = null
   private var lastRouteSummary: Pair<Number, Number>? = null
   private var activePriority = KNRoutePriority.KNRoutePriority_Recommand
@@ -330,10 +454,18 @@ internal class KakaoGuideController(
     engine.safetyGuideDelegate = this
     engine.voiceGuideDelegate = this
     engine.citsGuideDelegate = this
-    val root = FrameLayout(screen).apply { addView(naviView, FrameLayout.LayoutParams(-1, -1)) }
+    val root = FrameLayout(screen).apply {
+      setBackgroundColor(0xFF18181B.toInt())
+      addView(naviView, FrameLayout.LayoutParams(-1, -1))
+    }
+    val statusBarBackground = View(screen).apply {
+      setBackgroundColor(0xFF18181B.toInt())
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+      root.addView(this, FrameLayout.LayoutParams(-1, 0, Gravity.TOP))
+    }
     guideRoot = root
     viewState = KNNaviViewState.NONE
-    directionPopup = naviView.findViewById<View>(NaviResources.id.component_cur_direction_popup)?.apply {
+    directionPopup = naviView.findViewById<ViewGroup>(NaviResources.id.component_cur_direction_popup)?.apply {
       val params = layoutParams as ConstraintLayout.LayoutParams
       params.width = dp(160)
       params.height = dp(134)
@@ -351,11 +483,14 @@ internal class KakaoGuideController(
         minHeight = dp(44)
       }
     }
+    laneGuide = naviView.findViewById<View>(NaviResources.id.component_lane)
+    laneCode = laneGuide?.findViewById(NaviResources.id.lane_code)
+    laneGuide?.let(::sizeLaneGuide)
     laneOverlays = listOfNotNull(
-      naviView.findViewById<View>(NaviResources.id.component_lane),
+      laneGuide,
       naviView.findViewById<View>(NaviResources.id.component_hipass_info),
     )
-    traffic = MotoTrafficRail(screen).also { rail ->
+    traffic = MotoTrafficRail(screen, trafficProgress).also { rail ->
       root.addView(rail, FrameLayout.LayoutParams(dp(24), dp(240), Gravity.BOTTOM or Gravity.END).apply {
         marginEnd = dp(12)
         bottomMargin = dp(92)
@@ -373,7 +508,16 @@ internal class KakaoGuideController(
     )
     ViewCompat.setOnApplyWindowInsetsListener(root) { target, insets ->
       val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-      target.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+      val statusTop = insets.getInsetsIgnoringVisibility(
+        WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout(),
+      ).top
+      // SDK가 기본 상태 표시줄 높이를 이미 확보하므로 컷아웃 등으로 늘어난 차이만 적용한다.
+      val extraTop = (statusTop - naviView.statusbarHeight).coerceAtLeast(0) + dp(8)
+      target.setPadding(bars.left, extraTop, bars.right, bars.bottom)
+      val backgroundHeight = (statusTop - extraTop).coerceAtLeast(0)
+      if (statusBarBackground.layoutParams.height != backgroundHeight) {
+        statusBarBackground.layoutParams = statusBarBackground.layoutParams.apply { height = backgroundHeight }
+      }
       insets
     }
     screen.setContentView(root)
@@ -490,6 +634,8 @@ internal class KakaoGuideController(
     trafficStartRoute = null
     trafficStart = null
     awaitingUnchangedTrafficRoute = false
+    trafficRestartRoute = null
+    trafficProgress.clear()
     traffic?.clear()
   }
 
@@ -559,10 +705,13 @@ internal class KakaoGuideController(
         if (awaitingUnchangedTrafficRoute && trafficStartRoute != null) retainTrafficRoute(route)
         else cacheTrafficStart(route)
       }
-      if (matched == null || !rail.sample(route, matched, true)) {
+      val restart = route === trafficRestartRoute
+      if (matched != null && rail.sample(route, matched, lastGps?.timestamp?.timeInMillis, restart)) {
+        if (restart) trafficRestartRoute = null
+      } else {
         lastMatched = null
         rail.awaitPosition()
-        if (!rail.hasVerifiedPosition) trafficStart?.let { rail.sample(route, it, false) }
+        if (!rail.hasVerifiedPosition) trafficStart?.let { rail.sample(route, it) }
       }
     } finally {
       publishTraffic(rail)
@@ -602,78 +751,27 @@ internal class KakaoGuideController(
 
   private fun recenterGuide() {
     if (recentering) return
-    val map = view?.mapComponent?.mapView ?: return
-    fun displayedPosition() = map.userLocation?.coordinate?.takeIf {
-      it.x.isFinite() && it.y.isFinite() && it.x > 0f && it.y > 0f
-    }
-    fun moveCamera(position: FloatPoint) {
-      try {
-        map.moveCamera(KNMapCameraUpdate().targetTo(position), false, false)
-      } catch (_: RuntimeException) {
-        recenterTrackingTimeout.run()
+    val naviView = view ?: return
+    val delegate = naviView.findViewById<KNComponentCurPositionView>(NaviResources.id.component_cur_position)?.delegate ?: return
+    recentering = true
+    updateTraffic()
+    handler.postDelayed(recenterTrackingTimeout, 500L)
+    try {
+      if (ValueAnimator.areAnimatorsEnabled()) {
+        MotoGuideRecenter.animate(naviView.mapComponent.mapView, delegate::curPositionViewToCurLocation)
+      } else {
+        delegate.curPositionViewToCurLocation()
       }
+    } catch (_: RuntimeException) {
+      recenterTrackingTimeout.run()
     }
-    val coordinate = displayedPosition()
-    val start = map.coordinate
-    val validStart = start.x.isFinite() && start.y.isFinite() && start.x > 0f && start.y > 0f
-    if (coordinate != null) {
-      recentering = true
-      updateTraffic()
-    }
-    if (coordinate == null || !validStart || !ValueAnimator.areAnimatorsEnabled()) {
-      restoreGuideTracking()
-      if (coordinate != null) moveCamera(coordinate)
-      return
-    }
-    val startX = start.x
-    val startY = start.y
-    // 표시 중인 자차를 향해 화면 프레임마다 보간하고, 도착할 때 감속한 뒤 추적을 복구한다.
-    recenterAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-      duration = 540L
-      interpolator = PathInterpolator(.25f, .1f, .25f, 1f)
-      addUpdateListener {
-        val progress = it.animatedFraction
-        val target = displayedPosition() ?: coordinate
-        val position = FloatPoint(
-          startX + (target.x - startX) * progress,
-          startY + (target.y - startY) * progress,
-        )
-        moveCamera(position)
-      }
-      doOnEnd {
-        if (recenterAnimator === it) {
-          recenterAnimator = null
-          restoreGuideTracking()
-        }
-      }
-    }
-    recenterAnimator?.start()
   }
 
   private fun cancelRecenter(): Boolean {
     if (!recentering) return false
     recentering = false
     handler.removeCallbacks(recenterTrackingTimeout)
-    val animation = recenterAnimator
-    recenterAnimator = null
-    animation?.cancel()
     return true
-  }
-
-  private fun restoreGuideTracking() {
-    // 숨겨 둔 SDK 버튼의 800ms 클릭 제한 없이 주행 추적 모드를 복구한다.
-    val delegate = view?.findViewById<KNComponentCurPositionView>(NaviResources.id.component_cur_position)?.delegate
-    if (delegate == null) {
-      recenterTrackingTimeout.run()
-      return
-    }
-    // 카메라 이동이 끝나도 SDK 상태 콜백까지 막대가 잠깐 숨지 않게 한다.
-    if (recentering) handler.postDelayed(recenterTrackingTimeout, 500L)
-    try {
-      delegate.curPositionViewToCurLocation()
-    } catch (_: RuntimeException) {
-      recenterTrackingTimeout.run()
-    }
   }
 
   private fun updatePanel(target: MotoGuideControls? = panel) {
@@ -1034,6 +1132,10 @@ internal class KakaoGuideController(
     traffic = null
     fallback = null
     directionPopup = null
+    laneGuide = null
+    laneCode = null
+    deferredLaneLayout = false
+    restoreLaneNotice()
     laneOverlays = emptyList()
     view?.stateDelegate = null
     view?.guideStateDelegate = null
@@ -1088,6 +1190,7 @@ internal class KakaoGuideController(
 
   override fun guidanceGuideStarted(guidance: KNGuidance) {
     if (ended) return
+    if (pendingEdit?.trip != null || recoveryTrip != null) trafficRestartRoute = guidance.routesOnGuide?.firstOrNull()
     awaitingUnchangedTrafficRoute = false
     lastRouteSummary = null
     confirmEdit(guidance)
@@ -1183,6 +1286,7 @@ internal class KakaoGuideController(
     toRoute: KNRoute, toLocation: KNLocation, reason: KNGuideRouteChangeReason,
   ) {
     awaitingUnchangedTrafficRoute = false
+    if (fromRoute !== toRoute) trafficRestartRoute = toRoute
     replaceTrafficRoute(fromRoute, toRoute)
     refreshing = false
     manualRefresh = false

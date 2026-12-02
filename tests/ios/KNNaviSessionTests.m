@@ -114,6 +114,7 @@
 @implementation PreviewTripProbe @end
 @interface PreviewGuidanceProbe : NSObject
 @property(nonatomic) KNGuideState guideState;
+@property(nonatomic, copy) NSArray<KNRoute *> *routesOnGuide;
 @property(nonatomic, strong) PreviewTripProbe *trip;
 @property(nonatomic) NSUInteger refreshCalls;
 @property(nonatomic, strong) LocationGuideProbe *locationGuide;
@@ -699,13 +700,16 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
     }
     [sdkView naviMapView:(id)map mapState:MapState_Panning];
     [controller.view layoutIfNeeded];
+    CGFloat barTouchY = CGRectGetHeight(panel.bounds) - KNNaviBottomCollapsedHeight / 2;
     if (!CGRectEqualToRect(beforePan, panel.frame) ||
         height != KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight ||
         [panel pointInside:CGPointMake(0,10) withEvent:nil] ||
         [panel pointInside:CGPointMake(panel.bounds.size.width/2+70,10) withEvent:nil] ||
         [panel pointInside:CGPointMake(panel.bounds.size.width/2,50) withEvent:nil] ||
-        ![panel pointInside:CGPointMake(panel.bounds.size.width/2,10) withEvent:nil]) {
-      NSLog(@"FAIL actual map pan did not expose RN recenter"); failures++;
+        ![panel pointInside:CGPointMake(panel.bounds.size.width/2,10) withEvent:nil] ||
+        ![panel pointInside:CGPointMake(24,barTouchY) withEvent:nil] ||
+        ![panel pointInside:CGPointMake(CGRectGetWidth(panel.bounds)-24,barTouchY) withEvent:nil]) {
+      NSLog(@"FAIL map pan did not expose recenter and footer controls"); failures++;
     }
     if (CGRectGetMaxY(panel.frame) > window.bounds.size.height - 20 || panel.frame.origin.x != 12 ||
         !CGRectEqualToRect(controller.naviView.frame, controller.view.bounds)) { NSLog(@"FAIL floating panel frame"); failures++; }

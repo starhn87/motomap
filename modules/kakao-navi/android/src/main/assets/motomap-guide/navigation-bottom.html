@@ -244,8 +244,8 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
     .bar button svg { width: 23px; height: 23px; }
     .bar #refreshButton svg { stroke-width: 2.8; }
     .bar #menuButton svg { width: 32px; height: 32px; stroke-width: 2; }
-    .summary { text-align: center; min-width: 0; touch-action: pan-x; }
-    .destination { white-space: nowrap; flex-wrap: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 16px; font-weight: 650; line-height: 23px; color: var(--ink); min-width: 0; }
+    .summary { text-align: center; min-width: 0; padding-top: 4px; touch-action: pan-x; }
+    .destination { white-space: nowrap; flex-wrap: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 16px; font-weight: 600; line-height: 23px; color: var(--ink); min-width: 0; }
     .placeName { min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .placeIcon { width: 21px; height: 21px; color: var(--ink); stroke-width: 2; }
     .placeIcon[hidden] { display: none; }
@@ -342,19 +342,32 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
       let expanded = false;
       let menuOpen = false;
       let latestState = {};
-      let showGoal = false;
-      const showLocation = () => {
+      let shownLocation = '';
+      let placeTimer;
+      const readLocation = () => {
         const current = (latestState.currentLocationName || '').trim();
-        const destinationOnly = !current || current === '현재 위치';
-        const displayGoal = showGoal || destinationOnly || typeof latestState.status === 'string';
-        $('placeName').textContent = displayGoal ? (latestState.goalName || '목적지') : current;
+        return current === '현재 위치' ? '' : current;
+      };
+      const showLocation = () => {
+        const enabled = !expanded && !document.hidden && typeof latestState.status !== 'string';
+        if (!enabled) shownLocation = '';
+        if (!enabled || (!shownLocation && !readLocation())) {
+          clearTimeout(placeTimer);
+          placeTimer = undefined;
+        } else if (placeTimer === undefined) {
+          placeTimer = setTimeout(() => {
+            placeTimer = undefined;
+            shownLocation = shownLocation ? '' : readLocation();
+            showLocation();
+          }, 5000);
+        }
+        const displayGoal = !shownLocation;
+        $('placeName').textContent = displayGoal ? ((latestState.goalName || '').trim() || '목적지') : shownLocation;
         $('currentIcon').toggleAttribute('hidden', displayGoal);
         $('goalIcon').toggleAttribute('hidden', !displayGoal);
         $('destination').setAttribute('aria-label', (displayGoal ? '목적지 ' : '현재 위치 ') + $('placeName').textContent);
       };
-      setInterval(() => {
-        if (!expanded && !document.hidden) { showGoal = !showGoal; showLocation(); }
-      }, 5000);
+      document.addEventListener('visibilitychange', showLocation);
       document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => send(button.dataset.action)));
       const volume = $('volume');
       const showVolume = value => {
@@ -408,8 +421,9 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
           const wasMenuOpen = menuOpen;
           menuOpen = !!state.menuOpen;
           expanded = !!state.expanded;
+          const browsing = !expanded && !!state.showRecenter;
           $('panel').classList.toggle('expanded', expanded);
-          $('recenter').hidden = expanded || !state.showRecenter;
+          $('recenter').hidden = !browsing || !!state.fullWidthStatus;
           document.documentElement.style.setProperty('--safe', Math.max(0, state.bottomInset || 0) + 'px');
           $('menuButton').setAttribute('aria-expanded', String(menuOpen));
           $('drawer').setAttribute('aria-hidden', String(!expanded));
