@@ -27,6 +27,17 @@ iOS에서 GPS 표본과 경로 교체를 검증해 막대의 진행 위치를 �
 유지한다. iOS 1.3.6의 internal-testflight와 Android 1.3.4의 내부·비공개 테스트에서
 새 바이너리로 검증한다.
 
+### Android Play 34에서 누락된 카메라 복귀 빌드 단계
+
+Play 34는 이전 Expo 생성물을 복사해 빌드했다. 소스에는 카메라 복귀와 프레임 보간을
+연결하는 Gradle visitor 두 개가 있었지만, 생성된 `android/app/build.gradle`에는
+시스템 바 visitor만 남아 있었다. R8을 거친 배포본에서 SDK는 즉시 이동을 계속 호출했다.
+
+로컬 Android 릴리스에서 생성물을 재사용할 때는 Expo config plugin을 다시 평가해
+`motomap-system-bars` 생성 블록을 현재 `plugins/androidSystemBars.gradle`과 대조한다.
+SDK 호출을 변경하는 릴리스는 서명된 AAB의 DEX에서 SDK 호출과 보간 필드를 확인한다.
+모듈 클래스가 남아 있거나 앱이 실행되는 것만으로는 SDK 연결 여부를 검증할 수 없다.
+
 ## 2026-12-02 Android 지도 핀과 차선 표시 수정 후보 — 1.3.4 / native59
 
 Play 32를 기반으로 네이버 지도 좌표 브리지와 카카오내비 차선 표시를 수정한다.
