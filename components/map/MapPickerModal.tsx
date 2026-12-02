@@ -50,6 +50,8 @@ interface Props {
 // 탭한 순간에만 핀을 옮기고 그때 한 번 주소를 조회한다.
 // 투영 터치 영역은 화면 안의 장소만, 너무 많으면 앞쪽 일부만 만든다(정지 때마다 좌표 변환).
 const MAX_HIT_AREAS = 80;
+const CLOSE_MARGIN = 16;
+const isAndroid = Platform.OS === 'android';
 
 // 장소를 탭하면 메인 지도와 같은 상세 시트를 띄우고, 그 안의 확인 버튼으로 고른다.
 type PlaceDetail = { kind: 'registered'; place: Place } | { kind: 'general'; place: TempPlace };
@@ -312,7 +314,13 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
           accessibilityRole="button"
           onPress={onClose}
           hitSlop={10}
-          style={[styles.close, { top: insets.top + 12 }]}>
+          compact={isAndroid}
+          style={[
+            styles.close,
+            isAndroid
+              ? { top: insets.top + CLOSE_MARGIN, left: insets.left + CLOSE_MARGIN }
+              : { top: insets.top + 12 },
+          ]}>
           <CloseIcon size={20} color={colors.text} />
         </GlassButton>
 
@@ -382,7 +390,7 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   close: {
     position: 'absolute',
-    left: 16,
+    left: CLOSE_MARGIN,
     width: 38,
     height: 38,
     borderRadius: 19,

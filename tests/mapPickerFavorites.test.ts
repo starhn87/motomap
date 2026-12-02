@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
 
-function setup(overrides: Record<string, unknown> = {}, platform = 'android') {
+function setup(overrides: Record<string, unknown> = {}, platform = 'android', { top = 0, left = 0 } = {}) {
   const values: any[] = [], effects: any[] = [], scheduled: (() => void)[] = [];
   let cursor = 0, effectCursor = 0, dirty = false, tree: any;
   const addresses: { resolve: (address: string) => void }[] = [], picked: any[] = [];
@@ -41,7 +41,7 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android') {
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', Modal: 'Modal', ActivityIndicator: 'Spinner', Platform: { OS: platform }, StyleSheet: { create: (v: any) => v, absoluteFill: {} } },
     '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Icon' },
     '@mj-studio/react-native-naver-map': { NaverMapView: 'Map', NaverMapMarkerOverlay: 'Marker' },
-    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top, left, bottom: 0 }) },
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/components/ui/CloseIcon': { __esModule: true, default: 'Close' }, '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/lib/api/kakaoLocal': { coordToAddress: async () => new Promise(resolve => { addresses.push({ resolve }); }) },
@@ -86,6 +86,24 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android') {
   const tapFavorite = () => { all('Favorites')[0].props.onTapPlace(favorites.places[0]); render(); };
   return { props, render, all, flush, addresses, picked, placeQueries, sheet, tapFavorite, favorites };
 }
+
+test('지도 선택 닫기 버튼은 Android에서 안전 영역 위·왼쪽 여백을 맞춘다', () => {
+  let closed = false;
+  const insets = { top: 24, left: 16 };
+  const android = setup({ onClose: () => { closed = true; } }, 'android', insets).all('GlassButton')[0].props;
+  const ios = setup({}, 'ios', insets).all('GlassButton')[0].props;
+  const androidStyle = Object.assign({}, ...android.style);
+  const iosStyle = Object.assign({}, ...ios.style);
+
+  assert.equal(androidStyle.top, 40);
+  assert.equal(androidStyle.left, 32);
+  assert.equal(android.compact, true);
+  assert.equal(iosStyle.top, 36);
+  assert.equal(iosStyle.left, 16);
+  assert.equal(ios.compact, false);
+  android.onPress();
+  assert.equal(closed, true);
+});
 
 test('지도에서 즐겨찾기를 선택하면 ID를 보존하고 이전 역지오코딩이 덮지 않는다', async () => {
   const f = setup();
