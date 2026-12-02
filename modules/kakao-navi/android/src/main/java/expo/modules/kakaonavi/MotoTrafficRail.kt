@@ -264,7 +264,7 @@ internal class MotoTrafficRail(context: Context) : View(context) {
     previousProfile?.let { drawProfile(canvas, it, unit) }
     profile?.let { drawProfile(canvas, it, unit) }
     canvas.restore()
-    if (!hasVerifiedPosition) return
+    // 첫 매칭 전에는 출발점에서 지도 자차와 같은 GPS 색으로 표시한다.
     val accent = if (gpsAvailable) vehicleGpsOn else vehicleGpsOff
     paint.color = accent
     canvas.drawCircle(x, y, radius, paint)

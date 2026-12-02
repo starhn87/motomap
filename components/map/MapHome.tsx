@@ -1202,6 +1202,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
       <MapOverlayLayer focused={isMapFocused} inline={overlay}>
       <PlaceBottomSheet
         place={selectedPlace}
+        replacing={tempPlace !== null || selectedStation !== null || weatherOpen}
         onClose={closePlaceDetail}
         openChangeReport={isMapFocused && !!selectedPlace && selectedPlace.id === overlayParams.reportPlaceId
           ? () => router.setParams({ reportPlaceId: undefined })
@@ -1212,6 +1213,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
 
       <TempPlaceSheet
         place={tempPlace}
+        replacing={selectedPlace !== null || selectedStation !== null || weatherOpen}
         onClose={closePlaceDetail}
         highlightReview={highlightReview?.kind === 'general' ? highlightReview : null}
         openExpanded={overlay && overlayParams.detailExpanded === '1'}

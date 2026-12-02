@@ -15,6 +15,7 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import PlaceSheetHeaderActions from '@/components/map/PlaceSheetHeaderActions';
+import { usePlaceSheetExit } from './usePlaceSheetExit';
 import { placeSheetOffsetX, placeSheetOffsetY } from './placeSheetPanOffsets';
 import { PlaceSheetBackground, PlaceSheetHeaderOverlay, PlaceSheetHeaderProvider, PlaceSheetNameRow } from '@/components/map/PlaceSheetHeader';
 import { ANDROID_TOP_CONTROL_GAP } from '@/components/navigation/headerSpacing';
@@ -54,6 +55,7 @@ import Skeleton from '@/components/ui/Skeleton';
 interface Props {
   place: Place | null;
   onClose: () => void;
+  replacing?: boolean;
   /** 내 리뷰에서 진입 — 시트를 펼쳐 리뷰 영역으로 이동하고 선택한 리뷰를 강조한다. */
   highlightReview?: { id: string; key: string } | null;
   openExpanded?: boolean;
@@ -72,15 +74,14 @@ const HEADER_CONTENT_GAP = 6;
 const CONTENT_PADDING = 20;
 
 function PlaceBottomSheet({
-  place,
+  place: selectedPlace,
   onClose,
+  replacing = false,
   highlightReview,
   openExpanded = false,
   openChangeReport,
   pickAction,
 }: Props) {
-  const [hoursExpanded, setHoursExpanded] = useState(false);
-  useEffect(() => { setHoursExpanded(false); }, [place?.name, place?.latitude, place?.longitude]);
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const navLaunching = useNavLaunching((st) => st.launching);
@@ -89,15 +90,14 @@ function PlaceBottomSheet({
   const snapPoints = useMemo(() => [100 + insets.bottom, '45%', '100%'], [insets.bottom]);
   const headerTop = insets.top + (Platform.OS === 'android' ? ANDROID_TOP_CONTROL_GAP : 0);
   const initialIndex = openExpanded || highlightReview ? 2 : 1;
-  const bottomSheetRef = useRef<BottomSheet>(null);
-  const closeRequestedFor = useRef<typeof place>(null);
-  const requestSheetClose = () => {
-    closeRequestedFor.current = place;
-    bottomSheetRef.current?.close();
-  };
   const [reviewExpanded, setReviewExpanded] = useState(false);
   const [changeReportOpen, setChangeReportOpen] = useState(false);
   const animatedIndex = useSharedValue(-1);
+  const selectionKey = selectedPlace?.id ?? null;
+  const { sheet: bottomSheetRef, place, requestClose: requestSheetClose, finishClose: handleSheetClosed, closeIfDeselected } =
+    usePlaceSheetExit(selectedPlace, selectionKey, animatedIndex, onClose, replacing);
+  const [hoursExpanded, setHoursExpanded] = useState(false);
+  useEffect(() => { setHoursExpanded(false); }, [place?.name, place?.latitude, place?.longitude]);
   const reviewRequested = !!highlightReview;
   useAnimatedReaction(
     () => reviewRequested && animatedIndex.value === 2,
@@ -116,7 +116,7 @@ function PlaceBottomSheet({
   const reviewTarget = place ? ({ kind: 'place', id: place.id } as const) : null;
   const { data: reviewPages, isLoading: reviewsLoading } = useReviews(reviewTarget);
   const reviews = useMemo(() => reviewPages?.pages.flat(), [reviewPages]);
-  const displayPlace = latestPlace === undefined ? place : latestPlace;
+  const displayPlace = latestPlace ?? place;
   const operationalStatus = usePlaceOperationalStatus(displayPlace?.id);
   const isFavorite = useIsFavorite(place?.id ?? '');
 
@@ -157,7 +157,7 @@ function PlaceBottomSheet({
   const scrollRef = useRef<any>(null);
   const keyboardInput = useRevealKeyboardInput(scrollRef, { padOccludedContent: true });
   const [handleMeasured, setHandleMeasured] = useState(false);
-  const visiblePlaceId = place && displayPlace ? place.id : null;
+  const visiblePlaceId = latestPlace === null ? null : selectionKey;
   useEffect(() => {
     if (!handleMeasured) return;
     if (!visiblePlaceId) {
@@ -172,23 +172,17 @@ function PlaceBottomSheet({
 
   useEffect(() => {
     setChangeReportOpen(false);
-  }, [place?.id]);
+  }, [selectionKey]);
 
   useEffect(() => {
-    if (!user || !displayPlace || !openChangeReport || pickAction) return;
+    if (!user || !visiblePlaceId || !displayPlace || !openChangeReport || pickAction) return;
     setChangeReportOpen(true);
     openChangeReport();
-  }, [user, displayPlace, openChangeReport, pickAction]);
+  }, [user, visiblePlaceId, displayPlace, openChangeReport, pickAction]);
 
   const onReviewLayout = usePlaceReviewFocus(
     highlightReview?.key, reviewExpanded && !reviewsLoading, headerTop + PAGE_HEADER_HEIGHT + HEADER_CONTENT_GAP, scrollRef,
   );
-
-  const handleSheetClosed = () => {
-    const requested = closeRequestedFor.current;
-    closeRequestedFor.current = null;
-    if (requested && requested.id === visiblePlaceId) onClose();
-  };
 
   const handleIndicatorStyle = useAnimatedStyle(() => ({
     opacity: animatedIndex.value >= 1.5 ? 0 : 1,
@@ -291,7 +285,7 @@ function PlaceBottomSheet({
   return (
     <PlaceSheetHeaderProvider
       animatedIndex={animatedIndex}
-      header={visiblePlaceId ? { top: headerTop, onClose: requestSheetClose, actions: renderActions(true) } : null}>
+      header={place ? { top: headerTop, onClose: requestSheetClose, actions: renderActions(true) } : null}>
       <BottomSheet
         backdropComponent={PlaceSheetHeaderOverlay}
         backgroundComponent={PlaceSheetBackground}
@@ -309,7 +303,10 @@ function PlaceBottomSheet({
         failOffsetX={placeSheetOffsetX}
         animatedIndex={animatedIndex}
         onClose={handleSheetClosed}
-        onChange={keyboardInput.reveal}
+        onChange={(index) => {
+          closeIfDeselected(index);
+          keyboardInput.reveal();
+        }}
         // 리뷰 입력 시 시트를 최대로 펼쳐 키보드 위 공간을 확보하고,
         // 입력을 마치면 사용자가 보던 스냅 위치로 되돌린다.
         keyboardBehavior="extend"
@@ -331,6 +328,7 @@ function PlaceBottomSheet({
         handleComponent={renderHandle}>
         {place && displayPlace && (
         <BottomSheetScrollView
+          pointerEvents={selectionKey === null ? 'none' : 'auto'}
           ref={scrollRef}
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 + keyboardInput.extraScrollInset }]}
           onContentSizeChange={keyboardInput.reveal}

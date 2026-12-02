@@ -2,6 +2,7 @@ import { useRevealKeyboardInput } from '@/hooks/useRevealKeyboardInput';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import PlaceSheetHeaderActions from '@/components/map/PlaceSheetHeaderActions';
+import { usePlaceSheetExit } from './usePlaceSheetExit';
 import { placeSheetOffsetX, placeSheetOffsetY } from './placeSheetPanOffsets';
 import { PlaceSheetBackground, PlaceSheetHeaderOverlay, PlaceSheetHeaderProvider, PlaceSheetNameRow } from '@/components/map/PlaceSheetHeader';
 import { ANDROID_TOP_CONTROL_GAP } from '@/components/navigation/headerSpacing';
@@ -71,6 +72,7 @@ export interface TempPlace extends GeneralPlaceInput {
 interface Props {
   place: TempPlace | null;
   onClose: () => void;
+  replacing?: boolean;
   highlightReview?: { id: string; key: string } | null;
   openExpanded?: boolean;
   /** 지도에서 선택 화면에서 열 때 — 출발·도착·공유 대신 이 버튼 하나와 장소 정보만 보인다. */
@@ -85,9 +87,7 @@ const DETAIL_CARD_GAP = 10;
 
 // 일반 장소도 등록 장소와 같은 확장형 상세 경험을 쓴다. 차이는 카테고리·라이더
 // 집계처럼 모토맵이 검증한 정보 대신 카카오 정보와 라이더 리뷰가 중심이라는 점이다.
-export default function TempPlaceSheet({ place, onClose, highlightReview, openExpanded = false, pickAction }: Props) {
-  const [hoursExpanded, setHoursExpanded] = useState(false);
-  useEffect(() => { setHoursExpanded(false); }, [place?.name, place?.latitude, place?.longitude]);
+export default function TempPlaceSheet({ place: selectedPlace, onClose, replacing = false, highlightReview, openExpanded = false, pickAction }: Props) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const insets = useSafeAreaInsets();
@@ -95,16 +95,16 @@ export default function TempPlaceSheet({ place, onClose, highlightReview, openEx
   const snapPoints = useMemo(() => [100 + insets.bottom, '45%', '100%'], [insets.bottom]);
   const headerTop = insets.top + (Platform.OS === 'android' ? ANDROID_TOP_CONTROL_GAP : 0);
   const initialIndex = openExpanded || highlightReview ? 2 : 1;
-  const bottomSheetRef = useRef<BottomSheet>(null);
-  const closeRequestedFor = useRef<typeof place>(null);
-  const requestSheetClose = () => {
-    closeRequestedFor.current = place;
-    bottomSheetRef.current?.close();
-  };
   const scrollRef = useRef<any>(null);
   const keyboardInput = useRevealKeyboardInput(scrollRef, { padOccludedContent: true });
   const [reviewExpanded, setReviewExpanded] = useState(false);
   const animatedIndex = useSharedValue(-1);
+  const selectionKey = selectedPlace
+    ? JSON.stringify([selectedPlace.name, selectedPlace.latitude, selectedPlace.longitude]) : null;
+  const { sheet: bottomSheetRef, place, requestClose: requestSheetClose, finishClose: handleSheetClosed, closeIfDeselected } =
+    usePlaceSheetExit(selectedPlace, selectionKey, animatedIndex, onClose, replacing);
+  const [hoursExpanded, setHoursExpanded] = useState(false);
+  useEffect(() => { setHoursExpanded(false); }, [place?.name, place?.latitude, place?.longitude]);
   const reviewRequested = !!highlightReview;
   useAnimatedReaction(
     () => reviewRequested && animatedIndex.value === 2,
@@ -162,7 +162,7 @@ export default function TempPlaceSheet({ place, onClose, highlightReview, openEx
   const tankCost = fullTankCost(myBike, fuelPrices);
 
   useEffect(() => {
-    if (place) {
+    if (selectionKey !== null) {
       // 시트 인스턴스는 닫힌 상태로 계속 유지하고, POI 선택 때만 연다.
       // 데이터와 시트를 함께 마운트하면 초기 index 적용과 snap 명령이 경합해
       // 열림 애니메이션이 생략되는 경우가 있다.
@@ -171,7 +171,7 @@ export default function TempPlaceSheet({ place, onClose, highlightReview, openEx
     } else {
       bottomSheetRef.current?.close();
     }
-  }, [place?.name, place?.latitude, place?.longitude, initialIndex, highlightReview?.key]);
+  }, [selectionKey, initialIndex, highlightReview?.key]);
 
   const onReviewLayout = usePlaceReviewFocus(
     highlightReview?.key, reviewExpanded && !generalPlaceLoading && !reviewsLoading, headerTop + PAGE_HEADER_HEIGHT + HEADER_CONTENT_GAP, scrollRef,
@@ -343,13 +343,9 @@ export default function TempPlaceSheet({ place, onClose, highlightReview, openEx
         keyboardBlurBehavior="restore"
         android_keyboardInputMode="adjustResize"
         enableBlurKeyboardOnGesture
-        onClose={() => {
-          const requested = closeRequestedFor.current;
-          closeRequestedFor.current = null;
-          if (requested && requested.name === place?.name &&
-              requested.latitude === place.latitude && requested.longitude === place.longitude) onClose();
-        }}
+        onClose={handleSheetClosed}
         onChange={(index) => {
+          closeIfDeselected(index);
           if (index >= 0) keyboardInput.reveal();
         }}
         containerStyle={styles.sheetContainer}
@@ -364,6 +360,7 @@ export default function TempPlaceSheet({ place, onClose, highlightReview, openEx
         handleComponent={renderHandle}>
         {place ? (
           <BottomSheetScrollView
+            pointerEvents={selectionKey === null ? 'none' : 'auto'}
             ref={scrollRef}
             contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 + keyboardInput.extraScrollInset }]}
             onContentSizeChange={keyboardInput.reveal}

@@ -307,13 +307,21 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
           <CloseIcon size={20} color={colors.text} />
         </GlassButton>
 
-        {/* 첫 마커 선택 전에 두 시트의 닫힌 위치와 핸들을 준비해 초기 스냅과 열림이 경합하지 않게 한다. */}
+        {/* 상세는 닫힌 상태부터 마운트해 첫 스냅과 닫힘 애니메이션을 보존한다. */}
         {allowPlaces && (
           <>
-            <PlaceBottomSheet place={selectedRegistered} onClose={closeDetail}
-              pickAction={{ label: confirmLabel, onPress: confirmDetail }} />
-            <TempPlaceSheet place={detail?.kind === 'general' ? detail.place : null} onClose={closeDetail}
-              pickAction={{ label: confirmLabel, onPress: confirmDetail }} />
+            <PlaceBottomSheet
+              place={selectedRegistered}
+              replacing={detail?.kind === 'general'}
+              onClose={closeDetail}
+              pickAction={{ label: confirmLabel, onPress: confirmDetail }}
+            />
+            <TempPlaceSheet
+              place={detail?.kind === 'general' ? detail.place : null}
+              replacing={detail?.kind === 'registered'}
+              onClose={closeDetail}
+              pickAction={{ label: confirmLabel, onPress: confirmDetail }}
+            />
           </>
         )}
 
