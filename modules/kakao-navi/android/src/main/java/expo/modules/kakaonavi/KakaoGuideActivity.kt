@@ -80,7 +80,7 @@ import kotlin.math.roundToInt
 private const val LANE_HEIGHT_DP = 76
 private const val LANE_CODE_HEIGHT_DP = 50
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
-internal const val GUIDE_FOOTER_RESERVATION_DP = 76
+internal const val GUIDE_FOOTER_OCCLUSION_DP = 76
 private val MULTIROUTE_MARKER_TAG = KNMapObjectFactory.TAG_MULTIROUTE.hashCode()
 
 internal fun laneNoticeShift(
@@ -204,7 +204,10 @@ internal class KakaoGuideController(
   private var noticeShift = 0
   private val lanePosition = IntArray(2)
   private val noticePosition = IntArray(2)
-  private var laneOverlays = emptyList<View>()
+  private var bottomOverlays = emptyList<View>()
+  private var nativeInfoView: View? = null
+  private var nativeToastView: View? = null
+  private var gpsNoticeShown = false
   private var fallback: android.widget.Button? = null
   private var manualRefresh = false
   private var lastMatched: KNLocation? = null
@@ -228,11 +231,12 @@ internal class KakaoGuideController(
       return@OnPreDrawListener false
     }
     if (!laneNeedsLayout) deferredLaneLayout = false
-    laneOverlays.forEach { overlay ->
+    updateNativeNotices()
+    bottomOverlays.forEach { overlay ->
       if (overlay.visibility != View.VISIBLE) return@forEach
       val parent = overlay.parent as? View ?: return@forEach
-      // 차선과 하이패스는 SDK 하단 조작부의 표시 상태와 무관하게 하단 바 위에 그린다.
-      val targetBottom = parent.height - parent.paddingBottom - dp(4)
+      // SDK의 차선과 상태 안내를 하단 바 위에 둔다.
+      val targetBottom = parent.height - parent.paddingBottom - dp(GUIDE_FOOTER_OCCLUSION_DP + 4)
       val offset = (targetBottom - overlay.bottom).toFloat()
       if (overlay.translationY != offset) overlay.translationY = offset
     }
@@ -261,6 +265,26 @@ internal class KakaoGuideController(
       if (followTrafficVehicle(rail)) publishTraffic(rail)
     }
     true
+  }
+
+  private fun updateNativeNotices() {
+    val browsingInset = if (isBrowsingMap() && !(manualRefresh && refreshing && arrival == null)) 52 else 0
+    nativeToastView?.let { toast ->
+      val offset = -dp(GUIDE_FOOTER_OCCLUSION_DP + browsingInset).toFloat()
+      if (toast.translationY != offset) toast.translationY = offset
+    }
+    val info = nativeInfoView ?: return
+    if (!MotoGuideSdkNotices.isWeakGps(info)) {
+      gpsNoticeShown = false
+      return
+    }
+    // SDK는 GPS가 회복될 때까지 배너를 유지하므로 그동안 첫 토스트만 표시한다.
+    if (info.visibility == View.VISIBLE) info.visibility = View.GONE
+    if (!gpsNoticeShown && panelReady && panel?.expanded != true) {
+      gpsNoticeShown = MotoGuideSdkNotices.showToastIfIdle(
+        nativeToastView, info.resources.getString(NaviResources.string.info_gps_fail_landscape),
+      )
+    }
   }
 
   private fun sizeLaneGuide(lane: View) {
@@ -458,10 +482,7 @@ internal class KakaoGuideController(
     engine.citsGuideDelegate = this
     val root = FrameLayout(screen).apply {
       setBackgroundColor(0xFF18181B.toInt())
-      // SDK 지도와 안내 요소는 하단 바의 전용 영역 위에서 끝난다.
-      addView(naviView, FrameLayout.LayoutParams(-1, -1).apply {
-        bottomMargin = dp(GUIDE_FOOTER_RESERVATION_DP)
-      })
+      addView(naviView, FrameLayout.LayoutParams(-1, -1))
     }
     val statusBarBackground = View(screen).apply {
       setBackgroundColor(0xFF18181B.toInt())
@@ -491,9 +512,12 @@ internal class KakaoGuideController(
     laneGuide = naviView.findViewById<View>(NaviResources.id.component_lane)
     laneCode = laneGuide?.findViewById(NaviResources.id.lane_code)
     laneGuide?.let(::sizeLaneGuide)
-    laneOverlays = listOfNotNull(
+    nativeInfoView = naviView.findViewById(NaviResources.id.component_info)
+    nativeToastView = naviView.findViewById(NaviResources.id.component_custom_toast)
+    bottomOverlays = listOfNotNull(
       laneGuide,
       naviView.findViewById<View>(NaviResources.id.component_hipass_info),
+      nativeInfoView,
     )
     traffic = MotoTrafficRail(screen, trafficProgress).also { rail ->
       root.addView(rail, FrameLayout.LayoutParams(dp(24), dp(240), Gravity.BOTTOM or Gravity.END).apply {
@@ -620,6 +644,9 @@ internal class KakaoGuideController(
   private fun isSafetyScreen() =
     viewState == KNNaviViewState.SafetyNormal || viewState == KNNaviViewState.SafetyTouch
 
+  private fun isBrowsingMap() = viewState == KNNaviViewState.DriveTouch ||
+    viewState == KNNaviViewState.DriveFullRoute || viewState == KNNaviViewState.SafetyTouch
+
   private fun followTrafficVehicle(rail: MotoTrafficRail): Boolean {
     val map = view?.mapComponent
     return rail.followVehicleImage(
@@ -693,8 +720,7 @@ internal class KakaoGuideController(
         }
       }
       followTrafficVehicle(rail)
-      val browsing = viewState == KNNaviViewState.DriveTouch || viewState == KNNaviViewState.DriveFullRoute ||
-        viewState == KNNaviViewState.SafetyTouch
+      val browsing = isBrowsingMap()
       val onRoute = guidance?.guideState == KNGuideState.KNGuideState_OnRouteGuide
       rail.show((started || onRoute) && (!browsing || recentering) && rail.layoutParams.height >= dp(80))
       val route = guidance?.routesOnGuide?.firstOrNull()
@@ -781,7 +807,6 @@ internal class KakaoGuideController(
 
   private fun updatePanel(target: MotoGuideControls? = panel) {
     val trip = guidance?.trip ?: guideTrip
-    val state = viewState
     updateTraffic()
     if (arrival == null && trip != null) {
       val time = trip.remainTime()
@@ -799,7 +824,7 @@ internal class KakaoGuideController(
         else -> null
       },
       "fullWidthStatus" to if (manualRefresh && refreshing && arrival == null) "경로를 다시 찾고 있어요" else null,
-      "showRecenter" to (state == KNNaviViewState.DriveTouch || state == KNNaviViewState.DriveFullRoute || state == KNNaviViewState.SafetyTouch),
+      "showRecenter" to isBrowsingMap(),
       "canRouteEdit" to (started && previewToken == null && remainingVias().size <= 3),
       "busy" to refreshing,
       "volume" to volume,
@@ -1141,7 +1166,10 @@ internal class KakaoGuideController(
     laneCode = null
     deferredLaneLayout = false
     restoreLaneNotice()
-    laneOverlays = emptyList()
+    bottomOverlays = emptyList()
+    nativeInfoView = null
+    nativeToastView = null
+    gpsNoticeShown = false
     view?.stateDelegate = null
     view?.guideStateDelegate = null
     view?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }

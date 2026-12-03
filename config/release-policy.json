@@ -3,6 +3,6 @@
   "unreleasedCandidateVersion": "1.3.4",
   "supportedPreviousVersion": "1.2.10",
   "minimumSupportedVersion": "1.2.4",
-  "nativeBridgeVersion": 63,
+  "nativeBridgeVersion": 64,
   "apiContractVersion": 1
 }
