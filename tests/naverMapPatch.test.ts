@@ -21,3 +21,12 @@ test('심벌 탭의 JS spec·콜백과 iOS/Android 이벤트 연결을 보존한
   assert.match(read(`${android}mapview/RNCNaverMapViewManager.kt`), /registerDirectEvent\(this, NaverMapSymbolTapEvent.EVENT_NAME\)/);
   assert.match(read(`${android}event/NaverMapSymbolTapEvent.kt`), /EVENT_NAME = "topTapSymbol"/);
 });
+
+test('Android 지도 첫 프레임은 마운트 시점의 야간 모드와 바탕을 사용한다', () => {
+  const manager = read(`${android}mapview/RNCNaverMapViewManager.kt`);
+  const options = manager.slice(manager.indexOf('NaverMapOptions().apply'), manager.indexOf('return super.createViewInstance'));
+  assert.match(options, /getBoolean\("isNightModeEnabled", false\)/);
+  assert.match(options, /nightModeEnabled\(true\)/);
+  assert.match(options, /backgroundColor\(NaverMap.DEFAULT_BACKGROUND_COLOR_DARK\)/);
+  assert.match(options, /backgroundResource\(NaverMap.DEFAULT_BACKGROUND_DRWABLE_DARK\)/);
+});
