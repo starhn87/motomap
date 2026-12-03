@@ -43,7 +43,8 @@ internal class MotoGuideRnPanel(
   private val overlay = object : FrameLayout(screen) {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
       if (!expanded && event.actionMasked == MotionEvent.ACTION_DOWN) {
-        val inBar = event.y >= height - dp(76) && event.x in dp(12)..(width - dp(12))
+        val inBar = event.y >= height - dp(GUIDE_FOOTER_OCCLUSION_DP) &&
+          event.x in dp(12)..(width - dp(12))
         val inRecenter = state["showRecenter"] == true && state["fullWidthStatus"] == null &&
           event.y in (height - dp(128))..(height - dp(82)) &&
           kotlin.math.abs(event.x - width / 2f) <= dp(68)

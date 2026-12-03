@@ -48,11 +48,12 @@ import {
   GENERAL_MARKER_CIRCLE,
   GENERAL_MARKER_FAV,
 } from '@/constants/markerImages';
-import { findGeneralFavorite } from '@/lib/api/favorites';
+import { findGeneralFavorite, type GeneralFavorite } from '@/lib/api/favorites';
 import { useFavoritePlaces } from '@/hooks/useFavorites';
 import { useProviderLocationAllowed } from '@/hooks/useProviderLocationAllowed';
 import { useAuthStore } from '@/stores/useAuthStore';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
+import { usePlaceSheetHandoff } from '@/components/map/usePlaceSheetHandoff';
 import MapOverlayLayer from '@/components/map/MapOverlayLayer';
 import CourseReturnChip from '@/components/map/CourseReturnChip';
 import GasStationMarker from '@/components/map/GasStationMarker';
@@ -69,6 +70,7 @@ import HazardMarker from '@/components/map/HazardMarker';
 import HazardSheet from '@/components/map/HazardSheet';
 import { coordToAddress } from '@/lib/api/kakaoLocal';
 import { resolveSymbolPlace } from '@/lib/symbolPlace';
+import { findPlaceAtMapSymbol } from '@/lib/searchMatching';
 import SearchEntry from '@/components/search/SearchEntry';
 import { ANDROID_TOP_CONTROL_GAP } from '@/components/navigation/headerSpacing';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
@@ -584,6 +586,9 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
     ],
   );
 
+  const handleGeneralFavoritePress = ({ name, address, latitude, longitude, phone, providerId, placeUrl, generalPlaceId }: GeneralFavorite) =>
+    handleTempPlaceSelect({ name, address, latitude, longitude, phone, providerId, placeUrl, generalPlaceId });
+
   // 지금 고른 임시 장소가 즐겨찾기해 둔 일반 장소인지 — 마커를 핀으로 바꿀지 가른다
   const selectedGeneralFav = useMemo(
     () => (tempPlace ? findGeneralFavorite(favoritePlaces?.general ?? [], tempPlace) : undefined),
@@ -630,6 +635,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
   }, [selectedPlace, selectedPlaceQuery.data, selectedPlaceQuery.isSuccess, handleBottomSheetClose]);
 
   const placeDetailOpen = selectedPlace !== null || tempPlace !== null;
+  const sheetHandoff = usePlaceSheetHandoff(placeDetailOpen);
 
   // 지도 위 바텀시트는 한 번에 하나만 연다. 장소가 외부 딥링크 등 어느 경로로
   // 선택되더라도 열려 있던 날씨가 닫혀, 장소를 닫을 때 다시 나타나지 않게 한다.
@@ -678,6 +684,18 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
       if (selectedPlace) handleBottomSheetClose();
       if (selectedStation) setSelectedStation(null);
       if (tempPlace) handleBottomSheetClose();
+      return;
+    }
+    const symbol = { latitude, longitude, caption };
+    const registered = (showFavorites && findPlaceAtMapSymbol(symbol, windowedFavoritePlaces))
+      || findPlaceAtMapSymbol(symbol, windowedPlaces);
+    if (registered) {
+      handleMarkerPress(registered);
+      return;
+    }
+    const favorite = showFavorites && findPlaceAtMapSymbol(symbol, windowedGeneralFavorites);
+    if (favorite) {
+      handleGeneralFavoritePress(favorite);
       return;
     }
     // 다른 카드·시트가 열려 있어도 닫기 없이 새 심벌로 바로 전환한다 (지도 앱 관례)
@@ -988,18 +1006,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
             operationalStatuses={operationalStatuses}
             dark={colorScheme === 'dark'}
             onTapPlace={handleMarkerPress}
-            onTapGeneral={(f) =>
-              handleTempPlaceSelect({
-                name: f.name,
-                address: f.address,
-                latitude: f.latitude,
-                longitude: f.longitude,
-                phone: f.phone,
-                providerId: f.providerId,
-                placeUrl: f.placeUrl,
-                generalPlaceId: f.generalPlaceId,
-              })
-            }
+            onTapGeneral={handleGeneralFavoritePress}
           />
         )}
 
@@ -1202,6 +1209,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
       <MapOverlayLayer focused={isMapFocused} inline={overlay}>
       <PlaceBottomSheet
         place={selectedPlace}
+        handoff={sheetHandoff}
         replacing={tempPlace !== null || selectedStation !== null || weatherOpen}
         onClose={closePlaceDetail}
         openChangeReport={isMapFocused && !!selectedPlace && selectedPlace.id === overlayParams.reportPlaceId
@@ -1213,6 +1221,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
 
       <TempPlaceSheet
         place={tempPlace}
+        handoff={sheetHandoff}
         replacing={selectedPlace !== null || selectedStation !== null || weatherOpen}
         onClose={closePlaceDetail}
         highlightReview={highlightReview?.kind === 'general' ? highlightReview : null}

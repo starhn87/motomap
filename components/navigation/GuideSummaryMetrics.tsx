@@ -33,6 +33,6 @@ export default function GuideSummaryMetrics({ seconds, meters, color }: {
 }
 
 const styles = StyleSheet.create({
-  value: { ...APP_FONT_STYLE, fontSize: 28, fontWeight: '700', fontVariant: ['tabular-nums'], letterSpacing: -0.6, flexShrink: 1 },
+  value: { ...APP_FONT_STYLE, fontSize: 28, fontWeight: '700', fontVariant: ['tabular-nums'], letterSpacing: -0.6, flexShrink: 1, includeFontPadding: false },
   unit: { ...APP_FONT_STYLE, fontSize: 18, fontWeight: '600', letterSpacing: 0 },
 });

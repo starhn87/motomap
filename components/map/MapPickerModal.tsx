@@ -26,8 +26,10 @@ import RegisteredPlaceMarkers, {
 import FavoritePlaceMarkers from '@/components/map/FavoritePlaceMarkers';
 import { SelectedPoiMarker } from '@/components/map/PlaceMarkerTransition';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
+import { usePlaceSheetHandoff } from '@/components/map/usePlaceSheetHandoff';
 import TempPlaceSheet, { type TempPlace } from '@/components/map/TempPlaceSheet';
 import { resolveSymbolPlace } from '@/lib/symbolPlace';
+import { findPlaceAtMapSymbol } from '@/lib/searchMatching';
 import type { NavTarget } from '@/lib/navigation';
 import type { Place } from '@/types';
 import type { GeneralFavorite } from '@/lib/api/favorites';
@@ -79,6 +81,7 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
   const [hitAreas, setHitAreas] = useState<{ key: string; name: string; favorite: boolean; open: () => void; x: number; y: number }[]>([]);
   const [selectedPlace, setSelectedPlace] = useState<NavTarget | null>(null);
   const [detail, setDetail] = useState<PlaceDetail | null>(null);
+  const sheetHandoff = usePlaceSheetHandoff(detail !== null);
   const [address, setAddress] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
   // 고른 장소는 원형 마커를 빼고 핀으로 다시 그린다(메인 지도와 같은 규칙).
@@ -124,27 +127,15 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
       ...(favorites?.general ?? []).map(place => ({ key: `general-${place.id}`, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: true, open: () => openGeneral(generalFavoritePlace(place)) })),
       ...windowedPlaces.map(place => ({ key: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: false, open: () => openRegistered(place) })),
     ].slice(0, MAX_HIT_AREAS);
-    const projectPoint = async (point: (typeof points)[number]) => {
+    const projected: typeof hitAreas = [];
+    for (const point of points) {
+      if (request !== projection.current) return;
       try {
-        if (Platform.OS === 'ios') {
-          const screen = await markerMotion.controller.project(point);
-          return screen ? { ...point, ...screen } : null;
-        }
-        const screen=await map.coordinateToScreen(point);
-        return screen.isValid ? { ...point, x: screen.screenX, y: screen.screenY } : null;
-      } catch { return null; }
-    };
-    const projected = [];
-    if (Platform.OS === 'ios') {
-      // 한 점씩 요청해 이동 중에는 남은 요청을 취소하고, 선택 모션도 중간에 투영할 수 있게 한다.
-      for (const point of points) {
-        if (request !== projection.current) return;
-        projected.push(await projectPoint(point));
-      }
-    } else {
-      projected.push(...await Promise.all(points.map(projectPoint)));
+        const screen = await markerMotion.controller.project(point);
+        if (screen) projected.push({ ...point, ...screen });
+      } catch {}
     }
-    if (request === projection.current) setHitAreas(projected.filter(point => point !== null));
+    if (request === projection.current) setHitAreas(projected);
   }
 
   const resolveAddress = async (latitude: number, longitude: number) => {
@@ -192,6 +183,11 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
   // 네이버 지도 기본 심벌(일반 장소). 패치된 네이티브는 이름 있는 심벌 탭을 소비하므로
   // 이 핸들러가 없으면 일반 장소를 눌러도 아무 일도 일어나지 않는다.
   const handleSymbolTap = ({ latitude, longitude, caption }: { latitude: number; longitude: number; caption: string }) => {
+    const symbol = { latitude, longitude, caption };
+    const registered = findPlaceAtMapSymbol(symbol, visibleFavoritePlaces) ?? findPlaceAtMapSymbol(symbol, windowedPlaces);
+    if (registered) { openRegistered(registered); return; }
+    const favorite = findPlaceAtMapSymbol(symbol, visibleGeneralFavorites);
+    if (favorite) { openGeneral(generalFavoritePlace(favorite)); return; }
     openGeneral({ name: caption, address: '', latitude, longitude });
     const same = (place: TempPlace) => place.name === caption && place.latitude === latitude;
     const update = (apply: (place: TempPlace) => TempPlace) =>
@@ -328,13 +324,15 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
         {allowPlaces && (
           <>
             <PlaceBottomSheet
-              place={detail?.kind === 'registered' ? detail.place : null}
+              place={selectedRegistered}
+              handoff={sheetHandoff}
               replacing={detail?.kind === 'general'}
               onClose={closeDetail}
               pickAction={{ label: confirmLabel, onPress: confirmDetail }}
             />
             <TempPlaceSheet
               place={detail?.kind === 'general' ? detail.place : null}
+              handoff={sheetHandoff}
               replacing={detail?.kind === 'registered'}
               onClose={closeDetail}
               pickAction={{ label: confirmLabel, onPress: confirmDetail }}

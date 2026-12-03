@@ -33,6 +33,7 @@ import { useProviderLocationAllowed } from '@/hooks/useProviderLocationAllowed';
 import EmptyState from '@/components/ui/EmptyState';
 import TempPlaceMarker from '@/components/map/TempPlaceMarker';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
+import { usePlaceSheetHandoff } from '@/components/map/usePlaceSheetHandoff';
 import TempPlaceSheet, { type TempPlace } from '@/components/map/TempPlaceSheet';
 import { CATEGORIES } from '@/constants/categories';
 import { placeMarkerImage } from '@/constants/markerImages';
@@ -155,6 +156,7 @@ export default function SearchResultsScreen() {
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
   const [selectedTemp, setSelectedTemp] = useState<TempPlace | null>(null);
   const detailOpen = selectedPlace !== null || selectedTemp !== null;
+  const sheetHandoff = usePlaceSheetHandoff(detailOpen);
   const [selectedResultKey, setSelectedResultKey] = useState<string | null>(null);
   const { data: operationalStatuses = {} } = usePlaceOperationalStatuses();
 
@@ -1011,8 +1013,8 @@ export default function SearchResultsScreen() {
       </View>
 
       {/* 지도 탭과 같은 상세 시트 — 닫으면 결과 목록으로 돌아온다 */}
-      <PlaceBottomSheet place={selectedPlace} replacing={selectedTemp !== null} onClose={() => setSelectedPlace(null)} />
-      <TempPlaceSheet place={selectedTemp} replacing={selectedPlace !== null} onClose={() => setSelectedTemp(null)} />
+      <PlaceBottomSheet place={selectedPlace} handoff={sheetHandoff} replacing={selectedTemp !== null} onClose={() => setSelectedPlace(null)} />
+      <TempPlaceSheet place={selectedTemp} handoff={sheetHandoff} replacing={selectedPlace !== null} onClose={() => setSelectedTemp(null)} />
     </View>
   );
 }

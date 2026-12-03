@@ -1,5 +1,5 @@
 import { createContext, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
-import { Platform, StyleSheet, View, type ImageLoadEventData, type NativeSyntheticEvent } from 'react-native';
+import { StyleSheet, View, type ImageLoadEventData, type NativeSyntheticEvent } from 'react-native';
 import { Portal, PortalHost } from '@gorhom/portal';
 import { MARKER_MORPH_FRAME, MARKER_MORPH_IMAGES } from '@/constants/markerMorphImages';
 import type { NaverMapMarkerOverlayProps, NaverMapViewRef } from '@mj-studio/react-native-naver-map';
@@ -21,41 +21,46 @@ export function useMapMarkerMotion(map: RefObject<Pick<NaverMapViewRef, 'coordin
   const hostName = useId();
   return useMemo(() => {
     let moving = false;
-    let viewRevision = 0;
-    let previousProjection: Promise<MarkerScreenPoint | null> = Promise.resolve(null);
+    let revision = 0;
+    let projectionMap: Pick<NaverMapViewRef, 'coordinateToScreen'> | null = null;
+    let pendingProjection = Promise.resolve<MarkerScreenPoint | null>(null);
     const listeners = new Set<() => void>();
-    const project = async (point: Coordinate, revision?: number) => {
-      const canProject = () => !moving && (revision === undefined || revision === viewRevision);
-      if (!canProject()) return null;
-      const screen = await map.current?.coordinateToScreen(point);
-      if (!canProject() || !screen?.isValid || !Number.isFinite(screen.screenX) || !Number.isFinite(screen.screenY)) return null;
-      return { x: screen.screenX, y: screen.screenY };
-    };
     const controller: MarkerMotionController = {
       hostName,
       watchCamera(stop) {
         listeners.add(stop);
         return () => { listeners.delete(stop); };
       },
-      project(point) {
-        if (Platform.OS !== 'ios') return project(point);
-        const revision = viewRevision;
-        // SDK는 한 지도에서 좌표 투영 응답을 받을 슬롯을 하나만 둔다.
-        const result = previousProjection.then(() => project(point, revision));
-        previousProjection = result.catch(() => null);
-        return result;
+      async project(point) {
+        const view = map.current;
+        if (moving || !view) return null;
+        if (view !== projectionMap) {
+          projectionMap = view;
+          pendingProjection = Promise.resolve(null);
+        }
+        const request = revision;
+        // SDK 브리지가 변환 응답 콜백을 하나만 보관한다.
+        const projection = pendingProjection.then(async () => {
+          if (request !== revision || view !== map.current) return null;
+          const screen = await view.coordinateToScreen(point);
+          if (request !== revision || view !== map.current || !screen?.isValid ||
+            !Number.isFinite(screen.screenX) || !Number.isFinite(screen.screenY)) return null;
+          return { x: screen.screenX, y: screen.screenY };
+        });
+        pendingProjection = projection.catch(() => null);
+        return projection;
       },
     };
     return {
       controller,
       cameraChanged() {
         moving = true;
-        viewRevision++;
+        revision++;
         listeners.forEach(stop => stop());
       },
       cameraIdle() { moving = false; },
       layoutChanged() {
-        viewRevision++;
+        revision++;
         listeners.forEach(stop => stop());
       },
     };
