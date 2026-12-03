@@ -79,6 +79,8 @@ import kotlin.math.roundToInt
 // iOS SDK 차선 영역의 거리 행 26pt와 차선 행 50pt.
 private const val LANE_HEIGHT_DP = 76
 private const val LANE_CODE_HEIGHT_DP = 50
+// 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
+internal const val GUIDE_FOOTER_RESERVATION_DP = 76
 private val MULTIROUTE_MARKER_TAG = KNMapObjectFactory.TAG_MULTIROUTE.hashCode()
 
 internal fun laneNoticeShift(
@@ -230,7 +232,7 @@ internal class KakaoGuideController(
       if (overlay.visibility != View.VISIBLE) return@forEach
       val parent = overlay.parent as? View ?: return@forEach
       // 차선과 하이패스는 SDK 하단 조작부의 표시 상태와 무관하게 하단 바 위에 그린다.
-      val targetBottom = parent.height - parent.paddingBottom - dp(80)
+      val targetBottom = parent.height - parent.paddingBottom - dp(4)
       val offset = (targetBottom - overlay.bottom).toFloat()
       if (overlay.translationY != offset) overlay.translationY = offset
     }
@@ -456,7 +458,10 @@ internal class KakaoGuideController(
     engine.citsGuideDelegate = this
     val root = FrameLayout(screen).apply {
       setBackgroundColor(0xFF18181B.toInt())
-      addView(naviView, FrameLayout.LayoutParams(-1, -1))
+      // SDK 지도와 안내 요소는 하단 바의 전용 영역 위에서 끝난다.
+      addView(naviView, FrameLayout.LayoutParams(-1, -1).apply {
+        bottomMargin = dp(GUIDE_FOOTER_RESERVATION_DP)
+      })
     }
     val statusBarBackground = View(screen).apply {
       setBackgroundColor(0xFF18181B.toInt())
