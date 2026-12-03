@@ -121,7 +121,7 @@ test('부가 콘텐츠는 첫 스냅 이후 표시하고 닫힘과 같은 높이
   let previous: unknown[] = [];
   const position = { get: () => index };
   const { usePlaceSheetFirstSnap } = loadModule<{
-    usePlaceSheetFirstSnap: (key: string | null, initialIndex: number, animatedIndex: typeof position) => {
+    usePlaceSheetFirstSnap: (key: string | null, animatedIndex: typeof position) => {
       contentReady: boolean; onSnap: (index: number) => void;
     };
   }>('components/map/usePlaceSheetFirstSnap.ts', {
@@ -135,10 +135,10 @@ test('부가 콘텐츠는 첫 스냅 이후 표시하고 닫힘과 같은 높이
   });
   const render = (key = selection) => {
     selection = key;
-    usePlaceSheetFirstSnap(key, 1, position);
+    usePlaceSheetFirstSnap(key, position);
     pending?.();
     pending = undefined;
-    return usePlaceSheetFirstSnap(key, 1, position);
+    return usePlaceSheetFirstSnap(key, position);
   };
 
   assert.equal(render().contentReady, false);
@@ -147,6 +147,7 @@ test('부가 콘텐츠는 첫 스냅 이후 표시하고 닫힘과 같은 높이
   index = 1;
   render().onSnap(1);
   assert.equal(render().contentReady, true);
+  index = 0;
   assert.equal(render('카페').contentReady, true);
   assert.equal(render(null).contentReady, true);
   index = -1;

@@ -17,6 +17,7 @@ import Animated, {
 import PlaceSheetHeaderActions from '@/components/map/PlaceSheetHeaderActions';
 import { usePlaceSheetExit } from './usePlaceSheetExit';
 import { usePlaceSheetFirstSnap } from './usePlaceSheetFirstSnap';
+import { usePlaceSheetPosition, type PlaceSheetHandoff } from './usePlaceSheetHandoff';
 import { placeSheetOffsetX, placeSheetOffsetY } from './placeSheetPanOffsets';
 import { PlaceSheetBackground, PlaceSheetHeaderOverlay, PlaceSheetHeaderProvider, PlaceSheetNameRow } from '@/components/map/PlaceSheetHeader';
 import { ANDROID_TOP_CONTROL_GAP } from '@/components/navigation/headerSpacing';
@@ -58,6 +59,7 @@ interface Props {
   place: Place | null;
   onClose: () => void;
   replacing?: boolean;
+  handoff: PlaceSheetHandoff;
   /** 내 리뷰에서 진입 — 시트를 펼쳐 리뷰 영역으로 이동하고 선택한 리뷰를 강조한다. */
   highlightReview?: { id: string; key: string } | null;
   openExpanded?: boolean;
@@ -79,6 +81,7 @@ function PlaceBottomSheet({
   place: selectedPlace,
   onClose,
   replacing = false,
+  handoff,
   highlightReview,
   openExpanded = false,
   openChangeReport,
@@ -96,9 +99,10 @@ function PlaceBottomSheet({
   const [changeReportOpen, setChangeReportOpen] = useState(false);
   const animatedIndex = useSharedValue(-1);
   const selectionKey = selectedPlace?.id ?? null;
+  const holding = selectionKey === null && replacing && handoff.hasSelectedPlace && handoff.presented === 'registered';
   const { sheet: bottomSheetRef, place, requestClose: requestSheetClose, finishClose: handleSheetClosed, closeIfDeselected } =
-    usePlaceSheetExit(selectedPlace, selectionKey, animatedIndex, onClose, replacing);
-  const { contentReady, onSnap } = usePlaceSheetFirstSnap(selectionKey, initialIndex, animatedIndex);
+    usePlaceSheetExit(selectedPlace, selectionKey, animatedIndex, onClose, replacing && !holding);
+  const { contentReady, onSnap } = usePlaceSheetFirstSnap(selectionKey, animatedIndex);
   const [hoursExpanded, setHoursExpanded] = useState(false);
   useEffect(() => { setHoursExpanded(false); }, [place?.name, place?.latitude, place?.longitude]);
   const reviewRequested = !!highlightReview;
@@ -164,17 +168,10 @@ function PlaceBottomSheet({
   const keyboardInput = useRevealKeyboardInput(scrollRef, { padOccludedContent: true });
   const [handleMeasured, setHandleMeasured] = useState(false);
   const visiblePlaceId = latestPlace === null ? null : selectionKey;
-  useEffect(() => {
-    if (!handleMeasured) return;
-    if (!visiblePlaceId) {
-      bottomSheetRef.current?.close();
-      return;
-    }
-    scrollRef.current?.scrollTo({ y: 0, animated: false });
-    // 핸들과 컨테이너의 레이아웃이 UI 스레드에 반영된 프레임에서 한 번만 연다.
-    const frame = requestAnimationFrame(() => bottomSheetRef.current?.snapToIndex(initialIndex));
-    return () => cancelAnimationFrame(frame);
-  }, [handleMeasured, visiblePlaceId, initialIndex, highlightReview?.key]);
+  const rememberSnap = usePlaceSheetPosition({
+    selectionKey: visiblePlaceId, initialIndex, reviewKey: highlightReview?.key,
+    replacing, holding, ready: handleMeasured, handoff, kind: 'registered', sheet: bottomSheetRef, scrollRef, animatedIndex,
+  });
 
   useEffect(() => {
     setChangeReportOpen(false);
@@ -308,7 +305,8 @@ function PlaceBottomSheet({
         animatedIndex={animatedIndex}
         onClose={handleSheetClosed}
         onChange={(index) => {
-          closeIfDeselected(index);
+          if (!holding) closeIfDeselected(index);
+          rememberSnap(index);
           onSnap(index);
           keyboardInput.reveal();
         }}

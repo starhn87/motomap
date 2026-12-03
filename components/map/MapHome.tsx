@@ -53,6 +53,7 @@ import { useFavoritePlaces } from '@/hooks/useFavorites';
 import { useProviderLocationAllowed } from '@/hooks/useProviderLocationAllowed';
 import { useAuthStore } from '@/stores/useAuthStore';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
+import { usePlaceSheetHandoff } from '@/components/map/usePlaceSheetHandoff';
 import MapOverlayLayer from '@/components/map/MapOverlayLayer';
 import CourseReturnChip from '@/components/map/CourseReturnChip';
 import GasStationMarker from '@/components/map/GasStationMarker';
@@ -634,6 +635,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
   }, [selectedPlace, selectedPlaceQuery.data, selectedPlaceQuery.isSuccess, handleBottomSheetClose]);
 
   const placeDetailOpen = selectedPlace !== null || tempPlace !== null;
+  const sheetHandoff = usePlaceSheetHandoff(placeDetailOpen);
 
   // 지도 위 바텀시트는 한 번에 하나만 연다. 장소가 외부 딥링크 등 어느 경로로
   // 선택되더라도 열려 있던 날씨가 닫혀, 장소를 닫을 때 다시 나타나지 않게 한다.
@@ -1207,6 +1209,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
       <MapOverlayLayer focused={isMapFocused} inline={overlay}>
       <PlaceBottomSheet
         place={selectedPlace}
+        handoff={sheetHandoff}
         replacing={tempPlace !== null || selectedStation !== null || weatherOpen}
         onClose={closePlaceDetail}
         openChangeReport={isMapFocused && !!selectedPlace && selectedPlace.id === overlayParams.reportPlaceId
@@ -1218,6 +1221,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
 
       <TempPlaceSheet
         place={tempPlace}
+        handoff={sheetHandoff}
         replacing={selectedPlace !== null || selectedStation !== null || weatherOpen}
         onClose={closePlaceDetail}
         highlightReview={highlightReview?.kind === 'general' ? highlightReview : null}

@@ -3,7 +3,6 @@ import type { SharedValue } from 'react-native-reanimated';
 
 export function usePlaceSheetFirstSnap(
   selectionKey: string | null,
-  initialIndex: number,
   animatedIndex: SharedValue<number>,
 ) {
   const [settledKey, setSettledKey] = useState<string | null>(null);
@@ -12,10 +11,10 @@ export function usePlaceSheetFirstSnap(
     const index = animatedIndex.get();
     if (selectionKey === null && index === -1) {
       setSettledKey(null);
-    } else if (selectionKey !== null && index === initialIndex) {
+    } else if (selectionKey !== null && index >= 0 && Number.isInteger(index)) {
       setSettledKey(selectionKey);
     }
-  }, [selectionKey, initialIndex, animatedIndex]);
+  }, [selectionKey, animatedIndex]);
 
   return {
     // 닫히는 동안에는 마지막 상세 본문을 유지한다.

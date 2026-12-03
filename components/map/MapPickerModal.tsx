@@ -26,6 +26,7 @@ import RegisteredPlaceMarkers, {
 import FavoritePlaceMarkers from '@/components/map/FavoritePlaceMarkers';
 import { SelectedPoiMarker } from '@/components/map/PlaceMarkerTransition';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
+import { usePlaceSheetHandoff } from '@/components/map/usePlaceSheetHandoff';
 import TempPlaceSheet, { type TempPlace } from '@/components/map/TempPlaceSheet';
 import { resolveSymbolPlace } from '@/lib/symbolPlace';
 import { findPlaceAtMapSymbol } from '@/lib/searchMatching';
@@ -80,6 +81,7 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
   const [hitAreas, setHitAreas] = useState<{ key: string; name: string; favorite: boolean; open: () => void; x: number; y: number }[]>([]);
   const [selectedPlace, setSelectedPlace] = useState<NavTarget | null>(null);
   const [detail, setDetail] = useState<PlaceDetail | null>(null);
+  const sheetHandoff = usePlaceSheetHandoff(detail !== null);
   const [address, setAddress] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
   // 고른 장소는 원형 마커를 빼고 핀으로 다시 그린다(메인 지도와 같은 규칙).
@@ -320,12 +322,14 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
           <>
             <PlaceBottomSheet
               place={selectedRegistered}
+              handoff={sheetHandoff}
               replacing={detail?.kind === 'general'}
               onClose={closeDetail}
               pickAction={{ label: confirmLabel, onPress: confirmDetail }}
             />
             <TempPlaceSheet
               place={detail?.kind === 'general' ? detail.place : null}
+              handoff={sheetHandoff}
               replacing={detail?.kind === 'registered'}
               onClose={closeDetail}
               pickAction={{ label: confirmLabel, onPress: confirmDetail }}

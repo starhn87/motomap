@@ -12,11 +12,11 @@ export function usePlaceSheetExit<T>(
   const sheet = useRef<BottomSheet>(null);
   const [lastPlace, setLastPlace] = useState<T | null>(null);
   const closeRequestedFor = useRef<string | null>(null);
-  const latest = useRef({ selectionKey, onClose });
+  const latest = useRef({ selectionKey, onClose, replacing });
 
   useLayoutEffect(() => {
-    latest.current = { selectionKey, onClose };
-  }, [selectionKey, onClose]);
+    latest.current = { selectionKey, onClose, replacing };
+  }, [selectionKey, onClose, replacing]);
 
   useLayoutEffect(() => {
     closeRequestedFor.current = null;
@@ -46,7 +46,9 @@ export function usePlaceSheetExit<T>(
   }, []);
 
   function closeIfDeselected(index: number) {
-    if (index >= 0 && latest.current.selectionKey === null) sheet.current?.close();
+    if (index >= 0 && latest.current.selectionKey === null) {
+      sheet.current?.close(latest.current.replacing ? { duration: 0 } : undefined);
+    }
   }
 
   // 지도 선택은 즉시 해제하되, 내려가는 시트는 닫힐 때까지 내용을 그린다.

@@ -72,6 +72,7 @@ function setup(overrides: Record<string, unknown> = {}, { os = 'ios', top = 0, l
     '@/components/map/RegisteredPlaceMarkers': { __esModule: true, default: 'Registered', PLACE_MARKER_GLOBAL_Z_INDEX: 1, markerCaption: (name: string) => name, markerCaptionColors: () => ({}) },
     'react-native-gesture-handler': { GestureHandlerRootView: 'GestureRoot' },
     '@/components/map/PlaceBottomSheet': { __esModule: true, default: 'PlaceSheet' },
+    '@/components/map/usePlaceSheetHandoff': { usePlaceSheetHandoff: () => react.useRef(null) },
     '@/components/map/TempPlaceSheet': { __esModule: true, default: 'TempSheet' },
     '@/lib/symbolPlace': { resolveSymbolPlace: async () => (prev: any) => ({ ...prev, generalPlaceId: 'general-resolved' }) },
     '@/lib/searchMatching': { findPlaceAtMapSymbol },
