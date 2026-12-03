@@ -11,6 +11,7 @@ import {
 } from '@mj-studio/react-native-naver-map';
 
 import { approxMeters } from '@/lib/distance';
+import { findPlaceAtMapSymbol } from '@/lib/searchMatching';
 import { latLngsFromFlat, type BikeRoute, type RoutePriority } from '@/modules/kakao-navi';
 import type { NavTarget } from '@/lib/navigation';
 import type { TrafficPart } from '@/lib/api/directions';
@@ -200,6 +201,11 @@ export default function PreviewMap({
     longitude: number;
     caption: string;
   }) => {
+    const symbol = { latitude, longitude, caption };
+    const registered = findPlaceAtMapSymbol(symbol, visibleOnMap.places);
+    if (registered) { handlePlaceMarkerTap(registered); return; }
+    const favorite = findPlaceAtMapSymbol(symbol, visibleOnMap.favs);
+    if (favorite) { handleFavoriteMarkerTap(favorite); return; }
     router.push({
       pathname: '/place-preview',
       params: {

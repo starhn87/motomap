@@ -48,7 +48,7 @@ import {
   GENERAL_MARKER_CIRCLE,
   GENERAL_MARKER_FAV,
 } from '@/constants/markerImages';
-import { findGeneralFavorite } from '@/lib/api/favorites';
+import { findGeneralFavorite, type GeneralFavorite } from '@/lib/api/favorites';
 import { useFavoritePlaces } from '@/hooks/useFavorites';
 import { useProviderLocationAllowed } from '@/hooks/useProviderLocationAllowed';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -69,6 +69,7 @@ import HazardMarker from '@/components/map/HazardMarker';
 import HazardSheet from '@/components/map/HazardSheet';
 import { coordToAddress } from '@/lib/api/kakaoLocal';
 import { resolveSymbolPlace } from '@/lib/symbolPlace';
+import { findPlaceAtMapSymbol } from '@/lib/searchMatching';
 import SearchEntry from '@/components/search/SearchEntry';
 import { ANDROID_TOP_CONTROL_GAP } from '@/components/navigation/headerSpacing';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
@@ -584,6 +585,9 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
     ],
   );
 
+  const handleGeneralFavoritePress = ({ name, address, latitude, longitude, phone, providerId, placeUrl, generalPlaceId }: GeneralFavorite) =>
+    handleTempPlaceSelect({ name, address, latitude, longitude, phone, providerId, placeUrl, generalPlaceId });
+
   // 지금 고른 임시 장소가 즐겨찾기해 둔 일반 장소인지 — 마커를 핀으로 바꿀지 가른다
   const selectedGeneralFav = useMemo(
     () => (tempPlace ? findGeneralFavorite(favoritePlaces?.general ?? [], tempPlace) : undefined),
@@ -678,6 +682,18 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
       if (selectedPlace) handleBottomSheetClose();
       if (selectedStation) setSelectedStation(null);
       if (tempPlace) handleBottomSheetClose();
+      return;
+    }
+    const symbol = { latitude, longitude, caption };
+    const registered = (showFavorites && findPlaceAtMapSymbol(symbol, windowedFavoritePlaces))
+      || findPlaceAtMapSymbol(symbol, windowedPlaces);
+    if (registered) {
+      handleMarkerPress(registered);
+      return;
+    }
+    const favorite = showFavorites && findPlaceAtMapSymbol(symbol, windowedGeneralFavorites);
+    if (favorite) {
+      handleGeneralFavoritePress(favorite);
       return;
     }
     // 다른 카드·시트가 열려 있어도 닫기 없이 새 심벌로 바로 전환한다 (지도 앱 관례)
@@ -988,18 +1004,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
             operationalStatuses={operationalStatuses}
             dark={colorScheme === 'dark'}
             onTapPlace={handleMarkerPress}
-            onTapGeneral={(f) =>
-              handleTempPlaceSelect({
-                name: f.name,
-                address: f.address,
-                latitude: f.latitude,
-                longitude: f.longitude,
-                phone: f.phone,
-                providerId: f.providerId,
-                placeUrl: f.placeUrl,
-                generalPlaceId: f.generalPlaceId,
-              })
-            }
+            onTapGeneral={handleGeneralFavoritePress}
           />
         )}
 

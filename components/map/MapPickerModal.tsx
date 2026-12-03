@@ -28,6 +28,7 @@ import { SelectedPoiMarker } from '@/components/map/PlaceMarkerTransition';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
 import TempPlaceSheet, { type TempPlace } from '@/components/map/TempPlaceSheet';
 import { resolveSymbolPlace } from '@/lib/symbolPlace';
+import { findPlaceAtMapSymbol } from '@/lib/searchMatching';
 import type { NavTarget } from '@/lib/navigation';
 import type { Place } from '@/types';
 import type { GeneralFavorite } from '@/lib/api/favorites';
@@ -178,6 +179,11 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
   // 네이버 지도 기본 심벌(일반 장소). 패치된 네이티브는 이름 있는 심벌 탭을 소비하므로
   // 이 핸들러가 없으면 일반 장소를 눌러도 아무 일도 일어나지 않는다.
   const handleSymbolTap = ({ latitude, longitude, caption }: { latitude: number; longitude: number; caption: string }) => {
+    const symbol = { latitude, longitude, caption };
+    const registered = findPlaceAtMapSymbol(symbol, visibleFavoritePlaces) ?? findPlaceAtMapSymbol(symbol, windowedPlaces);
+    if (registered) { openRegistered(registered); return; }
+    const favorite = findPlaceAtMapSymbol(symbol, visibleGeneralFavorites);
+    if (favorite) { openGeneral(generalFavoritePlace(favorite)); return; }
     openGeneral({ name: caption, address: '', latitude, longitude });
     const same = (place: TempPlace) => place.name === caption && place.latitude === latitude;
     const update = (apply: (place: TempPlace) => TempPlace) =>

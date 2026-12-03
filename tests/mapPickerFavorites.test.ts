@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
+import { findPlaceAtMapSymbol } from '../lib/searchMatching';
 
 function setup(overrides: Record<string, unknown> = {}, { os = 'ios', top = 0, left = 0 } = {}) {
   const values: any[] = [], effects: any[] = [], scheduled: (() => void)[] = [];
@@ -64,6 +65,7 @@ function setup(overrides: Record<string, unknown> = {}, { os = 'ios', top = 0, l
     '@/components/map/PlaceBottomSheet': { __esModule: true, default: 'PlaceSheet' },
     '@/components/map/TempPlaceSheet': { __esModule: true, default: 'TempSheet' },
     '@/lib/symbolPlace': { resolveSymbolPlace: async () => (prev: any) => ({ ...prev, generalPlaceId: 'general-resolved' }) },
+    '@/lib/searchMatching': { findPlaceAtMapSymbol },
   });
   const props = { visible: true, initial: null, allowPlaces: true, confirmLabel: '경유지 추가', onClose() {}, onPick: (point: any) => { picked.push(point); }, ...overrides };
   const render = () => {
@@ -206,4 +208,34 @@ test('보이는 장소 선택은 그 마커 계층에서 전환하고 좌표 핀
   f.all('Map')[0].props.onTapSymbol({ latitude: 37.51, longitude: 127.01, caption: '동네 국밥' }); f.render();
   assert.equal(f.all('SelectedPoiMarker')[0].props.marker.image, 'pin');
   assert.equal(f.all('Marker').length, 0);
+});
+
+test('등록 장소와 즐겨찾기의 지도 심벌을 눌러도 보이던 마커로 선택한다', () => {
+  const f = setup();
+  const map = () => f.all('Map')[0].props;
+  map().onCameraIdle({ latitude: 37.5, longitude: 127, zoom: 16 });
+  f.render();
+
+  map().onTapSymbol({ latitude: 37.5006, longitude: 127.0005, caption: '바이크 정비소' });
+  f.render();
+  assert.equal(f.sheet().type, 'PlaceSheet');
+  assert.equal(f.sheet().props.place.id, 'repair');
+  assert.equal(f.all('SelectedPoiMarker')[0].props.marker, null);
+
+  map().onTapSymbol({ latitude: 37.5, longitude: 127, caption: '이름 몰랐던 카페' });
+  f.render();
+  assert.equal(f.all('Favorites')[0].props.selectedPlaceId, 'favorite');
+  assert.equal(f.all('SelectedPoiMarker')[0].props.marker, null);
+
+  map().onTapSymbol({ latitude: 37.5201, longitude: 127.02, caption: '바닷가 풀빌라' });
+  f.render();
+  assert.equal(f.sheet().props.place.generalPlaceId, 'general-saved');
+  assert.equal(f.all('Favorites')[0].props.selectedGeneralId, 'fav-general');
+  assert.equal(f.all('SelectedPoiMarker')[0].props.marker, null);
+  assert.equal(f.addresses.length, 0);
+
+  map().onTapSymbol({ latitude: 37.5201, longitude: 127.02, caption: '옆 가게' });
+  f.render();
+  assert.equal(f.sheet().props.place.name, '옆 가게');
+  assert.equal(f.all('SelectedPoiMarker')[0].props.marker.image, 'pin');
 });
