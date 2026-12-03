@@ -214,6 +214,42 @@ test('지도가 움직이면 고정 핀을 폐기하고 좌표에 붙는 지도 
   assert.equal(f.poi(false).marker, null);
 });
 
+test('마커를 바꿀 때 두 화면 좌표를 각각 올바른 마커에 돌려준다', async () => {
+  type Point = { x: number; y: number };
+  type Screen = { isValid: boolean; screenX: number; screenY: number };
+  type Coordinates = { latitude: number; longitude: number };
+  const { useMapMarkerMotion } = loadModule<{
+    useMapMarkerMotion(map: unknown): {
+      controller: { project(point: Coordinates): Promise<Point | null> };
+    };
+  }>('components/map/MarkerMotion.tsx', {
+    react: { createContext() {}, useId: () => 'map', useMemo: (value: () => unknown) => value() },
+    'react-native': { StyleSheet: { absoluteFill: {} } },
+    '@gorhom/portal': {},
+    'react-native-reanimated': {},
+    '@/constants/markerMorphImages': {},
+    'react/jsx-runtime': {},
+  });
+  let resolveCurrent: ((screen: Screen) => void) | undefined;
+  const { controller } = useMapMarkerMotion({ current: {
+    coordinateToScreen(point: Coordinates) {
+      // 지도 래퍼는 요청 ID 없이 현재 응답 콜백 하나만 유지한다.
+      resolveCurrent?.({ isValid: false, screenX: 0, screenY: 0 });
+      return new Promise<Screen>(resolve => {
+        resolveCurrent = resolve;
+        queueMicrotask(() => {
+          resolveCurrent?.({ isValid: true, screenX: point.latitude, screenY: point.longitude });
+          resolveCurrent = undefined;
+        });
+      });
+    },
+  } });
+  const previous = controller.project({ latitude: 130, longitude: 410 });
+  const next = controller.project({ latitude: 320, longitude: 160 });
+  const actual = await Promise.all([previous, next]);
+  assert.deepEqual(actual.map(point => point && { ...point }), [{ x: 130, y: 410 }, { x: 320, y: 160 }]);
+});
+
 test('정·역방향에 한 프레임 크기의 창으로 정적 이미지 한 장만 표시한다', () => {
   type Element = { type: string; props: Record<string, any> };
   const jsx = (type: string, props: Record<string, unknown>): Element => ({ type, props });

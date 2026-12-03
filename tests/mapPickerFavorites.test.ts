@@ -54,7 +54,16 @@ function setup(overrides: Record<string, unknown> = {}, { os = 'ios', top = 0, l
     '@/components/map/MarkerMotion': {
       MarkerMotionContext: { Provider: 'MarkerMotionProvider' },
       MarkerMotionHost: 'MarkerMotionHost',
-      useMapMarkerMotion: () => ({ controller: { hostName: 'picker' }, cameraChanged() {}, cameraIdle() {} }),
+      useMapMarkerMotion: (map: any) => ({
+        controller: {
+          hostName: 'picker',
+          async project(point: any) {
+            const screen = await map.current?.coordinateToScreen(point);
+            return screen?.isValid ? { x: screen.screenX, y: screen.screenY } : null;
+          },
+        },
+        cameraChanged() {}, cameraIdle() {},
+      }),
     },
     '@/components/map/PlaceMarkerTransition': { SelectedPoiMarker: 'SelectedPoiMarker' },
     '@/assets/images/markers/general.png': 'pin',

@@ -21,6 +21,9 @@ export function useMapMarkerMotion(map: RefObject<NaverMapViewRef | null>) {
   const hostName = useId();
   return useMemo(() => {
     let moving = false;
+    let revision = 0;
+    let projectionMap: NaverMapViewRef | null = null;
+    let pendingProjection = Promise.resolve<MarkerScreenPoint | null>(null);
     const listeners = new Set<() => void>();
     const controller: MarkerMotionController = {
       hostName,
@@ -29,20 +32,37 @@ export function useMapMarkerMotion(map: RefObject<NaverMapViewRef | null>) {
         return () => { listeners.delete(stop); };
       },
       async project(point) {
-        if (moving) return null;
-        const screen = await map.current?.coordinateToScreen(point);
-        if (moving || !screen?.isValid || !Number.isFinite(screen.screenX) || !Number.isFinite(screen.screenY)) return null;
-        return { x: screen.screenX, y: screen.screenY };
+        const view = map.current;
+        if (moving || !view) return null;
+        if (view !== projectionMap) {
+          projectionMap = view;
+          pendingProjection = Promise.resolve(null);
+        }
+        const request = revision;
+        // SDK 브리지가 변환 응답 콜백을 하나만 보관한다.
+        const projection = pendingProjection.then(async () => {
+          if (request !== revision || view !== map.current) return null;
+          const screen = await view.coordinateToScreen(point);
+          if (request !== revision || view !== map.current || !screen?.isValid ||
+            !Number.isFinite(screen.screenX) || !Number.isFinite(screen.screenY)) return null;
+          return { x: screen.screenX, y: screen.screenY };
+        });
+        pendingProjection = projection.catch(() => null);
+        return projection;
       },
     };
     return {
       controller,
       cameraChanged() {
         moving = true;
+        revision++;
         listeners.forEach(stop => stop());
       },
       cameraIdle() { moving = false; },
-      layoutChanged() { listeners.forEach(stop => stop()); },
+      layoutChanged() {
+        revision++;
+        listeners.forEach(stop => stop());
+      },
     };
   }, [hostName, map]);
 }

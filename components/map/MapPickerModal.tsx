@@ -125,13 +125,15 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
       ...(favorites?.general ?? []).map(place => ({ key: `general-${place.id}`, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: true, open: () => openGeneral(generalFavoritePlace(place)) })),
       ...windowedPlaces.map(place => ({ key: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: false, open: () => openRegistered(place) })),
     ].slice(0, MAX_HIT_AREAS);
-    const projected = await Promise.all(points.map(async point => {
+    const projected: typeof hitAreas = [];
+    for (const point of points) {
+      if (request !== projection.current) return;
       try {
-        const screen=await map.coordinateToScreen(point);
-        return screen.isValid ? { ...point, x: screen.screenX, y: screen.screenY } : null;
-      } catch { return null; }
-    }));
-    if (request === projection.current) setHitAreas(projected.filter(point => point !== null));
+        const screen = await markerMotion.controller.project(point);
+        if (screen) projected.push({ ...point, ...screen });
+      } catch {}
+    }
+    if (request === projection.current) setHitAreas(projected);
   }
 
   const resolveAddress = async (latitude: number, longitude: number) => {
