@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import { encodeSession } from '../src/admin/auth.js';
 import { resetOtpAttempts } from '../src/admin/otpLimit.js';
-import { summarizeChecks } from '../src/admin/sources.js';
+import { loadPulls, summarizeChecks } from '../src/admin/sources.js';
 import worker from '../src/index.js';
 import { endReasonsQuery, exceptionCountQuery, liveNavigationQuery } from '../../scripts/posthog-metrics.mjs';
 
@@ -133,6 +133,7 @@ test('키 없음·조회 실패·0건은 서로 다른 상태다', async () => {
     headers: { cookie: `motomap_admin=${cookie}` },
   }), baseEnv(async (url) => {
     if (String(url).includes('/auth/v1/user')) return jsonResponse({ id: adminId });
+    if (String(url).includes('/pulls?')) return jsonResponse([]);
     throw new Error(`unexpected ${url}`);
   }, {
     POSTHOG_API_KEY: undefined,
@@ -146,7 +147,7 @@ test('키 없음·조회 실패·0건은 서로 다른 상태다', async () => {
   const disconnectedBody = await disconnected.json();
   assert.equal(disconnectedBody.metrics.wau.state, 'disconnected');
   assert.equal(disconnectedBody.metrics.exceptions.state, 'disconnected');
-  assert.equal(disconnectedBody.progress.pulls.state, 'disconnected');
+  assert.deepEqual(disconnectedBody.progress.pulls, { state: 'ok', items: [] });
   assert.equal(disconnectedBody.progress.testflight.state, 'disconnected');
   assert.equal(disconnectedBody.queue.state, 'disconnected');
 
@@ -220,6 +221,19 @@ test('장소 승인만 확인 후 서버 처리자 id로 기록하고 다른 출
     body: JSON.stringify({ acknowledgeNotification: true }),
   }), env);
   assert.equal(otherWrite.status, 404);
+});
+
+test('공개 저장소 PR과 CI는 토큰 없이 가져오고 조회 제한은 실패로 표시한다', async () => {
+  const sha = 'f'.repeat(40);
+  const pulls = await loadPulls({}, async (url, init) => {
+    assert.equal(init.headers.Authorization, undefined);
+    if (url.includes('/pulls?')) return jsonResponse([{ number: 42, title: 'PR', head: { sha } }]);
+    assert.ok(url.includes(`/commits/${sha}/check-runs`));
+    return jsonResponse({ check_runs: [{ status: 'completed', conclusion: 'success' }] });
+  });
+  assert.equal(pulls.state, 'ok');
+  assert.equal(pulls.items[0].ci, 'success');
+  assert.deepEqual(await loadPulls({}, async () => jsonResponse({}, 429)), { state: 'error', items: [] });
 });
 
 test('로그인 쿠키는 HttpOnly이고 본문에 토큰을 넣지 않는다', async () => {

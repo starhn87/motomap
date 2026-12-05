@@ -158,17 +158,20 @@ export async function loadMetrics(env, fetchImpl) {
 }
 
 async function github(env, path, fetchImpl) {
-  const response = await fetchImpl(`https://api.github.com${path}`, {
-    headers: {
-      Authorization: `Bearer ${env.GITHUB_ADMIN_READ_TOKEN.trim()}`,
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'motomap-admin',
-    },
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) return { state: 'error' };
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'motomap-admin',
+  };
+  if (configured(env.GITHUB_ADMIN_READ_TOKEN)) {
+    headers.Authorization = `Bearer ${env.GITHUB_ADMIN_READ_TOKEN.trim()}`;
+  }
   try {
+    const response = await fetchImpl(`https://api.github.com${path}`, {
+      headers,
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return { state: 'error' };
     return { state: 'ok', body: await response.json() };
   } catch {
     return { state: 'error' };
@@ -176,7 +179,6 @@ async function github(env, path, fetchImpl) {
 }
 
 export async function loadPulls(env, fetchImpl) {
-  if (!configured(env.GITHUB_ADMIN_READ_TOKEN)) return { state: 'disconnected', items: [] };
   const pulls = await github(env, `/repos/${GITHUB_REPO}/pulls?state=open&per_page=30`, fetchImpl);
   if (pulls.state !== 'ok' || !Array.isArray(pulls.body)) return { state: 'error', items: [] };
   const items = [];

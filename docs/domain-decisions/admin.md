@@ -36,3 +36,13 @@
 ### 아직 하지 않은 검증
 
 Worker secret과 원격 마이그레이션이 없기 때문에 운영 PostHog·GitHub·App Store Connect·Supabase를 이 화면으로 호출해 확인하지 않았다. 네이티브 크래시가 실제로 도착하는지, 스택이 심볼화되는지는 새 네이티브 빌드 승인 전 입증할 수 없다.
+
+## ADMIN-002 — 공개 GitHub 저장소의 PR과 CI를 읽는다
+
+- 날짜: 2026-12-05
+- 상태: 활성
+- 관련: `website/src/admin/sources.js`, `website/tests/admin.test.mjs`
+
+관리자 인증 이후 조회하는 모토맵 저장소는 공개 저장소다. Worker에 전용 읽기 토큰이 있으면
+그 토큰을 사용하고, 없으면 GitHub 공개 API에서 같은 PR과 check-runs를 요청한다.
+요청이 제한되거나 실패하면 조회 실패로 표시하고, 정상 응답이 빈 목록일 때만 0건으로 표시한다.
