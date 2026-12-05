@@ -57,22 +57,23 @@ function renderLogin(message) {
   app.replaceChildren();
   const card = el('form', 'card login stack');
   card.addEventListener('submit', (event) => event.preventDefault());
-  card.append(el('h1', null, '관리자 로그인'), el('p', 'muted', message || '이메일 코드로 확인합니다. 허용된 계정만 들어옵니다.'));
+  card.append(el('h1', null, '관리자 로그인'), el('p', 'muted', message || '메일에서 숫자 코드를 입력하거나, 로그인 링크의 주소를 복사해 붙여 넣으세요.'));
   const email = el('input');
   email.type = 'email';
   email.autocomplete = 'username';
   email.placeholder = '이메일';
   const token = el('input');
-  token.inputMode = 'numeric';
+  token.type = 'password';
   token.autocomplete = 'one-time-code';
-  token.placeholder = '코드';
+  token.placeholder = '숫자 코드 또는 로그인 링크';
+  token.setAttribute('aria-label', token.placeholder);
   const status = el('p', 'note', '');
-  const send = el('button', null, '코드 받기');
+  const send = el('button', null, '로그인 메일 받기');
   send.type = 'button';
   send.addEventListener('click', async () => {
     status.textContent = '보내는 중';
     const result = await api('/admin/api/session/otp', { email: email.value });
-    status.textContent = result.payload.state === 'code_sent' ? '코드를 보냈습니다.' : sourceLine(result.payload.state);
+    status.textContent = result.payload.state === 'code_sent' ? '메일을 확인하세요.' : sourceLine(result.payload.state);
   });
   const verify = el('button', 'primary', '들어가기');
   verify.type = 'button';

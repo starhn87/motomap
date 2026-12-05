@@ -265,6 +265,35 @@ test('로그인 쿠키는 HttpOnly이고 본문에 토큰을 넣지 않는다', 
   assert.equal(JSON.stringify(await response.json()).includes('access-token'), false);
 });
 
+test('메일 링크는 설정된 Supabase에서만 검증하고 이메일과 allowlist를 확인한다', async () => {
+  const tokenHash = 'a'.repeat(56);
+  const validLink = `https://example.supabase.co/auth/v1/verify?token=${tokenHash}&type=magiclink&redirect_to=http://localhost:3000`;
+  let issuerCalls = 0;
+  const signIn = (token, { id = adminId, email = 'admin@example.com' } = {}) =>
+    worker.fetch(new Request('https://motomap.kr/admin/api/session/verify', {
+      method: 'POST',
+      headers: { origin: 'https://motomap.kr', 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@example.com', token }),
+    }), baseEnv(async (url, init) => {
+      issuerCalls++;
+      assert.ok(String(url).startsWith('https://example.supabase.co/auth/v1/'));
+      if (String(url).endsWith('/verify')) {
+        assert.deepEqual(JSON.parse(init.body), { type: 'email', token_hash: tokenHash });
+        return jsonResponse({ access_token: 'access-token', refresh_token: 'refresh-token' });
+      }
+      return jsonResponse({ id, email });
+    }));
+  assert.equal((await signIn(validLink.replace('example.supabase.co', 'bad.example.com'))).status, 400);
+  assert.equal((await signIn(validLink.replace('type=magiclink', 'type=recovery'))).status, 400);
+  assert.equal(issuerCalls, 0);
+  assert.equal((await signIn(validLink, { email: 'other@example.com' })).status, 403);
+  assert.equal((await signIn(validLink, { id: otherId })).status, 403);
+  const response = await signIn(validLink);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('set-cookie'), /HttpOnly.*SameSite=Strict/);
+  assert.equal((await response.text()).includes(tokenHash), false);
+});
+
 test('코드 요청은 가입·허용 여부와 같은 응답이고 allowlist UUID에만 보낸다', async () => {
   resetOtpAttempts();
   const sleeps = [];

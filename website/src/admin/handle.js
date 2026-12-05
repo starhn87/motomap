@@ -1,6 +1,7 @@
 import { securityHeaders } from '../securityHeaders.js';
 import {
   clearedSessionCookie,
+  emailVerificationBody,
   encodeSession,
   fetchAuthUser,
   allowlistedEmailMatches,
@@ -12,7 +13,7 @@ import {
   refreshAuthSession,
   requestEmailCode,
   sessionCookie,
-  verifyEmailCode,
+  verifyEmailChallenge,
 } from './auth.js';
 import { finishOtpResponse, otpAttemptAllowed } from './otpLimit.js';
 import { adminFetch, callRpc, loadManual, loadMetrics, loadPulls, loadQueue, loadTestflight } from './sources.js';
@@ -140,15 +141,18 @@ export async function handleAdmin(request, env) {
       await finishOtpResponse(started, sleep);
       return json(200, { state: 'code_sent' });
     }
-    if (typeof body.token !== 'string' || !/^\d{6,10}$/.test(body.token)) return json(400, { state: 'invalid_input' });
-    const verified = await verifyEmailCode({
-      url: config.url, anonKey: config.anonKey, email, token: body.token, fetchImpl,
+    const challenge = emailVerificationBody(config.url, email, body?.token);
+    if (!challenge) return json(400, { state: 'invalid_input' });
+    const verified = await verifyEmailChallenge({
+      url: config.url, anonKey: config.anonKey, challenge, fetchImpl,
     });
     if (!verified.ok) return json(401, { state: 'unauthenticated' });
     const user = await fetchAuthUser({
       url: config.url, anonKey: config.anonKey, accessToken: verified.access, fetchImpl,
     });
-    if (!user.ok || !isAllowlisted(config.allowlist, user.id)) return json(403, { state: 'forbidden' });
+    if (!user.ok || !isAllowlisted(config.allowlist, user.id) || (challenge.token_hash && user.email !== email)) {
+      return json(403, { state: 'forbidden' });
+    }
     const cookie = encodeSession(verified);
     if (!cookie) return json(500, { state: 'error' });
     return json(200, { state: 'signed_in' }, {

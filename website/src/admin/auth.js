@@ -109,7 +109,7 @@ export async function fetchAuthUser({ url, anonKey, accessToken, fetchImpl }) {
   }
   // 인가에 쓰는 값은 Auth 사용자 id뿐이다. user_metadata는 읽지 않는다.
   const id = typeof body?.id === 'string' ? body.id.toLowerCase() : '';
-  return id ? { ok: true, id } : { ok: false, status: response.status };
+  return id ? { ok: true, id, email: userEmail(body) } : { ok: false, status: response.status };
 }
 
 export async function refreshAuthSession({ url, anonKey, refreshToken, fetchImpl }) {
@@ -161,11 +161,27 @@ export async function requestEmailCode({ url, anonKey, email, fetchImpl }) {
   return response.ok;
 }
 
-export async function verifyEmailCode({ url, anonKey, email, token, fetchImpl }) {
+export function emailVerificationBody(url, email, credential) {
+  if (typeof credential !== 'string' || credential.length > 2048) return null;
+  const value = credential.trim();
+  if (/^\d{6,10}$/.test(value)) return { type: 'email', email, token: value };
+  let link;
+  try {
+    link = new URL(value);
+    if (link.protocol !== 'https:' || link.origin !== new URL(url).origin) return null;
+  } catch {
+    return null;
+  }
+  if (link.pathname !== '/auth/v1/verify' || link.searchParams.get('type') !== 'magiclink') return null;
+  const tokenHash = link.searchParams.get('token');
+  return /^[a-f0-9]{56}$/i.test(tokenHash ?? '') ? { type: 'email', token_hash: tokenHash } : null;
+}
+
+export async function verifyEmailChallenge({ url, anonKey, challenge, fetchImpl }) {
   const response = await fetchImpl(`${authBase(url)}/auth/v1/verify`, {
     method: 'POST',
     headers: { apikey: anonKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type: 'email', email, token }),
+    body: JSON.stringify(challenge),
   });
   if (!response.ok) return { ok: false };
   let body;
