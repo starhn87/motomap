@@ -7,10 +7,10 @@ const jsx = (type: any, props: any) => ({ type, props });
 const exported = (value: any) => ({ __esModule: true, default: value });
 const nodes = (node: any): any[] => Array.isArray(node) ? node.flatMap(nodes) : node?.props
   ? [node, ...nodes(node.props.children)] : [];
-const views = Object.fromEntries(['Host', 'Menu', 'Picker', 'Text', 'VStack', 'HStack', 'Image', 'Spacer', 'Button', 'Divider', 'ProgressView']
-  .map(name => [name, name]));
+const views = { ...Object.fromEntries(['Host', 'Menu', 'Picker', 'Text', 'VStack', 'HStack', 'ZStack', 'Image', 'Spacer', 'Button', 'Divider', 'ProgressView']
+  .map(name => [name, name])), Overlay: Object.assign(() => null, { Content: 'OverlayContent' }) };
 const modifiers: Record<string, any> = Object.fromEntries(['accessibilityLabel', 'accessibilityValue', 'disabled', 'frame', 'labelsHidden', 'pickerStyle', 'tag', 'contentShape',
-  'accessibilityIdentifier', 'accessibilityElement', 'accessibilityHidden', 'buttonStyle', 'controlSize', 'font', 'foregroundStyle', 'padding'].map(name => [name, (value: any) => ({ name, value })]));
+  'accessibilityIdentifier', 'accessibilityElement', 'accessibilityHidden', 'buttonStyle', 'controlSize', 'font', 'foregroundStyle', 'opacity', 'padding'].map(name => [name, (value: any) => ({ name, value })]));
 modifiers.shapes = { rectangle: () => ({ shape: 'rectangle' }) };
 const colors = { text: 'black', textSecondary: 'gray', surface: 'white' };
 const deps = {
@@ -81,6 +81,30 @@ test('설정 네이티브 행은 표시 전용·중복 잠금·파괴적 확인 
   buttons.forEach(button => button.props.onPress());
   assert.deepEqual(calls, ['confirmation']);
   assert.equal(buttons[2].props.role, 'destructive');
+});
+
+test('로그인 수단의 연결 여부를 완료 아이콘과 연결 버튼으로 표시한다', () => {
+  let presses = 0;
+  const module = loadModule<any>('components/ui/NativeSettingsGroup.tsx', deps);
+  const tree = module.default({ rows: [
+    { key: 'email', label: '이메일', value: '연결됨', connected: true },
+    { key: 'apple', label: 'Apple', value: '연결됨', actionLabel: '연결', onPress: () => presses++ },
+    { key: 'kakao', label: '카카오', value: '연결됨', actionLabel: '연결', loading: true, onPress: () => presses++ },
+    { key: 'google', label: 'Google', value: '연결됨', actionLabel: '연결', connected: true, onPress: () => presses++ },
+  ] });
+  assert.equal(nodes(tree).find(node => node.type === 'Image')?.props.systemName, 'checkmark.circle.fill');
+  const [link, loading, connected] = nodes(tree).filter(node => node.type === 'Button');
+  assert.ok(nodes(link).some(node => node.type === 'Text' && node.props.children === '연결'));
+  assert.ok(link.props.modifiers.some((modifier: any) => modifier.name === 'buttonStyle' && modifier.value === 'bordered'));
+  assert.ok(nodes(loading).some(node => node.type === 'Text' && node.props.children === '연결'));
+  assert.ok(nodes(loading).some(node => node.type === 'OverlayContent' && node.props.children.type === 'ProgressView'));
+  assert.ok(link.props.modifiers.some((modifier: any) => modifier.name === 'accessibilityLabel' && modifier.value === 'Apple 연결'));
+  assert.ok(connected.props.modifiers.some((modifier: any) => modifier.name === 'accessibilityHidden'));
+  assert.equal(nodes(tree).filter(node => node.type === 'ZStack').length, 3);
+  link.props.onPress();
+  loading.props.onPress();
+  connected.props.onPress();
+  assert.equal(presses, 1);
 });
 
 test('설정 화면은 네이티브 행에서도 업데이트·테마·로그인 연결·탈퇴 확인 조건을 보존한다', () => {
