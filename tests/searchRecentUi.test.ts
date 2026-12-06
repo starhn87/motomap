@@ -7,6 +7,7 @@ const registered = { id: 'place-1', name: external.name, latitude: 37, longitude
 
 type Element = { type: string; props: Record<string, any> };
 type AlertButton = { text: string; onPress?: () => void };
+type TransitionListener = (event: { data: { closing: boolean } }) => void;
 
 function setup(platform: 'ios' | 'android') {
   const state: any[] = [];
@@ -16,6 +17,10 @@ function setup(platform: 'ios' | 'android') {
   let cursor = 0;
   let mounted = false;
   let listening = false;
+  let focusEffect: (() => void | (() => void)) | undefined;
+  let transitionListener: TransitionListener | undefined;
+  const frames = new Map<number, () => void>();
+  let nextFrame = 0;
   let resolvePromotion!: (value: { places: typeof registered[] }) => void;
   const promotion = new Promise<{ places: typeof registered[] }>(resolve => { resolvePromotion = resolve; });
   const react = {
@@ -43,9 +48,17 @@ function setup(platform: 'ios' | 'android') {
       Platform: { OS: platform }, StyleSheet: { create: <T>(value: T) => value },
       View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView',
       Keyboard: { dismiss() {} },
+      InteractionManager: { runAfterInteractions(run: () => void) { run(); return { cancel() {} }; } },
       Alert: { alert(_title: string, _message: string, buttons: AlertButton[]) { alerts.push(buttons); } },
     },
-    'expo-router': { router: { back() {} }, useFocusEffect() {} },
+    'expo-router': {
+      router: { back() {} },
+      useFocusEffect(effect: typeof focusEffect) { focusEffect = effect; },
+      useNavigation: () => ({ addListener(_event: string, listener: TransitionListener) {
+        transitionListener = listener;
+        return () => { transitionListener = undefined; };
+      } }),
+    },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0 }) },
     '@/components/search/AndroidSearchBar': { __esModule: true, default: 'AndroidSearchBar' },
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
@@ -70,6 +83,9 @@ function setup(platform: 'ios' | 'android') {
       clearRecentSearches: async () => { writes.push('clear'); },
       recentKey: (entry: typeof external) => entry.name,
     },
+  }, {
+    requestAnimationFrame(run: () => void) { frames.set(++nextFrame, run); return nextFrame; },
+    cancelAnimationFrame(frame: number) { frames.delete(frame); },
   });
   const nodes = (node: any): Element[] => Array.isArray(node) ? node.flatMap(nodes)
     : node?.props ? [node, ...nodes(node.props.children)] : [];
@@ -81,10 +97,36 @@ function setup(platform: 'ios' | 'android') {
     return nodes(tree);
   };
   render();
-  return { render, alerts, writes, resolvePromotion, startListening: () => { listening = true; } };
+  return {
+    render, alerts, writes, resolvePromotion, startListening: () => { listening = true; },
+    focusScreen: () => focusEffect?.(),
+    endTransition: (closing: boolean) => transitionListener?.({ data: { closing } }),
+    paint() { const queued = [...frames.values()]; frames.clear(); queued.forEach(run => run()); },
+  };
 }
 
 for (const platform of ['ios', 'android'] as const) {
+  test(`${platform} 검색 입력은 열린 화면에 포커스하고 이탈 시 예약된 작업을 취소한다`, () => {
+    const app = setup(platform);
+    const input = app.render().find(node => node.type === 'TextInput')!;
+    let focuses = 0;
+    input.props.ref.current = { focus: () => { focuses++; } };
+    const blur = app.focusScreen();
+    app.endTransition(true);
+    app.paint();
+    assert.equal(focuses, 0);
+    app.endTransition(false);
+    app.paint();
+    assert.equal(focuses, 1);
+    blur?.();
+
+    const leave = app.focusScreen();
+    app.endTransition(false);
+    leave?.();
+    app.paint();
+    assert.equal(focuses, 1);
+  });
+
   test(`${platform} 최근 검색 삭제 후 늦게 끝난 장소 승격이 목록을 복원하지 않는다`, async () => {
     const app = setup(platform);
     await Promise.resolve();

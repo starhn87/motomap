@@ -11,12 +11,12 @@ import {
   FlatList,
   ActivityIndicator,
   Keyboard,
-  InteractionManager,
   Platform,
 } from 'react-native';
 import { Text, TextInput } from '@/components/ui/AppText';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useNavigation, type NativeStackNavigationProp } from 'expo-router';
+import type { ParamListBase } from 'expo-router/react-navigation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Colors from '@/constants/Colors';
@@ -132,17 +132,28 @@ export default function SearchScreen() {
   const showFavorites = !!user && favoritesSelected;
   const userLocation = useMapStore((s) => s.userLocation);
   const inputRef = useRef<TextInput>(null);
+  const navigation = useNavigation<NativeStackNavigationProp<ParamListBase>>();
 
-  // autoFocus 대신 화면 전환이 끝난 뒤 포커스 — 지도가 배경에 살아있는 채로
-  // push 애니메이션과 키보드 상승이 겹치면 구형 기기에서 메인 스레드가 멈춘다
-  // (Sentry AppHang, RCTTextInputComponentView didMoveToWindow).
-  // 첫 진입만이 아니라 재진입(결과 지도의 검색어 바로 돌아온 경우)에도 —
-  // 이 화면은 입력하러 오는 화면이라 바로 수정 모드가 되는 게 맞다.
+  // 네이티브 화면이 열린 뒤 입력을 시작한다. 지도 전환 중 키보드 요청은 누락되거나 화면을 멈출 수 있다.
   useFocusEffect(
     useCallback(() => {
-      const task = InteractionManager.runAfterInteractions(() => inputRef.current?.focus());
-      return () => task.cancel();
-    }, []),
+      let frame: number | undefined;
+      const focusInput = () => {
+        clearTimeout(fallback);
+        if (frame != null) return;
+        frame = requestAnimationFrame(() => inputRef.current?.focus());
+      };
+      // 딥링크처럼 전환 이벤트를 받지 못한 진입에서도 입력을 열어 준다.
+      const fallback = setTimeout(focusInput, 450);
+      const unsubscribe = navigation.addListener('transitionEnd', ({ data }) => {
+        if (!data.closing) focusInput();
+      });
+      return () => {
+        unsubscribe();
+        clearTimeout(fallback);
+        if (frame != null) cancelAnimationFrame(frame);
+      };
+    }, [navigation]),
   );
   // 엔터·음성 인식이 공유하는 진입점 — 등록 장소든 아니든 결과를 지도로 본다
   const openResults = useCallback((text: string, method: 'typed' | 'voice' = 'typed') => {
