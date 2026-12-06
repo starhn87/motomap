@@ -24,7 +24,7 @@ const RELEASE_NOTES_SEEN_PREFIX = 'release-notes-seen:';
 // 때만 보여서 릴리즈 노트를 빠뜨린 빌드가 이전 공지를 잘못 띄우지 않는다.
 const RELEASE_NOTES = releaseNotes as Record<
   string,
-  { title: string; body: string[]; androidBody?: string[] }
+  { title: string; body?: string[]; androidBody?: string[] }
 >;
 
 async function promptUpdateOnce(

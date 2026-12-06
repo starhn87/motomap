@@ -14,7 +14,8 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 function rootFixture(settle: () => Promise<ResumeStartupOutcome>, available = false,
   download: () => Promise<{ isNew: boolean }> = async () => ({ isNew: true }), checkError = false,
-  status: ServiceStatus | null = activeStatus, platform: 'ios' | 'android' = 'ios') {
+  status: ServiceStatus | null = activeStatus, platform: 'ios' | 'android' = 'ios',
+  androidMinimum?: string) {
   const effects: Array<() => (() => void) | void> = [];
   const stages: string[] = [];
   const storeUrls: string[] = [];
@@ -58,7 +59,10 @@ function rootFixture(settle: () => Promise<ResumeStartupOutcome>, available = fa
     '@/components/ErrorFallback': { ErrorFallback: component },
     '@/lib/errorTracking': { captureHandledException() {} },
     '@/constants/app': appConstants,
-    '@/lib/appVersion': { getInstalledAppVersion: () => '1.2.8' },
+    '@/lib/appCompatibility': {
+      fetchAppCompatibilityPolicy: async () => androidMinimum ? { minimumSupportedVersion: androidMinimum } : null,
+    },
+    '@/lib/appVersion': { getInstalledAppVersion: () => platform === 'android' ? '1.0.0' : '1.2.8' },
     '@/lib/serviceStatus': { fetchServiceStatus: async () => status, resolveServiceGate },
     '@/lib/startupSplash': { STARTUP_SPLASH_FADE_MS: 180, scheduleStartupSplashHide() {} },
     '@/lib/setupServiceResumeNotification': { setupResumeStoreLink: () => controller },
@@ -71,10 +75,18 @@ function rootFixture(settle: () => Promise<ResumeStartupOutcome>, available = fa
 test('Android 필수 업데이트는 구형 상태 응답에 App Store 주소가 있어도 Google Play를 연다', async () => {
   const root = rootFixture(async () => 'none', false, undefined, false, {
     ...activeStatus, minimumAppVersion: '1.3.0',
-  }, 'android');
+  }, 'android', '1.0.1');
   await flush();
   assert.equal(root.stages.at(-1), 'update');
   assert.deepEqual(root.storeUrls, [appConstants.GOOGLE_PLAY_URL]);
+  root.dispose();
+});
+
+test('Android 1.0.0은 원격 Android 정책이 없을 때 기존 iOS 최소 버전으로 차단되지 않는다', async () => {
+  const root = rootFixture(async () => 'none', false, undefined, false, activeStatus, 'android');
+  await flush();
+  assert.equal(root.stages.at(-1), 'active');
+  assert.deepEqual(root.counts(), { checks: 1, downloads: 0, reloads: 0 });
   root.dispose();
 });
 

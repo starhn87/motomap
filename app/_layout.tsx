@@ -9,6 +9,7 @@ import { captureHandledException } from '@/lib/errorTracking';
 import ServiceLoadingScreen from '@/components/ServiceLoadingScreen';
 import ServiceResumeScreen from '@/components/ServiceResumeScreen';
 import { getStoreUrl } from '@/constants/app';
+import { fetchAppCompatibilityPolicy } from '@/lib/appCompatibility';
 import { getInstalledAppVersion } from '@/lib/appVersion';
 import { fetchServiceStatus, resolveServiceGate } from '@/lib/serviceStatus';
 import { scheduleStartupSplashHide, STARTUP_SPLASH_FADE_MS } from '@/lib/startupSplash';
@@ -45,10 +46,15 @@ export default function RootLayout() {
   async function checkStatus() {
     const requestId = ++requestSequence.current;
     setStage('checking');
-    const status = await fetchServiceStatus();
+    const [status, androidPolicy] = await Promise.all([
+      fetchServiceStatus(),
+      Platform.OS === 'android' ? fetchAppCompatibilityPolicy() : null,
+    ]);
     if (requestId !== requestSequence.current) return;
     if (status && Platform.OS !== 'android') setStoreUrl(status.storeUrl);
-    const gate = resolveServiceGate(status, getInstalledAppVersion());
+    const gate = resolveServiceGate(
+      status, getInstalledAppVersion(), Platform.OS, androidPolicy?.minimumSupportedVersion,
+    );
     if (gate !== 'check-update') {
       setStage(gate);
       return;

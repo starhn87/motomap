@@ -65,6 +65,23 @@ function fixture(platform: 'android' | 'ios', row: typeof storePolicy | null) {
   return { startup, compatibility, shown, opened, stored, platformQueries, appleRequests: () => appleRequests };
 }
 
+test('Android는 런타임이 없을 때 Android 앱 버전과 최소 지원 버전을 사용한다', () => {
+  const config = { version: releasePolicy.appVersion, android: { version: releasePolicy.android.appVersion } };
+  const version = (platform: 'android' | 'ios', runtimeVersion: string | null) =>
+    loadModule<typeof import('../lib/appVersion')>('lib/appVersion.ts', {
+      'expo-constants': { expoConfig: config },
+      'expo-updates': { runtimeVersion },
+      'react-native': { Platform: { OS: platform } },
+      '@/config/release-policy.json': releasePolicy,
+    }).getInstalledAppVersion();
+
+  assert.equal(version('android', null), releasePolicy.android.appVersion);
+  assert.equal(version('android', '1.3.4'), '1.3.4');
+  assert.equal(version('ios', null), releasePolicy.appVersion);
+  const androidPolicy = fixture('android', null).compatibility.LOCAL_COMPATIBILITY_POLICY;
+  assert.equal(androidPolicy.minimumSupportedVersion, releasePolicy.android.minimumSupportedVersion);
+});
+
 test('Android 정책이 비어 있으면 Apple 최신 버전을 조회하지 않고 설치 버전 공지를 표시한다', async () => {
   const f = fixture('android', null);
   await f.startup.checkStartupNotices();

@@ -23,6 +23,7 @@ async function startup(outcomes: ResumeStartupOutcome[]) {
     '@/components/ErrorFallback': { ErrorFallback: () => null },
     '@/lib/errorTracking': { captureHandledException() {} },
     '@/constants/app': appConstants,
+    '@/lib/appCompatibility': { fetchAppCompatibilityPolicy: async () => null },
     '@/lib/appVersion': { getInstalledAppVersion: () => '1.2.8' },
     '@/lib/serviceStatus': { fetchServiceStatus: async () => ({}), resolveServiceGate: () => 'check-update' },
     '@/lib/startupSplash': { scheduleStartupSplashHide() {}, STARTUP_SPLASH_FADE_MS: 180 },

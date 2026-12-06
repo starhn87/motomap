@@ -82,29 +82,29 @@ preview apk를 안드로이드 기기에 설치 후:
 > ✅ **백그라운드 위치 심사 없음** — `ACCESS_BACKGROUND_LOCATION`을 쓰지 않으므로(주행 기록 제거),
 > 예전이라면 필요했을 Play 백그라운드 위치 선언·시연 영상 단계가 통째로 빠진다.
 
-## 8. production 빌드(aab) + 제출
+## 8. Play 내부 테스트 AAB 빌드 및 제출
 
 ```bash
 set -a; . ./.env; set +a
-eas build  -p android --profile production           # aab 생성
-eas submit -p android --profile production --latest  # Play 업로드
+eas build -p android --profile internal-play
 ```
 
-- `eas.json`의 `submit.production.android`: `track: internal`(처음엔 내부 테스트) → 검증 후
-  Play Console에서 production 트랙으로 승급.
+- Play Console의 내부 테스트에 검증한 AAB를 올린다. EAS Submit을 사용하는 경우
+  `submit.production.android` 프로필은 내부 테스트 트랙에 초안으로 저장한다.
 - **service account**: Google Cloud(Play Console 연결 프로젝트)에서 서비스 계정 JSON 발급 →
   `eas credentials`로 EAS에 등록(iOS의 ASC API key와 동일 패턴, `--non-interactive` 가능).
   로컬 파일로 쓸 경우 `eas.json`에 `serviceAccountKeyPath`를 추가하고 **반드시 `.gitignore`** 처리.
 
 ## 9. 버전 · OTA 정합
 
-- `version`은 iOS와 공유(`1.1.1`). android `versionCode`는 EAS `appVersionSource: remote` +
-  `autoIncrement`가 자동 관리.
-- OTA는 같은 `production` 채널. 단 expo-updates 포함 빌드를 설치한 뒤부터 적용.
-- 출시 후 JS 변경 배포는 **iOS와 별도로 platform 지정**:
-  ```bash
-  eas update --channel production --platform android --message "..."
-  ```
+- Android의 앱 버전, 최소 실행 버전과 미출시 후보 표시는
+  [릴리스 정책](../config/release-policy.json)의 `android`에서 관리한다. 앱 버전에서 Expo 런타임을
+  결정한다. Play 업로드의 `versionCode`는 EAS `appVersionSource: remote`와 `autoIncrement`로
+  이전 업로드보다 크게 유지한다.
+- Play 내부 테스트용 AAB는 EAS `internal-play` 프로필을 사용한다. OTA는 설치한 Android
+  바이너리의 채널과 런타임에 맞춰 발행한다.
+- OTA를 발행하기 전에 `npm run check:release -- --ota --platform=android`를 실행한다.
+  Android 미출시 후보는 이 검사에서 차단된다.
 
 ---
 

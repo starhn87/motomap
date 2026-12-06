@@ -86,6 +86,7 @@ export default {
       bundleIdentifier: 'com.ridemap.app',
     },
     android: {
+      version: emergencyRuntimeVersion ?? releasePolicy.android.appVersion,
       package: 'com.ridemap.app',
       adaptiveIcon: {
         foregroundImage: './assets/images/android-adaptive-foreground.png',

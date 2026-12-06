@@ -90,8 +90,12 @@ export function isVersionAtLeast(current: string | null, minimum: string): boole
 export function resolveServiceGate(
   status: ServiceStatus | null,
   installedVersion: string | null,
+  platform: string = 'ios',
+  androidRemoteMinimum?: string,
 ): 'update' | 'check-update' {
-  if (!isVersionAtLeast(installedVersion, releasePolicy.minimumSupportedVersion)) return 'update';
-  if (status && !isVersionAtLeast(installedVersion, status.minimumAppVersion)) return 'update';
+  const policy = platform === 'android' ? releasePolicy.android : releasePolicy;
+  const remoteMinimum = platform === 'android' ? androidRemoteMinimum : status?.minimumAppVersion;
+  if (!isVersionAtLeast(installedVersion, policy.minimumSupportedVersion)) return 'update';
+  if (remoteMinimum && !isVersionAtLeast(installedVersion, remoteMinimum)) return 'update';
   return 'check-update';
 }

@@ -12,8 +12,15 @@ const versionPattern = /^\d+\.\d+\.\d+$/;
 const candidate = policy.unreleasedCandidateVersion;
 if (candidate !== undefined && candidate !== null && candidate !== policy.appVersion)
   errors.push('unreleasedCandidateVersion은 현재 미출시 앱 버전과 같아야 합니다.');
-if (process.argv.includes('--ota') && candidate)
+const android = policy.android;
+const otaPlatform = process.argv.find((argument) => argument.startsWith('--platform='))?.split('=')[1];
+if (otaPlatform && otaPlatform !== 'ios' && otaPlatform !== 'android') {
+  errors.push('--platform은 ios 또는 android여야 합니다.');
+}
+if (process.argv.includes('--ota') &&
+  ((otaPlatform !== 'android' && candidate) || (otaPlatform !== 'ios' && android.unreleasedCandidateVersion))) {
   errors.push('미출시 네이티브 후보에는 OTA를 발행하지 않습니다. 새 바이너리를 검증하고 후보 표시를 해제하세요.');
+}
 
 function compareVersions(a, b) {
   const pa = a.split('.').map(Number);
@@ -27,6 +34,18 @@ function compareVersions(a, b) {
 
 for (const key of ['appVersion', 'supportedPreviousVersion', 'minimumSupportedVersion']) {
   if (!versionPattern.test(policy[key])) errors.push(`${key}가 x.y.z 형식이 아닙니다.`);
+}
+for (const key of ['appVersion', 'minimumSupportedVersion']) {
+  if (!versionPattern.test(android[key])) errors.push(`Android ${key}가 x.y.z 형식이 아닙니다.`);
+}
+if (android.unreleasedCandidateVersion != null && android.unreleasedCandidateVersion !== android.appVersion) {
+  errors.push('Android 후보 버전은 현재 Android 앱 버전과 같아야 합니다.');
+}
+if (compareVersions(android.minimumSupportedVersion, android.appVersion) > 0) {
+  errors.push('Android 최소 지원 버전은 현재 Android 앱 버전보다 높을 수 없습니다.');
+}
+if (!notes[android.appVersion]?.androidBody?.length) {
+  errors.push(`config/release-notes.json에 Android ${android.appVersion} 릴리즈 노트가 없습니다.`);
 }
 if (pkg.version !== policy.appVersion) {
   errors.push(`package.json(${pkg.version})과 release-policy(${policy.appVersion}) 버전이 다릅니다.`);
@@ -50,6 +69,9 @@ if (!notes[policy.appVersion]) {
 const appConfig = read('app.config.js');
 if (!appConfig.includes('version: releasePolicy.appVersion')) {
   errors.push('app.config.js 버전은 release-policy.appVersion을 사용해야 합니다.');
+}
+if (!appConfig.includes('version: emergencyRuntimeVersion ?? releasePolicy.android.appVersion')) {
+  errors.push('app.config.js의 Android 버전은 release-policy.android.appVersion을 사용해야 합니다.');
 }
 if (!/runtimeVersion:\s*\{\s*policy:\s*['"]appVersion['"]/.test(appConfig)) {
   errors.push("runtimeVersion 정책은 'appVersion'이어야 합니다.");
@@ -76,6 +98,8 @@ for (const marker of [
   `현재 앱 버전: **${policy.appVersion}**`,
   `공식 지원 직전 버전: **${policy.supportedPreviousVersion}**`,
   `원격 최소 실행 버전: **${policy.minimumSupportedVersion}**`,
+  `Android 앱 버전: **${android.appVersion}**`,
+  `Android 최소 실행 버전: **${android.minimumSupportedVersion}**`,
   `네이티브 브리지 계약: **${policy.nativeBridgeVersion}**`,
   `백엔드 API 계약: **${policy.apiContractVersion}**`,
 ]) {

@@ -30,10 +30,12 @@ function isVersion(value: unknown): value is string {
   return typeof value === 'string' && /^\d+\.\d+\.\d+$/.test(value);
 }
 
+const bundledPolicy = Platform.OS === 'android' ? releasePolicy.android : releasePolicy;
+
 export const LOCAL_COMPATIBILITY_POLICY: AppCompatibilityPolicy = {
-  latestVersion: releasePolicy.appVersion,
-  recommendedVersion: releasePolicy.appVersion,
-  minimumSupportedVersion: releasePolicy.minimumSupportedVersion,
+  latestVersion: bundledPolicy.appVersion,
+  recommendedVersion: bundledPolicy.appVersion,
+  minimumSupportedVersion: bundledPolicy.minimumSupportedVersion,
   updateMessage: '더 안정적인 모토맵을 사용하려면 업데이트해 주세요.',
   storeUrl: getStoreUrl(Platform.OS),
 };
