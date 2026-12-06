@@ -16,7 +16,7 @@ function useMarkerSelection(key: string, marker: Marker) {
   const [display, setDisplay] = useState({ key, marker });
   const [sprite, setSprite] = useState<MarkerMotion | null>(null);
   const [replaceIcon, setReplaceIcon] = useState(false);
-  const native = !controller || reduceMotion || display.key === key ? marker : display.marker;
+  const displayed = !controller || reduceMotion || display.key === key ? { key, marker } : display;
 
   useLayoutEffect(() => {
     setSprite(null);
@@ -79,14 +79,36 @@ function useMarkerSelection(key: string, marker: Marker) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, controller, reduceMotion]);
 
-  return { native: replaceIcon ? { ...native, image: BLANK_ICON } : native, sprite };
+  return { native: replaceIcon ? { ...displayed.marker, image: BLANK_ICON } : displayed.marker,
+    showingPin: displayed.key === 'pin', sprite };
 }
 
-function MarkerSelection({ selection, marker }: { selection: string; marker: Marker }) {
-  const { native, sprite } = useMarkerSelection(selection, marker);
+function renderSymbolCollisionFootprint(circle: Marker) {
+  // 선택 핀이 커져도 기본 심벌을 가리는 영역은 원형과 같아야 한다.
+  return (
+    <NaverMapMarkerOverlay
+      latitude={circle.latitude}
+      longitude={circle.longitude}
+      width={circle.width}
+      height={circle.height}
+      anchor={circle.anchor}
+      globalZIndex={circle.globalZIndex}
+      zIndex={circle.zIndex}
+      image={BLANK_ICON}
+      isHideCollidedSymbols
+      isForceShowIcon
+    />
+  );
+}
+
+function MarkerSelection({ selection, marker, circle }: { selection: string; marker: Marker; circle: Marker }) {
+  const { native, showingPin, sprite } = useMarkerSelection(selection, marker);
+  const needsCollisionMarker = showingPin && circle.isHideCollidedSymbols;
   return (
     <>
-      {native && <NaverMapMarkerOverlay {...native} />}
+      <NaverMapMarkerOverlay {...native}
+        isHideCollidedSymbols={needsCollisionMarker ? false : native.isHideCollidedSymbols} />
+      {needsCollisionMarker && renderSymbolCollisionFootprint(circle)}
       {sprite && <MarkerMotionSprite key={selection} motion={sprite} />}
     </>
   );
@@ -174,21 +196,7 @@ function IosMarkerSelection({ circle, pin, selected }: { circle: Marker; pin: Ma
       <NaverMapMarkerOverlay {...marker}
         image={active && spriteOwnsIcon ? BLANK_ICON : marker.image}
         isHideCollidedSymbols={needsCollisionMarker ? false : marker.isHideCollidedSymbols} />
-      {/* 선택 상태에서도 기본 심벌과의 충돌 범위는 원형 크기로 유지한다. */}
-      {needsCollisionMarker && (
-        <NaverMapMarkerOverlay
-          latitude={circle.latitude}
-          longitude={circle.longitude}
-          width={circle.width}
-          height={circle.height}
-          anchor={circle.anchor}
-          globalZIndex={circle.globalZIndex}
-          zIndex={circle.zIndex}
-          image={BLANK_ICON}
-          isHideCollidedSymbols
-          isForceShowIcon
-        />
-      )}
+      {needsCollisionMarker && renderSymbolCollisionFootprint(circle)}
       {active && <MarkerMotionSprite motion={{ ...active.sprite, selected }} />}
     </>
   );
@@ -211,7 +219,7 @@ export default function PlaceMarkerTransition({ circle, pin, selected }: {
   if (Platform.OS === 'ios') {
     return <IosMarkerSelection circle={circleMarker} pin={pinMarker} selected={selected} />;
   }
-  return <MarkerSelection selection={selected ? 'pin' : 'circle'} marker={selected ? pinMarker : circleMarker} />;
+  return <MarkerSelection selection={selected ? 'pin' : 'circle'} marker={selected ? pinMarker : circleMarker} circle={circleMarker} />;
 }
 
 type PoiPlacement = { key: string; point: MarkerScreenPoint | null; glyph: MarkerGlyph };

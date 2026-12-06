@@ -188,6 +188,40 @@ test('iOS는 지도 이동을 시작하면 선택 아이콘을 같은 지도 마
   assert.equal(f.render(true).marker.props.image, 2);
 });
 
+test('안드로이드에서 선택을 옮겨도 기본 심벌은 원형 마커의 범위만 피한다', async () => {
+  const from = setup();
+  const to = setup();
+  const circle = to.render(false).marker.props;
+  const pin = from.render(true).marker.props;
+  assert.equal(pin.isHideCollidedSymbols, false);
+  const initialFootprint = from.render(true).collisionMarker.props;
+  assert.equal(initialFootprint.image, 3);
+  assert.equal(initialFootprint.isHideCollidedSymbols, true);
+  assert.equal(initialFootprint.width, circle.width);
+  assert.equal(initialFootprint.height, circle.height);
+  assert.deepEqual(initialFootprint.anchor, circle.anchor);
+  assert.equal(initialFootprint.caption, undefined);
+
+  from.render(false);
+  to.render(true);
+  await from.projected();
+  await to.projected();
+  const outgoing = from.render(false).sprite;
+  const incoming = to.render(true).sprite;
+  incoming.onBegin();
+  assert.equal(to.render(true).marker.props.isHideCollidedSymbols, true);
+  assert.equal(to.render(true).collisionMarker, false);
+
+  outgoing.onBegin();
+  assert.deepEqual(from.render(false).collisionMarker.props, initialFootprint);
+  incoming.onFinish();
+  assert.equal(to.render(true).marker.props.isHideCollidedSymbols, false);
+  assert.deepEqual({ ...to.render(true).collisionMarker.props }, { ...initialFootprint });
+  outgoing.onFinish();
+  assert.equal(from.render(false).marker.props.isHideCollidedSymbols, true);
+  assert.equal(from.render(false).collisionMarker, false);
+});
+
 test('안드로이드 모션이 준비되면 지도에는 캡션만 남기고 정적 아이콘을 한 장만 보여 준다', async () => {
   const f = setup();
   const resting = f.render(false).marker.props;
@@ -211,7 +245,7 @@ test('안드로이드 모션이 준비되면 지도에는 캡션만 남기고 �
   during.sprite.onFinish();
   const selected = f.render(true).marker.props;
   assert.equal(selected.image, 2);
-  assert.equal(selected.isHideCollidedSymbols, true);
+  assert.equal(selected.isHideCollidedSymbols, false);
   assert.equal(selected.alpha, undefined);
   assert.equal(selected.anchor.y, 1 - 15 / 44);
   assert.equal(resting.caption.offset, 3);
