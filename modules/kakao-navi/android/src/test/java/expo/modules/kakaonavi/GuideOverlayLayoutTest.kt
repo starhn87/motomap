@@ -28,6 +28,20 @@ class GuideOverlayLayoutTest {
   }
 
   @Test
+  fun noticeFitsUnderVisibleTurnContentsAndAboveLanes() {
+    val map = GuideBounds(0, 24, 1080, 2067)
+    val sign = GuideBounds(24, 764, 282, 1022)
+    val notice = GuideBounds(-63, 801, 372, 894)
+    val arrow = GuideBounds(432, 940, 672, 1180)
+    val distance = GuideBounds(327, 1186, 777, 1318)
+    val lanes = listOf(GuideBounds(291, 1863, 462, 1941), GuideBounds(384, 1941, 696, 2055))
+    assertNull(placeAlternativeRouteNotice(notice, map, listOf(sign),
+      lanes + GuideBounds(327, 940, 777, 1726), 24))
+    assertEquals(GuideOffset(87, 541),
+      placeAlternativeRouteNotice(notice, map, listOf(sign), lanes + listOf(arrow, distance), 24))
+  }
+
+  @Test
   fun shiftingLeftClearsLanesWithoutMovingTheNoticeTowardsTheSigns() {
     val notice = GuideBounds(170, 505, 275, 565)
     assertEquals(GuideOffset(-162, 0), placeAlternativeRouteNotice(notice, map, listOf(sign),

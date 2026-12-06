@@ -185,6 +185,7 @@ internal class KakaoGuideController(
   private var trafficRestartRoute: KNRoute? = null
   private var viewState = KNNaviViewState.NONE
   private var directionPopup: ViewGroup? = null
+  private var directionPopupContent = emptyList<View>()
   private var laneGuide: View? = null
   private var laneCode: View? = null
   private var laneDistance: View? = null
@@ -312,7 +313,7 @@ internal class KakaoGuideController(
     val gap = dp(8)
     val signs = roadSigns.mapNotNull { it.visibleBounds() }
     val overlays = listOfNotNull(laneCode?.visibleBounds(), laneDistance?.visibleBounds(),
-      hipassGuide?.visibleBounds(), directionPopup?.visibleBounds())
+      hipassGuide?.visibleBounds()) + directionPopupContent.mapNotNull { it.visibleBounds() }
     val move = placeAlternativeRouteNotice(notice, mapArea, signs, overlays, gap)
       // 접힌 창에서 자리가 부족하면 차선과 안전 표지를 우선한다.
       ?: GuideOffset(0, mapArea.top - notice.bottom - gap)
@@ -488,13 +489,15 @@ internal class KakaoGuideController(
       params.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
       params.verticalBias = .49f
       layoutParams = params
-      findViewById<View>(NaviResources.id.cur_direction_img_layout)?.let { image ->
+      val arrow = findViewById<View>(NaviResources.id.cur_direction_img_layout)?.also { image ->
         image.layoutParams = image.layoutParams.apply { width = dp(80); height = dp(80) }
       }
-      findViewById<android.widget.TextView>(NaviResources.id.cur_direction_popup_distance)?.apply {
+      val distance = findViewById<android.widget.TextView>(NaviResources.id.cur_direction_popup_distance)?.apply {
         maxLines = 1
         minHeight = dp(44)
       }
+      // SDK 팝업 바깥의 빈 영역까지 겹침으로 잡으면 대안 경로가 불필요하게 숨는다.
+      directionPopupContent = listOfNotNull(arrow, distance)
     }
     laneGuide = naviView.findViewById<View>(NaviResources.id.component_lane)
     laneCode = laneGuide?.findViewById(NaviResources.id.lane_code)
@@ -1151,6 +1154,7 @@ internal class KakaoGuideController(
     traffic = null
     fallback = null
     directionPopup = null
+    directionPopupContent = emptyList()
     laneGuide = null
     laneCode = null
     laneDistance = null
