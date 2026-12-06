@@ -80,6 +80,22 @@ test('제보 종류 선택은 선택 상태와 손을 누르는 동안의 피드
   assert.equal(selected, 'place');
 });
 
+test('iOS 네이티브 UI 지원 빌드에서도 제보 유형 버튼은 폼 선택을 직접 변경한다', () => {
+  let selected = 'place';
+  const tablist = renderPart('app/(tabs)/submit.tsx', node => ts.isParenthesizedExpression(node)
+    && ts.isVariableDeclaration(node.parent) && node.parent.name.getText() === 'selector', {
+    fixedSelector: false, headerInset: 0, setTabHeight() {}, HeaderBackdrop: 'Backdrop',
+    backToPlace: null, nativeUI: true, NativeChoiceControl: 'NativeChoiceControl',
+    SubmitTypeTab: 'SubmitTypeTab', submitType: selected, setSubmitType: (type: string) => { selected = type; },
+  });
+  const tabs = nodes(tablist).filter(node => node.type === 'SubmitTypeTab');
+  assert.deepEqual(tabs.map(tab => tab.props.type), ['place', 'hazard', 'feedback']);
+  tabs[1].props.onPress('hazard');
+  assert.equal(selected, 'hazard');
+  tabs[2].props.onPress('feedback');
+  assert.equal(selected, 'feedback');
+});
+
 test('전송 중에는 제보 문구 공간을 유지하면서 스피너만 표시하고 중복 탭을 막는다', () => {
   const select = (node: ts.Node) => ts.isJsxElement(node) && node.openingElement.attributes.properties.some(prop =>
     ts.isJsxAttribute(prop) && prop.name.getText() === 'onPress'
