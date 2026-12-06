@@ -22,6 +22,8 @@ import { useBlockedIds, useBlockUser } from '@/hooks/useBlocks';
 import { pickImages, uploadImage } from '@/lib/uploadImage';
 import { toast } from '@/lib/toast';
 import { appAlert } from '@/lib/dialog';
+import { simpleConfirmation } from '@/components/ui/simpleConfirmation';
+import { nativeUI } from '@/lib/nativeUI';
 import ReportSheet from '@/components/report/ReportSheet';
 import ImageViewer from '@/components/ui/ImageViewer';
 import HighlightPulse from '@/components/ui/HighlightPulse';
@@ -40,6 +42,34 @@ interface ReviewPhotoItem {
 type ViewerState =
   | { kind: 'avatar'; photos: string[]; index: number }
   | { kind: 'reviews'; items: ReviewPhotoItem[]; index: number };
+
+function ReviewActionsMenu({ isOwner, onEdit, onDelete, onReport, onBlock }: {
+  isOwner: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+  onReport: () => void;
+  onBlock: () => void;
+}) {
+  const scheme = useColorScheme() ?? 'light';
+  if (!nativeUI) return null;
+  const { Host, Menu, Image, Button } = nativeUI.views;
+  const { accessibilityLabel, buttonStyle, contentShape, frame, rotationEffect, shapes } = nativeUI.modifiers;
+  return (
+    <Host colorScheme={scheme} ignoreSafeArea="container" style={{ width: 44, height: 44 }}>
+      <Menu label={<Image systemName="ellipsis" size={17} color={Colors[scheme].textSecondary}
+        modifiers={[rotationEffect(90), frame({ width: 44, height: 44 }), contentShape(shapes.rectangle())]} />}
+        modifiers={[buttonStyle('plain'), accessibilityLabel('리뷰 더보기')]}>
+        {isOwner ? <>
+          <Button label="수정" systemImage="pencil" onPress={onEdit} />
+          <Button label="삭제" systemImage="trash" role="destructive" onPress={onDelete} />
+        </> : <>
+          <Button label="신고" systemImage="flag" onPress={onReport} />
+          <Button label="차단" systemImage="hand.raised" role="destructive" onPress={onBlock} />
+        </>}
+      </Menu>
+    </Host>
+  );
+}
 
 export function ReviewListSkeleton() {
   return (
@@ -100,6 +130,7 @@ export default function ReviewList({ target, reviewQuery, allowWriting, highligh
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const user = useAuthStore((s) => s.user);
+  const showNativeMenu = !!user && !!nativeUI;
   const {
     data: reviewPages,
     isLoading,
@@ -273,20 +304,17 @@ export default function ReviewList({ target, reviewQuery, allowWriting, highligh
   };
 
   const handleDelete = (id: string) => {
-    appAlert('리뷰 삭제', '정말 삭제하시겠습니까?', [
-      { text: '취소', style: 'cancel' },
-      {
-        text: '삭제',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await removeReview(id);
-          } catch (error: any) {
-            toast.error('삭제에 실패했습니다.', error.message);
-          }
-        },
+    simpleConfirmation('리뷰 삭제', '정말 삭제하시겠습니까?', {
+      text: '삭제',
+      style: 'destructive',
+      onPress: async () => {
+        try {
+          await removeReview(id);
+        } catch (error: any) {
+          toast.error('삭제에 실패했습니다.', error.message);
+        }
       },
-    ]);
+    });
   };
 
   return (
@@ -424,12 +452,11 @@ export default function ReviewList({ target, reviewQuery, allowWriting, highligh
                   </ScrollView>
                 )}
                 <View style={styles.reviewFooter}>
-                  {/* 날짜와 관리 액션은 한 묶음으로 왼쪽에, 좋아요만 오른쪽 끝에 떼어 둔다 */}
                   <View style={styles.footerLeft}>
                     <Text style={[styles.reviewDate, { color: colors.textSecondary }]}>
                       {new Date(review.createdAt).toLocaleDateString('ko-KR')}
                     </Text>
-                    {isOwner ? (
+                    {showNativeMenu ? null : isOwner ? (
                       <View style={styles.actions}>
                         <TouchableOpacity onPress={() => handleEdit(review)}>
                           <Text style={[styles.actionText, { color: colors.tint }]}>수정</Text>
@@ -450,37 +477,47 @@ export default function ReviewList({ target, reviewQuery, allowWriting, highligh
                     ) : null}
                   </View>
 
-                  {isOwner ? (
-                    // 내 리뷰는 누를 수 없으니 받은 수만, 0이면 감춘다
-                    review.likeCount > 0 && (
-                      <View style={styles.likeButton}>
-                        <MaterialCommunityIcons name="thumb-up" size={15} color={colors.textSecondary} />
-                        <Text style={[styles.likeCount, { color: colors.textSecondary }]}>
-                          {review.likeCount}
-                        </Text>
-                      </View>
-                    )
-                  ) : (
-                    <TouchableOpacity
-                      onPress={() => handleLike(review)}
-                      hitSlop={8}
-                      style={styles.likeButton}>
-                      <MaterialCommunityIcons
-                        name={review.likedByMe ? 'thumb-up' : 'thumb-up-outline'}
-                        size={15}
-                        color={review.likedByMe ? colors.tint : colors.textSecondary}
+                  <View style={styles.footerRight}>
+                    {isOwner ? (
+                      // 내 리뷰는 누를 수 없으니 받은 수만, 0이면 감춘다
+                      review.likeCount > 0 && (
+                        <View style={styles.likeButton}>
+                          <MaterialCommunityIcons name="thumb-up" size={15} color={colors.textSecondary} />
+                          <Text style={[styles.likeCount, { color: colors.textSecondary }]}>
+                            {review.likeCount}
+                          </Text>
+                        </View>
+                      )
+                    ) : (
+                      <TouchableOpacity
+                        onPress={() => handleLike(review)}
+                        hitSlop={8}
+                        style={styles.likeButton}>
+                        <MaterialCommunityIcons
+                          name={review.likedByMe ? 'thumb-up' : 'thumb-up-outline'}
+                          size={15}
+                          color={review.likedByMe ? colors.tint : colors.textSecondary}
+                        />
+                        {review.likeCount > 0 && (
+                          <Text
+                            style={[
+                              styles.likeCount,
+                              { color: review.likedByMe ? colors.tint : colors.textSecondary },
+                            ]}>
+                            {review.likeCount}
+                          </Text>
+                        )}
+                      </TouchableOpacity>
+                    )}
+                    {showNativeMenu && (
+                      <ReviewActionsMenu isOwner={isOwner}
+                        onEdit={() => handleEdit(review)}
+                        onDelete={() => handleDelete(review.id)}
+                        onReport={() => setReportingId(review.id)}
+                        onBlock={() => handleBlock(review.userId, review.userName)}
                       />
-                      {review.likeCount > 0 && (
-                        <Text
-                          style={[
-                            styles.likeCount,
-                            { color: review.likedByMe ? colors.tint : colors.textSecondary },
-                          ]}>
-                          {review.likeCount}
-                        </Text>
-                      )}
-                    </TouchableOpacity>
-                  )}
+                    )}
+                  </View>
                 </View>
               </>
             )}
@@ -595,8 +632,8 @@ const styles = StyleSheet.create({
   reviewContent: { fontSize: 13, lineHeight: 19, marginBottom: 6 },
   reviewPhotos: { marginBottom: 8 },
   reviewPhoto: { width: 80, height: 80, borderRadius: 8, marginRight: 6 },
-  // 날짜와 한 묶음으로 왼쪽에 둔다 — 푸터가 space-between 이라 따로 두면 가운데로 밀린다
   footerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  footerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   likeButton: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   likeCount: { fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] },
   reviewFooter: {
