@@ -2,6 +2,13 @@ const fs = require('node:fs');
 const releasePolicy = require('./config/release-policy.json');
 const posthogErrorTracking = require('./config/posthog-error-tracking.json');
 const { probeConfigPlugins } = require('./config/errorTrackingProbe.cjs');
+// iOS 아카이브는 선택 심볼 업로드의 자격이 없어도 생성한다.
+const skipIosPostHogSymbols = process.env.EAS_BUILD_PLATFORM === 'ios' && (
+  !process.env.POSTHOG_CLI_API_KEY
+  || !/^\d+$/.test(process.env.POSTHOG_CLI_PROJECT_ID ?? '')
+  || process.env.POSTHOG_CLI_HOST !== posthogErrorTracking.cliHost
+  || process.env.EXPO_PUBLIC_POSTHOG_HOST !== posthogErrorTracking.ingestionHost
+);
 const kakaoAndroidR8Rules = fs.readFileSync(require.resolve('./config/kakao-android-r8.pro'), 'utf8');
 // 창 호환 처리가 라이브러리의 호출부로 인라인되지 않게 유지한다.
 const systemBarsR8Rules = `
@@ -222,9 +229,9 @@ ${systemBarsR8Rules}`,
       [
         'posthog-react-native/expo',
         {
-          uploadNativeSymbols: posthogErrorTracking.includeSource
+          uploadNativeSymbols: !skipIosPostHogSymbols && (posthogErrorTracking.includeSource
             ? { includeSource: true }
-            : posthogErrorTracking.uploadNativeSymbols,
+            : posthogErrorTracking.uploadNativeSymbols),
           skipOnConflict: posthogErrorTracking.skipOnConflict,
           releaseMode: posthogErrorTracking.releaseMode,
         },

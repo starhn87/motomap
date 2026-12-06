@@ -20,6 +20,19 @@
 7. `nativeCrashes`는 iOS와 Android에서 켠다. Android NDK 크래시도 Android에서만 켠다. ERR-002의 iOS 제한은 ERR-003으로 대체됐다.
 8. 네이티브 빌드·OTA·심볼 업로드는 이 결정의 코드가 준비됐다고 실행된 것이 아니다.
 
+## ERR-004 — iOS 아카이브와 선택 심볼 업로드의 실패를 분리한다
+
+- 날짜: 2026-12-06
+- 상태: 활성
+- 관련 구현: `patches/posthog-react-native+4.81.0.patch`, `app.config.js`, `eas.json`
+
+TestFlight 1.3.7(118)에서 사용한 동작을 main에 반영한다. iOS EAS 빌드에 업로드 키·프로젝트 ID가
+없거나 수집·업로드 호스트가 EU 조합과 맞지 않으면 dSYM 업로드 단계를 등록하지 않는다. Hermes
+단계는 JS 번들이 실제로 생성된 뒤에만 선택 업로드를 생략한다. 생성된 Hermes 맵과 dSYM은 같은
+빌드의 UUID나 debug ID로 후속 심볼화를 할 수 있도록 EAS 빌드 산출물에 보존한다. Android의
+심볼 설정과 iOS의 오류 수집·민감정보 제거는 기존 계약을 따른다.
+
+
 ## ERR-001 — PostHog로 JS 예외와 iOS 네이티브 크래시를 수집
 
 - 날짜: 2026-11-07
