@@ -5,13 +5,14 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, PanResponder, Pressable, StyleSheet, Text, View, useColorScheme,
+  AccessibilityInfo, PanResponder, Pressable, StyleSheet, View, useColorScheme,
   type GestureResponderEvent,
 } from 'react-native';
 import Animated, {
   Easing, useAnimatedStyle, useSharedValue, withTiming,
 } from 'react-native-reanimated';
 
+import { Text } from '@/components/ui/AppText';
 import { APP_FONT_FAMILY } from '@/lib/typography';
 
 type Traffic = {

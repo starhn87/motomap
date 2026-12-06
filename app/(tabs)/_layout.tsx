@@ -1,4 +1,5 @@
 import { APP_FONT_FAMILY } from '@/lib/typography';
+import { fitTextToAndroidWidth } from '@/lib/typographySizing';
 import React, { useCallback } from 'react';
 import { requireOptionalNativeModule } from 'expo';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
@@ -20,6 +21,7 @@ import Colors, { semantic } from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import { useUnreadCount } from '@/hooks/useNotifications';
 import SettingsButton from '@/components/navigation/SettingsButton';
+import { useAppTypographyScale } from '@/components/ui/AppText';
 import { NativeTabDeviceInsetsContext } from '@/components/navigation/NativeTabScreen';
 import {
   ANDROID_TAB_BAR_HEIGHT, ANDROID_TAB_LIFT, ANDROID_TAB_SIDE_INSET,
@@ -97,6 +99,7 @@ function TabBarIcon({
 }
 
 function LegacyTabLayout() {
+  const headerTitleSize = fitTextToAndroidWidth(18, undefined, useAppTypographyScale())?.fontSize ?? 18;
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const insets = useSafeAreaInsets();
@@ -150,7 +153,7 @@ function LegacyTabLayout() {
         headerShadowVisible: false,
         headerTitleStyle: {
           fontFamily: APP_FONT_FAMILY,
-          fontSize: 18,
+          fontSize: headerTitleSize,
           fontWeight: '700',
         },
         headerStyle: {

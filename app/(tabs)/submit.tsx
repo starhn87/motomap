@@ -83,7 +83,6 @@ function SubmitTypeTab({
       <Text
         style={[
           styles.tabLabel,
-          Platform.OS === 'android' && styles.androidTabLabel,
           { color: isActive ? colors.background : colors.textSecondary },
         ]}>
         {label}
@@ -533,7 +532,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   tabLabel: { fontSize: 14, fontWeight: '700' },
-  androidTabLabel: { fontSize: 15, fontWeight: '600' },
   content: { padding: 20, paddingBottom: 40 },
   firstSectionTitle: { marginTop: 0 },
   sectionTitle: { fontSize: 14, fontWeight: '600', marginTop: 16, marginBottom: 8 },

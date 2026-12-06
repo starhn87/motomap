@@ -56,7 +56,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
     paddingHorizontal: 4,
     paddingVertical: 0,
-    fontSize: 16,
+    fontSize: 15,
     includeFontPadding: false,
   },
   bar: {

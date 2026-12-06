@@ -1,14 +1,41 @@
-import { forwardRef } from 'react';
-import { Text as NativeText, TextInput as NativeTextInput, type TextProps, type TextInputProps } from 'react-native';
+import { createContext, forwardRef, useContext, type ReactNode } from 'react';
+import {
+  Platform, StyleSheet, Text as NativeText, TextInput as NativeTextInput, useWindowDimensions,
+  type StyleProp, type TextProps, type TextInputProps, type TextStyle,
+} from 'react-native';
 import { APP_FONT_STYLE } from '@/lib/typography';
+import { fitTextToAndroidWidth, getAndroidTypographyScale } from '@/lib/typographySizing';
 
-// 크기·굵기·접근성 배율은 호출부와 OS가 결정하고 서체만 공통 적용한다.
+const TypographyScaleContext = createContext(1);
+
+export function AppTypographyProvider({ children }: { children: ReactNode }) {
+  const { width } = useWindowDimensions();
+  const scale = Platform.OS === 'android' ? getAndroidTypographyScale(width) : 1;
+  return <TypographyScaleContext.Provider value={scale}>{children}</TypographyScaleContext.Provider>;
+}
+
+export function useAppTypographyScale() {
+  return useContext(TypographyScaleContext);
+}
+
+function useWidthAdjustedStyle(style: StyleProp<TextStyle>, allowFontScaling?: boolean) {
+  const scale = useAppTypographyScale();
+  if (scale === 1 || allowFontScaling === false) return undefined;
+  const text = StyleSheet.flatten(style);
+  // 명시된 기본 크기만 보정하고 OS 글자 확대와 중첩 텍스트의 상속은 유지한다.
+  return fitTextToAndroidWidth(text?.fontSize, text?.lineHeight, scale);
+}
+
 export type Text = NativeText;
-export const Text = forwardRef<NativeText, TextProps>((props, ref) =>
-  <NativeText {...props} ref={ref} style={[APP_FONT_STYLE, props.style]} />);
+export const Text = forwardRef<NativeText, TextProps>((props, ref) => {
+  const adjusted = useWidthAdjustedStyle(props.style, props.allowFontScaling);
+  return <NativeText {...props} ref={ref} style={[APP_FONT_STYLE, props.style, adjusted]} />;
+});
 Text.displayName = 'AppText';
 
 export type TextInput = NativeTextInput;
-export const TextInput = forwardRef<NativeTextInput, TextInputProps>((props, ref) =>
-  <NativeTextInput {...props} ref={ref} style={[APP_FONT_STYLE, props.style]} />);
+export const TextInput = forwardRef<NativeTextInput, TextInputProps>((props, ref) => {
+  const adjusted = useWidthAdjustedStyle(props.style, props.allowFontScaling);
+  return <NativeTextInput {...props} ref={ref} style={[APP_FONT_STYLE, props.style, adjusted]} />;
+});
 TextInput.displayName = 'AppTextInput';

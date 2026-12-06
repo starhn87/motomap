@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { ErrorFallback } from '@/components/ErrorFallback';
+import { AppTypographyProvider } from '@/components/ui/AppText';
 import { captureHandledException } from '@/lib/errorTracking';
 
 import ServiceLoadingScreen from '@/components/ServiceLoadingScreen';
@@ -136,11 +137,13 @@ export default function RootLayout() {
   }
 
   return (
-    <View
-      key={stage}
-      style={{ flex: 1 }}
-      onLayout={stage !== 'checking' && stage !== 'active' ? () => setStartupReady(true) : undefined}>
-      {content}
-    </View>
+    <AppTypographyProvider>
+      <View
+        key={stage}
+        style={{ flex: 1 }}
+        onLayout={stage !== 'checking' && stage !== 'active' ? () => setStartupReady(true) : undefined}>
+        {content}
+      </View>
+    </AppTypographyProvider>
   );
 }

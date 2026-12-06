@@ -31,6 +31,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
     'react-native': { Text: 'Text', StyleSheet: { create: (value: unknown) => value },
       Platform: { OS: platform === 'IOS' ? 'ios' : 'android' } },
     '@/lib/guideDistance': guideDistance,
+    '@/components/ui/AppText': { Text: 'Text' },
     '@/lib/typography': { APP_FONT_STYLE: { fontFamily: 'Pretendard' } },
   });
   const module = { exports: {} as { default?: (props: unknown) => unknown } };
@@ -66,6 +67,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       useSharedValue: (value: unknown) => ({ value }), useAnimatedStyle: (create: () => unknown) => create(),
     };
     if (name === './GuideSummaryMetrics') return guideSummaryMetrics;
+    if (name === '@/components/ui/AppText') return { Text: 'Text' };
     if (name === '@/lib/typography') return { APP_FONT_FAMILY: 'Pretendard' };
     if (name.endsWith('.png')) return 0;
     throw new Error(`Unexpected panel import: ${name}`);

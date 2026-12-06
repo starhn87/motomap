@@ -4,6 +4,7 @@ import { Script } from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
 import { loadModule } from './helpers/loadModule';
+import * as typographySizing from '../lib/typographySizing';
 
 type Element = { type: any; props: any };
 const jsx = (type: any, props: any) => ({ type, props });
@@ -20,6 +21,8 @@ function layout(os: string, unread: number, scheme = 'light', version = 27, hasN
   let blur: (() => void) | void;
   const module = loadModule<{ default: () => Element }>('app/(tabs)/_layout.tsx', {
     '@/lib/typography': { APP_FONT_FAMILY: 'Pretendard' },
+    '@/lib/typographySizing': typographySizing,
+    '@/components/ui/AppText': { useAppTypographyScale: () => os === 'android' ? typographySizing.getAndroidTypographyScale(360) : 1 },
     react: { ...exported({}), useCallback: (callback: () => void) => callback },
     'react/jsx-runtime': { jsx, jsxs: jsx },
     expo: { requireOptionalNativeModule: (name: string) => hasNativeBars && name === 'MotoTabSystemBarsModule' ? {

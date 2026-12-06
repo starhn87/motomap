@@ -1,4 +1,6 @@
-import { Platform, StyleSheet, Text } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
+
+import { Text } from '@/components/ui/AppText';
 
 import { formatRemainingDistanceParts } from '@/lib/guideDistance';
 import { APP_FONT_STYLE } from '@/lib/typography';

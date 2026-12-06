@@ -422,7 +422,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
   },
   loginMethodLabel: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 16 : 14,
     fontWeight: '500',
   },
   linkedState: {
@@ -458,7 +458,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   infoLabel: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 16 : 14,
   },
   infoValue: {
     fontSize: 14,
@@ -486,7 +486,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   linkText: {
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 16 : 14,
     fontWeight: '500',
   },
   linkArrow: {
