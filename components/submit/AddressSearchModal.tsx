@@ -6,9 +6,9 @@ import {
   FlatList,
   Pressable,
   StyleSheet,
-  ActivityIndicator,
 } from 'react-native';
 import { Text, TextInput } from '@/components/ui/AppText';
+import Skeleton from '@/components/ui/Skeleton';
 
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -24,7 +24,7 @@ interface Props {
   onSelect: (result: KakaoLocalResult) => void;
 }
 
-// 상호·주소로 검색해 좌표까지 확보하는 모달. 제보 폼(장소·코스 경유지)에서 공용.
+// 상호·주소로 검색해 좌표까지 확보하는 모달. 장소·위험 제보에서 공용.
 export default function AddressSearchModal({ visible, onClose, onSelect }: Props) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -113,7 +113,18 @@ export default function AddressSearchModal({ visible, onClose, onSelect }: Props
         </View>
 
         {loading ? (
-          <ActivityIndicator style={{ marginTop: 32 }} color={colors.tint} />
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="주소 검색 결과 불러오는 중"
+            accessibilityState={{ busy: true }}>
+            {Array.from({ length: 5 }, (_, index) => (
+              <View key={index} style={[styles.resultRow, { borderBottomColor: colors.border }]}>
+                <Skeleton width="55%" height={15} />
+                <Skeleton width="75%" height={13} style={{ marginTop: 3 }} />
+              </View>
+            ))}
+          </View>
         ) : (
           <FlatList
             data={results}
