@@ -166,9 +166,6 @@ export const track = {
 
   searchAreaRefreshed: (p: { search_id: string }) => capture('search_area_refreshed', p),
 
-  searchAreaBrowsed: (p: { search_id: string; source: SearchSource }) =>
-    capture('search_area_browsed', p),
-
   courseSaved: (p: { on: boolean }) => capture('course_saved', p),
 
   courseCompleted: (p: { course_id: string }) => capture('course_completed', p),

@@ -443,24 +443,6 @@ export default function SearchScreen() {
     [inlineSearchId, recordRecentSearch],
   );
 
-  const browseArea = () => {
-    const anchor = kakaoOnly[0];
-    if (!anchor || !inlineSearchId) return;
-    Keyboard.dismiss();
-    track.searchAreaBrowsed({ search_id: inlineSearchId, source: 'search_screen' });
-    router.push({
-      pathname: '/search-results' as any,
-      params: {
-        query: searchTerm,
-        searchId: inlineSearchId,
-        source: 'search_screen',
-        browse: '1',
-        browseLat: String(anchor.latitude),
-        browseLng: String(anchor.longitude),
-      },
-    });
-  };
-
   const placeRow = (
     place: Place,
     keyPrefix: string,
@@ -593,31 +575,13 @@ export default function SearchScreen() {
           <ActivityIndicator size="small" color={colors.tint} style={{ marginTop: 32 }} />
         ) : (
           <FlatList
-            ListHeaderComponent={
-              <>
-                {(unifiedSearch.isError || !!results?.failedSources?.length) && (
-                  <Text style={[styles.rowSub, { color: colors.textSecondary, padding: 20 }]}>
-                    {unifiedSearch.isError
-                      ? '검색 결과를 불러오지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.'
-                      : '일부 검색 결과를 불러오지 못했어요. 확인된 결과만 표시해요.'}
-                  </Text>
-                )}
-                {(results?.places.length ?? 0) === 0 && kakaoOnly.length > 0 && (
-                  <Pressable
-                    onPress={browseArea}
-                    style={[styles.browseAreaCard, { backgroundColor: colors.surface, borderColor: colors.tint }]}>
-                    <Ionicons name="map-outline" size={20} color={colors.tint} />
-                    <View style={styles.rowInfo}>
-                      <Text style={[styles.browseAreaTitle, { color: colors.text }]}>이 지역 둘러보기</Text>
-                      <Text style={[styles.rowSub, { color: colors.textSecondary }]} numberOfLines={1}>
-                        {searchTerm} 주변의 장소와 라이딩 추천을 모아볼게요
-                      </Text>
-                    </View>
-                    <Ionicons name="chevron-forward" size={18} color={colors.tint} />
-                  </Pressable>
-                )}
-              </>
-            }
+            ListHeaderComponent={(unifiedSearch.isError || !!results?.failedSources?.length) ? (
+              <Text style={[styles.rowSub, { color: colors.textSecondary, padding: 20 }]}>
+                {unifiedSearch.isError
+                  ? '검색 결과를 불러오지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.'
+                  : '일부 검색 결과를 불러오지 못했어요. 확인된 결과만 표시해요.'}
+              </Text>
+            ) : null}
             data={favoritesFirst([
               // 정렬은 searchAll 이 지도 중심(없으면 내 위치) 기준으로 이미 했다 —
               // 여기서 내 위치로 다시 정렬하면 "보고 있는 지역" 우선이 무효가 된다
@@ -1034,22 +998,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
     minHeight: 44,
-  },
-  browseAreaCard: {
-    marginHorizontal: 16,
-    marginTop: 10,
-    marginBottom: 2,
-    padding: 13,
-    borderWidth: 1,
-    borderRadius: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  browseAreaTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    marginBottom: 2,
   },
   row: {
     flexDirection: 'row',

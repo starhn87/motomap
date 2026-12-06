@@ -121,25 +121,8 @@ export default function SearchResultsScreen() {
     query?: string;
     searchId?: string;
     source?: string;
-    browse?: string;
-    browseLat?: string;
-    browseLng?: string;
   }>();
   const query = typeof params.query === 'string' ? params.query : '';
-  const browseLatitude = Number(params.browseLat);
-  const browseLongitude = Number(params.browseLng);
-  const browseNear =
-    params.browse === '1' &&
-    Number.isFinite(browseLatitude) &&
-    Number.isFinite(browseLongitude) &&
-    browseLatitude >= 32 &&
-    browseLatitude <= 39 &&
-    browseLongitude >= 124 &&
-    browseLongitude <= 132
-      ? { latitude: browseLatitude, longitude: browseLongitude }
-      : undefined;
-  const browseMode = !!browseNear;
-  const searchQuery = browseMode ? '' : query;
   const [fallbackSearchId] = useState(() => createAnalyticsId('search'));
   const searchId = typeof params.searchId === 'string' ? params.searchId : fallbackSearchId;
   const searchSource: SearchSource = params.source === 'map_bar' ? 'map_bar' : 'search_screen';
@@ -162,8 +145,7 @@ export default function SearchResultsScreen() {
 
   // 첫 검색은 검색 화면과 같은 기준점을 쓰되, 결과 지도는 항상 주변 20km로
   // 한정한다. 먼 목적지를 직접 찾는 역할은 앞선 검색 입력 화면이 맡는다.
-  const { near: anchorNear } = useSearchAnchor();
-  const initialNear = browseNear ?? anchorNear;
+  const { near: initialNear } = useSearchAnchor();
   const [searchNear, setSearchNear] = useState(initialNear);
   const [areaSearchRevision, setAreaSearchRevision] = useState(0);
   const [exactFallbackQuery, setExactFallbackQuery] = useState<string | null>(null);
@@ -183,15 +165,11 @@ export default function SearchResultsScreen() {
   }, [initialNear, searchNear]);
 
   const locationAllowed = useProviderLocationAllowed('motomap');
-  const requestEnabled = locationAllowed && !!activeNear && (browseMode || !!query.trim());
+  const hasQuery = !!query.trim();
+  const requestEnabled = locationAllowed && !!activeNear && hasQuery;
   const resultsQuery = useQuery({
-    queryKey: queryKeys.search.registered(
-      searchQuery,
-      nearKey,
-      browseMode,
-      areaSearchRevision,
-    ),
-    queryFn: ({ signal }) => searchAll(searchQuery, activeNear, true, signal),
+    queryKey: queryKeys.search.registered(query, nearKey, areaSearchRevision),
+    queryFn: ({ signal }) => searchAll(query, activeNear, true, signal),
     enabled: requestEnabled,
     retry: retryProviderQuery,
   });
@@ -199,7 +177,7 @@ export default function SearchResultsScreen() {
     queryKey: queryKeys.search.kakao(query, nearKey, areaSearchRevision),
     queryFn: ({ signal }) =>
       searchExternalPlacesPage(query, activeNear, { throwOnError: true, signal }),
-    enabled: requestEnabled && !browseMode,
+    enabled: requestEnabled,
     retry: retryProviderQuery,
   });
   const results = resultsQuery.data;
@@ -296,16 +274,16 @@ export default function SearchResultsScreen() {
     setSelectedResultKey(null);
     setSelectedPlace(null);
     setSelectedTemp(null);
-  }, [searchQuery, nearKey, areaSearchRevision, browseMode]);
+  }, [query, nearKey, areaSearchRevision]);
 
   const rawResultCount =
     candidates.places.length +
     (results?.ridingGuides.length ?? 0) +
     candidates.kakaoOnly.length;
   const searchIncomplete = !!results?.failedSources?.length || !!kakaoPage?.failedSources?.length ||
-    resultsQuery.isError || (!browseMode && kakaoQuery.isError);
+    resultsQuery.isError || kakaoQuery.isError;
   const sourcesReady = requestEnabled && !searchIncomplete &&
-    resultsQuery.isSuccess && (browseMode || kakaoQuery.isSuccess);
+    resultsQuery.isSuccess && kakaoQuery.isSuccess;
   const searchFailed = searchIncomplete && rawResultCount === 0;
   const searchError = resultsQuery.error ?? kakaoQuery.error;
   const configurationFailure = searchError instanceof ProviderError && searchError.kind === 'configuration';
@@ -318,7 +296,6 @@ export default function SearchResultsScreen() {
     ) > SEARCH_RADIUS_M;
   const resolvingExactRemote =
     !hasSavedCandidate &&
-    !browseMode &&
     sourcesReady &&
     !searchFailed &&
     uniqueExactKakaoIsRemote &&
@@ -327,7 +304,6 @@ export default function SearchResultsScreen() {
   const exactFocusTarget = exactPlaceTargets.length === 1 ? exactPlaceTargets[0] : undefined;
   const redirectingToExact =
     !hasSavedCandidate &&
-    !browseMode &&
     sourcesReady &&
     !searchFailed &&
     !resolvingExactRemote &&
@@ -342,7 +318,7 @@ export default function SearchResultsScreen() {
   const loading =
     !requestEnabled ||
     resultsQuery.isLoading ||
-    (!browseMode && kakaoQuery.isLoading) ||
+    kakaoQuery.isLoading ||
     (hasRegisteredResults && (bikeMatches.isLoading || bikeMatches.bikesLoading)) ||
     resolvingExactRemote ||
     (!searchIncomplete && exactTransitionPending) ||
@@ -397,14 +373,14 @@ export default function SearchResultsScreen() {
     track.searchResultsViewed({
       search_id: searchId,
       source: searchSource,
-      query: browseMode ? undefined : query,
+      query,
       registered_count: registeredCount,
       ...externalCounts,
       course_count: 0,
       riding_guide_count: ridingGuideCount,
       scope: exactFallbackQuery === compactQuery ? 'all' : 'near',
     });
-    if (registeredCount === 0 && !browseMode) {
+    if (registeredCount === 0) {
       track.searchNoResults({
         search_id: searchId,
         source: searchSource,
@@ -414,7 +390,6 @@ export default function SearchResultsScreen() {
     }
   }, [
     query,
-    browseMode,
     loading,
     searchFailed,
     sourcesReady,
@@ -645,7 +620,6 @@ export default function SearchResultsScreen() {
     });
   }, [compactQuery, exactFocusTarget, redirectingToExact, searchId, searchSource]);
 
-  const resultLabel = browseMode ? `${query} 주변` : query;
   const statusHeader = (
     <View
       style={[
@@ -659,7 +633,7 @@ export default function SearchResultsScreen() {
         <BackIcon size={22} color={colors.text} />
       </GlassButton>
       <Text style={[styles.statusQuery, { color: colors.text }]} numberOfLines={1}>
-        {resultLabel}
+        {query}
       </Text>
       <View style={styles.statusTrailing}>
         <Ionicons name="search" size={18} color={colors.textSecondary} />
@@ -668,7 +642,6 @@ export default function SearchResultsScreen() {
   );
 
   if (!requestEnabled) {
-    const hasQuery = browseMode || !!query.trim();
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         {statusHeader}
@@ -711,7 +684,7 @@ export default function SearchResultsScreen() {
           onAction={() => {
             if (configurationFailure) { router.back(); return; }
             void resultsQuery.refetch();
-            if (!browseMode) void kakaoQuery.refetch();
+            void kakaoQuery.refetch();
           }}
         />
       </View>
@@ -827,7 +800,7 @@ export default function SearchResultsScreen() {
           opacity: pressed && !native ? 0.7 : 1 })}>
         <BackIcon size={20} color={colors.text} />
         <Text style={[styles.queryText, { color: colors.text }]} numberOfLines={1}>
-          {browseMode ? `${query} 주변` : query}
+          {query}
         </Text>
         <Ionicons name="search" size={16} color={colors.textSecondary} />
       </Pressable>}
@@ -891,7 +864,7 @@ export default function SearchResultsScreen() {
                 </Text>
               )}
               <Text style={[styles.countText, { color: colors.textSecondary }]}>
-                {loading ? '검색 중…' : `${browseMode ? '주변 결과' : '검색 결과'} ${items.length}개`}
+                {loading ? '검색 중…' : `검색 결과 ${items.length}개`}
               </Text>
             </View>
           }

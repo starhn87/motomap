@@ -51,7 +51,7 @@ bike_setup_viewed → bike_setup_saved → bike_ride_history_opened
 | `search_result_selected` | `search_id` · `result_type`(registered·kakao·riding_guide·레거시 course) · `rank` · `source` |
 | `search_filter_toggled` | `search_id` · `filter`(open·parking·rating·bike) · `on` |
 | `search_area_refreshed` | `search_id` |
-| `search_area_browsed` | `search_id` · `source` |
+| `search_area_browsed` | `search_id` · `source` (SEARCH-040 이전 앱에서 수집) |
 | `category_filtered` | `category` |
 | `place_viewed` | `place_id` · `category` · `source` |
 | `course_saved` | `on` |

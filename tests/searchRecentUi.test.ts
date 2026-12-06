@@ -4,6 +4,7 @@ import { loadModule } from './helpers/loadModule';
 
 const external = { type: 'kakao', name: '테스트 카페', address: '테스트 주소', latitude: 37, longitude: 127 };
 const registered = { id: 'place-1', name: external.name, latitude: 37, longitude: 127, category: 'cafe' };
+const geumgwangResult = { placeName: '금광리치아노오피스텔', address: '테스트 주소', latitude: 37, longitude: 127 };
 
 type Element = { type: string; props: Record<string, any> };
 type AlertButton = { text: string; onPress?: () => void };
@@ -14,6 +15,7 @@ function setup(platform: 'ios' | 'android') {
   const effects: (() => void)[] = [];
   const alerts: AlertButton[][] = [];
   const writes: unknown[] = [];
+  const pushes: unknown[] = [];
   let cursor = 0;
   let mounted = false;
   let listening = false;
@@ -46,13 +48,13 @@ function setup(platform: 'ios' | 'android') {
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
     'react-native': {
       Platform: { OS: platform }, StyleSheet: { create: <T>(value: T) => value },
-      View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView',
+      View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView', FlatList: 'FlatList',
       Keyboard: { dismiss() {} },
       InteractionManager: { runAfterInteractions(run: () => void) { run(); return { cancel() {} }; } },
       Alert: { alert(_title: string, _message: string, buttons: AlertButton[]) { alerts.push(buttons); } },
     },
     'expo-router': {
-      router: { back() {} },
+      router: { back() {}, push: (route: unknown) => pushes.push(route) },
       useFocusEffect(effect: typeof focusEffect) { focusEffect = effect; },
       useNavigation: () => ({ addListener(_event: string, listener: TransitionListener) {
         transitionListener = listener;
@@ -68,15 +70,22 @@ function setup(platform: 'ios' | 'android') {
     '@/hooks/useFavorites': { useFavoritePlaces: () => ({}) },
     '@/hooks/usePlaces': { useRecommendedPlaces: () => ({}) },
     '@/hooks/useVoiceSearch': { useVoiceSearch: () => ({ listening }) },
-    '@/hooks/useUnifiedPlaceSearch': { useUnifiedPlaceSearch: () => ({ debouncedQuery: '' }) },
+    '@/hooks/useUnifiedPlaceSearch': { useUnifiedPlaceSearch: ({ query }: { query: string }) => ({
+      debouncedQuery: query,
+      data: query === '금광' ? { places: [], kakaoOnly: [geumgwangResult], ridingGuides: [] } : undefined,
+    }) },
     '@/stores/useAuthStore': { useAuthStore: () => null },
     '@/stores/useMapStore': { useMapStore: () => null },
     '@/stores/useMyPlacesStore': { useMyPlacesStore: (select: (value: object) => unknown) => select({ load() {} }) },
     '@/stores/useThemeStore': { useThemeStore: { getState: () => ({ mode: 'system' }) } },
     '@/lib/api/search': { searchAll: () => promotion, isSamePlace: () => true },
     '@/lib/api/externalPlaces': {}, '@/lib/navigation': {}, '@/lib/mapFocus': {}, '@/lib/toast': {},
-    '@/lib/distance': {}, '@/lib/analytics': {},
-    '@/lib/favoriteMatching': { favoriteMatcher: () => () => false, isFavoritePoint: () => false },
+    '@/lib/distance': {},
+    '@/lib/analytics': { createAnalyticsId: () => 'search-1', track: { searchSubmitted() {} } },
+    '@/lib/favoriteMatching': {
+      favoriteMatcher: () => () => false, isFavoritePoint: () => false,
+      favoritesFirst: (items: unknown[]) => items, mergeFavoriteCandidates: (results: unknown) => results,
+    },
     '@/lib/recentSearches': {
       loadRecentSearches: async () => [external],
       saveRecentSearches: async (list: unknown) => { writes.push(list); },
@@ -98,12 +107,28 @@ function setup(platform: 'ios' | 'android') {
   };
   render();
   return {
-    render, alerts, writes, resolvePromotion, startListening: () => { listening = true; },
+    render, nodes, alerts, writes, pushes, resolvePromotion, startListening: () => { listening = true; },
     focusScreen: () => focusEffect?.(),
     endTransition: (closing: boolean) => transitionListener?.({ data: { closing } }),
     paint() { const queued = [...frames.values()]; frames.clear(); queued.forEach(run => run()); },
   };
 }
+
+test('일반 장소만 검색되면 해당 장소를 보여 주고 입력한 검색어로 결과 지도를 연다', () => {
+  const app = setup('ios');
+  app.render().find(node => node.type === 'TextInput')!.props.onChangeText('금광');
+  const list = app.render().find(node => node.type === 'FlatList')!;
+  const item = list.props.data.find((result: { type: string }) => result.type === 'kakao');
+  assert.equal(item.data, geumgwangResult);
+  assert.ok(app.nodes(list.props.renderItem({ item, index: 1 }))
+    .some(node => node.props.children === geumgwangResult.placeName));
+  assert.ok(!app.nodes(list.props.ListHeaderComponent).some(node => node.props.children === '이 지역 둘러보기'));
+
+  app.render().find(node => node.type === 'TextInput')!.props.onSubmitEditing();
+  assert.deepEqual(JSON.parse(JSON.stringify(app.pushes)), [{
+    pathname: '/search-results', params: { query: '금광', searchId: 'search-1', source: 'search_screen' },
+  }]);
+});
 
 for (const platform of ['ios', 'android'] as const) {
   test(`${platform} 검색 입력은 열린 화면에 포커스하고 이탈 시 예약된 작업을 취소한다`, () => {
