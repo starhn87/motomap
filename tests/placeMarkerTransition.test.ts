@@ -102,7 +102,7 @@ function setup({ reduceMotion = false, project = true, platform = 'android', hid
   }
 
   return {
-    render: (selected: boolean) => renderInstance(render({ circle, pin, selected })),
+    render: (selected: boolean, animateSelection = true) => renderInstance(render({ circle, pin, selected, animateSelection })),
     poi: (selected: boolean) => renderInstance({ type: SelectedPoiMarker,
       props: { marker: selected ? { ...pin, source: pin.image, caption: undefined } : null } }),
     settle() { Array.from(timer.values()).at(-1)?.(); },
@@ -220,6 +220,33 @@ test('안드로이드에서 선택을 옮겨도 기본 심벌은 원형 마커�
   outgoing.onFinish();
   assert.equal(from.render(false).marker.props.isHideCollidedSymbols, true);
   assert.equal(from.render(false).collisionMarker, false);
+});
+
+test('안드로이드 등록 장소 사이에서는 진행 중인 모프를 버리고 두 지도 아이콘을 즉시 교체한다', async () => {
+  const previous = setup();
+  const next = setup();
+  previous.render(false);
+  previous.render(true);
+  next.render(false);
+  await previous.projected();
+  const stale = previous.render(true).sprite;
+  stale.onBegin();
+
+  const circle = previous.render(false, false);
+  const pin = next.render(true, false);
+  assert.equal(circle.marker.props.image, 1);
+  assert.equal(pin.marker.props.image, 2);
+  assert.equal(circle.sprite, undefined);
+  assert.equal(pin.sprite, undefined);
+  assert.equal(previous.projectionCount(), 1);
+  assert.equal(next.projectionCount(), 0);
+  stale.onFinish();
+  assert.equal(previous.render(false).marker.props.image, 1);
+  assert.equal(next.render(true).sprite, undefined);
+
+  next.render(false);
+  await next.projected();
+  assert.equal(next.render(false).sprite.reverse, true, '지도 빈 곳에서 해제할 때의 모프는 유지한다');
 });
 
 test('안드로이드 모션이 준비되면 지도에는 캡션만 남기고 정적 아이콘을 한 장만 보여 준다', async () => {

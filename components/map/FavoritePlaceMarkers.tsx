@@ -13,6 +13,7 @@ export default function FavoritePlaceMarkers({
   places,
   general,
   selectedPlaceId,
+  swapFromPlaceId,
   selectedGeneralId,
   operationalStatuses,
   dark,
@@ -22,6 +23,7 @@ export default function FavoritePlaceMarkers({
   places: Place[];
   general: GeneralFavorite[];
   selectedPlaceId: string | null;
+  swapFromPlaceId?: string;
   selectedGeneralId: string | null;
   operationalStatuses: Record<string, string>;
   dark: boolean;
@@ -51,6 +53,7 @@ export default function FavoritePlaceMarkers({
           <PlaceMarkerTransition
             key={place.id}
             selected={place.id === selectedPlaceId}
+            animateSelection={!swapFromPlaceId || (place.id !== selectedPlaceId && place.id !== swapFromPlaceId)}
             circle={{ ...coordinate, ...circle, image: placeMarkerImage(place.category, markerStyle),
               caption: { ...caption, textSize: 13, minZoom: 8 }, onTap: () => onTapPlace(place) }}
             pin={{ ...coordinate, ...pin, image: placeMarkerImage(place.category, { ...markerStyle, pin: true }), caption }}

@@ -10,13 +10,13 @@ const CIRCLE_ANCHOR = { x: 0.5, y: 0.5 };
 const BLANK_ICON = require('@/assets/images/markers/blank.png');
 const NATIVE_ICON_SETTLE_MS = Platform.OS === 'android' ? 144 : 64;
 
-function useMarkerSelection(key: string, marker: Marker) {
+function useMarkerSelection(key: string, marker: Marker, animateSelection: boolean) {
   const controller = useContext(MarkerMotionContext);
   const reduceMotion = useReducedMotion();
   const [display, setDisplay] = useState({ key, marker });
   const [sprite, setSprite] = useState<MarkerMotion | null>(null);
   const [replaceIcon, setReplaceIcon] = useState(false);
-  const displayed = !controller || reduceMotion || display.key === key ? { key, marker } : display;
+  const displayed = !animateSelection || !controller || reduceMotion || display.key === key ? { key, marker } : display;
 
   useLayoutEffect(() => {
     setSprite(null);
@@ -28,7 +28,7 @@ function useMarkerSelection(key: string, marker: Marker) {
     const samePoint = marker.latitude === display.marker.latitude && marker.longitude === display.marker.longitude;
 
     // 카메라 이동이나 빠른 재선택에는 화면 좌표의 임시 이미지를 남기지 않는다.
-    if (!controller || reduceMotion || !samePoint || !from || !to) {
+    if (!animateSelection || !controller || reduceMotion || !samePoint || !from || !to) {
       setDisplay(target);
       return;
     }
@@ -77,10 +77,10 @@ function useMarkerSelection(key: string, marker: Marker) {
     };
     // 선택이 달라지는 순간의 정적 이미지와 좌표만 사용한다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, controller, reduceMotion]);
+  }, [key, controller, reduceMotion, animateSelection]);
 
-  return { native: replaceIcon ? { ...displayed.marker, image: BLANK_ICON } : displayed.marker,
-    showingPin: displayed.key === 'pin', sprite };
+  return { native: animateSelection && replaceIcon ? { ...displayed.marker, image: BLANK_ICON } : displayed.marker,
+    showingPin: displayed.key === 'pin', sprite: animateSelection ? sprite : null };
 }
 
 function renderSymbolCollisionFootprint(circle: Marker) {
@@ -101,8 +101,10 @@ function renderSymbolCollisionFootprint(circle: Marker) {
   );
 }
 
-function MarkerSelection({ selection, marker, circle }: { selection: string; marker: Marker; circle: Marker }) {
-  const { native, showingPin, sprite } = useMarkerSelection(selection, marker);
+function MarkerSelection({ selection, marker, circle, animateSelection }: {
+  selection: string; marker: Marker; circle: Marker; animateSelection: boolean;
+}) {
+  const { native, showingPin, sprite } = useMarkerSelection(selection, marker, animateSelection);
   const needsCollisionMarker = showingPin && circle.isHideCollidedSymbols;
   return (
     <>
@@ -202,10 +204,11 @@ function IosMarkerSelection({ circle, pin, selected }: { circle: Marker; pin: Ma
   );
 }
 
-export default function PlaceMarkerTransition({ circle, pin, selected }: {
+export default function PlaceMarkerTransition({ circle, pin, selected, animateSelection = true }: {
   circle: Marker & { height: number };
   pin: Marker & { height: number };
   selected: boolean;
+  animateSelection?: boolean;
 }) {
   const circleAnchor = circle.anchor ?? CIRCLE_ANCHOR;
   // 원형과 핀의 아래쪽 끝을 맞추면 핀이 위로 펼쳐져도 기존 캡션 간격이 유지된다.
@@ -219,7 +222,8 @@ export default function PlaceMarkerTransition({ circle, pin, selected }: {
   if (Platform.OS === 'ios') {
     return <IosMarkerSelection circle={circleMarker} pin={pinMarker} selected={selected} />;
   }
-  return <MarkerSelection selection={selected ? 'pin' : 'circle'} marker={selected ? pinMarker : circleMarker} circle={circleMarker} />;
+  return <MarkerSelection selection={selected ? 'pin' : 'circle'} marker={selected ? pinMarker : circleMarker}
+    circle={circleMarker} animateSelection={animateSelection} />;
 }
 
 type PoiPlacement = { key: string; point: MarkerScreenPoint | null; glyph: MarkerGlyph };

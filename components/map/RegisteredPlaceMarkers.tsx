@@ -22,12 +22,14 @@ export function markerCaption(name: string, temporarilyClosed: boolean): string 
 const RegisteredPlaceMarkers = memo(function RegisteredPlaceMarkers({
   places,
   selectedPlaceId,
+  swapFromPlaceId,
   operationalStatuses,
   dark,
   onTap,
 }: {
   places: Place[];
   selectedPlaceId: string | null;
+  swapFromPlaceId?: string;
   operationalStatuses: Record<string, string>;
   dark: boolean;
   onTap: (place: Place) => void;
@@ -41,6 +43,7 @@ const RegisteredPlaceMarkers = memo(function RegisteredPlaceMarkers({
         key={place.id}
         place={place}
         selected={place.id === selectedPlaceId}
+        animateSelection={!swapFromPlaceId || (place.id !== selectedPlaceId && place.id !== swapFromPlaceId)}
         temporarilyClosed={operationalStatuses[place.id] === 'temporarily_closed'}
         dark={dark}
         onTap={onTap}
@@ -52,12 +55,14 @@ const RegisteredPlaceMarkers = memo(function RegisteredPlaceMarkers({
 const RegisteredPlaceMarker = memo(function RegisteredPlaceMarker({
   place,
   selected,
+  animateSelection,
   temporarilyClosed,
   dark,
   onTap,
 }: {
   place: Place;
   selected: boolean;
+  animateSelection: boolean;
   temporarilyClosed: boolean;
   dark: boolean;
   onTap: (place: Place) => void;
@@ -70,7 +75,7 @@ const RegisteredPlaceMarker = memo(function RegisteredPlaceMarker({
     isHideCollidedSymbols: true,
   };
   const caption = { text: markerCaption(place.name, temporarilyClosed), textSize: 12, ...markerCaptionColors(dark, temporarilyClosed) };
-  return <PlaceMarkerTransition selected={selected}
+  return <PlaceMarkerTransition selected={selected} animateSelection={animateSelection}
     circle={{ ...common, image: placeMarkerImage(place.category, { temporarilyClosed }), width: 30, height: 30,
       anchor: { x: 0.5, y: 0.5 }, zIndex: 10, isHideCollidedCaptions: true, caption: { ...caption, minZoom: 8 },
       onTap: () => onTap(place) }}

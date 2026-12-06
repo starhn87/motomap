@@ -142,6 +142,11 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   const tabSelectedPlaceId = useMapStore((state) => state.selectedPlaceId);
   const [overlaySelectedPlaceId, setOverlaySelectedPlaceId] = useState<string | null>(null);
   const selectedPlaceId = overlay ? overlaySelectedPlaceId : tabSelectedPlaceId;
+  const previousSelectedPlaceId = useRef(selectedPlaceId);
+  // 등록 장소 사이의 직접 전환은 두 네이티브 아이콘을 같은 렌더에서 바꾼다.
+  const swapFromPlaceId = Platform.OS === 'android' && selectedPlaceId !== null &&
+    selectedPlaceId !== previousSelectedPlaceId.current ? previousSelectedPlaceId.current ?? undefined : undefined;
+  useLayoutEffect(() => { previousSelectedPlaceId.current = selectedPlaceId; }, [selectedPlaceId]);
   const activeFilter = useMapStore((state) => state.activeFilter);
   const premiumGasOnly = useMapStore((state) => state.premiumGasOnly);
   const setTabSelectedPlaceId = useMapStore((state) => state.setSelectedPlaceId);
@@ -961,6 +966,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
         <RegisteredPlaceMarkers
           places={windowedPlaces}
           selectedPlaceId={selectedPlaceId}
+          swapFromPlaceId={swapFromPlaceId}
           operationalStatuses={operationalStatuses}
           dark={colorScheme === 'dark'}
           onTap={handleMarkerPress}
@@ -1007,6 +1013,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
             places={windowedFavoritePlaces}
             general={windowedGeneralFavorites}
             selectedPlaceId={selectedPlaceId}
+            swapFromPlaceId={swapFromPlaceId}
             selectedGeneralId={selectedGeneralFav?.id ?? null}
             operationalStatuses={operationalStatuses}
             dark={colorScheme === 'dark'}
