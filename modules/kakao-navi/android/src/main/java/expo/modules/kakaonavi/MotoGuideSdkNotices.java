@@ -1,18 +1,51 @@
 package expo.modules.kakaonavi;
 
 import android.view.View;
+import android.widget.TextView;
 import com.kakaomobility.knsdk.R;
 import com.kakaomobility.knsdk.ui.component.KNComponentInfoType;
 import com.kakaomobility.knsdk.ui.component.KNComponentInfoView;
 import com.kakaomobility.knsdk.ui.view.KNCustomToastView;
+import java.util.function.Predicate;
 
 final class MotoGuideSdkNotices {
-  static boolean isWeakGps(View view) {
-    return view instanceof KNComponentInfoView
-        && ((KNComponentInfoView) view).getInfoType() == KNComponentInfoType.GPSFail;
+  private KNComponentInfoType shownType = KNComponentInfoType.None;
+  private String pendingMessage;
+
+  void update(View view, View toast, boolean canShowToast) {
+    if (!(view instanceof KNComponentInfoView)) return;
+    KNComponentInfoType type = ((KNComponentInfoView) view).getInfoType();
+    if (type == KNComponentInfoType.None) reset();
+
+    if (view.getVisibility() == View.VISIBLE) {
+      view.setVisibility(View.GONE);
+      if (type != shownType) {
+        // SDK가 준비한 문구를 그대로 사용해 새 종류나 언어도 같은 위치에서 표시한다.
+        TextView label = view.findViewById(R.id.info_msg_text);
+        capture(type, label == null ? null : label.getText().toString());
+      }
+    }
+    if (canShowToast && pendingMessage != null) showPending(message -> showToastIfIdle(toast, message));
   }
 
-  static boolean showToastIfIdle(View view, String message) {
+  void capture(KNComponentInfoType type, String message) {
+    if (type == shownType) return;
+    shownType = type;
+    pendingMessage = message == null ? null : message.replace('\n', ' ').trim();
+  }
+
+  void showPending(Predicate<String> show) {
+    if (pendingMessage != null && !pendingMessage.isEmpty() && show.test(pendingMessage)) {
+      pendingMessage = null;
+    }
+  }
+
+  void reset() {
+    shownType = KNComponentInfoType.None;
+    pendingMessage = null;
+  }
+
+  private static boolean showToastIfIdle(View view, String message) {
     if (!(view instanceof KNCustomToastView)) return false;
     View bubble = view.findViewById(R.id.custom_toast_bg_layout);
     if (bubble == null || bubble.getVisibility() == View.VISIBLE) return false;

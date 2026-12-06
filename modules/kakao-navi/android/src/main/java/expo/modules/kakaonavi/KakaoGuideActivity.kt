@@ -72,26 +72,15 @@ import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import java.lang.ref.WeakReference
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-// iOS SDK 차선 영역의 거리 행 26pt와 차선 행 50pt.
-private const val LANE_HEIGHT_DP = 76
-private const val LANE_CODE_HEIGHT_DP = 50
+private const val LANE_DISTANCE_HEIGHT_DP = 26
+private const val LANE_CODE_HEIGHT_DP = 38
+private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
 internal const val GUIDE_FOOTER_OCCLUSION_DP = 76
 private val MULTIROUTE_MARKER_TAG = KNMapObjectFactory.TAG_MULTIROUTE.hashCode()
-
-internal fun laneNoticeShift(
-  noticeTop: Float, noticeBottom: Float,
-  laneTop: Int, laneBottom: Int, gap: Int, headerBottom: Int, mapTop: Int,
-): Int {
-  if (noticeBottom <= laneTop - gap || noticeTop >= laneBottom + gap) return 0
-  val shift = ceil(noticeBottom - laneTop + gap).toInt()
-  // 좁은 창에서도 회전 안내는 가리지 않는다.
-  return if (noticeTop - shift >= headerBottom) shift else ceil(noticeBottom - mapTop + gap).toInt()
-}
 
 class KakaoGuideActivity : AppCompatActivity() {
   companion object {
@@ -198,16 +187,18 @@ internal class KakaoGuideController(
   private var directionPopup: ViewGroup? = null
   private var laneGuide: View? = null
   private var laneCode: View? = null
+  private var laneDistance: View? = null
+  private var hipassGuide: View? = null
+  private var roadSigns = emptyList<View>()
   private var deferredLaneLayout = false
   private var shiftedNotice: KNMapMarker? = null
-  private var noticeBaseY = 0
-  private var noticeShift = 0
-  private val lanePosition = IntArray(2)
-  private val noticePosition = IntArray(2)
+  private var sdkNoticeOffset: IntPoint? = null
+  private var appliedNoticeOffset: IntPoint? = null
+  private val overlayPosition = IntArray(2)
   private var bottomOverlays = emptyList<View>()
   private var nativeInfoView: View? = null
   private var nativeToastView: View? = null
-  private var gpsNoticeShown = false
+  private val sdkNotices = MotoGuideSdkNotices()
   private var fallback: android.widget.Button? = null
   private var manualRefresh = false
   private var lastMatched: KNLocation? = null
@@ -223,7 +214,8 @@ internal class KakaoGuideController(
     }
     val lane = laneGuide?.takeIf { it.visibility == View.VISIBLE }
     lane?.let(::sizeLaneGuide)
-    val laneNeedsLayout = lane != null && lane.height != dp(LANE_HEIGHT_DP)
+    val laneNeedsLayout = lane != null && (lane.height != dp(LANE_HEIGHT_DP) ||
+      laneCode?.let { it.height != dp(LANE_CODE_HEIGHT_DP) || it.top != dp(LANE_DISTANCE_HEIGHT_DP) } == true)
     if (laneNeedsLayout && !deferredLaneLayout) {
       // SDK가 표시와 동시에 기본 높이를 넣으면, 올바른 높이로 배치된 다음 프레임에 그린다.
       deferredLaneLayout = true
@@ -235,12 +227,11 @@ internal class KakaoGuideController(
     bottomOverlays.forEach { overlay ->
       if (overlay.visibility != View.VISIBLE) return@forEach
       val parent = overlay.parent as? View ?: return@forEach
-      // SDK의 차선과 상태 안내를 하단 바 위에 둔다.
+      // 차선의 높이가 바뀌어도 그 하단과 안내 바 사이의 여백은 유지한다.
       val targetBottom = parent.height - parent.paddingBottom - dp(GUIDE_FOOTER_OCCLUSION_DP + 4)
       val offset = (targetBottom - overlay.bottom).toFloat()
       if (overlay.translationY != offset) overlay.translationY = offset
     }
-    positionLaneNotice()
     if (arrival != null || isSafetyScreen()) {
       view?.curDirComponent?.visibility = View.INVISIBLE
       view?.nextDirComponent?.visibility = View.INVISIBLE
@@ -260,6 +251,7 @@ internal class KakaoGuideController(
         if (popup.translationY != offset) popup.translationY = offset
       }
     }
+    positionAlternativeRouteNotice()
     // SDK가 위치 콜백 뒤 레이아웃에서 바꾼 자차 이미지도 반영한다.
     traffic?.let { rail ->
       if (followTrafficVehicle(rail)) publishTraffic(rail)
@@ -273,18 +265,7 @@ internal class KakaoGuideController(
       val offset = -dp(GUIDE_FOOTER_OCCLUSION_DP + browsingInset).toFloat()
       if (toast.translationY != offset) toast.translationY = offset
     }
-    val info = nativeInfoView ?: return
-    if (!MotoGuideSdkNotices.isWeakGps(info)) {
-      gpsNoticeShown = false
-      return
-    }
-    // SDK는 GPS가 회복될 때까지 배너를 유지하므로 그동안 첫 토스트만 표시한다.
-    if (info.visibility == View.VISIBLE) info.visibility = View.GONE
-    if (!gpsNoticeShown && panelReady && panel?.expanded != true) {
-      gpsNoticeShown = MotoGuideSdkNotices.showToastIfIdle(
-        nativeToastView, info.resources.getString(NaviResources.string.info_gps_fail_landscape),
-      )
-    }
+    sdkNotices.update(nativeInfoView, nativeToastView, panelReady && panel?.expanded != true)
   }
 
   private fun sizeLaneGuide(lane: View) {
@@ -293,7 +274,7 @@ internal class KakaoGuideController(
     laneCode?.let { code ->
       val metrics = code.layoutParams as? ConstraintLayout.LayoutParams ?: return@let
       val codeHeight = dp(LANE_CODE_HEIGHT_DP)
-      val top = height - codeHeight
+      val top = dp(LANE_DISTANCE_HEIGHT_DP)
       if (metrics.height != codeHeight || metrics.topMargin != top) {
         metrics.height = codeHeight
         metrics.topMargin = top
@@ -302,53 +283,60 @@ internal class KakaoGuideController(
     }
   }
 
-  private fun positionLaneNotice() {
-    val lane = laneGuide
-    if (lane == null || !lane.isShown) {
-      restoreLaneNotice()
-      return
-    }
+  private fun View.visibleBounds(): GuideBounds? {
+    if (!isShown || width == 0 || height == 0) return null
+    getLocationOnScreen(overlayPosition)
+    val (left, top) = overlayPosition
+    return GuideBounds(left, top, left + width, top + height)
+  }
+
+  private fun positionAlternativeRouteNotice() {
+    if (guidance?.multiRouteInfo == null && shiftedNotice == null) return
     val naviView = view ?: return
     val map = naviView.mapComponent.mapView
     val marker = map.getMarkers().lastOrNull { it.tag == MULTIROUTE_MARKER_TAG && it.isVisible }
-    if (marker !== shiftedNotice) restoreLaneNotice()
-    val icon = marker?.icon ?: return
-    val projection = map.katecToScreen(marker.coordinate) ?: return
-    if (!projection.x.isFinite() || !projection.y.isFinite()) return
-    val offset = marker.pixelOffset
-    // SDK가 테마·화면 밀도를 변경해 마커 오프셋을 다시 지정할 수 있다.
-    if (marker !== shiftedNotice || offset.y != noticeBaseY + noticeShift) noticeBaseY = offset.y
-    map.getLocationOnScreen(noticePosition)
-    lane.getLocationOnScreen(lanePosition)
-    val mapTop = noticePosition[1]
-    val centerX = noticePosition[0] + projection.x + offset.x
-    // 카카오 지도 마커의 앵커는 (0.5, 1), 픽셀 Y 오프셋의 양수 방향은 위쪽이다.
-    val noticeTop = mapTop + projection.y - noticeBaseY
+    if (marker !== shiftedNotice) restoreAlternativeRouteNotice()
+    val icon = marker?.icon ?: return restoreAlternativeRouteNotice()
+    val projection = map.katecToScreen(marker.coordinate) ?: return restoreAlternativeRouteNotice()
+    if (!projection.x.isFinite() || !projection.y.isFinite()) return restoreAlternativeRouteNotice()
+    val bounds = map.visibleBounds() ?: return restoreAlternativeRouteNotice()
+    val footer = if (panel?.expanded == true) dp(238) else dp(GUIDE_FOOTER_OCCLUSION_DP)
+    val mapArea = bounds.copy(bottom = bounds.bottom - footer)
+
+    val current = marker.pixelOffset
+    val base = if (current.sameOffset(appliedNoticeOffset)) sdkNoticeOffset ?: current else current
+    // 지도 투영은 지도 내부 픽셀이고 SDK 마커 오프셋의 양수 Y는 위쪽이다.
+    val left = (bounds.left + projection.x + base.x - icon.width / 2f).roundToInt()
+    val top = (bounds.top + projection.y - base.y).roundToInt()
+    val notice = GuideBounds(left, top, left + icon.width, top + icon.height)
+    if (!notice.overlaps(bounds, 0)) return restoreAlternativeRouteNotice()
     val gap = dp(8)
-    val halfWidth = icon.width / 2f
-    val shift = if (centerX + halfWidth > lanePosition[0] - gap &&
-        centerX - halfWidth < lanePosition[0] + lane.width + gap) {
-      val header = naviView.curDirComponent
-      val headerBottom = if (header.isShown) {
-        header.getLocationOnScreen(noticePosition)
-        noticePosition[1] + header.height
-      } else mapTop
-      laneNoticeShift(noticeTop, noticeTop + icon.height,
-        lanePosition[1], lanePosition[1] + lane.height, gap, headerBottom, mapTop)
-    } else 0
-    val targetY = noticeBaseY + shift
-    if (offset.y != targetY) marker.pixelOffset = IntPoint(offset.x, targetY)
-    shiftedNotice = marker.takeIf { shift != 0 }
-    noticeShift = shift
+    val signs = roadSigns.mapNotNull { it.visibleBounds() }
+    val overlays = listOfNotNull(laneCode?.visibleBounds(), laneDistance?.visibleBounds(),
+      hipassGuide?.visibleBounds(), directionPopup?.visibleBounds())
+    val move = placeAlternativeRouteNotice(notice, mapArea, signs, overlays, gap)
+      // 접힌 창에서 자리가 부족하면 차선과 안전 표지를 우선한다.
+      ?: GuideOffset(0, mapArea.top - notice.bottom - gap)
+    if (move.x == 0 && move.y == 0) return restoreAlternativeRouteNotice()
+    val target = IntPoint(base.x + move.x, base.y - move.y)
+    if (!current.sameOffset(target)) marker.pixelOffset = target
+    shiftedNotice = marker
+    sdkNoticeOffset = base
+    appliedNoticeOffset = target
   }
 
-  private fun restoreLaneNotice() {
+  private fun IntPoint.sameOffset(other: IntPoint?): Boolean =
+    other != null && x == other.x && y == other.y
+
+  private fun restoreAlternativeRouteNotice() {
     shiftedNotice?.let { marker ->
-      val offset = marker.pixelOffset
-      if (offset.y == noticeBaseY + noticeShift) marker.pixelOffset = IntPoint(offset.x, noticeBaseY)
+      if (marker.pixelOffset.sameOffset(appliedNoticeOffset)) {
+        sdkNoticeOffset?.let { marker.pixelOffset = it }
+      }
     }
     shiftedNotice = null
-    noticeShift = 0
+    sdkNoticeOffset = null
+    appliedNoticeOffset = null
   }
 
   private var guideTrip: KNTrip? = null
@@ -511,14 +499,16 @@ internal class KakaoGuideController(
     }
     laneGuide = naviView.findViewById<View>(NaviResources.id.component_lane)
     laneCode = laneGuide?.findViewById(NaviResources.id.lane_code)
+    laneDistance = laneGuide?.findViewById(NaviResources.id.lane_dist_text)
+    hipassGuide = naviView.findViewById(NaviResources.id.component_hipass_info)
+    roadSigns = listOfNotNull(naviView.curDirComponent,
+      naviView.findViewById<View>(NaviResources.id.component_speed),
+      naviView.findViewById<View>(NaviResources.id.component_sign_first),
+      naviView.findViewById<View>(NaviResources.id.component_sign_second))
     laneGuide?.let(::sizeLaneGuide)
     nativeInfoView = naviView.findViewById(NaviResources.id.component_info)
     nativeToastView = naviView.findViewById(NaviResources.id.component_custom_toast)
-    bottomOverlays = listOfNotNull(
-      laneGuide,
-      naviView.findViewById<View>(NaviResources.id.component_hipass_info),
-      nativeInfoView,
-    )
+    bottomOverlays = listOfNotNull(laneGuide, hipassGuide)
     traffic = MotoTrafficRail(screen, trafficProgress).also { rail ->
       root.addView(rail, FrameLayout.LayoutParams(dp(24), dp(240), Gravity.BOTTOM or Gravity.END).apply {
         marginEnd = dp(12)
@@ -1164,12 +1154,15 @@ internal class KakaoGuideController(
     directionPopup = null
     laneGuide = null
     laneCode = null
+    laneDistance = null
+    hipassGuide = null
+    roadSigns = emptyList()
     deferredLaneLayout = false
-    restoreLaneNotice()
+    restoreAlternativeRouteNotice()
     bottomOverlays = emptyList()
     nativeInfoView = null
     nativeToastView = null
-    gpsNoticeShown = false
+    sdkNotices.reset()
     view?.stateDelegate = null
     view?.guideStateDelegate = null
     view?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
@@ -1304,7 +1297,7 @@ internal class KakaoGuideController(
     else {
       refreshing = false
       manualRefresh = false
-      view?.guidanceRouteUnchangedWithError(guidance, error)
+      // 기존 경로에서 안내 중인 경우 SDK 오류 대화상자 없이 앱의 재탐색 실패 안내를 표시한다.
       updatePanel()
       panel?.toast("경로를 다시 찾지 못했어요.")
     }

@@ -239,11 +239,64 @@ abstract class MotomapGuideRecenterEasingVisitor implements AsmClassVisitorFacto
     }
 }
 
+// SDK의 일반 차선과 포켓 차선은 같은 뷰에서 서로 다른 높이로 그려진다.
+abstract class MotomapGuideCompactLaneVisitor implements AsmClassVisitorFactory<InstrumentationParameters.None> {
+    private static final String VIEW = 'com/kakaomobility/knsdk/ui/view/KNDriveLaneCodeView'
+    private static final String DIMEN = 'com/kakaomobility/knsdk/R$dimen'
+    private static final String DRAW = '(Landroid/graphics/Canvas;L' + VIEW + '$a;L' + VIEW + '$KNLaneLocation;)V'
+
+    @Override
+    boolean isInstrumentable(ClassData data) {
+        return data.className == VIEW.replace('/', '.')
+    }
+
+    @Override
+    ClassVisitor createClassVisitor(ClassContext context, ClassVisitor nextVisitor) {
+        int[] compactHeights = new int[1]
+        return new ClassVisitor(Opcodes.ASM9, nextVisitor) {
+            @Override
+            MethodVisitor visitMethod(int access, String method, String desc, String signature, String[] exceptions) {
+                MethodVisitor nextMethod = super.visitMethod(access, method, desc, signature, exceptions)
+                if (nextMethod == null || method != 'a' || desc != DRAW) return nextMethod
+                return new MethodVisitor(Opcodes.ASM9, nextMethod) {
+                    private boolean laneHeight = false
+
+                    @Override
+                    void visitFieldInsn(int opcode, String owner, String name, String descriptor) {
+                        if (opcode == Opcodes.GETSTATIC && owner == DIMEN && name in ['size_38', 'size_40', 'size_46']) {
+                            if (laneHeight) throw new GradleException('카카오내비 차선 높이 계산이 변경됐습니다.')
+                            laneHeight = true
+                            super.visitFieldInsn(opcode, owner, 'size_38', descriptor)
+                            return
+                        }
+                        if (laneHeight && opcode == Opcodes.GETFIELD && owner == VIEW && name == 'b' && descriptor == 'F') {
+                            // 차선 수에 따라 달라지는 SDK 배율은 너비에만 남긴다.
+                            laneHeight = false
+                            compactHeights[0]++
+                            super.visitInsn(Opcodes.POP)
+                            super.visitInsn(Opcodes.FCONST_1)
+                            return
+                        }
+                        super.visitFieldInsn(opcode, owner, name, descriptor)
+                    }
+                }
+            }
+
+            @Override
+            void visitEnd() {
+                if (compactHeights[0] != 10) throw new GradleException('카카오내비 차선 렌더러의 높이 계산을 확인해 주세요.')
+                super.visitEnd()
+            }
+        }
+    }
+}
+
 pluginManager.withPlugin('com.android.application') {
     androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         variant.instrumentation.transformClassesWith(MotomapSystemBarsVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.transformClassesWith(MotomapGuideRecenterVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.transformClassesWith(MotomapGuideRecenterEasingVisitor, InstrumentationScope.ALL) {}
+        variant.instrumentation.transformClassesWith(MotomapGuideCompactLaneVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.setAsmFramesComputationMode(
             FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS
         )
