@@ -37,7 +37,6 @@ import com.kakaomobility.knsdk.common.gps.KNGPSData
 import com.kakaomobility.knsdk.common.gps.KNGPSReceiver
 import com.kakaomobility.knsdk.common.objects.KNError
 import com.kakaomobility.knsdk.common.objects.KNPOI
-import com.kakaomobility.knsdk.common.util.IntPoint
 import com.kakaomobility.knsdk.guidance.knguidance.KNGuideRouteChangeReason
 import com.kakaomobility.knsdk.guidance.knguidance.KNGuideState
 import com.kakaomobility.knsdk.guidance.knguidance.KNGuidance
@@ -55,18 +54,14 @@ import com.kakaomobility.knsdk.guidance.knguidance.routeguide.KNGuide_Route
 import com.kakaomobility.knsdk.guidance.knguidance.routeguide.objects.KNMultiRouteInfo
 import com.kakaomobility.knsdk.guidance.knguidance.safetyguide.KNGuide_Safety
 import com.kakaomobility.knsdk.guidance.knguidance.safetyguide.objects.KNSafety
-import com.kakaomobility.knsdk.guidance.knguidance.safetyguide.objects.KNSafetyType
 import com.kakaomobility.knsdk.guidance.knguidance.voiceguide.KNGuide_Voice
 import com.kakaomobility.knsdk.trip.knrouteconfiguration.KNRouteConfiguration
 import com.kakaomobility.knsdk.trip.kntrip.KNTrip
 import com.kakaomobility.knsdk.trip.kntrip.knroute.KNRoute
 import com.kakaomobility.knsdk.ui.view.KNNaviView
-import com.kakaomobility.knsdk.map.uicustomsupport.renewal.KNMapMarker
 import com.kakaomobility.knsdk.map.uicustomsupport.renewal.theme.base.KNMapRouteTheme
 import com.kakaomobility.knsdk.ui.component.KNComponentCurPositionView
-import com.kakaomobility.knsdk.ui.component.KNComponentSignView
 import com.kakaomobility.knsdk.ui.component.MapViewCameraMode
-import com.kakaomobility.knsdk.ui.manager.KNMapObjectFactory
 import com.kakaomobility.knsdk.ui.view.KNNaviView_GuideStateDelegate
 import com.kakaomobility.knsdk.ui.view.KNNaviView_StateDelegate
 import com.kakaomobility.knsdk.ui.view.KNNaviViewState
@@ -82,7 +77,6 @@ private const val LANE_CODE_HEIGHT_DP = 38
 private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
 internal const val GUIDE_FOOTER_OCCLUSION_DP = 76
-private val MULTIROUTE_MARKER_TAG = KNMapObjectFactory.TAG_MULTIROUTE.hashCode()
 
 class KakaoGuideActivity : AppCompatActivity() {
   companion object {
@@ -187,17 +181,9 @@ internal class KakaoGuideController(
   private var trafficRestartRoute: KNRoute? = null
   private var viewState = KNNaviViewState.NONE
   private var directionPopup: ViewGroup? = null
-  private var directionPopupContent = emptyList<View>()
   private var laneGuide: View? = null
   private var laneCode: View? = null
-  private var laneDistance: View? = null
-  private var hipassGuide: View? = null
-  private var roadSigns = emptyList<View>()
   private var deferredLaneLayout = false
-  private var shiftedNotice: KNMapMarker? = null
-  private var sdkNoticeOffset: IntPoint? = null
-  private var appliedNoticeOffset: IntPoint? = null
-  private val overlayPosition = IntArray(2)
   private var bottomOverlays = emptyList<View>()
   private var nativeInfoView: View? = null
   private var nativeToastView: View? = null
@@ -254,7 +240,6 @@ internal class KakaoGuideController(
         if (popup.translationY != offset) popup.translationY = offset
       }
     }
-    positionAlternativeRouteNotice()
     // SDK가 위치 콜백 뒤 레이아웃에서 바꾼 자차 이미지도 반영한다.
     traffic?.let { rail ->
       if (followTrafficVehicle(rail)) publishTraffic(rail)
@@ -284,65 +269,6 @@ internal class KakaoGuideController(
         code.layoutParams = metrics
       }
     }
-  }
-
-  private fun View.visibleBounds(): GuideBounds? {
-    if (!isShown || width == 0 || height == 0) return null
-    getLocationOnScreen(overlayPosition)
-    val (left, top) = overlayPosition
-    return GuideBounds(left, top, left + width, top + height)
-  }
-
-  private fun positionAlternativeRouteNotice() {
-    if (guidance?.multiRouteInfo == null && shiftedNotice == null) return
-    val naviView = view ?: return
-    val map = naviView.mapComponent.mapView
-    val marker = map.getMarkers().lastOrNull { it.tag == MULTIROUTE_MARKER_TAG && it.isVisible }
-    if (marker !== shiftedNotice) restoreAlternativeRouteNotice()
-    val icon = marker?.icon ?: return restoreAlternativeRouteNotice()
-    val projection = map.katecToScreen(marker.coordinate) ?: return restoreAlternativeRouteNotice()
-    if (!projection.x.isFinite() || !projection.y.isFinite()) return restoreAlternativeRouteNotice()
-    val bounds = map.visibleBounds() ?: return restoreAlternativeRouteNotice()
-    val footer = if (panel?.expanded == true) dp(238) else dp(GUIDE_FOOTER_OCCLUSION_DP)
-    val mapArea = bounds.copy(bottom = bounds.bottom - footer)
-
-    val current = marker.pixelOffset
-    val base = if (current.sameOffset(appliedNoticeOffset)) sdkNoticeOffset ?: current else current
-    val notice = alternativeRouteNoticeBounds(
-      bounds, projection.x, projection.y, GuideOffset(base.x, base.y), icon.width, icon.height,
-    )
-    if (!notice.overlaps(bounds, 0)) return restoreAlternativeRouteNotice()
-    val gap = dp(8)
-    val signs = roadSigns.mapNotNull { it.visibleBounds() }
-    val alignBelowSigns = roadSigns.any { sign ->
-      sign is KNComponentSignView && sign.isShown && sign.width > 0 && sign.height > 0 &&
-        sign.safety?.safetyType() == KNSafetyType.KNSafetyType_Caution
-    }
-    val overlays = listOfNotNull(laneCode?.visibleBounds(), laneDistance?.visibleBounds(),
-      hipassGuide?.visibleBounds()) + directionPopupContent.mapNotNull { it.visibleBounds() }
-    val move = placeAlternativeRouteNotice(notice, mapArea, signs, overlays, gap, alignBelowSigns)
-      // 접힌 창에서 자리가 부족하면 차선과 안전 표지를 우선한다.
-      ?: GuideOffset(0, mapArea.top - notice.bottom - gap)
-    if (move.x == 0 && move.y == 0) return restoreAlternativeRouteNotice()
-    val target = IntPoint(base.x + move.x, base.y + move.y)
-    if (!current.sameOffset(target)) marker.pixelOffset = target
-    shiftedNotice = marker
-    sdkNoticeOffset = base
-    appliedNoticeOffset = target
-  }
-
-  private fun IntPoint.sameOffset(other: IntPoint?): Boolean =
-    other != null && x == other.x && y == other.y
-
-  private fun restoreAlternativeRouteNotice() {
-    shiftedNotice?.let { marker ->
-      if (marker.pixelOffset.sameOffset(appliedNoticeOffset)) {
-        sdkNoticeOffset?.let { marker.pixelOffset = it }
-      }
-    }
-    shiftedNotice = null
-    sdkNoticeOffset = null
-    appliedNoticeOffset = null
   }
 
   private var guideTrip: KNTrip? = null
@@ -495,24 +421,17 @@ internal class KakaoGuideController(
       params.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
       params.verticalBias = .49f
       layoutParams = params
-      val arrow = findViewById<View>(NaviResources.id.cur_direction_img_layout)?.also { image ->
+      findViewById<View>(NaviResources.id.cur_direction_img_layout)?.also { image ->
         image.layoutParams = image.layoutParams.apply { width = dp(80); height = dp(80) }
       }
-      val distance = findViewById<android.widget.TextView>(NaviResources.id.cur_direction_popup_distance)?.apply {
+      findViewById<android.widget.TextView>(NaviResources.id.cur_direction_popup_distance)?.apply {
         maxLines = 1
         minHeight = dp(44)
       }
-      // SDK 팝업 바깥의 빈 영역까지 겹침으로 잡으면 대안 경로가 불필요하게 숨는다.
-      directionPopupContent = listOfNotNull(arrow, distance)
     }
     laneGuide = naviView.findViewById<View>(NaviResources.id.component_lane)
     laneCode = laneGuide?.findViewById(NaviResources.id.lane_code)
-    laneDistance = laneGuide?.findViewById(NaviResources.id.lane_dist_text)
-    hipassGuide = naviView.findViewById(NaviResources.id.component_hipass_info)
-    roadSigns = listOfNotNull(naviView.curDirComponent,
-      naviView.findViewById<View>(NaviResources.id.component_speed),
-      naviView.findViewById<View>(NaviResources.id.component_sign_first),
-      naviView.findViewById<View>(NaviResources.id.component_sign_second))
+    val hipassGuide = naviView.findViewById<View>(NaviResources.id.component_hipass_info)
     laneGuide?.let(::sizeLaneGuide)
     nativeInfoView = naviView.findViewById(NaviResources.id.component_info)
     nativeToastView = naviView.findViewById(NaviResources.id.component_custom_toast)
@@ -1160,14 +1079,9 @@ internal class KakaoGuideController(
     traffic = null
     fallback = null
     directionPopup = null
-    directionPopupContent = emptyList()
     laneGuide = null
     laneCode = null
-    laneDistance = null
-    hipassGuide = null
-    roadSigns = emptyList()
     deferredLaneLayout = false
-    restoreAlternativeRouteNotice()
     bottomOverlays = emptyList()
     nativeInfoView = null
     nativeToastView = null

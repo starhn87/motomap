@@ -312,12 +312,59 @@ abstract class MotomapGuideCompactLaneVisitor implements AsmClassVisitorFactory<
     }
 }
 
+// 대안 경로의 시간·거리 말풍선만 지도 렌더러에 전달하지 않는다.
+abstract class MotomapGuideAlternateRouteNoticeVisitor implements AsmClassVisitorFactory<InstrumentationParameters.None> {
+    private static final String SDK = 'com/kakaomobility/knsdk/'
+    private static final String MAP_COMPONENT = SDK + 'ui/component/KNComponentMapView'
+    private static final String ROUTE_INFO = 'L' + SDK + 'guidance/knguidance/routeguide/objects/KNMultiRouteInfo;'
+    private static final String MARKER = 'L' + SDK + 'map/uicustomsupport/renewal/KNMapMarker;'
+
+    @Override
+    boolean isInstrumentable(ClassData data) {
+        return data.className == MAP_COMPONENT.replace('/', '.')
+    }
+
+    @Override
+    ClassVisitor createClassVisitor(ClassContext context, ClassVisitor nextVisitor) {
+        int[] replacements = new int[1]
+        return new ClassVisitor(Opcodes.ASM9, nextVisitor) {
+            @Override
+            MethodVisitor visitMethod(int access, String method, String desc, String signature, String[] exceptions) {
+                MethodVisitor nextMethod = super.visitMethod(access, method, desc, signature, exceptions)
+                if (nextMethod == null || method != 'setMultiRouteInfo' || desc != '(' + ROUTE_INFO + ')V') return nextMethod
+                return new MethodVisitor(Opcodes.ASM9, nextMethod) {
+                    @Override
+                    void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
+                        if (opcode == Opcodes.INVOKEVIRTUAL && owner == SDK + 'ui/manager/KNMapObjectFactory' &&
+                                name == 'careateMultiRouteMarker' && descriptor == '(Landroid/content/Context;' + ROUTE_INFO + 'Z)' + MARKER) {
+                            replacements[0]++
+                            // 호출 인수와 수신 객체를 소비하고 SDK의 nullable 마커 필드에 null을 남긴다.
+                            super.visitInsn(Opcodes.POP2)
+                            super.visitInsn(Opcodes.POP2)
+                            super.visitInsn(Opcodes.ACONST_NULL)
+                            return
+                        }
+                        super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+                    }
+                }
+            }
+
+            @Override
+            void visitEnd() {
+                if (replacements[0] != 1) throw new GradleException('카카오내비 대안 경로 말풍선 생성 위치를 확인해 주세요.')
+                super.visitEnd()
+            }
+        }
+    }
+}
+
 pluginManager.withPlugin('com.android.application') {
     androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         variant.instrumentation.transformClassesWith(MotomapSystemBarsVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.transformClassesWith(MotomapGuideRecenterVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.transformClassesWith(MotomapGuideRecenterEasingVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.transformClassesWith(MotomapGuideCompactLaneVisitor, InstrumentationScope.ALL) {}
+        variant.instrumentation.transformClassesWith(MotomapGuideAlternateRouteNoticeVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.setAsmFramesComputationMode(
             FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS
         )
