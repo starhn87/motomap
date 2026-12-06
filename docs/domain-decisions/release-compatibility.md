@@ -44,6 +44,8 @@ Play 내부 테스트 37번과 38번은 1.0.0, Expo 런타임 1.0.0, `internal-p
 바꾸는 수정이 포함된다. 비공개 테스트 36번과 기존 1.3.4 OTA는 각자의 런타임에서 관리한다.
 Android OTA 전에는 `npm run check:release -- --ota --platform=android`로 Android 후보
 보호를 확인한다. 플랫폼을 생략하면 iOS와 Android 양쪽을 검사한다.
+네이티브 변경의 버전 검사는 변경된 플랫폼의 후보·버전을 사용한다. 두 플랫폼이 공유하는
+빌드 설정이나 패치가 바뀌면 양쪽을 검사한다.
 
 ## 2026-12-03 Android 지도 첫 프레임 테마 후보 — 1.3.4 / native65
 

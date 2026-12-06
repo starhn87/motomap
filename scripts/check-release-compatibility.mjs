@@ -134,18 +134,32 @@ if (baseSha && !/^0+$/.test(baseSha)) {
       .trim()
       .split('\n')
       .filter(Boolean);
-    const nativeChanged = changed.some((path) =>
-      path === 'config/kakao-android-r8.pro' ||
-      /^(modules\/[^/]+\/(ios|android)\/|native\/(ios|android)\/|plugins\/|patches\/|app\.config\.js$|eas\.json$)/.test(path),
-    );
+    const nativePlatforms = new Set();
+    for (const path of changed) {
+      const platform = /^(?:modules\/[^/]+\/|native\/)(ios|android)\//.exec(path)?.[1];
+      if (platform) {
+        nativePlatforms.add(platform);
+      } else if (path === 'config/kakao-android-r8.pro' || /^plugins\/(?:android|withAndroid)/.test(path)) {
+        nativePlatforms.add('android');
+      } else if (/^(plugins\/|patches\/|app\.config\.js$|eas\.json$)/.test(path)) {
+        nativePlatforms.add('ios');
+        nativePlatforms.add('android');
+      }
+    }
     const bridgeChanged = changed.some((path) =>
       /^modules\/[^/]+\/(ios|android)\//.test(path),
     );
-    if (nativeChanged && basePolicy.appVersion === policy.appVersion && candidate !== policy.appVersion) {
-      errors.push('네이티브 경계가 바뀌었지만 appVersion이 올라가지 않았습니다.');
-    }
-    // TestFlight 후보는 같은 스토어 버전에서 build number를 올려 검증한다.
+    // 내부 테스트 후보는 같은 스토어 버전에서 빌드 번호를 올려 검증한다.
     // 공개된 버전에는 이 예외를 쓰지 않으며 OTA 검사는 후보를 항상 거부한다.
+    for (const [platform, current, base] of [
+      ['ios', policy, basePolicy],
+      ['android', android, basePolicy.android],
+    ]) {
+      if (nativePlatforms.has(platform) && base?.appVersion === current.appVersion &&
+          current.unreleasedCandidateVersion !== current.appVersion) {
+        errors.push(`${platform} 네이티브 경계가 바뀌었지만 appVersion이 올라가지 않았습니다.`);
+      }
+    }
     if (bridgeChanged && basePolicy.nativeBridgeVersion === policy.nativeBridgeVersion) {
       errors.push('네이티브 모듈이 바뀌었지만 nativeBridgeVersion이 올라가지 않았습니다.');
     }
