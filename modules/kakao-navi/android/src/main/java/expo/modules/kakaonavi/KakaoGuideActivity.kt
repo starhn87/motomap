@@ -467,11 +467,19 @@ internal class KakaoGuideController(
       insets
     }
     screen.setContentView(root)
-    // 주행 테마의 선 두께와 외곽선을 유지하면서 교통 테마의 내부색을 공유한다.
+    // 주 경로 외곽선은 숨기고 주행 지도와 교통 막대의 내부색을 맞춘다.
+    val trafficDay = KNMapRouteTheme.trafficDay().apply { strokeWidth = 0f }
+    val trafficNight = KNMapRouteTheme.trafficNight().apply { strokeWidth = 0f }
     naviView.mapComponent.setRouteTheme(
-      KNMapRouteTheme.driveDay().apply { lineColors = KNMapRouteTheme.trafficDay().lineColors },
-      KNMapRouteTheme.driveNight().apply { lineColors = KNMapRouteTheme.trafficNight().lineColors },
-      KNMapRouteTheme.trafficDay(), KNMapRouteTheme.trafficNight(),
+      KNMapRouteTheme.driveDay().apply {
+        strokeWidth = 0f
+        lineColors = trafficDay.lineColors
+      },
+      KNMapRouteTheme.driveNight().apply {
+        strokeWidth = 0f
+        lineColors = trafficNight.lineColors
+      },
+      trafficDay, trafficNight,
     )
     if (arrival == null) naviView.initWithGuidance(engine, trip, activePriority, avoidOptions)
     else naviView.guidance = engine

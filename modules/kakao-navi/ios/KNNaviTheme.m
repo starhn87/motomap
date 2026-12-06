@@ -15,53 +15,6 @@ static UIColor *MotoGray(void) {
 static const CGFloat kSize = 56;    // 네이버 지도 자차 수준 — 헬멧 쓴 시야에서도 잘 보이게(실주행 피드백, 60은 과했음)
 static const CGFloat kRingWidth = 4;
 
-// KNRouteColors 가 색을 assign(unsafe_unretained) 으로 받는다. 매번 새 객체를
-// 만들어 넘기면 오토릴리즈 풀이 비워진 뒤 지도가 그릴 때 이미 해제된 색을
-// 건드려 죽는다 — 색을 캐시해 프로세스 수명 동안 살려 둔다.
-static UIColor *Hex(uint32_t rgb) {
-  static NSMutableDictionary<NSNumber *, UIColor *> *cache;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{ cache = [NSMutableDictionary dictionary]; });
-
-  NSNumber *key = @(rgb);
-  UIColor *cached = cache[key];
-  if (cached) return cached;
-
-  UIColor *color = [UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0
-                                   green:((rgb >> 8) & 0xFF) / 255.0
-                                    blue:(rgb & 0xFF) / 255.0
-                                   alpha:1];
-  cache[key] = color;
-  return color;
-}
-
-// 경로선 외곽선을 상단 배너와 같은 색으로. 밝은 경로선을 짙은 테두리가 감싸면
-// 경로가 지도에서 떠오르고, 화면 위아래가 한 톤으로 묶인다.
-//
-// 안쪽 색(혼잡도)은 건드리지 않는다. 원활·서행·정체는 SDK 기본 교통색을
-// 유지해 주행 중 경로선과 교통 막대를 같은 의미로 읽을 수 있게 한다.
-//
-// base 는 반드시 SDK 기본 테마여야 한다. 통째로 만들면 nonnull 인 alterRoute 가
-// 비어 그리는 순간 죽는다(실증).
-static KNMapRouteTheme *RouteTheme(KNMapRouteTheme *base, UIColor *stroke) {
-  KNRouteColors *strokes = [KNRouteColors routeColors];
-  strokes.normal = stroke;
-  strokes.trafficJamModerate = stroke;
-  strokes.trafficJamHeavy = stroke;
-  strokes.trafficJamVeryHeavy = stroke;
-  strokes.unknown = stroke;
-  strokes.blocked = stroke;
-
-  // KNMapRouteTheme 이 assign 으로 담는다 — 프로세스 수명 동안 붙잡아 둔다
-  static NSMutableArray *keepAlive;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{ keepAlive = [NSMutableArray array]; });
-  [keepAlive addObject:strokes];
-
-  base.strokeColors = strokes;
-  return base;
-}
-
 @implementation KNNaviTheme
 
 + (UIColor *)vehicleAccentForGPSValid:(BOOL)valid {
@@ -71,14 +24,20 @@ static KNMapRouteTheme *RouteTheme(KNMapRouteTheme *base, UIColor *stroke) {
 + (KNMapRouteTheme *)routeThemeDay {
   static KNMapRouteTheme *theme;
   static dispatch_once_t once;
-  dispatch_once(&once, ^{ theme = RouteTheme([KNMapRouteTheme trafficDay], Hex(0x18181B)); });
+  dispatch_once(&once, ^{
+    theme = [KNMapRouteTheme trafficDay];
+    theme.strokeWidth = 0;
+  });
   return theme;
 }
 
 + (KNMapRouteTheme *)routeThemeNight {
   static KNMapRouteTheme *theme;
   static dispatch_once_t once;
-  dispatch_once(&once, ^{ theme = RouteTheme([KNMapRouteTheme trafficNight], Hex(0x0A0A0A)); });
+  dispatch_once(&once, ^{
+    theme = [KNMapRouteTheme trafficNight];
+    theme.strokeWidth = 0;
+  });
   return theme;
 }
 
@@ -86,7 +45,8 @@ static KNMapRouteTheme *RouteTheme(KNMapRouteTheme *base, UIColor *stroke) {
   static KNMapRouteTheme *theme;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    theme = RouteTheme([KNMapRouteTheme driveDay], Hex(0x18181B));
+    theme = [KNMapRouteTheme driveDay];
+    theme.strokeWidth = 0;
     theme.lineColors = [self routeThemeDay].lineColors;
   });
   return theme;
@@ -96,7 +56,8 @@ static KNMapRouteTheme *RouteTheme(KNMapRouteTheme *base, UIColor *stroke) {
   static KNMapRouteTheme *theme;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    theme = RouteTheme([KNMapRouteTheme driveNight], Hex(0x0A0A0A));
+    theme = [KNMapRouteTheme driveNight];
+    theme.strokeWidth = 0;
     theme.lineColors = [self routeThemeNight].lineColors;
   });
   return theme;
