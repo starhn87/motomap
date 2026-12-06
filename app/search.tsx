@@ -9,7 +9,6 @@ import {
   StyleSheet,
   ScrollView,
   FlatList,
-  ActivityIndicator,
   Keyboard,
   Platform,
 } from 'react-native';
@@ -112,6 +111,22 @@ function SearchLandingSkeleton() {
           <View style={styles.landingRowBody}>
             <Skeleton width="55%" height={15} />
             <Skeleton width="78%" height={12} style={{ marginTop: 5 }} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function SearchResultSkeleton({ borderColor }: { borderColor: string }) {
+  return (
+    <View accessible accessibilityRole="progressbar" accessibilityLabel="검색 결과 불러오는 중" accessibilityState={{ busy: true }}>
+      {Array.from({ length: 5 }, (_, index) => (
+        <View key={index} style={[styles.row, { borderBottomColor: borderColor }]}>
+          <View style={styles.rowIconWrap}><Skeleton width={20} height={20} radius={10} /></View>
+          <View style={styles.rowInfo}>
+            <Skeleton width="55%" height={15} />
+            <Skeleton width="75%" height={12} style={{ marginTop: 5 }} />
           </View>
         </View>
       ))}
@@ -294,6 +309,7 @@ export default function SearchScreen() {
   const results = useMemo(() => rawResults ? { ...rawResults, ...mergeFavoriteCandidates(rawResults, favorites, query) } : undefined, [rawResults, favorites, query]);
   const kakaoOnly = results?.kakaoOnly ?? [];
   const isLoading = unifiedSearch.isSearching;
+  const showResultSkeleton = isLoading && (unifiedSearch.isDebouncing || !rawResults);
   const isFavorite = favoriteMatcher(favorites);
 
   const { data: recommended, isLoading: recommendedLoading } = useRecommendedPlaces();
@@ -571,8 +587,8 @@ export default function SearchScreen() {
         </ScrollView>
       ) : searching ? (
         // 검색 결과
-        isLoading ? (
-          <ActivityIndicator size="small" color={colors.tint} style={{ marginTop: 32 }} />
+        showResultSkeleton ? (
+          <SearchResultSkeleton borderColor={colors.border} />
         ) : (
           <FlatList
             ListHeaderComponent={(unifiedSearch.isError || !!results?.failedSources?.length) ? (

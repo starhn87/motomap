@@ -6,9 +6,10 @@ const external = { type: 'kakao', name: '테스트 카페', address: '테스트 
 const registered = { id: 'place-1', name: external.name, latitude: 37, longitude: 127, category: 'cafe' };
 const geumgwangResult = { placeName: '금광리치아노오피스텔', address: '테스트 주소', latitude: 37, longitude: 127 };
 
-type Element = { type: string; props: Record<string, any> };
+type Element = { type: string | ((props: Record<string, any>) => Element); props: Record<string, any> };
 type AlertButton = { text: string; onPress?: () => void };
 type TransitionListener = (event: { data: { closing: boolean } }) => void;
+type SearchStatus = 'pending' | 'debouncing' | 'refetching' | 'settled';
 
 function setup(platform: 'ios' | 'android') {
   const state: any[] = [];
@@ -19,6 +20,7 @@ function setup(platform: 'ios' | 'android') {
   let cursor = 0;
   let mounted = false;
   let listening = false;
+  let searchStatus: SearchStatus = 'settled';
   let focusEffect: (() => void | (() => void)) | undefined;
   let transitionListener: TransitionListener | undefined;
   const frames = new Map<number, () => void>();
@@ -70,10 +72,18 @@ function setup(platform: 'ios' | 'android') {
     '@/hooks/useFavorites': { useFavoritePlaces: () => ({}) },
     '@/hooks/usePlaces': { useRecommendedPlaces: () => ({}) },
     '@/hooks/useVoiceSearch': { useVoiceSearch: () => ({ listening }) },
-    '@/hooks/useUnifiedPlaceSearch': { useUnifiedPlaceSearch: ({ query }: { query: string }) => ({
-      debouncedQuery: query,
-      data: query === '금광' ? { places: [], kakaoOnly: [geumgwangResult], ridingGuides: [] } : undefined,
-    }) },
+    '@/hooks/useUnifiedPlaceSearch': { useUnifiedPlaceSearch: ({ query }: { query: string }) => {
+      const isDebouncing = searchStatus === 'debouncing';
+      const debouncedQuery = isDebouncing ? '금광' : query;
+      return {
+        debouncedQuery,
+        isDebouncing,
+        isSearching: searchStatus !== 'settled',
+        data: debouncedQuery === '금광' && searchStatus !== 'pending'
+          ? { places: [], kakaoOnly: [geumgwangResult], ridingGuides: [] }
+          : undefined,
+      };
+    } },
     '@/stores/useAuthStore': { useAuthStore: () => null },
     '@/stores/useMapStore': { useMapStore: () => null },
     '@/stores/useMyPlacesStore': { useMyPlacesStore: (select: (value: object) => unknown) => select({ load() {} }) },
@@ -108,6 +118,7 @@ function setup(platform: 'ios' | 'android') {
   render();
   return {
     render, nodes, alerts, writes, pushes, resolvePromotion, startListening: () => { listening = true; },
+    setSearchStatus: (next: SearchStatus) => { searchStatus = next; },
     focusScreen: () => focusEffect?.(),
     endTransition: (closing: boolean) => transitionListener?.({ data: { closing } }),
     paint() { const queued = [...frames.values()]; frames.clear(); queued.forEach(run => run()); },
@@ -131,6 +142,30 @@ test('일반 장소만 검색되면 해당 장소를 보여 주고 입력한 검
 });
 
 for (const platform of ['ios', 'android'] as const) {
+  test(`${platform} 새 검색어를 조회할 때만 결과 스켈레톤을 보여 준다`, () => {
+    const app = setup(platform);
+    const input = () => app.render().find(node => node.type === 'TextInput')!;
+    const loading = () => {
+      const node = app.render().find(node => typeof node.type === 'function' && node.type.name === 'SearchResultSkeleton');
+      assert.ok(node && typeof node.type === 'function');
+      const placeholder = node.type(node.props);
+      assert.equal(placeholder.props.accessibilityState.busy, true);
+      assert.ok(app.nodes(placeholder).some(child => child.type === 'Skeleton'));
+    };
+
+    app.setSearchStatus('pending');
+    input().props.onChangeText('금광');
+    loading();
+
+    app.setSearchStatus('refetching');
+    const list = app.render().find(node => node.type === 'FlatList')!;
+    assert.ok(list.props.data.some((item: { data: unknown }) => item.data === geumgwangResult));
+
+    app.setSearchStatus('debouncing');
+    input().props.onChangeText('금광역');
+    loading();
+  });
+
   test(`${platform} 검색 입력은 열린 화면에 포커스하고 이탈 시 예약된 작업을 취소한다`, () => {
     const app = setup(platform);
     const input = app.render().find(node => node.type === 'TextInput')!;
