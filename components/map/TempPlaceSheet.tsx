@@ -36,7 +36,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Colors, { semantic } from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
-import { openNavigation, useNavLaunching } from '@/lib/navigation';
+import { openNavigation, useNavLaunching, type NavTarget } from '@/lib/navigation';
 import { toast } from '@/lib/toast';
 import { openPlaceActionLogin } from '@/lib/placeActionLogin';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -74,6 +74,7 @@ export interface TempPlace extends GeneralPlaceInput {
 interface Props {
   place: TempPlace | null;
   onClose: () => void;
+  onDestination?: (target: NavTarget) => void;
   replacing?: boolean;
   handoff: PlaceSheetHandoff;
   highlightReview?: { id: string; key: string } | null;
@@ -90,7 +91,7 @@ const DETAIL_CARD_GAP = 10;
 
 // 일반 장소도 등록 장소와 같은 확장형 상세 경험을 쓴다. 차이는 카테고리·라이더
 // 집계처럼 모토맵이 검증한 정보 대신 카카오 정보와 라이더 리뷰가 중심이라는 점이다.
-export default function TempPlaceSheet({ place: selectedPlace, onClose, replacing = false, handoff, highlightReview, openExpanded = false, pickAction }: Props) {
+export default function TempPlaceSheet({ place: selectedPlace, onClose, replacing = false, handoff, highlightReview, openExpanded = false, pickAction, onDestination = openNavigation }: Props) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const insets = useSafeAreaInsets();
@@ -210,7 +211,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
           // 기록 연결이 실패해도 길안내 자체는 계속한다.
         }
       }
-      await openNavigation({
+      await onDestination({
         name: place.name,
         latitude: place.latitude,
         longitude: place.longitude,

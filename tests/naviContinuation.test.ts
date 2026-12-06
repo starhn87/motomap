@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
 import * as previewHelpers from '@/lib/guidePreview';
+import * as naviParams from '@/lib/naviParams';
 
 type Element = { type: any; props: any };
 // 목적지 시간표·확인창 — 기본은 시간표 없음(확인창 없이 시작)
@@ -29,6 +30,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
   react.useLayoutEffect = react.useEffect;
   const calls = { resumed: [] as any[], started: 0, androidStarted: [] as any[], tracked: 0, marker: 0, replace: [] as string[], dismissTo: [] as string[], errors: [] as string[], blocked: false, backed: 0, gpsAttempts: 0 };
   let selectedPriority = 0;
+  const params: Record<string, string> = os === 'android' || liveIOS ? {} : { resume: '7' };
   let kakaoAllowed = true;
   const listeners: Record<string, () => void> = {};
   let resolveResume!: (value: any) => void, rejectResume!: (error: Error) => void, rejectStart!: (error: Error) => void, finishAudit!: () => void;
@@ -56,7 +58,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/stores/useMyPlacesStore': { useMyPlacesStore: (select: any) => select({ places: {}, load() {} }) },
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-native': { Platform: { OS: os }, View: 'View', Text: 'Text', Pressable: 'Pressable', ActivityIndicator: 'Spinner', StyleSheet: { create: (x: any) => x } },
-    'expo-router': { useLocalSearchParams: () => os === 'android' || liveIOS ? {} : ({ resume: '7' }), useRouter: () => router, useNavigation: () => navigation },
+    'expo-router': { useLocalSearchParams: () => params, useRouter: () => router, useNavigation: () => navigation },
     'expo-router/react-navigation': { useIsFocused: () => true, usePreventRemove(blocked: boolean) { calls.blocked = blocked; } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     'react-native-gesture-handler': { Gesture: { Pan: () => chain } },
@@ -65,7 +67,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/stores/useLocationPrivacyStore': { providerLocationAllowed: () => kakaoAllowed, useLocationPrivacyStore: (s: any) => s({ revision: 0 }),
       async withLocationUse(_purpose: any, _provider: any, work: any) { await work(); await new Promise<void>((resolve) => { finishAudit = resolve; }); } },
     '@/lib/guideSession': { useGuideSession: useSession }, '@/lib/guidePreview': previewHelpers,
-    '@/lib/naviParams': { parseNaviParams() { return { goal, start: noGPS ? null : [127, 37.4], startName: null, userVias: [], courseVias: [] }; } },
+    '@/lib/naviParams': { ...naviParams, parseNaviParams() { return { goal, start: noGPS ? null : [127, 37.4], startName: null, userVias: [], courseVias: [] }; } },
     '@/lib/navigation': {}, '@/lib/mapFocus': { hasMapOverlayInStack: () => false },
     '@/stores/useMapStore': { useMapStore: Object.assign((s: any) => s({ userLocation: null, requestMapReset() {} }), { getState: () => ({ userLocation: null, requestMapReset() {} }) }) },
     '@/hooks/useUserLocation': { useUserLocation() {} },
@@ -104,7 +106,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
   const flush = async () => { await settle(); render(); };
   const selectGoal = () => { const goalField = nodes(tree).filter((n) => n.type === 'RouteFieldRow').at(-1)!; goalField.props.onPress(); render(); nodes(tree).find((n) => n.type === '@/components/search/PointSearchModal')!.props.onSelect(nextGoal); render(); };
   render();
-  return { calls, store, start, render, settle, flush, selectGoal, listeners, nodes: () => nodes(tree), cancel: () => nodes(tree).find(n => n.type === '@/components/search/PointSearchModal')!.props.onClose(),
+  return { calls, store, start, render, settle, flush, selectGoal, params, listeners, nodes: () => nodes(tree), cancel: () => nodes(tree).find(n => n.type === '@/components/search/PointSearchModal')!.props.onClose(),
     applied: () => resolveResume({ vias: [], passedVias: [] }),
     failed: () => rejectResume(new Error('no route')), startRejected: () => rejectStart(new Error('no route')), finishAudit: () => finishAudit?.(),
     revokeKakao: () => { kakaoAllowed = false; },
@@ -174,6 +176,44 @@ test('재안내 ack 즉시 목적지를 갱신하고 감사 RPC가 끝나기 전
   assert.deepEqual(f.calls.replace, ['/']);
   assert.equal(f.calls.tracked + f.calls.marker + f.calls.started, 0);
   f.finishAudit(); await f.flush();
+});
+
+test('미리보기 지도에서 도착지를 선택하면 원래 화면의 목적지와 안내 대상이 갱신된다', () => {
+  const f = setup();
+  const preview = () => f.nodes().find(node => node.type === '@/components/navi/PreviewMap')!;
+  const originalStart = preview().props.start;
+  assert.deepEqual(preview().props.goal, goal);
+
+  const target = { ...nextGoal, placeId: '487cecfe-1417-4a5d-9f85-06d209ac77bd' };
+  let action: any;
+  const overlay = loadModule<{ default: () => Element }>('app/place-preview.tsx', {
+    react: { useEffect() {} },
+    'react/jsx-runtime': { jsx: (type: any, props: any) => ({ type, props }) },
+    'expo-router': {
+      useLocalSearchParams: () => ({ editRouteDestination: '1' }),
+      useNavigation: () => ({
+        isFocused: () => true,
+        getState: () => ({ index: 1, routes: [{ name: 'navi' }, { name: 'place-preview' }] }),
+        dispatch: (value: unknown) => { action = value; },
+      }),
+    },
+    'expo-router/react-navigation': { StackActions: { popTo: (...args: unknown[]) => args } },
+    '@/components/map/MapHome': { __esModule: true, default: 'MapHome' },
+    '@/lib/mapFocus': {},
+    '@/lib/navigation': {},
+  }).default();
+  overlay.props.onDestination(target);
+  assert.equal(action[0], 'navi');
+  assert.equal(action[2].merge, true);
+  Object.assign(f.params, action[1]);
+  f.render();
+
+  assert.deepEqual(preview().props.goal, target);
+  assert.deepEqual(preview().props.start, originalStart);
+  assert.equal(f.params.resume, '7');
+  f.start();
+  assert.equal(f.calls.resumed[0][3], target.name);
+  f.unmount();
 });
 
 test('미리보기 뒤로는 기존 안내 복원만 요청하고 라이딩을 다시 시작하지 않는다', () => {

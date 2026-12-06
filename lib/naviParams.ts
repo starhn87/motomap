@@ -18,6 +18,7 @@ export type NaviRouteParams = {
   pid?: RouteParam;
   gpid?: RouteParam;
   cid?: RouteParam;
+  previewDestination?: RouteParam;
 };
 
 export interface ParsedNaviParams {
@@ -96,6 +97,45 @@ function parseCourseVias(value: RouteParam): number[] | null {
   }
 }
 
+function parseNavTarget(item: unknown): NavTarget | null {
+  if (!item || typeof item !== 'object') return null;
+  const record = item as Record<string, unknown>;
+  const name = label(typeof record.name === 'string' ? record.name : undefined);
+  const latitude = record.latitude;
+  const longitude = record.longitude;
+  if (
+    !name ||
+    typeof latitude !== 'number' ||
+    typeof longitude !== 'number' ||
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    !inKorea(latitude, longitude)
+  ) {
+    return null;
+  }
+  return {
+    name,
+    latitude,
+    longitude,
+    ...(typeof record.placeId === 'string' && UUID.test(record.placeId)
+      ? { placeId: record.placeId }
+      : {}),
+    ...(typeof record.generalPlaceId === 'string' && UUID.test(record.generalPlaceId)
+      ? { generalPlaceId: record.generalPlaceId }
+      : {}),
+  };
+}
+
+export function parsePreviewDestination(value: RouteParam): NavTarget | null {
+  const raw = single(value);
+  if (!raw || raw.length > MAX_JSON_LENGTH) return null;
+  try {
+    return parseNavTarget(JSON.parse(raw)?.target);
+  } catch {
+    return null;
+  }
+}
+
 function parseUserVias(value: RouteParam): NavTarget[] | null {
   const raw = single(value);
   if (raw == null) return [];
@@ -105,32 +145,9 @@ function parseUserVias(value: RouteParam): NavTarget[] | null {
     if (!Array.isArray(parsed) || parsed.length > MAX_USER_VIAS) return null;
     const result: NavTarget[] = [];
     for (const item of parsed) {
-      if (!item || typeof item !== 'object') return null;
-      const record = item as Record<string, unknown>;
-      const name = label(typeof record.name === 'string' ? record.name : undefined);
-      const latitude = record.latitude;
-      const longitude = record.longitude;
-      if (
-        !name ||
-        typeof latitude !== 'number' ||
-        typeof longitude !== 'number' ||
-        !Number.isFinite(latitude) ||
-        !Number.isFinite(longitude) ||
-        !inKorea(latitude, longitude)
-      ) {
-        return null;
-      }
-      result.push({
-        name,
-        latitude,
-        longitude,
-        ...(typeof record.placeId === 'string' && UUID.test(record.placeId)
-          ? { placeId: record.placeId }
-          : {}),
-        ...(typeof record.generalPlaceId === 'string' && UUID.test(record.generalPlaceId)
-          ? { generalPlaceId: record.generalPlaceId }
-          : {}),
-      });
+      const target = parseNavTarget(item);
+      if (!target) return null;
+      result.push(target);
     }
     return result;
   } catch {

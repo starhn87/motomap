@@ -53,6 +53,7 @@ import { useFavoritePlaces } from '@/hooks/useFavorites';
 import { useProviderLocationAllowed } from '@/hooks/useProviderLocationAllowed';
 import { useAuthStore } from '@/stores/useAuthStore';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
+import type { NavTarget } from '@/lib/navigation';
 import { usePlaceSheetHandoff } from '@/components/map/usePlaceSheetHandoff';
 import MapOverlayLayer from '@/components/map/MapOverlayLayer';
 import CourseReturnChip from '@/components/map/CourseReturnChip';
@@ -120,7 +121,11 @@ function sheetLatOffset(zoom: number, screenHeightDp: number, lat: number): numb
 
 // overlay: 스택 위에 오버레이로 떴을 때(place-preview) — 뒤로가기 버튼이 붙고,
 // 닫으면 이전 화면(경로 미리보기 등)으로 돌아간다. 탭에서는 false.
-export default function MapHome({ overlay = false, suspendMap = false }: { overlay?: boolean; suspendMap?: boolean }) {
+export default function MapHome({ overlay = false, suspendMap = false, onDestination }: {
+  overlay?: boolean;
+  suspendMap?: boolean;
+  onDestination?: (target: NavTarget) => void;
+}) {
   // 초기 카메라용 좌표 — 딥링크 처리(useMapDeepLinks)와 별개로 첫 프레임에 필요
   const overlayParams = useLocalSearchParams<{
     lat?: string;
@@ -1212,6 +1217,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
         handoff={sheetHandoff}
         replacing={tempPlace !== null || selectedStation !== null || weatherOpen}
         onClose={closePlaceDetail}
+        onDestination={onDestination}
         openChangeReport={isMapFocused && !!selectedPlace && selectedPlace.id === overlayParams.reportPlaceId
           ? () => router.setParams({ reportPlaceId: undefined })
           : undefined}
@@ -1221,6 +1227,7 @@ export default function MapHome({ overlay = false, suspendMap = false }: { overl
 
       <TempPlaceSheet
         place={tempPlace}
+        onDestination={onDestination}
         handoff={sheetHandoff}
         replacing={selectedPlace !== null || selectedStation !== null || weatherOpen}
         onClose={closePlaceDetail}

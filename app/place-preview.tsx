@@ -1,4 +1,7 @@
 import { useEffect } from 'react';
+import { useLocalSearchParams, useNavigation } from 'expo-router';
+import { StackActions } from 'expo-router/react-navigation';
+import { openNavigation, type NavTarget } from '@/lib/navigation';
 
 import MapHome from '@/components/map/MapHome';
 import { pushMapOverlayDepth, popMapOverlayDepth } from '@/lib/mapFocus';
@@ -8,9 +11,19 @@ import { pushMapOverlayDepth, popMapOverlayDepth } from '@/lib/mapFocus';
 // 그대로 남아 있다(스택이 지켜 준다). 딥링크 파라미터(focusPlaceId / kakao*)도
 // 지도 탭과 동일하게 받는다 — useMapDeepLinks 가 라우트 무관하게 params 를 읽는다.
 export default function PlacePreviewScreen() {
+  const { editRouteDestination } = useLocalSearchParams<{ editRouteDestination?: string }>();
+  const navigation = useNavigation();
+  function changeDestination(target: NavTarget) {
+    if (!navigation.isFocused()) return;
+    const stack = navigation.getState();
+    if (!stack || stack.routes[stack.index - 1]?.name !== 'navi') return openNavigation(target);
+    navigation.dispatch(StackActions.popTo('navi', {
+      previewDestination: JSON.stringify({ target, selectedAt: Date.now() }),
+    }, { merge: true }));
+  }
   useEffect(() => {
     pushMapOverlayDepth();
     return () => popMapOverlayDepth();
   }, []);
-  return <MapHome overlay />;
+  return <MapHome overlay onDestination={editRouteDestination === '1' ? changeDestination : undefined} />;
 }

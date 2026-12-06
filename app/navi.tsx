@@ -46,6 +46,7 @@ import { ensureKakaoNaviReady, startAndroidGuide } from '@/lib/kakaoNaviInit';
 import { createAnalyticsId, track } from '@/lib/analytics';
 import {
   parseNaviParams,
+  parsePreviewDestination,
   type NaviRouteParams,
   type ParsedNaviParams,
 } from '@/lib/naviParams';
@@ -74,7 +75,7 @@ export default function NaviScreen() {
   const viaPlaces = useGuideSession((s) => s.viaPlaces);
   const [continuation] = useState(() => typeof resume === 'string' && context?.snapshot.token === Number(resume) ? context : null);
   const [initial] = useState(() => resume ? (continuation && goal ? guidePreviewInitial(continuation.snapshot, goal, viaPlaces) : null) : parseNaviParams(params));
-  return initial ? <NaviContent initial={initial} continuation={continuation} /> : <InvalidNaviParams />;
+  return initial ? <NaviContent initial={initial} continuation={continuation} previewDestination={params.previewDestination} /> : <InvalidNaviParams />;
 }
 
 function InvalidNaviParams() {
@@ -86,7 +87,11 @@ function InvalidNaviParams() {
   return null;
 }
 
-function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; continuation: GuidePreviewContext | null }) {
+function NaviContent({ initial, continuation, previewDestination }: {
+  initial: ParsedNaviParams;
+  continuation: GuidePreviewContext | null;
+  previewDestination: NaviRouteParams['previewDestination'];
+}) {
   const loadMyPlaces = useMyPlacesStore(state => state.load);
   useEffect(() => { void loadMyPlaces(); }, [loadMyPlaces]);
   const continuationRef = useRef(continuation);
@@ -184,6 +189,18 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
     resetRoutes,
   } = useBikeRoutes({ start, startName, goal, userVias, courseVias, isCourseMode,
     enabled: isFocused && !starting && !guideStarted });
+
+  const appliedPreviewDestination = useRef<NaviRouteParams['previewDestination']>(undefined);
+  useLayoutEffect(() => {
+    if (isCourseMode || startingRef.current || appliedPreviewDestination.current === previewDestination) return;
+    appliedPreviewDestination.current = previewDestination;
+    const target = parsePreviewDestination(previewDestination);
+    if (!target) return;
+    initialGoalEditPending.current = false;
+    setEditing(null);
+    setGoal(target);
+    resetRoutes();
+  }, [isCourseMode, previewDestination, resetRoutes]);
 
   useEffect(() => {
     // 편집 미리보기는 일반 진입과 같이 추천부터 비교한다. 기존 안내의 옵션은 취소 복귀 때 유지된다.
@@ -599,6 +616,7 @@ function NaviContent({ initial, continuation }: { initial: ParsedNaviParams; con
           trafficParts={locationBlocked ? undefined : trafficParts}
           topCardH={topCardH}
           bottomCardH={bottomCardH}
+          canEditDestination={!isCourseMode}
         />
       )}
 

@@ -37,7 +37,7 @@ import Colors, { semantic } from '@/constants/Colors';
 import { HIGHLIGHT_TAGS } from '@/constants/riderTags';
 import { useColorScheme } from '@/components/useColorScheme';
 import { router } from 'expo-router';
-import { openNavigation, useNavLaunching } from '@/lib/navigation';
+import { openNavigation, useNavLaunching, type NavTarget } from '@/lib/navigation';
 import { useIsFavorite, useToggleFavorite } from '@/hooks/useFavorites';
 import { openPlaceActionLogin } from '@/lib/placeActionLogin';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -58,6 +58,7 @@ import Skeleton from '@/components/ui/Skeleton';
 interface Props {
   place: Place | null;
   onClose: () => void;
+  onDestination?: (target: NavTarget) => void;
   replacing?: boolean;
   handoff: PlaceSheetHandoff;
   /** 내 리뷰에서 진입 — 시트를 펼쳐 리뷰 영역으로 이동하고 선택한 리뷰를 강조한다. */
@@ -86,6 +87,7 @@ function PlaceBottomSheet({
   openExpanded = false,
   openChangeReport,
   pickAction,
+  onDestination = openNavigation,
 }: Props) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -385,7 +387,7 @@ function PlaceBottomSheet({
               accessibilityState={{ disabled: navLaunching, busy: navLaunching }}
               disabled={navLaunching}
               onPress={() =>
-                openNavigation({
+                onDestination({
                   name: place.name,
                   latitude: place.latitude,
                   longitude: place.longitude,

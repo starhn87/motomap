@@ -74,6 +74,7 @@ export default function PreviewMap({
   trafficParts,
   topCardH,
   bottomCardH,
+  canEditDestination,
 }: {
   /** [lng, lat] — 출발 도트를 찍을 자리. null 이면 아직 확보 전 */
   start: [number, number] | null;
@@ -87,9 +88,11 @@ export default function PreviewMap({
   /** 위아래 카드가 지도를 덮는 픽셀 — 카메라 핏이 이 값만큼 경로를 밀어 넣는다 */
   topCardH: number | null;
   bottomCardH: number | null;
+  canEditDestination: boolean;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const editRouteDestination = canEditDestination ? '1' : undefined;
   const colorScheme = useColorScheme();
   const mapRef = useRef<NaverMapViewRef>(null);
   const userMovedCamera = useRef(false);
@@ -209,6 +212,7 @@ export default function PreviewMap({
     router.push({
       pathname: '/place-preview',
       params: {
+        editRouteDestination,
         kakaoName: caption,
         kakaoLat: String(latitude),
         kakaoLng: String(longitude),
@@ -229,6 +233,7 @@ export default function PreviewMap({
     router.push({
       pathname: '/place-preview',
       params: {
+        editRouteDestination,
         focusPlaceId: place.id,
         focusTs: String(Date.now()),
         lat: String(place.latitude),
@@ -241,6 +246,7 @@ export default function PreviewMap({
     router.push({
       pathname: '/place-preview',
       params: {
+        editRouteDestination,
         kakaoName: favorite.name,
         kakaoAddress: favorite.address,
         kakaoLat: String(favorite.latitude),
