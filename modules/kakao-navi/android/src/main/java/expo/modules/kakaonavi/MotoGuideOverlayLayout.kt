@@ -1,5 +1,7 @@
 package expo.modules.kakaonavi
 
+import kotlin.math.roundToInt
+
 internal data class GuideBounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
   val width get() = right - left
   val height get() = bottom - top
@@ -10,6 +12,16 @@ internal data class GuideBounds(val left: Int, val top: Int, val right: Int, val
 }
 
 internal data class GuideOffset(val x: Int, val y: Int)
+
+internal fun alternativeRouteNoticeBounds(
+  map: GuideBounds, projectedX: Float, projectedY: Float, offset: GuideOffset,
+  width: Int, height: Int,
+): GuideBounds {
+  // SDK 마커의 앵커는 이미지 아래쪽 가운데이며 양수 오프셋은 화면 오른쪽·아래로 향한다.
+  val left = (map.left + projectedX + offset.x - width / 2f).roundToInt()
+  val bottom = (map.top + projectedY + offset.y).roundToInt()
+  return GuideBounds(left, bottom - height, left + width, bottom)
+}
 
 internal fun placeAlternativeRouteNotice(
   notice: GuideBounds, mapArea: GuideBounds, signs: List<GuideBounds>, overlays: List<GuideBounds>, gap: Int,

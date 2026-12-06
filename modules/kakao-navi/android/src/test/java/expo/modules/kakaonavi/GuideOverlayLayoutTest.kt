@@ -10,6 +10,18 @@ class GuideOverlayLayoutTest {
   private val lane = GuideBounds(120, 530, 310, 594)
 
   @Test
+  fun projectedMarkerUsesItsBottomEdgeAndMovesDownWithPositiveOffset() {
+    val mapBounds = GuideBounds(0, 24, 1080, 2295)
+    val signBounds = GuideBounds(24, 764, 282, 1022)
+    val original = alternativeRouteNoticeBounds(mapBounds, 154f, 870f, GuideOffset(0, 0), 435, 93)
+    assertEquals(GuideBounds(-63, 801, 372, 894), original)
+    val offset = placeAlternativeRouteNotice(original, mapBounds, listOf(signBounds), emptyList(), 24)
+    assertEquals(GuideOffset(87, 245), offset)
+    assertEquals(GuideBounds(24, 1046, 459, 1139),
+      alternativeRouteNoticeBounds(mapBounds, 154f, 870f, checkNotNull(offset), 435, 93))
+  }
+
+  @Test
   fun overlappingNoticeMovesToLeftBelowRoadSigns() {
     val notice = GuideBounds(75, 210, 180, 270)
     assertEquals(GuideOffset(-67, 48), placeAlternativeRouteNotice(notice, map, listOf(sign), listOf(lane), 8))

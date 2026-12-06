@@ -305,10 +305,9 @@ internal class KakaoGuideController(
 
     val current = marker.pixelOffset
     val base = if (current.sameOffset(appliedNoticeOffset)) sdkNoticeOffset ?: current else current
-    // 지도 투영은 지도 내부 픽셀이고 SDK 마커 오프셋의 양수 Y는 위쪽이다.
-    val left = (bounds.left + projection.x + base.x - icon.width / 2f).roundToInt()
-    val top = (bounds.top + projection.y - base.y).roundToInt()
-    val notice = GuideBounds(left, top, left + icon.width, top + icon.height)
+    val notice = alternativeRouteNoticeBounds(
+      bounds, projection.x, projection.y, GuideOffset(base.x, base.y), icon.width, icon.height,
+    )
     if (!notice.overlaps(bounds, 0)) return restoreAlternativeRouteNotice()
     val gap = dp(8)
     val signs = roadSigns.mapNotNull { it.visibleBounds() }
@@ -318,7 +317,7 @@ internal class KakaoGuideController(
       // 접힌 창에서 자리가 부족하면 차선과 안전 표지를 우선한다.
       ?: GuideOffset(0, mapArea.top - notice.bottom - gap)
     if (move.x == 0 && move.y == 0) return restoreAlternativeRouteNotice()
-    val target = IntPoint(base.x + move.x, base.y - move.y)
+    val target = IntPoint(base.x + move.x, base.y + move.y)
     if (!current.sameOffset(target)) marker.pixelOffset = target
     shiftedNotice = marker
     sdkNoticeOffset = base
