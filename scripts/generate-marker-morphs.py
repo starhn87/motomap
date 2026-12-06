@@ -8,6 +8,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets" / "images"
 OUTPUT = ASSETS / "marker-morphs"
+NATIVE_OUTPUT = ASSETS / "marker-morph-frames"
 FRAME_WIDTH, FRAME_HEIGHT = 48, 64
 ANCHOR_X, ANCHOR_Y = 24, 36
 CIRCLE_SIZE = (30, 30)
@@ -93,6 +94,23 @@ def render_strip(name, circle, pin, pin_size):
         frame = start if index == 0 else end if index == FRAMES - 1 else morph(start_profile, end_profile, index / (FRAMES - 1))
         strip.paste(frame, (start.width * index, 0))
     strip.save(OUTPUT / f"{name}.png", optimize=True)
+    return strip
+
+
+def render_native_frames(strip, name, size, opacity):
+    width, height = size
+    left = round((ANCHOR_X - width / 2) * SCALE)
+    top = round((ANCHOR_Y - height + CIRCLE_SIZE[1] / 2) * SCALE)
+    names = []
+    for index in range(1, FRAMES - 1):
+        x = index * FRAME_WIDTH * SCALE + left
+        frame = strip.crop((x, top, x + width * SCALE, top + height * SCALE))
+        if opacity < 1:
+            frame.putalpha(frame.getchannel("A").point(lambda value: round(value * opacity)))
+        stem = f"{name}_{index}"
+        frame.save(NATIVE_OUTPUT / f"{stem}.png", optimize=True)
+        names.append(requirement("marker-morph-frames", stem))
+    return names
 
 
 def requirement(folder, name):
@@ -101,6 +119,7 @@ def requirement(folder, name):
 
 def main():
     OUTPUT.mkdir(exist_ok=True)
+    NATIVE_OUTPUT.mkdir(exist_ok=True)
     entries = []
     styles = [(f"{name}{suffix}", f"{name}_circle{suffix}", f"{name}{suffix}", (38, 44), True)
               for name in CATEGORIES for suffix in ("", "_fav")]
@@ -111,16 +130,20 @@ def main():
         ("general_shared_fav", "general_circle", "general_fav", (38, 44), False),
     ])
     for name, circle, pin, size, has_dimmed in styles:
-        render_strip(name, circle, pin, size)
+        strip = render_strip(name, circle, pin, size)
         variants = [("", 1), ("_dimmed", 0.52)] if has_dimmed else [("", 1)]
         for suffix, opacity in variants:
             key = "`${" + requirement("markers", circle + suffix) + "}:${" + requirement("markers", pin + suffix) + "}:" + str(size[0]) + "`"
-            entries.append(f"  [{key}]: {{ source: {requirement('marker-morphs', name)}, opacity: {opacity} }},")
+            properties = f"source: {requirement('marker-morphs', name)}, opacity: {opacity}"
+            if has_dimmed:
+                frames = render_native_frames(strip, name + suffix, size, opacity)
+                properties += ",\n    mapFrames: [\n      " + ",\n      ".join(frames) + ",\n    ],"
+            entries.append(f"  [{key}]: {{ {properties} }},")
     constants = [
         "// scripts/generate-marker-morphs.py에서 생성한다.",
         f"export const MARKER_MORPH_FRAME = {{ width: {FRAME_WIDTH}, height: {FRAME_HEIGHT}, x: {ANCHOR_X}, y: {ANCHOR_Y}, count: {FRAMES} }};",
         "",
-        "export const MARKER_MORPH_IMAGES: Readonly<Record<string, { source: number; opacity: number }>> = {",
+        "export const MARKER_MORPH_IMAGES: Readonly<Record<string, { source: number; opacity: number; mapFrames?: readonly number[] }>> = {",
         *entries,
         "};",
     ]

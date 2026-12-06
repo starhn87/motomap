@@ -23,6 +23,7 @@ const RegisteredPlaceMarkers = memo(function RegisteredPlaceMarkers({
   places,
   selectedPlaceId,
   swapFromPlaceId,
+  morphOnMap,
   operationalStatuses,
   dark,
   onTap,
@@ -30,6 +31,7 @@ const RegisteredPlaceMarkers = memo(function RegisteredPlaceMarkers({
   places: Place[];
   selectedPlaceId: string | null;
   swapFromPlaceId?: string;
+  morphOnMap?: boolean;
   operationalStatuses: Record<string, string>;
   dark: boolean;
   onTap: (place: Place) => void;
@@ -44,6 +46,7 @@ const RegisteredPlaceMarkers = memo(function RegisteredPlaceMarkers({
         place={place}
         selected={place.id === selectedPlaceId}
         animateSelection={!swapFromPlaceId || (place.id !== selectedPlaceId && place.id !== swapFromPlaceId)}
+        morphOnMap={morphOnMap}
         temporarilyClosed={operationalStatuses[place.id] === 'temporarily_closed'}
         dark={dark}
         onTap={onTap}
@@ -56,6 +59,7 @@ const RegisteredPlaceMarker = memo(function RegisteredPlaceMarker({
   place,
   selected,
   animateSelection,
+  morphOnMap,
   temporarilyClosed,
   dark,
   onTap,
@@ -63,6 +67,7 @@ const RegisteredPlaceMarker = memo(function RegisteredPlaceMarker({
   place: Place;
   selected: boolean;
   animateSelection: boolean;
+  morphOnMap?: boolean;
   temporarilyClosed: boolean;
   dark: boolean;
   onTap: (place: Place) => void;
@@ -75,7 +80,7 @@ const RegisteredPlaceMarker = memo(function RegisteredPlaceMarker({
     isHideCollidedSymbols: true,
   };
   const caption = { text: markerCaption(place.name, temporarilyClosed), textSize: 12, ...markerCaptionColors(dark, temporarilyClosed) };
-  return <PlaceMarkerTransition selected={selected} animateSelection={animateSelection}
+  return <PlaceMarkerTransition selected={selected} animateSelection={animateSelection} morphOnMap={morphOnMap}
     circle={{ ...common, image: placeMarkerImage(place.category, { temporarilyClosed }), width: 30, height: 30,
       anchor: { x: 0.5, y: 0.5 }, zIndex: 10, isHideCollidedCaptions: true, caption: { ...caption, minZoom: 8 },
       onTap: () => onTap(place) }}

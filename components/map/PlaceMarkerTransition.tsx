@@ -1,9 +1,10 @@
 import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { Image, Platform } from 'react-native';
 import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 import { useReducedMotion } from 'react-native-reanimated';
+import { MARKER_MORPH_IMAGES } from '@/constants/markerMorphImages';
 
-import { markerGlyph, MarkerMotionContext, MarkerMotionSprite, PoiMarkerSprite, type Marker, type MarkerGlyph, type MarkerMotion, type MarkerScreenPoint } from './MarkerMotion';
+import { markerGlyph, MARKER_TRANSITION_MS, MarkerMotionContext, MarkerMotionSprite, PoiMarkerSprite, type Marker, type MarkerGlyph, type MarkerMotion, type MarkerScreenPoint } from './MarkerMotion';
 
 const PIN_ANCHOR = { x: 0.5, y: 1 };
 const CIRCLE_ANCHOR = { x: 0.5, y: 0.5 };
@@ -116,6 +117,56 @@ function MarkerSelection({ selection, marker, circle, animateSelection }: {
   );
 }
 
+function OnMapMarkerSelection({ circle, pin, selected, frames }: {
+  circle: Marker; pin: Marker; selected: boolean; frames: readonly number[];
+}) {
+  const controller = useContext(MarkerMotionContext);
+  const reduceMotion = useReducedMotion();
+  const canAnimate = !!controller && !reduceMotion;
+  const end = frames.length + 1;
+  const target = selected ? end : 0;
+  const [frame, setFrame] = useState(target);
+  const current = useRef(frame);
+
+  useLayoutEffect(() => {
+    const from = current.current;
+    if (from === target) return;
+    if (!canAnimate) {
+      current.current = target;
+      setFrame(target);
+      return;
+    }
+
+    const duration = MARKER_TRANSITION_MS * Math.abs(target - from) / end;
+    let started: number | undefined;
+    let request = requestAnimationFrame(function draw(time) {
+      started ??= time;
+      const progress = Math.min((time - started) / duration, 1);
+      const eased = progress * progress * (3 - 2 * progress);
+      const next = Math.round(from + (target - from) * eased);
+      if (next !== current.current) {
+        current.current = next;
+        setFrame(next);
+      }
+      if (progress < 1) request = requestAnimationFrame(draw);
+    });
+    return () => cancelAnimationFrame(request);
+  }, [target, end, canAnimate]);
+
+  const visibleFrame = canAnimate ? frame : target;
+  const marker = visibleFrame === 0 ? circle : pin;
+  const needsCollisionMarker = visibleFrame !== 0 && circle.isHideCollidedSymbols;
+  return (
+    <>
+      <NaverMapMarkerOverlay {...marker}
+        image={frames[visibleFrame - 1] ?? marker.image}
+        onTap={selected ? marker.onTap : circle.onTap}
+        isHideCollidedSymbols={needsCollisionMarker ? false : marker.isHideCollidedSymbols} />
+      {needsCollisionMarker && renderSymbolCollisionFootprint(circle)}
+    </>
+  );
+}
+
 function IosMarkerSelection({ circle, pin, selected }: { circle: Marker; pin: Marker; selected: boolean }) {
   const controller = useContext(MarkerMotionContext);
   const reduceMotion = useReducedMotion();
@@ -204,11 +255,12 @@ function IosMarkerSelection({ circle, pin, selected }: { circle: Marker; pin: Ma
   );
 }
 
-export default function PlaceMarkerTransition({ circle, pin, selected, animateSelection = true }: {
+export default function PlaceMarkerTransition({ circle, pin, selected, animateSelection = true, morphOnMap }: {
   circle: Marker & { height: number };
   pin: Marker & { height: number };
   selected: boolean;
   animateSelection?: boolean;
+  morphOnMap?: boolean;
 }) {
   const circleAnchor = circle.anchor ?? CIRCLE_ANCHOR;
   // 원형과 핀의 아래쪽 끝을 맞추면 핀이 위로 펼쳐져도 기존 캡션 간격이 유지된다.
@@ -221,6 +273,14 @@ export default function PlaceMarkerTransition({ circle, pin, selected, animateSe
   const pinMarker = { ...pin, ...caption, anchor: { x: circleAnchor.x, y: 1 - bottom / pin.height } };
   if (Platform.OS === 'ios') {
     return <IosMarkerSelection circle={circleMarker} pin={pinMarker} selected={selected} />;
+  }
+  if (morphOnMap && typeof circle.image === 'number' && typeof pin.image === 'number') {
+    const frames = MARKER_MORPH_IMAGES[`${circle.image}:${pin.image}:${pin.width}`]?.mapFrames;
+    // 다운로드된 이미지는 SDK가 비동기로 읽으므로 내장 drawable일 때만 지도에서 모프한다.
+    const uri = frames && Image.resolveAssetSource(frames[0])?.uri;
+    if (frames && uri && !uri.includes(':')) {
+      return <OnMapMarkerSelection circle={circleMarker} pin={pinMarker} selected={selected} frames={frames} />;
+    }
   }
   return <MarkerSelection selection={selected ? 'pin' : 'circle'} marker={selected ? pinMarker : circleMarker}
     circle={circleMarker} animateSelection={animateSelection} />;

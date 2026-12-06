@@ -8,6 +8,7 @@ function setup({ reduceMotion = false, project = true, platform = 'android', hid
   const values: unknown[] = [];
   const watchers = new Set<() => void>();
   const timer = new Map<number, () => void>();
+  const animation = new Map<number, (time: number) => void>();
   let cursor = 0;
   let dirty = false;
   const effects = new Map<number, { dependencies: unknown[]; cleanup?: () => void }>();
@@ -61,11 +62,13 @@ function setup({ reduceMotion = false, project = true, platform = 'android', hid
         });
       },
     },
-    'react-native': { Platform: { OS: platform } },
+    'react-native': { Platform: { OS: platform }, Image: { resolveAssetSource: () => ({ uri: 'bundled_frame' }) } },
     '@mj-studio/react-native-naver-map': { NaverMapMarkerOverlay: 'Marker' },
     '@/assets/images/markers/blank.png': 3,
     'react-native-reanimated': { useReducedMotion: () => reduceMotion },
+    '@/constants/markerMorphImages': { MARKER_MORPH_IMAGES: { '1:2:38': { mapFrames: [4, 5, 6] } } },
     './MarkerMotion': {
+      MARKER_TRANSITION_MS: 140,
       MarkerMotionContext: {},
       markerGlyph: (marker: unknown) => marker,
       MarkerMotionSprite: 'MotionSprite',
@@ -75,11 +78,14 @@ function setup({ reduceMotion = false, project = true, platform = 'android', hid
   }, {
     setTimeout: (callback: () => void) => { timer.set(++frameId, callback); return frameId; },
     clearTimeout: (id: number) => timer.delete(id),
+    requestAnimationFrame: (callback: (time: number) => void) => { animation.set(++frameId, callback); return frameId; },
+    cancelAnimationFrame: (id: number) => animation.delete(id),
   });
 
   const point = { latitude: 37, longitude: 127 };
   const circle = { ...point, image: 1, width: 30, height: 30, anchor: { x: 0.5, y: 0.5 },
     isHideCollidedSymbols: hideSymbols, isHideCollidedCaptions: true,
+    onTap() {},
     caption: { text: '장소', textSize: 12, minZoom: 8, offset: 3 } };
   const pin = { ...point, image: 2, width: 38, height: 44, isHideCollidedSymbols: hideSymbols,
     caption: { text: '장소', textSize: 13 } };
@@ -94,21 +100,28 @@ function setup({ reduceMotion = false, project = true, platform = 'android', hid
         if (tree.props.children.length === 3) {
           return { marker, sprite: motion?.props.motion, collisionMarker: sibling };
         }
+        if (sibling?.type === 'Marker') return { marker, sprite: undefined, collisionMarker: sibling };
         const sprite = sibling;
-        return { marker, sprite: sprite?.props.motion ?? sprite?.props };
+        return { marker, sprite: sprite?.props?.motion ?? sprite?.props };
       }
     }
     throw new Error('마커 상태가 안정되지 않음');
   }
 
   return {
-    render: (selected: boolean, animateSelection = true) => renderInstance(render({ circle, pin, selected, animateSelection })),
+    render: (selected: boolean, animateSelection = true, morphOnMap = false) =>
+      renderInstance(render({ circle, pin, selected, animateSelection, morphOnMap })),
     poi: (selected: boolean) => renderInstance({ type: SelectedPoiMarker,
       props: { marker: selected ? { ...pin, source: pin.image, caption: undefined } : null } }),
     settle() { Array.from(timer.values()).at(-1)?.(); },
     async projected() { completeProjection({ x: 100, y: 150 }); await Promise.resolve(); },
     cameraChanged: () => watchers.forEach(stop => stop()),
     projectionCount: () => projectionCount,
+    tick(time: number) {
+      const pending = [...animation.values()];
+      animation.clear();
+      pending.forEach(callback => callback(time));
+    },
     timer,
   };
 }
@@ -147,6 +160,39 @@ test('iOS는 한 지도 마커에서 아이콘을 바꾸고 원형 크기로 기
   const ordinary = setup({ platform: 'ios', hideSymbols: false, reduceMotion: true }).render(true);
   assert.equal(ordinary.marker.props.isHideCollidedSymbols, false);
   assert.equal(Boolean(ordinary.collisionMarker), false);
+});
+
+test('안드로이드 등록 장소의 원형과 핀이 지도에서 동시에 변하고 빠른 재선택은 현재 모양부터 되돌린다', () => {
+  const old = setup();
+  const next = setup();
+  old.render(true, true, true);
+  next.render(false, true, true);
+  old.render(false, false, true);
+  next.render(true, false, true);
+  for (const clock of [old, next]) {
+    clock.tick(0);
+    clock.tick(45);
+  }
+  const outgoing = old.render(false, false, true);
+  const incoming = next.render(true, false, true);
+  assert.equal(outgoing.marker.props.image, 6);
+  assert.equal(incoming.marker.props.image, 4);
+  assert.equal(outgoing.sprite, undefined);
+  assert.equal(incoming.sprite, undefined);
+  assert.equal(typeof outgoing.marker.props.onTap, 'function');
+  assert.equal(outgoing.marker.props.caption.text, '장소');
+  assert.equal(incoming.collisionMarker.props.width, 30);
+  assert.equal(old.projectionCount(), 0);
+  assert.equal(next.projectionCount(), 0);
+
+  assert.equal(old.render(true, false, true).marker.props.image, 6);
+  assert.equal(next.render(false, false, true).marker.props.image, 4);
+  for (const clock of [old, next]) {
+    clock.tick(50);
+    clock.tick(90);
+  }
+  assert.equal(old.render(true, false, true).marker.props.image, 2);
+  assert.equal(next.render(false, false, true).marker.props.image, 1);
 });
 
 test('iOS는 같은 모션에서 선택을 되돌리고 늦게 끝난 이전 방향은 반영하지 않는다', async () => {

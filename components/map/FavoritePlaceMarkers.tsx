@@ -14,6 +14,7 @@ export default function FavoritePlaceMarkers({
   general,
   selectedPlaceId,
   swapFromPlaceId,
+  morphOnMap,
   selectedGeneralId,
   operationalStatuses,
   dark,
@@ -24,6 +25,7 @@ export default function FavoritePlaceMarkers({
   general: GeneralFavorite[];
   selectedPlaceId: string | null;
   swapFromPlaceId?: string;
+  morphOnMap?: boolean;
   selectedGeneralId: string | null;
   operationalStatuses: Record<string, string>;
   dark: boolean;
@@ -54,6 +56,7 @@ export default function FavoritePlaceMarkers({
             key={place.id}
             selected={place.id === selectedPlaceId}
             animateSelection={!swapFromPlaceId || (place.id !== selectedPlaceId && place.id !== swapFromPlaceId)}
+            morphOnMap={morphOnMap}
             circle={{ ...coordinate, ...circle, image: placeMarkerImage(place.category, markerStyle),
               caption: { ...caption, textSize: 13, minZoom: 8 }, onTap: () => onTapPlace(place) }}
             pin={{ ...coordinate, ...pin, image: placeMarkerImage(place.category, { ...markerStyle, pin: true }), caption }}

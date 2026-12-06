@@ -81,7 +81,7 @@ export function markerGlyph(marker: Marker | null): MarkerGlyph | null {
   return { source: marker.image, width: marker.width, height: marker.height, anchor: marker.anchor ?? { x: 0.5, y: 1 } };
 }
 
-const TRANSITION_MS = 140;
+export const MARKER_TRANSITION_MS = 140;
 const FRAME = MARKER_MORPH_FRAME;
 
 export type MarkerMotion = {
@@ -121,7 +121,7 @@ export function MarkerMotionSprite({ motion }: { motion: MarkerMotion }) {
     frameRequest.current = requestAnimationFrame(() => {
       frameRequest.current = requestAnimationFrame(() => {
         progress.value = withTiming(target, {
-          duration: TRANSITION_MS,
+          duration: MARKER_TRANSITION_MS,
           easing: Easing.inOut(Easing.quad),
           reduceMotion: ReduceMotion.System,
         }, finished => { if (finished) runOnJS(onFinish)(selected); });
@@ -149,7 +149,7 @@ export function MarkerMotionSprite({ motion }: { motion: MarkerMotion }) {
     frameRequest.current = requestAnimationFrame(() => {
       frameRequest.current = requestAnimationFrame(() => {
         progress.value = withTiming(1, {
-          duration: TRANSITION_MS,
+          duration: MARKER_TRANSITION_MS,
           easing: Easing.inOut(Easing.quad),
           reduceMotion: ReduceMotion.System,
         }, finished => { if (finished) runOnJS(onFinish)(); });
@@ -198,7 +198,7 @@ export function PoiMarkerSprite({ hostName, point, glyph, visible, onHidden, onE
       return;
     }
     progress.value = withTiming(visible ? 1 : 0, {
-      duration: TRANSITION_MS,
+      duration: MARKER_TRANSITION_MS,
       easing: Easing.inOut(Easing.quad),
       reduceMotion: ReduceMotion.System,
     }, finished => { if (finished && !visible) runOnJS(onHidden)(); });

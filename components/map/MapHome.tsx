@@ -143,7 +143,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   const [overlaySelectedPlaceId, setOverlaySelectedPlaceId] = useState<string | null>(null);
   const selectedPlaceId = overlay ? overlaySelectedPlaceId : tabSelectedPlaceId;
   const previousSelectedPlaceId = useRef(selectedPlaceId);
-  // 등록 장소 사이의 직접 전환은 두 네이티브 아이콘을 같은 렌더에서 바꾼다.
+  // 모프 이미지가 없는 등록 장소를 연속 선택할 때는 아이콘을 같은 렌더에서 교체한다.
   const swapFromPlaceId = Platform.OS === 'android' && selectedPlaceId !== null &&
     selectedPlaceId !== previousSelectedPlaceId.current ? previousSelectedPlaceId.current ?? undefined : undefined;
   useLayoutEffect(() => { previousSelectedPlaceId.current = selectedPlaceId; }, [selectedPlaceId]);
@@ -967,6 +967,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
           places={windowedPlaces}
           selectedPlaceId={selectedPlaceId}
           swapFromPlaceId={swapFromPlaceId}
+          morphOnMap
           operationalStatuses={operationalStatuses}
           dark={colorScheme === 'dark'}
           onTap={handleMarkerPress}
@@ -1014,6 +1015,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
             general={windowedGeneralFavorites}
             selectedPlaceId={selectedPlaceId}
             swapFromPlaceId={swapFromPlaceId}
+            morphOnMap
             selectedGeneralId={selectedGeneralFav?.id ?? null}
             operationalStatuses={operationalStatuses}
             dark={colorScheme === 'dark'}
