@@ -55,6 +55,7 @@ import com.kakaomobility.knsdk.guidance.knguidance.routeguide.KNGuide_Route
 import com.kakaomobility.knsdk.guidance.knguidance.routeguide.objects.KNMultiRouteInfo
 import com.kakaomobility.knsdk.guidance.knguidance.safetyguide.KNGuide_Safety
 import com.kakaomobility.knsdk.guidance.knguidance.safetyguide.objects.KNSafety
+import com.kakaomobility.knsdk.guidance.knguidance.safetyguide.objects.KNSafetyType
 import com.kakaomobility.knsdk.guidance.knguidance.voiceguide.KNGuide_Voice
 import com.kakaomobility.knsdk.trip.knrouteconfiguration.KNRouteConfiguration
 import com.kakaomobility.knsdk.trip.kntrip.KNTrip
@@ -63,6 +64,7 @@ import com.kakaomobility.knsdk.ui.view.KNNaviView
 import com.kakaomobility.knsdk.map.uicustomsupport.renewal.KNMapMarker
 import com.kakaomobility.knsdk.map.uicustomsupport.renewal.theme.base.KNMapRouteTheme
 import com.kakaomobility.knsdk.ui.component.KNComponentCurPositionView
+import com.kakaomobility.knsdk.ui.component.KNComponentSignView
 import com.kakaomobility.knsdk.ui.component.MapViewCameraMode
 import com.kakaomobility.knsdk.ui.manager.KNMapObjectFactory
 import com.kakaomobility.knsdk.ui.view.KNNaviView_GuideStateDelegate
@@ -312,9 +314,13 @@ internal class KakaoGuideController(
     if (!notice.overlaps(bounds, 0)) return restoreAlternativeRouteNotice()
     val gap = dp(8)
     val signs = roadSigns.mapNotNull { it.visibleBounds() }
+    val alignBelowSigns = roadSigns.any { sign ->
+      sign is KNComponentSignView && sign.isShown && sign.width > 0 && sign.height > 0 &&
+        sign.safety?.safetyType() == KNSafetyType.KNSafetyType_Caution
+    }
     val overlays = listOfNotNull(laneCode?.visibleBounds(), laneDistance?.visibleBounds(),
       hipassGuide?.visibleBounds()) + directionPopupContent.mapNotNull { it.visibleBounds() }
-    val move = placeAlternativeRouteNotice(notice, mapArea, signs, overlays, gap)
+    val move = placeAlternativeRouteNotice(notice, mapArea, signs, overlays, gap, alignBelowSigns)
       // 접힌 창에서 자리가 부족하면 차선과 안전 표지를 우선한다.
       ?: GuideOffset(0, mapArea.top - notice.bottom - gap)
     if (move.x == 0 && move.y == 0) return restoreAlternativeRouteNotice()

@@ -25,8 +25,9 @@ internal fun alternativeRouteNoticeBounds(
 
 internal fun placeAlternativeRouteNotice(
   notice: GuideBounds, mapArea: GuideBounds, signs: List<GuideBounds>, overlays: List<GuideBounds>, gap: Int,
+  alignBelowSigns: Boolean = false,
 ): GuideOffset? {
-  if (signs.none { notice.overlaps(it, gap) } && overlays.none { notice.overlaps(it, gap) } &&
+  if (!alignBelowSigns && signs.none { notice.overlaps(it, gap) } && overlays.none { notice.overlaps(it, gap) } &&
     notice.bottom <= mapArea.bottom - gap) return GuideOffset(0, 0)
 
   val left = mapArea.left + gap
@@ -46,6 +47,7 @@ internal fun placeAlternativeRouteNotice(
     return top.takeIf { it <= lastTop }
   }
 
-  val top = freeTop(maxOf(firstTop, notice.top)) ?: freeTop(firstTop) ?: return null
+  val preferredTop = if (alignBelowSigns) firstTop else maxOf(firstTop, notice.top)
+  val top = freeTop(preferredTop) ?: freeTop(firstTop) ?: return null
   return GuideOffset(left - notice.left, top - notice.top)
 }

@@ -42,6 +42,14 @@ class GuideOverlayLayoutTest {
   }
 
   @Test
+  fun warningSignPlacesAnUnobstructedNoticeAtTheFirstSafePositionBelowIt() {
+    val notice = GuideBounds(200, 410, 305, 470)
+    assertEquals(GuideOffset(0, 0), placeAlternativeRouteNotice(notice, map, listOf(sign), listOf(lane), 8))
+    assertEquals(GuideOffset(-192, -152),
+      placeAlternativeRouteNotice(notice, map, listOf(sign), listOf(lane), 8, alignBelowSigns = true))
+  }
+
+  @Test
   fun shiftingLeftClearsLanesWithoutMovingTheNoticeTowardsTheSigns() {
     val notice = GuideBounds(170, 505, 275, 565)
     assertEquals(GuideOffset(-162, 0), placeAlternativeRouteNotice(notice, map, listOf(sign),
