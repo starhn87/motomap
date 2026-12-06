@@ -15,10 +15,6 @@ export function placeWebUrl(placeId: string): string {
   return `${APP_WEB_URL}/place/${encodeURIComponent(placeId)}`;
 }
 
-export function courseWebUrl(courseId: string): string {
-  return `${APP_WEB_URL}/course/${encodeURIComponent(courseId)}`;
-}
-
 export function ridingGuideWebUrl(guideId: string): string {
   return `${APP_WEB_URL}/riding/${encodeURIComponent(guideId)}`;
 }

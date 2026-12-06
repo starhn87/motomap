@@ -428,20 +428,6 @@ export default function SearchScreen() {
     [inlineSearchId, recordRecentSearch],
   );
 
-  const goToCourse = useCallback((courseId: string, courseName: string, rank?: number) => {
-    Keyboard.dismiss();
-    if (rank !== undefined && inlineSearchId) {
-      track.searchResultSelected({
-        search_id: inlineSearchId,
-        result_type: 'course',
-        rank,
-        source: 'search_screen',
-      });
-    }
-    recordRecentSearch({ type: 'course', id: courseId, name: courseName });
-    router.push(`/course/${courseId}`);
-  }, [inlineSearchId, recordRecentSearch]);
-
   const goToRidingGuide = useCallback(
     (guideId: string, guideTitle: string, rank?: number) => {
       Keyboard.dismiss();
@@ -757,7 +743,6 @@ export default function SearchScreen() {
                     key={key}
                     onPress={() => {
                       if (entry.type === 'place') goToPlace(entry.place);
-                      else if (entry.type === 'course') goToCourse(entry.id, entry.name);
                       else if (entry.type === 'riding') goToRidingGuide(entry.id, entry.name);
                       else
                         goToKakaoPlace(
@@ -780,7 +765,7 @@ export default function SearchScreen() {
                     <View style={styles.rowIconWrap}>
                       {entry.type === 'place' ? (
                         <SearchPlaceIcon point={entry.place} category={entry.place.category} favorite={isFavorite({ kind: 'place', place: entry.place })} />
-                      ) : entry.type === 'course' || entry.type === 'riding' ? (
+                      ) : entry.type === 'riding' ? (
                         <MaterialCommunityIcons name="road-variant" size={20} color={colors.tint} />
                       ) : (
                         <SearchPlaceIcon point={entry} favorite={isFavoritePoint(entry, favorites)} />

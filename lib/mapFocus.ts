@@ -8,7 +8,7 @@ import { queryKeys } from '@/lib/queryKeys';
 
 type FocusOverride = (
   placeId: string,
-  opts?: { reviewId?: string; fromCourseId?: string },
+  opts?: { reviewId?: string },
 ) => void;
 
 // 지도 화면이 오버레이(place-preview)로 떠 있는 동안 등록된다 — 그 안에서의
@@ -53,7 +53,7 @@ function openMapRoute(params: MapRouteParams) {
 // 만드는 규약 — 호출처마다 흩어져 있던 것을 여기 한 곳으로 모은다.
 export function focusPlaceOnMap(
   placeId: string,
-  opts?: { reviewId?: string; fromCourseId?: string; source?: PlaceSource; place?: Place; preview?: boolean; placeChangeReport?: boolean }
+  opts?: { reviewId?: string; source?: PlaceSource; place?: Place; preview?: boolean; placeChangeReport?: boolean }
 ) {
   // 장소에 닿은 경로를 남긴다 — 어느 발견 경로가 주행까지 이어지는지 가르는 축
   track.placeViewed({ place_id: placeId, source: opts?.source ?? 'search' });
@@ -83,7 +83,6 @@ export function focusPlaceOnMap(
     reportPlaceId: opts?.placeChangeReport ? placeId : undefined,
     focusTs: String(Date.now()),
     focusReviewId: opts?.reviewId,
-    fromCourseId: opts?.fromCourseId,
     kakaoName: undefined,
     kakaoAddress: undefined,
     kakaoLat: undefined,
@@ -112,7 +111,6 @@ export function focusPointOnMap(point: {
     focusPlaceId: undefined,
     reportPlaceId: undefined,
     focusReviewId: opts?.reviewId,
-    fromCourseId: undefined,
     kakaoName: point.name,
     kakaoAddress: point.address ?? '',
     kakaoLat: String(point.latitude),

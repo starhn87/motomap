@@ -9,9 +9,8 @@ import type { Place } from '@/types';
 import type { TempPlace } from '@/components/map/TempPlaceSheet';
 
 // 지도 탭이 라우트 파라미터로 받는 진입 요청들을 소비한다.
-// - focusPlaceId: 검색·푸시·내 리뷰·코스 근처 장소에서 온 "이 장소를 선택·포커스"
-//   (focusTs 로 같은 장소 연속 선택도 구분, focusReviewId 는 리뷰 강조,
-//    fromCourseId 는 "코스로 돌아가기" 칩의 복귀처)
+// - focusPlaceId: 검색·푸시·내 리뷰에서 온 "이 장소를 선택·포커스"
+//   (focusTs 로 같은 장소 연속 선택도 구분, focusReviewId 는 리뷰 강조)
 // - kakao*: 검색의 일반 장소(카카오 로컬) — DB 에 없는 임시 목적지 핀
 export function useMapDeepLinks({
   mapReady,
@@ -37,11 +36,10 @@ export function useMapDeepLinks({
   clearSelection: () => void;
 }) {
   const queryClient = useQueryClient();
-  const { focusPlaceId, focusTs, focusReviewId, fromCourseId, kakaoName, kakaoAddress, kakaoLat, kakaoLng, kakaoPhone, kakaoId, kakaoUrl, generalPlaceId, followTs } =
+  const { focusPlaceId, focusTs, focusReviewId, kakaoName, kakaoAddress, kakaoLat, kakaoLng, kakaoPhone, kakaoId, kakaoUrl, generalPlaceId, followTs } =
     useLocalSearchParams<{
       focusPlaceId?: string;
       focusTs?: string;
-      fromCourseId?: string;
       focusReviewId?: string;
       kakaoName?: string;
       kakaoAddress?: string;
@@ -113,11 +111,6 @@ export function useMapDeepLinks({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kakaoName, kakaoAddress, kakaoLat, kakaoLng, kakaoPhone, kakaoId, kakaoUrl, generalPlaceId, focusReviewId, focusTs, mapReady, isMapFocused, isMapPresented]);
 
-  // 코스 상세의 근처 장소에서 넘어온 경우 — 돌아갈 코스와 그 장소를 기억해
-  // 시트가 열려 있는 동안 "코스로 돌아가기" 칩을 띄운다
-  const [courseReturn, setCourseReturn] = useState<{ courseId: string; placeId: string } | null>(
-    null
-  );
   const handledFocusIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!focusPlaceId || !mapReady || !isMapFocused || !isMapPresented) return;
@@ -134,7 +127,6 @@ export function useMapDeepLinks({
       if (place && !cancelled) {
         setTempPlace(null);
         setHighlightReview(focusReviewId ? { id: focusReviewId, key: focusKey, kind: 'place' } : null);
-        setCourseReturn(fromCourseId ? { courseId: fromCourseId, placeId: place.id } : null);
         onSelectPlace(place);
       }
     })().catch(() => {
@@ -144,14 +136,12 @@ export function useMapDeepLinks({
     return () => {
       cancelled = true;
     };
-  }, [focusPlaceId, focusTs, focusReviewId, fromCourseId, mapReady, isMapFocused, isMapPresented, onSelectPlace, queryClient]);
+  }, [focusPlaceId, focusTs, focusReviewId, mapReady, isMapFocused, isMapPresented, onSelectPlace, queryClient]);
 
   return {
     tempPlace,
     setTempPlace,
     highlightReview,
     setHighlightReview,
-    courseReturn,
-    setCourseReturn,
   };
 }

@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { appAlert } from '@/lib/dialog';
 
 import { useMapStore } from '@/stores/useMapStore';
-import { fetchNearbyHazards, fetchHazardsNearCourse } from '@/lib/api/hazards';
+import { fetchNearbyHazards } from '@/lib/api/hazards';
 import { HAZARDS } from '@/constants/hazards';
 import type { RoadHazard } from '@/types';
 import { checkRouteWeather } from '@/lib/api/weather';
@@ -19,34 +19,24 @@ export interface NavTarget {
   generalPlaceId?: string;
 }
 
-/** 코스 내비 대상 — points 는 코스 순서(출발지 → 경유지들 → 도착지) */
-export interface NavCourse {
-  id: string;
-  name: string;
-  points: { latitude: number; longitude: number }[];
-}
-
 // 길안내는 항상 앱 안 미리보기 화면(app/navi.tsx)으로 간다 — 옵션별 경로를
 // 지도로 보여주고 고르면 KNSDK 안내를 시작한다. 외부 내비 앱 선택은 제거했다.
-// vias 는 [lng, lat, ...] 평면 배열 — 코스 안내의 경유지.
 // userVias 는 길찾기에서 직접 고른 지점들 — 미리보기에서 계속 편집할 수 있다.
 // start 를 주면 그 지점에서 출발(길찾기), 없으면 현재 위치에서 출발.
 function launchInAppNavi(
   target: NavTarget,
-  opts: { vias?: number[]; userVias?: NavTarget[]; start?: NavTarget; courseId?: string } = {},
+  opts: { userVias?: NavTarget[]; start?: NavTarget } = {},
 ) {
-  const { vias, userVias, start, courseId } = opts;
+  const { userVias, start } = opts;
   router.push({
     pathname: '/navi',
     params: {
       lng: String(target.longitude),
       lat: String(target.latitude),
       name: target.name,
-      ...(vias && vias.length > 0 ? { vias: JSON.stringify(vias) } : {}),
       ...(userVias && userVias.length > 0 ? { uvias: JSON.stringify(userVias) } : {}),
       ...(target.placeId ? { pid: target.placeId } : {}),
       ...(target.generalPlaceId ? { gpid: target.generalPlaceId } : {}),
-      ...(courseId ? { cid: courseId } : {}),
       ...(start
         ? {
             slng: String(start.longitude),
@@ -58,10 +48,9 @@ function launchInAppNavi(
   });
 }
 
-// 경유지 상한에 맞춰 추림 — 코스 출발지(첫 점)는 보존하고 나머지를 고르게 선택.
+// 경유지 상한에 맞춰 추림 — 첫 점은 보존하고 나머지를 고르게 선택.
 // 실측(영남알프스 순환 코스, 도로 스냅 지오메트리 기준 재현율): 3개 47% → 5개 77%
 // → 12개 94% → 20개 100%. KNSDK 가 20개를 거부하면 /navi 가 줄여가며 재시도한다.
-const MAX_VIAS = 20;
 export function sampleWaypoints<T>(points: T[], max: number): T[] {
   if (points.length <= max) return points;
   const [first, ...rest] = points;
@@ -129,23 +118,6 @@ async function hazardsAroundPoints(
   }
 }
 
-// 코스 안내용 — 경로 지오메트리는 수백 점이라 점마다 조회하는 대신
-// 코스 버퍼 RPC 하나로 받는다. 현재 위치 주변만 따로 한 번 본다.
-async function hazardsAlongCourse(courseId: string): Promise<RoadHazard[]> {
-  const userLocation = useMapStore.getState().userLocation;
-  try {
-    const [onCourse, nearMe] = await Promise.all([
-      fetchHazardsNearCourse(courseId),
-      userLocation
-        ? fetchNearbyHazards(userLocation.latitude, userLocation.longitude, 1500)
-        : Promise.resolve([]),
-    ]);
-    return freshHazards([...onCourse.map((r) => r.hazard), ...nearMe]);
-  } catch {
-    return [];
-  }
-}
-
 // 경로 주변의 노면 위험을 모아 출발 전에 알린다. 백그라운드 위치 없이도
 // 성립하는 알림이라 이 자리가 이 정보의 제일 쓸모 있는 지점이다.
 async function confirmHazards(hazards: RoadHazard[]): Promise<boolean> {
@@ -195,34 +167,6 @@ export async function openNavigation(
 
     launchInAppNavi(target, { start, userVias });
     return true;
-  } finally {
-    endLaunch();
-  }
-}
-
-/**
- * 코스 전체 안내 — 출발지는 현재 위치, 코스 출발지~중간 지점을 경유지로 넣고
- * 코스 끝을 목적지로 안내한다.
- */
-export async function openCourseNavigation(course: NavCourse) {
-  if (course.points.length === 0) return;
-  if (!beginLaunch()) return;
-  try {
-    if (!(await confirmRouteWeather(course.points))) return;
-    if (!(await confirmHazards(await hazardsAlongCourse(course.id)))) return;
-
-    const goal = course.points[course.points.length - 1];
-    const vias = sampleWaypoints(course.points.slice(0, -1), MAX_VIAS).flatMap(
-      (p) => [p.longitude, p.latitude],
-    );
-    launchInAppNavi(
-      {
-        name: course.name,
-        latitude: goal.latitude,
-        longitude: goal.longitude,
-      },
-      { vias, courseId: course.id },
-    );
   } finally {
     endLaunch();
   }

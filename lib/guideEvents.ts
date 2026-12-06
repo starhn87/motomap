@@ -247,7 +247,7 @@ async function distanceToGoal(goal: GuideGoal): Promise<number | null> {
 // 도착 리뷰 제안 — 안내 화면 닫힘 애니메이션이 끝난 뒤 지도 위에서 띄운다
 function suggestReview(goal: GuideGoal) {
   setTimeout(() => {
-    appAlert(goal.courseId ? `${goal.name} 완주!` : `${goal.name} 도착!`, '어떠셨나요? 리뷰를 남겨보세요.', [
+    appAlert(`${goal.name} 도착!`, '어떠셨나요? 리뷰를 남겨보세요.', [
       { text: '나중에', style: 'cancel' },
       {
         text: '리뷰 남기기',
@@ -261,8 +261,6 @@ function suggestReview(goal: GuideGoal) {
               longitude: goal.longitude,
               generalPlaceId: goal.generalPlaceId,
             });
-          } else if (goal.courseId) {
-            router.push(`/course/${goal.courseId}`); // 코스 리뷰 폼은 코스 상세에
           }
         },
       },
@@ -325,8 +323,8 @@ async function handleGuideEnd() {
     remaining_m: dist === null ? undefined : Math.round(dist),
   });
   if (confirmed || (dist !== null && dist <= 300)) void recordGuideArrival(goal, viaPlaces);
-  // 등록 장소·코스는 리뷰로, 일반 목적지는 이름·위치가 채워진 간편 제보로 잇는다.
-  if (near && (goal.placeId || goal.generalPlaceId || goal.courseId)) suggestReview(goal);
+  // 장소는 리뷰로, 일반 목적지는 이름·위치가 채워진 간편 제보로 잇는다.
+  if (near && (goal.placeId || goal.generalPlaceId)) suggestReview(goal);
   else if (dist !== null && dist <= 300 && !goal.placeId && !goal.generalPlaceId && !goal.courseId) {
     void suggestPlaceSubmission(goal);
   }

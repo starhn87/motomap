@@ -20,7 +20,7 @@ interface Props {
   onClose: () => void;
 }
 
-// 노면 위험 상세 — 지도 마커와 코스 상세 양쪽에서 같은 카드를 띄운다.
+// 노면 위험 지도 마커를 선택하면 상세를 띄운다.
 // 정보의 신뢰는 신선도에서 오므로 "언제 확인됐는지"와 투표 버튼을 함께 둔다.
 export default function HazardSheet({ hazard, onClose }: Props) {
   const colorScheme = useColorScheme();

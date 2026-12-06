@@ -3,15 +3,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Place } from '@/types';
 import type { NavTarget } from '@/lib/navigation';
 
-// 검색에서 선택한 장소·라이딩 추천 최근 기록 (최신순). course는 이전 OTA가
-// 저장한 항목을 계속 열기 위한 읽기 호환 타입이다.
+// 검색에서 선택한 장소·라이딩 추천 최근 기록 (최신순).
 // 길찾기 지점 검색은 전부, 검색 화면은 앞 5개만 보이고 펼쳐서 나머지를 본다.
 const KEY = 'recent-searches';
 export const MAX_RECENT_SEARCHES = 30;
 
 export type RecentSearch =
   | { type: 'place'; place: Place }
-  | { type: 'course'; id: string; name: string }
   | { type: 'riding'; id: string; name: string }
   | {
       type: 'kakao';
@@ -28,7 +26,6 @@ export type RecentSearch =
 
 export function recentKey(entry: RecentSearch): string {
   if (entry.type === 'place') return `place-${entry.place.id}`;
-  if (entry.type === 'course') return `course-${entry.id}`;
   if (entry.type === 'riding') return `riding-${entry.id}`;
   return `kakao-${entry.latitude},${entry.longitude}`;
 }
@@ -36,7 +33,9 @@ export function recentKey(entry: RecentSearch): string {
 export async function loadRecentSearches(): Promise<RecentSearch[]> {
   try {
     const raw = await AsyncStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as RecentSearch[]) : [];
+    // 이전 앱에서 저장한 항목은 열기 경로를 만들지 않고 목록에서 제외한다.
+    const entries = raw ? (JSON.parse(raw) as (RecentSearch | { type: 'course' })[]) : [];
+    return entries.filter(entry => entry.type !== 'course');
   } catch {
     return [];
   }

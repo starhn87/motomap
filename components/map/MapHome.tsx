@@ -56,7 +56,6 @@ import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
 import type { NavTarget } from '@/lib/navigation';
 import { usePlaceSheetHandoff } from '@/components/map/usePlaceSheetHandoff';
 import MapOverlayLayer from '@/components/map/MapOverlayLayer';
-import CourseReturnChip from '@/components/map/CourseReturnChip';
 import GasStationMarker from '@/components/map/GasStationMarker';
 import GasStationCard from '@/components/map/GasStationCard';
 import WeatherFab from '@/components/map/WeatherFab';
@@ -507,14 +506,12 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     [mapViewportHeight],
   );
 
-  // 라우트 파라미터(검색·푸시·내 리뷰·코스 근처 장소·카카오 일반 장소) 진입 처리
+  // 라우트 파라미터(검색·푸시·내 리뷰·카카오 일반 장소) 진입 처리
   const {
     tempPlace,
     setTempPlace,
     highlightReview,
     setHighlightReview,
-    courseReturn,
-    setCourseReturn,
   } = useMapDeepLinks({
     mapReady,
     isMapFocused,
@@ -624,8 +621,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     setSelectedPlace(null);
     setTempPlace(null);
     setHighlightReview(null);
-    setCourseReturn(null);
-  }, [setSelectedPlaceId, setTempPlace, setHighlightReview, setCourseReturn]);
+  }, [setSelectedPlaceId, setTempPlace, setHighlightReview]);
 
   const closePlaceDetail = overlay && overlayParams.detailExpanded === '1'
     ? () => {
@@ -752,7 +748,6 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
         focusPlaceId: placeId,
         focusTs: String(Date.now()),
         focusReviewId: opts?.reviewId ?? '',
-        fromCourseId: opts?.fromCourseId ?? '',
         kakaoName: '',
         kakaoLat: '',
         kakaoLng: '',
@@ -1114,16 +1109,6 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
           style={[styles.restoreCover, { backgroundColor: colors.background }]}>
           <ActivityIndicator color={colors.tint} />
         </Animated.View>
-      )}
-
-      {courseReturn && selectedPlaceId === courseReturn.placeId && (
-        <CourseReturnChip
-          onPress={() => {
-            const courseId = courseReturn.courseId;
-            handleBottomSheetClose();
-            router.navigate(`/course/${courseId}`);
-          }}
-        />
       )}
 
       {overlay ? (

@@ -60,8 +60,9 @@
 라이딩 추천은 `https://motomap.kr/riding/:id`를 정식 공유 주소로 사용한다. AASA의 허용 경로,
 웹 폴백의 `ridemap://riding/:id`, 앱의 expo-router 경로를 함께 추가한다. 이미
 `applinks:motomap.kr` entitlement가 포함돼 있어 새 네이티브 설정이나 빌드는 필요하지 않다.
-구 `/course/:id`는 웹과 앱에서 계속 받고, 새 앱은 `legacy_course_id`가 연결된 경우 새 라이딩
-추천으로 이동하며 연결이 없거나 조회에 실패하면 기존 코스 상세를 연다.
+구 `/course/:id`는 웹과 앱에서 계속 받는다. 현재 앱에서 `legacy_course_id`가 연결되면 라이딩
+추천으로 이동하고, 연결이 없거나 조회에 실패하면 RIDING-004의 안내를 표시한다. 구 상세로
+이동하던 동작은 대체됨(RIDING-004).
 
 ## SHARE-003 — 공유 미리보기에는 실제 라이딩 추천 제목을 사용한다
 

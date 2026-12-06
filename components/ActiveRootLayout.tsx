@@ -158,7 +158,7 @@ function ActiveRootLayoutNav({ onReady }: { onReady?: () => void }) {
             <Stack.Screen name="my-reviews" options={{ title: '내 리뷰' }} />
             <Stack.Screen name="blocked-users" options={{ ...settingsDetailHeader, title: '차단 관리' }} />
             <Stack.Screen name="legal/[type]" options={settingsDetailHeader} />
-            <Stack.Screen name="course/[id]" options={{ title: '코스 상세' }} />
+            <Stack.Screen name="course/[id]" options={{ title: '라이딩 추천' }} />
             <Stack.Screen name="riding/[id]" options={{ title: '라이딩 추천' }} />
             <Stack.Screen name="navi" options={{ headerShown: false, animation: 'fade' }} />
             <Stack.Screen name="place-action-login" options={{ title: '로그인' }} />
