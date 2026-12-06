@@ -14,10 +14,11 @@
     ]
   },
   "tasks": {
-    "check": "deno lint . && deno check --frozen */index.ts",
+    "check": "deno lint . && deno check --frozen */index.ts && deno test --frozen _shared/registeredPlaceSearch.test.ts",
     "test:jev": "deno test --frozen _shared/jev*.test.ts"
   },
   "imports": {
-    "@typesafe-ai/sdk": "npm:@typesafe-ai/sdk@0.6.0"
+    "@typesafe-ai/sdk": "npm:@typesafe-ai/sdk@0.6.0",
+    "minisearch": "npm:minisearch@7.2.0"
   }
 }

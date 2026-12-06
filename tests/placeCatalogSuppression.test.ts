@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadModule } from './helpers/loadModule';
+import * as placeSearchResults from '../lib/placeSearchResults';
+import * as placeSearchIntent from '../supabase/functions/_shared/placeSearchIntent';
 test('only verified provider IDs are suppressed; malformed update preserves previous set', () => {
   const api = loadModule<{
     replacePlaceCatalogSuppressions(value: unknown): boolean;
@@ -22,6 +24,8 @@ test('external provider result uses suppression before returning while preservin
   suppression.replacePlaceCatalogSuppressions([{ provider: 'kakao', providerId: 'closed' }]);
   const api = loadModule<typeof import('../lib/api/externalPlaces')>('lib/api/externalPlaces.ts', {
     '@/lib/placeCatalogSuppression': suppression,
+    '@/lib/placeSearchResults': placeSearchResults,
+    '@/supabase/functions/_shared/placeSearchIntent': placeSearchIntent,
     '@/lib/searchMatching': loadModule('lib/searchMatching.ts', { '@/lib/distance': loadModule('lib/distance.ts', {}) }),
     '@/lib/api/kakaoLocal': { searchKakaoLocalPage: async () => ({ results: [
       { source: 'kakao', providerId: 'closed', placeName: 'Cafe' },

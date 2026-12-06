@@ -37,7 +37,7 @@ export async function searchNaverLocal(query: string, signal?: AbortSignal): Pro
     }
     const results: KakaoLocalResult[] = data.results.map((row: KakaoLocalResult) => ({
       placeName: row.placeName, address: normalizeSido(row.address), roadAddress: normalizeSido(row.roadAddress),
-      latitude: row.latitude, longitude: row.longitude, phone: row.phone, source: 'naver',
+      latitude: row.latitude, longitude: row.longitude, phone: row.phone, categoryName: row.categoryName, source: 'naver',
       placeUrl: `https://map.naver.com/p/search/${encodeURIComponent(row.placeName)}`,
     }));
     await Promise.all(results.map(async (row) => {

@@ -4,7 +4,7 @@ import type { Place } from '../types';
 import type { MyPlace, MyPlaceSlot } from '../stores/useMyPlacesStore';
 import { approxMeters } from './distance';
 import { normalizeSido } from './region';
-import { isSameExternalPlace } from './searchMatching';
+import { sameSearchPlace } from './placeSearchResults';
 
 const compact = (value: string | undefined) => (value ?? '').normalize('NFKC').toLowerCase().replace(/[\s·._-]/g, '');
 type NamedPoint = { name?: string; placeName?: string; address?: string; roadAddress?: string; latitude: number; longitude: number };
@@ -86,7 +86,7 @@ export function mergeFavoriteCandidates(results: { places: Place[]; kakaoOnly: K
   return { places, kakaoOnly: kakaoOnly.filter(row => {
     const saved = findGeneralFavorite(favorites.general, { ...row, name: row.placeName, address: row.roadAddress || row.address });
     // 저장한 서로 다른 상호를 같은 건물의 등록 장소로 흡수하지 않는다.
-    return !places.some(place => saved ? sameNamedPlace(place, saved) : isSameExternalPlace(place, row));
+    return !places.some(place => saved ? sameNamedPlace(place, saved) : sameSearchPlace(place, row));
   }) };
 }
 

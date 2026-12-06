@@ -1,3 +1,5 @@
+import * as placeSearchResults from '../lib/placeSearchResults';
+import * as placeSearchIntent from '../supabase/functions/_shared/placeSearchIntent';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createNaverLocalHandler, parseNaverLocal } from '../supabase/functions/_shared/naverLocalSearch';
@@ -85,6 +87,8 @@ function externalFixture(options: { kakaoFails?: boolean; kakaoEmpty?: boolean; 
   let naverCalls = 0;
   const api = loadModule<External>('lib/api/externalPlaces.ts', {
     '@/lib/providerErrors': errors,
+    '@/lib/placeSearchResults': placeSearchResults,
+    '@/supabase/functions/_shared/placeSearchIntent': placeSearchIntent,
     '@/lib/placeCatalogSuppression': loadModule('lib/placeCatalogSuppression.ts', {}),
     '@/lib/searchMatching': loadModule('lib/searchMatching.ts', { '@/lib/distance': loadModule('lib/distance.ts', {}) }),
     '@/lib/api/kakaoLocal': { searchKakaoLocalPage: async () => {
@@ -160,6 +164,8 @@ test('실패한 공급자를 정확히 구분하고 취소 후 보완 요청을 
   let requests = 0;
   const api = loadModule<External>('lib/api/externalPlaces.ts', {
     '@/lib/providerErrors': errors,
+    '@/lib/placeSearchResults': placeSearchResults,
+    '@/supabase/functions/_shared/placeSearchIntent': placeSearchIntent,
     '@/lib/placeCatalogSuppression': loadModule('lib/placeCatalogSuppression.ts', {}),
     '@/lib/searchMatching': loadModule('lib/searchMatching.ts', { '@/lib/distance': loadModule('lib/distance.ts', {}) }),
     '@/lib/api/kakaoLocal': { searchKakaoLocalPage: async () => { throw new errors.ProviderError('kakao-local', 'search', 'cancelled'); } },

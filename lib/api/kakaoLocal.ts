@@ -12,6 +12,8 @@ export interface KakaoLocalResult {
   source?: 'kakao' | 'naver';
   /** 카카오 로컬에서 장소를 안정적으로 식별하는 ID */
   providerId?: string;
+  categoryGroupCode?: string;
+  categoryName?: string;
   placeUrl?: string;
   /** 즐겨찾기 등 앱 내부에서 이미 연결한 일반 장소 ID */
   generalPlaceId?: string;
@@ -59,7 +61,7 @@ export function findKakaoLocalMatch(
   return veryClose.length === 1 ? veryClose[0].result : undefined;
 }
 
-type KakaoSearchOptions = { throwOnError?: boolean; signal?: AbortSignal };
+type KakaoSearchOptions = { throwOnError?: boolean; signal?: AbortSignal; categoryGroupCode?: string; radius?: number };
 
 // 카카오 로컬 키워드 검색 — 상호·주소로 장소를 찾아 좌표까지 반환한다.
 // 네이버 지오코딩(정확한 주소만)과 달리 상호로도 검색되어 제보 UX에 적합.
@@ -86,7 +88,9 @@ export async function searchKakaoLocalPage(
   if (!providerLocationAllowed('kakao')) near = undefined;
   if (!q) return { results: [], totalCount: 0, pageableCount: 0, isEnd: true };
   const bias = near ? `&x=${near.longitude}&y=${near.latitude}` : '';
-  const url = `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(q)}&size=15${bias}`;
+  const category = options.categoryGroupCode ? `&category_group_code=${encodeURIComponent(options.categoryGroupCode)}` : '';
+  const radius = near && options.radius ? `&radius=${options.radius}` : '';
+  const url = `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(q)}&size=15${bias}${category}${radius}`;
   const controller = new AbortController();
   let timedOut = false;
   const abort = () => controller.abort();
@@ -130,6 +134,8 @@ export async function searchKakaoLocalPage(
     return {
       results: documents.map((d: any) => ({
         providerId: d.id || undefined,
+        categoryGroupCode: typeof d.category_group_code === 'string' ? d.category_group_code : undefined,
+        categoryName: typeof d.category_name === 'string' ? d.category_name : undefined,
         placeUrl: d.place_url || undefined,
         placeName: d.place_name ?? '',
         address: normalizeSido(d.address_name),

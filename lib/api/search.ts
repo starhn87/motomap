@@ -4,9 +4,11 @@ import { rowToPlace, type PlaceRow } from '@/lib/api/places';
 import type { KakaoLocalResult } from '@/lib/api/kakaoLocal';
 import { searchExternalPlacesPage } from '@/lib/api/externalPlaces';
 import { approxMeters } from '@/lib/distance';
-import { isSameExternalPlace } from '@/lib/searchMatching';
+import { searchIndexedPlaces } from '@/lib/api/registeredPlaceSearch';
+import { filterRegisteredSearchDuplicates } from '@/lib/placeSearchResults';
 import { ProviderError, providerHttpError } from '@/lib/providerErrors';
 import { locationUseAllowed, withCoordinateUse } from '@/stores/useLocationPrivacyStore';
+import { PLACE_SEARCH_RADIUS_M as SEARCH_RADIUS_M, placeSearchSynonyms } from '@/supabase/functions/_shared/placeSearchIntent';
 
 export { isSamePlace, isSameExternalPlace } from '@/lib/searchMatching';
 
@@ -20,7 +22,7 @@ export interface UnifiedPlaceSearchResults extends SearchResults {
   kakaoOnly: KakaoLocalResult[];
 }
 
-export const SEARCH_RADIUS_M = 20_000;
+export { SEARCH_RADIUS_M };
 
 /**
  * 검색어가 이 필드들에 걸리는지.
@@ -29,25 +31,12 @@ export const SEARCH_RADIUS_M = 20_000;
  * 공백을 지운 통짜끼리 비교해 그 차이를 없앤다. 여러 낱말을 친 경우엔
  * 전부 들어 있기만 하면 걸리게 한다("파주 카페" → 파주·카페가 다 있는 곳).
  */
-const SEARCH_SYNONYMS: Record<string, string[]> = {
-  바이크샵: ['바이크샵', '바이크사', '오토바이샵', '정비'],
-  오토바이샵: ['오토바이샵', '바이크샵', '바이크사', '정비'],
-  오토바이센터: ['오토바이센터', '바이크사', '정비'],
-  정비소: ['정비소', '바이크사', '정비'],
-  세차장: ['세차장', '세차'],
-  바이크주차: ['바이크주차', '오토바이주차', '주차'],
-  오토바이주차: ['오토바이주차', '바이크주차', '주차'],
-  헬멧보관: ['헬멧보관', '헬멧보관함', '보관함'],
-  고급유: ['고급유', '고급휘발유'],
-  야간: ['야간', '밤', '심야', '24시간'],
-};
-
 function compact(value: string): string {
   return value.toLowerCase().replace(/[\s·._-]/g, '');
 }
 
 function alternatives(word: string): string[] {
-  return (SEARCH_SYNONYMS[compact(word)] ?? [word]).map(compact);
+  return (placeSearchSynonyms[compact(word)] ?? [word]).map(compact);
 }
 
 function searchTermGroups(query: string): string[][] {
@@ -85,13 +74,19 @@ export async function searchAll(
     p_radius_meters: SEARCH_RADIUS_M,
     p_near_only: nearOnly,
   };
-  const placesRequest = supabase.rpc('search_places_v2', { ...sharedParams, p_limit: 50 });
+  const placesRequest = async () => {
+    const indexed = await searchIndexedPlaces(trimmed, near, nearOnly, signal);
+    if (indexed) return { data: indexed, error: null, status: 200 };
+    if (signal?.aborted) throw new ProviderError('supabase', 'search', 'cancelled');
+    const request = supabase.rpc('search_places_v2', { ...sharedParams, p_limit: 50 });
+    return await (signal ? request.abortSignal(signal) : request);
+  };
   const ridingGuidesRequest = supabase.rpc('search_riding_guides_v1', {
     ...sharedParams,
     p_limit: 30,
   });
   const requests = async () => Promise.allSettled([
-    signal ? placesRequest.abortSignal(signal) : placesRequest,
+    placesRequest(),
     signal ? ridingGuidesRequest.abortSignal(signal) : ridingGuidesRequest,
   ]);
   const [placesResult, guidesResult] = near ? await withCoordinateUse(near,'search','motomap',requests) : await requests();
@@ -143,13 +138,9 @@ export async function searchUnifiedPlaces(
   const registered: SearchResults = registeredResult.status === 'fulfilled' ? registeredResult.value
     : { places: [], ridingGuides: [], failedSources: ['places', 'ridingGuides'] };
   const kakao = kakaoResult.status === 'fulfilled' ? kakaoResult.value.results : [];
-  const kakaoOnly = kakao.filter(
-    (result) =>
-      (!options.nearOnly || !near || approxMeters(near, result) <= SEARCH_RADIUS_M) &&
-      !registered.places.some((place) =>
-        isSameExternalPlace(place, result),
-      ),
-  );
+  const kakaoOnly = filterRegisteredSearchDuplicates(registered.places, kakao.filter(
+    result => !options.nearOnly || !near || approxMeters(near, result) <= SEARCH_RADIUS_M,
+  ));
   return { ...registered, kakaoOnly, failedSources: [
     ...(registered.failedSources ?? []), ...(kakaoResult.status === 'rejected'
       ? ((kakaoResult.reason as { failedSources?: ('kakao' | 'naver')[] })?.failedSources ?? ['kakao' as const, 'naver' as const])

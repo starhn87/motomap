@@ -3,6 +3,7 @@ export interface NaverLocalPlace {
   placeName: string;
   address: string;
   roadAddress: string;
+  categoryName?: string;
   latitude: number;
   longitude: number;
   phone: string;
@@ -36,6 +37,7 @@ export function parseNaverLocal(body: unknown): NaverLocalPlace[] {
     if (!placeName || (!address && !roadAddress) || latitude < 32 || latitude > 39 ||
         longitude < 124 || longitude > 132) throw new Error('invalid_response');
     return { placeName, address, roadAddress, latitude, longitude, phone: text(row.telephone),
+      categoryName: row.category == null ? undefined : text(row.category),
       // 외부 업체 URL이나 지도 소비자용 ID를 장소 식별자로 사용하지 않는다.
       placeUrl: `https://map.naver.com/p/search/${encodeURIComponent(placeName)}`, source: 'naver' };
   });

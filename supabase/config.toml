@@ -8,6 +8,10 @@ project_id = "motomap"
 [functions.naver-local-search]
 verify_jwt = true
 
+[functions.registered-place-search]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
 [api]
 enabled = true
 # Port to use for the API URL.

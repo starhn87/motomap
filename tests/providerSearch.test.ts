@@ -1,9 +1,11 @@
+import * as placeSearchResults from '../lib/placeSearchResults';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as providerErrors from '../lib/providerErrors';
 import * as region from '../lib/region';
 import * as distance from '../lib/distance';
 import { isSameExternalPlace } from '../lib/searchMatching';
+import * as placeSearchIntent from '../supabase/functions/_shared/placeSearchIntent';
 import { loadModule } from './helpers/loadModule';
 import { allowedLocationPrivacy } from './helpers/allowedLocationPrivacy';
 
@@ -119,6 +121,7 @@ type SearchModule = {
 function searchFixture(options: { placesFail?: boolean; guidesFail?: boolean; kakaoFail?: boolean } = {}) {
   return loadModule<SearchModule>('lib/api/search.ts', {
     '@/stores/useLocationPrivacyStore': allowedLocationPrivacy,
+    '@/supabase/functions/_shared/placeSearchIntent': placeSearchIntent,
     '@/lib/supabase': { supabase: { rpc: (name: string) => {
       const failed = name === 'search_places_v2' ? options.placesFail : options.guidesFail;
       const data = name === 'search_places_v2'
@@ -127,6 +130,8 @@ function searchFixture(options: { placesFail?: boolean; guidesFail?: boolean; ka
       const request = Promise.resolve({ data: failed ? null : data, error: failed ? { code: '42501' } : null, status: failed ? 403 : 200 });
       return Object.assign(request, { abortSignal: () => request });
     } } },
+    '@/lib/api/registeredPlaceSearch': { searchIndexedPlaces: async () => undefined },
+    '@/lib/placeSearchResults': placeSearchResults,
     '@/lib/api/places': { rowToPlace: (row: unknown) => row },
     '@/lib/api/externalPlaces': { searchExternalPlacesPage: async () => {
       if (options.kakaoFail) throw new providerErrors.ProviderError('kakao-local', 'search', 'temporary');
@@ -161,6 +166,20 @@ test('전체 실패와 취소는 0건 성공으로 반환하지 않는다', asyn
   const controller = new AbortController(); controller.abort();
   await assert.rejects(searchFixture().searchUnifiedPlaces('카페', undefined, { signal: controller.signal }),
     (error: unknown) => (error as providerErrors.ProviderError).kind === 'cancelled');
+});
+
+test('기준점 없는 주변 검색과 주차 가능 검색은 일반 장소를 섞지 않는다', async () => {
+  function unexpectedProviderCall(): never { assert.fail('일반 장소 공급자 호출'); }
+  const api = loadModule<typeof import('../lib/api/externalPlaces')>('lib/api/externalPlaces.ts', {
+    '@/lib/api/kakaoLocal': { searchKakaoLocalPage: unexpectedProviderCall },
+    '@/lib/api/naverLocal': { searchNaverLocal: unexpectedProviderCall },
+    '@/lib/providerErrors': providerErrors,
+    '@/lib/placeCatalogSuppression': { isSuppressedExternalPlace: () => false },
+    '@/lib/placeSearchResults': placeSearchResults,
+    '@/supabase/functions/_shared/placeSearchIntent': placeSearchIntent,
+  });
+  assert.equal((await api.searchExternalPlaces('근처 카페')).length, 0);
+  assert.equal((await api.searchExternalPlaces('기장 주차 가능한 카페', { latitude: 35.25, longitude: 129.21 })).length, 0);
 });
 
 test('이름 없는 길안내 주유소 아이콘은 30m 안의 카카오 주유소만 고르고 LPG 충전소는 뺀다', async () => {

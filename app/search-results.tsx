@@ -39,11 +39,11 @@ import { CATEGORIES } from '@/constants/categories';
 import { placeMarkerImage } from '@/constants/markerImages';
 import PlaceMarkerTransition from '@/components/map/PlaceMarkerTransition';
 import {
-  isSameExternalPlace,
   searchAll,
   SEARCH_RADIUS_M,
 } from '@/lib/api/search';
 import { useSearchAnchor } from '@/hooks/useSearchAnchor';
+import { sameSearchPlace } from '@/lib/placeSearchResults';
 import { useBikePlaceMatches } from '@/hooks/useRiderInsights';
 import { usePlaceOperationalStatuses } from '@/hooks/usePlaceOperationalStatus';
 import type { KakaoLocalResult } from '@/lib/api/kakaoLocal';
@@ -224,7 +224,8 @@ export default function SearchResultsScreen() {
     !!kakaoPage &&
     kakaoPage.isEnd &&
     kakaoPage.totalCount === kakaoPage.pageableCount &&
-    kakaoPage.pageableCount === kakaoPage.results.length;
+    kakaoPage.pageableCount === kakaoPage.results.length &&
+    kakaoPage.results.every(row => externalPlaceSource(row) === 'kakao');
   const uniqueExactKakao =
     kakaoResultSetComplete && exactKakaoMatches?.length === 1
       ? exactKakaoMatches[0]
@@ -239,7 +240,7 @@ export default function SearchResultsScreen() {
             activeNear,
           ) <= SEARCH_RADIUS_M &&
           !(results?.places ?? []).some((place) =>
-            isSameExternalPlace(place, k),
+            sameSearchPlace(place, k),
           ),
       ),
     [kakaoResults, results?.places, activeNear],
@@ -252,7 +253,7 @@ export default function SearchResultsScreen() {
       .map((place) => ({ kind: 'place' as const, place }));
     for (const k of exactKakaoMatches ?? []) {
       const registeredMatch = registered.find((place) =>
-        isSameExternalPlace(place, k),
+        sameSearchPlace(place, k),
       );
       if (registeredMatch) {
         const alreadyAdded = targets.some(
