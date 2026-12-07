@@ -44,7 +44,6 @@ export default function RiderPlaceFacts({ placeId, showRideSummary, onReportPlac
   return (
     <View style={[styles.section, { borderTopColor: colors.border }]}>
       <Text style={[styles.title, { color: colors.text }]}>라이더 제공 정보</Text>
-      <Text style={[styles.hint, { color: colors.textSecondary }]}>직접 확인한 항목을 눌러 알려주세요</Text>
       <View style={styles.facts}>
         {RIDER_FACTS.map((definition) => {
           const fact = byCode.get(definition.code);
@@ -147,10 +146,6 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 16,
     fontWeight: '700',
-  },
-  hint: {
-    fontSize: 12,
-    marginBottom: 2,
   },
   facts: {
     flexDirection: 'row',
