@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { View, FlatList, Pressable, RefreshControl, StyleSheet } from 'react-native';
+import { ActivityIndicator, View, FlatList, Pressable, RefreshControl, StyleSheet } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { memo, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -10,6 +10,10 @@ import { useColorScheme } from '@/components/useColorScheme';
 import type { AppNotification } from '@/lib/api/notifications';
 import { getNotificationListDestination } from '@/lib/notificationNavigation';
 import { focusPlaceOnMap } from '@/lib/mapFocus';
+import { fetchPlaceById } from '@/hooks/usePlace';
+import { queryClient } from '@/lib/queryClient';
+import { queryKeys } from '@/lib/queryKeys';
+import { toast } from '@/lib/toast';
 import { useNotifications, useMarkAllRead } from '@/hooks/useNotifications';
 import { registerPushToken } from '@/lib/push';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
@@ -57,19 +61,18 @@ function timeAgo(iso: string): string {
   return `${d.getMonth() + 1}.${d.getDate()}`;
 }
 
-function openNotification(destination: NonNullable<ReturnType<typeof getNotificationListDestination>>) {
-  if (destination.kind === 'place') focusPlaceOnMap(destination.id, { source: 'notification' });
-  else router.push(destination.path as never);
-}
+type NotificationDestination = NonNullable<ReturnType<typeof getNotificationListDestination>>;
 
 // 탭 포커스만 바뀌면 스와이프 행과 카드 본문은 다시 그리지 않는다.
-const NotificationRow = memo(function NotificationRow({ item, colors, unread, pulseKey, relativeTime, busy, onDelete }: {
+const NotificationRow = memo(function NotificationRow({ item, colors, unread, pulseKey, relativeTime, busy, opening, onOpen, onDelete }: {
   item: AppNotification;
   colors: (typeof Colors)[keyof typeof Colors];
   unread: boolean;
   pulseKey?: string;
   relativeTime: string;
   busy: boolean;
+  opening: boolean;
+  onOpen: (id: string, destination: NotificationDestination) => Promise<void>;
   onDelete: (id: string) => void;
 }) {
   const destination = getNotificationListDestination(item.data);
@@ -87,7 +90,9 @@ const NotificationRow = memo(function NotificationRow({ item, colors, unread, pu
             onAccessibilityAction={event => { if (event.nativeEvent.actionName === 'delete') confirmDelete(); }}
             accessible
             accessibilityRole={destination ? 'button' : undefined}
-            onPress={destination ? () => openNotification(destination) : undefined}
+            accessibilityState={opening ? { busy: true, disabled: true } : undefined}
+            disabled={opening}
+            onPress={destination ? () => onOpen(item.id, destination) : undefined}
             style={({ pressed }) => [
               styles.item,
               {
@@ -124,7 +129,8 @@ const NotificationRow = memo(function NotificationRow({ item, colors, unread, pu
                 {relativeTime}
               </Text>
             </View>
-            {destination && <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />}
+            {opening ? <ActivityIndicator size="small" color={colors.textSecondary} /> :
+              destination && <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />}
           </Pressable>
       </HighlightPulse>}
     </SwipeDeleteRow>
@@ -146,6 +152,42 @@ export default function NotificationsList({ active = true, scrollRef }: Activity
   // 들어온 순간 안 읽었던 알림들. 곧바로 읽음 처리하면 목록이 다시 조회되면서
   // 표시가 지워지므로, 이 화면에 머무는 동안은 이 스냅샷으로 새 알림을 표시한다.
   const [arrivedUnread, setArrivedUnread] = useState<Set<string> | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const placeRequest = useRef<{ notificationId: string } | null>(null);
+
+  useEffect(() => {
+    setOpeningId(null);
+    return () => { placeRequest.current = null; };
+  }, [visible, userId]);
+
+  const openNotification = useCallback(async (notificationId: string, destination: NotificationDestination) => {
+    if (destination.kind !== 'place') {
+      placeRequest.current = null;
+      setOpeningId(null);
+      router.push(destination.path as never);
+      return;
+    }
+    if (placeRequest.current?.notificationId === notificationId) return;
+    const request = { notificationId };
+    placeRequest.current = request;
+    setOpeningId(notificationId);
+    try {
+      const place = await queryClient.fetchQuery({
+        queryKey: queryKeys.places.detail(destination.id),
+        queryFn: () => fetchPlaceById(destination.id),
+      });
+      if (placeRequest.current !== request) return;
+      if (place) focusPlaceOnMap(destination.id, { source: 'notification', preview: true, place });
+      else toast.info('현재 지도에서 볼 수 없는 장소예요');
+    } catch {
+      if (placeRequest.current === request) toast.error('장소를 불러오지 못했어요', '잠시 후 다시 시도해 주세요.');
+    } finally {
+      if (placeRequest.current === request) {
+        placeRequest.current = null;
+        setOpeningId(null);
+      }
+    }
+  }, []);
 
   // 반려 푸시 탭 → 해당 알림으로 스크롤·강조 (highlightTs 는 같은 알림 재탭용 nonce)
   const { highlightId, highlightTs } = useLocalSearchParams<{
@@ -247,7 +289,8 @@ export default function NotificationsList({ active = true, scrollRef }: Activity
           renderItem={({ item }) => <NotificationRow item={item} colors={colors}
             unread={arrivedUnread?.has(item.id) ?? false}
             pulseKey={item.id === highlightId ? (highlightKey ?? undefined) : undefined}
-            relativeTime={timeAgo(item.createdAt)} busy={deletion.isPending} onDelete={deleteFromList} />}
+            relativeTime={timeAgo(item.createdAt)} busy={deletion.isPending} opening={openingId === item.id}
+            onOpen={openNotification} onDelete={deleteFromList} />}
         />
       )}
     </View>

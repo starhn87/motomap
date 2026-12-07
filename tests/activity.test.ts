@@ -21,6 +21,7 @@ function assertScrollsToTop(list: Element, scrollRef: { current?: { scrollToTop(
 function hooks() {
   let cursor = 0;
   const states: any[] = [], effectDeps: any[] = [], callbacks: any[] = [], refs: any[] = [];
+  const effectCleanups: (() => void)[] = [];
   let queued: (() => any)[] = [];
   let deferred = false; const transitions: (() => void)[] = [];
   const equal = (a: any[], b: any[]) => a && b && a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
@@ -33,7 +34,15 @@ function hooks() {
       useImperativeHandle: (ref: any, create: () => any) => { if (ref) ref.current = create(); },
       useMemo: (fn: () => any) => fn(),
       useCallback: (fn: any, deps: any[]) => { const i = cursor++; if (!equal(callbacks[i]?.deps, deps)) callbacks[i] = { fn, deps }; return callbacks[i].fn; },
-      useEffect: (fn: () => any, deps: any[]) => { const i = cursor++; if (!equal(effectDeps[i], deps)) { queued.push(fn); effectDeps[i] = deps; } },
+      useEffect: (fn: () => any, deps: any[]) => {
+        const i = cursor++;
+        if (equal(effectDeps[i], deps)) return;
+        queued.push(() => {
+          effectCleanups[i]?.();
+          effectCleanups[i] = fn();
+        });
+        effectDeps[i] = deps;
+      },
     },
     deferTransitions() { deferred = true; },
     flushTransitions() { transitions.splice(0).forEach(fn => fn()); },
@@ -141,7 +150,16 @@ function notificationFixture() {
   const state = hooks();
   let focused = true, marks = 0, tokens = 0, queryEnabled: unknown;
   let user: any = { id: 'actor-a' };
-  const selected: any[] = [], pushed: string[] = [];
+  const selected: any[] = [], pushed: any[] = [], dismissed: unknown[] = [], messages: string[] = [];
+  let fetchPlace = async (_id: string): Promise<unknown> => ({ latitude: 37.5, longitude: 127 });
+  const router = { push: (route: unknown) => pushed.push(route), dismissTo: (route: unknown) => dismissed.push(route), navigate() {} };
+  const map = loadModule<any>('lib/mapFocus.ts', {
+    'expo-router': { router },
+    '@/lib/analytics': { track: { placeViewed: (view: unknown) => selected.push(view) } },
+    '@/lib/mapCamera': { isMainMapFocused: () => false },
+    '@/lib/queryClient': { queryClient: { setQueryData() {} } },
+    '@/lib/queryKeys': { queryKeys: { places: { detail: (id: string) => ['places', id] } } },
+  });
   const query = { data: [{ id: 'n1', type: 'place_approved', title: '승인', body: '반영', createdAt: '2026-11-03T10:00:00Z', readAt: null }], isLoading: false, isError: false, refetch() {}, isRefetching: false };
   const markAllRead = () => marks++;
   const deleteNotification = () => {};
@@ -155,16 +173,21 @@ function notificationFixture() {
     './SwipeDeleteRow': exported('SwipeDelete'),
     '@/hooks/useActivityActions': { useDeleteActivityNotification: () => ({ mutate: deleteNotification, isPending: false }) },
     '@expo/vector-icons/MaterialCommunityIcons': exported('Icon'), '@expo/vector-icons/Ionicons': exported('Icon'),
-    'expo-router': { router: { push: (url: string) => pushed.push(url), navigate() {} }, useLocalSearchParams: () => ({}) },
+    'expo-router': { router, useLocalSearchParams: () => ({}) },
     '@/constants/Colors': exported({ light: colors }), '@/components/useColorScheme': { useColorScheme: () => 'light' },
-    '@/lib/mapFocus': { focusPlaceOnMap: (...args: any[]) => selected.push(args) },
+    '@/lib/mapFocus': map,
+    '@/hooks/usePlace': { fetchPlaceById: (id: string) => fetchPlace(id) },
+    '@/lib/queryClient': { queryClient: { fetchQuery: ({ queryFn }: { queryFn: () => Promise<unknown> }) => queryFn() } },
+    '@/lib/queryKeys': { queryKeys: { places: { detail: (id: string) => ['places', id] } } },
+    '@/lib/toast': { toast: { info: (message: string) => messages.push(message), error: (message: string) => messages.push(message) } },
     '@/lib/notificationNavigation': { getNotificationListDestination },
     '@/hooks/useNotifications': { useNotifications: (enabled: boolean) => { queryEnabled = enabled; return query; }, useMarkAllRead: () => ({ mutate: markAllRead }) },
     '@/lib/push': { registerPushToken: () => { tokens++; } }, '@/components/ui/EmptyState': exported('Empty'), '@/components/ui/HighlightPulse': exported('Highlight'),
     '@/components/ui/Skeleton': { ...exported('Skeleton'), SkeletonContainer: 'SkeletonContainer' },
     '@/components/navigation/tabOcclusion': { useTabOcclusion: () => 80 }, '@/stores/useAuthStore': { useAuthStore: (select: any) => select({ user }) },
   });
-  return { query, selected, pushed, focus(value: boolean) { focused = value; }, logout() { user = null; },
+  return { query, selected, pushed, dismissed, messages, lookup(fn: typeof fetchPlace) { fetchPlace = fn; },
+    focus(value: boolean) { focused = value; }, logout() { user = null; },
     render: (active: boolean, scrollRef?: object) => state.render(() => module.default({ active: active && focused, scrollRef })),
     counts: () => ({ marks, tokens, queryEnabled }) };
 }
@@ -179,20 +202,18 @@ test('보지 않은 알림·백그라운드·로그아웃은 읽음 처리와 �
   app.logout(); app.render(true); assert.equal(app.counts().marks, 1); assert.equal(app.counts().queryEnabled, false);
 });
 
-test('알림의 장소·기존 코스·라이딩·앱 내 링크 진입과 하단 여백을 유지한다', () => {
+test('다른 알림의 앱 내 링크 진입과 하단 여백을 유지한다', () => {
   const app = notificationFixture();
   const scrollRef = {};
   const list = nodes(app.render(true, scrollRef)).find(node => node.type === 'List')!;
   assertScrollsToTop(list, scrollRef);
   assert.equal(list.props.contentContainerStyle[1].paddingBottom, 96);
   const id = '10000000-0000-0000-0000-000000000001';
-  for (const data of [{ placeId: id }, { courseId: id }, { guideId: id }, { url: '/settings' }]) {
+  for (const data of [{ courseId: id }, { guideId: id }, { url: '/settings' }]) {
     const element = list.props.renderItem({ item: { ...app.query.data[0], data } });
     const highlight = element.type(element.props);
     nodes(highlight.props.children(() => {})).find(node => node.type === 'Button')!.props.onPress();
   }
-  assert.equal(app.selected[0][0], id);
-  assert.equal(app.selected[0][1].source, 'notification');
   assert.deepEqual(app.pushed, [`/course/${id}`, `/riding/${id}`, '/settings']);
 
   const report = { ...app.query.data[0], data: { placeChangeReportId: id } };
@@ -208,6 +229,44 @@ test('알림의 장소·기존 코스·라이딩·앱 내 링크 진입과 하�
   assert.equal(deletes, 1);
   app.query.isError = true; app.query.data = [];
   assert.equal(app.render(true).props.title, '알림을 불러오지 못했어요');
+});
+
+test('장소 반영 알림을 누르면 활동 목록 위에 해당 장소 상세를 연다', async () => {
+  const app = notificationFixture();
+  const id = '10000000-0000-0000-0000-000000000001';
+  const getCard = () => {
+    const list = nodes(app.render(true)).find(node => node.type === 'List')!;
+    const element = list.props.renderItem({ item: { ...app.query.data[0], data: { placeId: id } } });
+    const row = element.type(element.props);
+    return nodes(row.props.children(() => {})).find(node => node.type === 'Button')!;
+  };
+  await getCard().props.onPress();
+  assert.deepEqual(app.dismissed, []);
+  assert.equal(app.pushed.length, 1);
+  assert.equal(app.pushed[0].pathname, '/place-preview');
+  assert.equal(app.pushed[0].params.focusPlaceId, id);
+  assert.equal(app.pushed[0].params.detailExpanded, '1');
+  assert.equal(app.selected[0].source, 'notification');
+
+  app.lookup(async () => null);
+  await getCard().props.onPress();
+  assert.equal(app.pushed.length, 1);
+  assert.deepEqual(app.messages, ['현재 지도에서 볼 수 없는 장소예요']);
+
+  app.lookup(async () => { throw new Error('offline'); });
+  await getCard().props.onPress();
+  assert.equal(app.pushed.length, 1);
+  assert.equal(app.messages.at(-1), '장소를 불러오지 못했어요');
+
+  let finishLookup!: (place: unknown) => void;
+  app.lookup(() => new Promise(resolve => { finishLookup = resolve; }));
+  const pending = getCard().props.onPress();
+  assert.equal(getCard().props.accessibilityState.busy, true);
+  app.focus(false);
+  app.render(true);
+  finishLookup({ latitude: 37.5, longitude: 127 });
+  await pending;
+  assert.equal(app.pushed.length, 1);
 });
 
 test('활동에서 다른 탭으로 이동할 때 알림 카드 props는 그대로다', () => {
