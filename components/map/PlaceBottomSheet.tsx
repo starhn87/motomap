@@ -443,7 +443,7 @@ function PlaceBottomSheet({
                     key={tag}
                     style={[styles.tagText, { color: highlight ? colors.text : colors.textSecondary },
                       highlight && styles.highlightTagText]}>
-                    {tag}
+                    {tag.startsWith('#') ? tag : `#${tag}`}
                   </Text>
                 );
               })}
