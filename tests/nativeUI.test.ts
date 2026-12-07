@@ -15,7 +15,13 @@ modifiers.shapes = { rectangle: () => ({ shape: 'rectangle' }) };
 const colors = { text: 'black', textSecondary: 'gray', surface: 'white' };
 const deps = {
   '@/lib/typography': { APP_FONT_FAMILY: 'Pretendard' },
-  react: { Fragment: 'Fragment' }, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': { View: 'View', useWindowDimensions: () => ({ fontScale: 1 }) },
+  react: {
+    Fragment: 'Fragment',
+    useRef: <T>(current: T) => ({ current }),
+    useLayoutEffect: (effect: () => void) => effect(),
+  },
+  'react/jsx-runtime': { jsx, jsxs: jsx },
+  'react-native': { View: 'View', useWindowDimensions: () => ({ fontScale: 1 }) },
   '@/lib/nativeUI': { nativeUI: { views, modifiers } }, '@/constants/Colors': { ...exported({ light: colors, dark: colors }), semantic: { danger: 'red', success: 'green' } },
   '@/components/useColorScheme': { useColorScheme: () => 'light' },
 };
@@ -188,4 +194,29 @@ test('UIKit 세그먼트는 실제44pt·큰 글자 높이를 갖고 잘못된 �
   tree.props.onChange({ nativeEvent: { selectedSegmentIndex: 1 } }); assert.equal(changes, 1);
   module.default({ ...props, enabled: false }).props.onChange({ nativeEvent: { selectedSegmentIndex: 1 } });
   assert.equal(changes, 1);
+});
+
+test('테마 세그먼트는 다음 렌더 전에 원래 항목으로 돌아와도 마지막 선택을 전달한다', () => {
+  const Control = () => null;
+  for (const UIKit of [Control, null]) {
+    const selected: string[] = [];
+    const module = loadModule<any>('components/ui/NativeChoiceControl.tsx', {
+      ...deps, '@/lib/nativeUI': { nativeUI: { views, modifiers }, NativeSegmentedControl: UIKit },
+    });
+    const tree = module.default({ presentation: 'segmented', label: '테마', value: 'system', options: [
+      { value: 'system', label: '시스템' }, { value: 'light', label: '라이트' }, { value: 'dark', label: '다크' },
+    ], onChange: (value: string) => selected.push(value) });
+    if (UIKit) {
+      const choose = (index: number) => tree.props.onChange({ nativeEvent: { selectedSegmentIndex: index } });
+      choose(2);
+      choose(0);
+      choose(0);
+    } else {
+      const picker = nodes(tree).find(node => node.type === 'Picker');
+      picker.props.onSelectionChange('dark');
+      picker.props.onSelectionChange('system');
+      picker.props.onSelectionChange('system');
+    }
+    assert.deepEqual(selected, ['dark', 'system'], UIKit ? 'UIKit' : 'SwiftUI');
+  }
 });

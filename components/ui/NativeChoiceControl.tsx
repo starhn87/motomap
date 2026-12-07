@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { APP_FONT_FAMILY } from '@/lib/typography';
 import { nativeUI, NativeSegmentedControl } from '@/lib/nativeUI';
@@ -17,6 +18,14 @@ export default function NativeChoiceControl<T extends string>({ value, options, 
 }) {
   const scheme = useColorScheme() ?? 'light';
   const { fontScale } = useWindowDimensions();
+  const latestSelection = useRef(value);
+  useLayoutEffect(() => { latestSelection.current = value; }, [value]);
+  const select = (option: ChoiceOption<T> | undefined) => {
+    // 다음 React 렌더 전에 두 선택이 들어와도 마지막 네이티브 이벤트를 기준으로 비교한다.
+    if (!enabled || !option || option.value === latestSelection.current) return;
+    latestSelection.current = option.value;
+    onChange(option.value);
+  };
   if (presentation === 'segmented' && NativeSegmentedControl) return <NativeSegmentedControl
     accessibilityLabel={label}
     accessibilityHint={options.filter(option => option.accessibilityLabel).map(option => option.accessibilityLabel).join('. ') || undefined}
@@ -26,10 +35,7 @@ export default function NativeChoiceControl<T extends string>({ value, options, 
     style={{ width: '100%', height: Math.max(44, Math.round(36 * fontScale)) }}
     fontStyle={{ fontFamily: APP_FONT_FAMILY ? 'Pretendard-Medium' : undefined, fontSize: 15 * fontScale, fontWeight: '500', color: Colors[scheme].text }}
     activeFontStyle={{ fontFamily: APP_FONT_FAMILY ? 'Pretendard-SemiBold' : undefined, fontSize: 15 * fontScale, fontWeight: '600', color: Colors[scheme].text }}
-    onChange={event => {
-      const option = options[event.nativeEvent.selectedSegmentIndex];
-      if (enabled && option && option.value !== value) onChange(option.value);
-    }} />;
+    onChange={event => select(options[event.nativeEvent.selectedSegmentIndex])} />;
   if (!nativeUI) return null;
   const { Host, Picker, Text, HStack, Image, Menu } = nativeUI.views;
   const { accessibilityIdentifier, accessibilityLabel, accessibilityValue, accessibilityHidden, disabled, font, controlSize, frame, contentShape, shapes, foregroundStyle, buttonStyle, labelsHidden, pickerStyle, tag } = nativeUI.modifiers;
@@ -44,9 +50,7 @@ export default function NativeChoiceControl<T extends string>({ value, options, 
       <Image systemName="chevron.down" size={10} color={Colors[scheme].textSecondary} modifiers={[accessibilityHidden()]} />
     </HStack>} modifiers={[buttonStyle('plain'), controlSize('mini'), disabled(!enabled),
       accessibilityIdentifier(`native-choice-${label}`), accessibilityLabel(label), accessibilityValue(options.find(option => option.value === value)?.label ?? '')]}>
-      <Picker label={label} selection={value} onSelectionChange={(selected: T) => {
-        if (enabled && selected !== value && options.some(option => option.value === selected)) onChange(selected);
-      }} modifiers={[pickerStyle('inline'), labelsHidden()]}>
+      <Picker label={label} selection={value} onSelectionChange={(selected: T) => select(options.find(option => option.value === selected))} modifiers={[pickerStyle('inline'), labelsHidden()]}>
         {options.map(option => <Text key={option.value} modifiers={[tag(option.value)]}>{option.label}</Text>)}
       </Picker>
     </Menu>
@@ -55,9 +59,7 @@ export default function NativeChoiceControl<T extends string>({ value, options, 
     matchContents={{ vertical: true }}
     style={{ width: '100%', minHeight: 44 }}>
     <Picker label={label} selection={value}
-      onSelectionChange={(selected: T) => {
-        if (enabled && selected !== value && options.some(option => option.value === selected)) onChange(selected);
-      }}
+      onSelectionChange={(selected: T) => select(options.find(option => option.value === selected))}
       modifiers={[pickerStyle(presentation), labelsHidden(), frame({ minHeight: 44 }),
         accessibilityIdentifier(`native-choice-${label}`), disabled(!enabled)]}>
       {options.map(option => <Text key={option.value}
