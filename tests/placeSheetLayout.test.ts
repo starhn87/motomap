@@ -2,10 +2,43 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
+import { RIDER_FACTS } from '../constants/riderFacts';
 import { loadModule } from './helpers/loadModule';
 
 const exported = (value: unknown) => ({ __esModule: true, default: value });
 const jsx = (type: unknown, props: any) => ({ type, props });
+
+test('라이더 정보 항목은 실제 확인 수에만 공간을 쓰고 좌우 패딩이 같다', () => {
+  const { default: RiderPlaceFacts } = loadModule<any>('components/place/RiderPlaceFacts.tsx', {
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+    'react-native': { Pressable: 'Pressable', StyleSheet: { create: (styles: unknown) => styles }, Text: 'Text', View: 'View' },
+    '@expo/vector-icons/Ionicons': exported('Icon'),
+    '@expo/vector-icons/MaterialIcons': exported('Icon'),
+    '@/constants/Colors': exported({ light: {} }),
+    '@/constants/riderFacts': { RIDER_FACTS },
+    '@/components/useColorScheme': { useColorScheme: () => 'light' },
+    '@/hooks/useRiderInsights': {
+      usePlaceRiderFacts: () => ({ data: [{ code: 'easy_parking', confirmations: 0 }, { code: 'group_friendly', confirmations: 123 }] }),
+      useTogglePlaceRiderFact: () => ({ isPending: false }),
+    },
+    '@/hooks/usePlaceRides': { usePlaceRideSummary: () => ({ total: 0 }) },
+    '@/stores/useAuthStore': { useAuthStore: () => null },
+    '@/lib/analytics': {}, '@/lib/toast': {},
+  });
+  const section = RiderPlaceFacts({ placeId: 'example', showRideSummary: false, onReportPlaceChange() {} });
+  const chips = section.props.children[1].props.children;
+  const [zero, missing, confirmed] = chips;
+  const childNodes = (chip: any) => chip.props.children.filter(Boolean);
+  assert.equal(childNodes(zero).length, 2);
+  assert.equal(childNodes(missing).length, 2);
+  const count = childNodes(confirmed)[2];
+  assert.equal(count.props.children, 123);
+  assert.equal(count.props.style[0].width, undefined);
+  assert.equal(confirmed.props.accessibilityLabel, '여럿이 가기 좋아요, 123명 확인');
+  const [style] = confirmed.props.style({ pressed: false });
+  assert.equal(style.paddingHorizontal, 10);
+  assert.equal(style.paddingRight, undefined);
+});
 
 for (const name of ['PlaceBottomSheet', 'TempPlaceSheet']) {
   test(`${name}: 시트 이동은 본문 마스크의 높이나 여백을 바꾸지 않는다`, () => {

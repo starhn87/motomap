@@ -47,14 +47,15 @@ export default function RiderPlaceFacts({ placeId, showRideSummary, onReportPlac
       <View style={styles.facts}>
         {RIDER_FACTS.map((definition) => {
           const fact = byCode.get(definition.code);
+          const confirmations = fact?.confirmations ?? 0;
           const selected = !!fact?.confirmedByMe;
           return (
             <Pressable
               key={definition.code}
               accessibilityRole="button"
               accessibilityLabel={
-                fact?.confirmations
-                  ? `${definition.label}, ${fact.confirmations}명 확인`
+                confirmations > 0
+                  ? `${definition.label}, ${confirmations}명 확인`
                   : definition.label
               }
               accessibilityState={{ selected, disabled: toggle.isPending, busy: toggle.isPending }}
@@ -80,16 +81,11 @@ export default function RiderPlaceFacts({ placeId, showRideSummary, onReportPlac
                 ]}>
                 {definition.label}
               </Text>
-              <Text
-                style={[
-                  styles.count,
-                  {
-                    color: selected ? colors.tint : colors.textSecondary,
-                    opacity: fact?.confirmations ? 1 : 0,
-                  },
-                ]}>
-                {fact?.confirmations ?? 0}
-              </Text>
+              {confirmations > 0 && (
+                <Text style={[styles.count, { color: selected ? colors.tint : colors.textSecondary }]}>
+                  {confirmations}
+                </Text>
+              )}
             </Pressable>
           );
         })}
@@ -167,8 +163,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   count: {
-    width: 18,
-    textAlign: 'right',
     fontSize: 11,
     fontWeight: '800',
   },
