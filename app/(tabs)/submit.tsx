@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { Text, TextInput } from '@/components/ui/AppText';
 import { useState, useEffect, useRef } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto';
 import { pickImages, uploadImage, removeUploadedImage } from '@/lib/uploadImage';
 import PhotoDragList from '@/components/review/PhotoDragList';
@@ -408,6 +408,7 @@ function SubmitPlace() {
 
 function SubmitScreen() {
   const headerInset = useContentHeaderInset();
+  const focused = useIsFocused();
   const [tabHeight, setTabHeight] = useState(52);
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -498,7 +499,7 @@ function SubmitScreen() {
         <View style={styles.iosSegments}>
           {renderNativeSegments ? (
             <NativeChoiceControl label="제보 종류" presentation="segmented"
-              value={submitType} onChange={setSubmitType} options={SUBMIT_OPTIONS} />
+              value={submitType} onChange={setSubmitType} enabled={focused} options={SUBMIT_OPTIONS} />
           ) : (
             <View style={[styles.iosSegmentTrack, {
               backgroundColor: colorScheme === 'dark' ? colors.surfaceElevated : colors.surfaceMuted,

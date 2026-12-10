@@ -13,6 +13,16 @@ const modifiers: Record<string, any> = Object.fromEntries(['accessibilityLabel',
   'accessibilityIdentifier', 'accessibilityElement', 'accessibilityHidden', 'buttonStyle', 'controlSize', 'font', 'foregroundStyle', 'opacity', 'padding'].map(name => [name, (value: any) => ({ name, value })]));
 modifiers.shapes = { rectangle: () => ({ shape: 'rectangle' }) };
 const colors = { text: 'black', textSecondary: 'gray', surface: 'white' };
+function createTapGesture() {
+  const gesture = {
+    onEnd: (handler: (event: { x: number }, success: boolean) => void) => handler,
+    enabled: () => gesture,
+    maxDistance: () => gesture,
+    cancelsTouchesInView: () => gesture,
+    runOnJS: () => gesture,
+  };
+  return gesture;
+}
 const deps = {
   '@/lib/typography': { APP_FONT_FAMILY: 'Pretendard' },
   react: {
@@ -21,7 +31,8 @@ const deps = {
     useLayoutEffect: (effect: () => void) => effect(),
   },
   'react/jsx-runtime': { jsx, jsxs: jsx },
-  'react-native': { View: 'View', useWindowDimensions: () => ({ fontScale: 1 }) },
+  'react-native': { View: 'View', I18nManager: { isRTL: false }, useWindowDimensions: () => ({ fontScale: 1 }) },
+  'react-native-gesture-handler': { Gesture: { Tap: createTapGesture }, GestureDetector: 'GestureDetector' },
   '@/lib/nativeUI': { nativeUI: { views, modifiers } }, '@/constants/Colors': { ...exported({ light: colors, dark: colors }), semantic: { danger: 'red', success: 'green' } },
   '@/components/useColorScheme': { useColorScheme: () => 'light' },
 };
@@ -176,14 +187,15 @@ test('UIKit 선택 모듈은 native41 capability와 실제 view가 모두 있을
 test('UIKit 세그먼트는 실제44pt·큰 글자 높이를 갖고 잘못된 선택과 비활성을 무시한다', () => {
   const Control = () => null; let changes = 0;
   const module = loadModule<any>('components/ui/NativeChoiceControl.tsx', {
-    ...deps, 'react-native': { useWindowDimensions: () => ({ fontScale: 1.5 }) },
+    ...deps, 'react-native': { ...deps['react-native'], useWindowDimensions: () => ({ fontScale: 1.5 }) },
     '@/lib/nativeUI': { nativeUI: { views, modifiers }, NativeSegmentedControl: Control },
   });
   const props = { presentation: 'segmented', value: 'a', label: '활동 종류', options: [
     { value: 'a', label: '내 제보' }, { value: 'b', label: '알림 2', accessibilityLabel: '읽지 않은 알림2개' },
   ], onChange: () => changes++ };
-  const tree = module.default(props);
-  assert.equal(tree.type, Control); assert.equal(tree.props.style.height, 54);
+  const choice = (enabled: boolean) => nodes(module.default({ ...props, enabled })).find(node => node.type === Control);
+  const tree = choice(true);
+  assert.equal(tree.props.style.height, 54);
   assert.equal(tree.props.fontStyle.fontFamily, 'Pretendard-Medium');
   assert.equal(tree.props.activeFontStyle.fontFamily, 'Pretendard-SemiBold');
   assert.equal(tree.props.accessibilityHint, '읽지 않은 알림2개');
@@ -192,8 +204,33 @@ test('UIKit 세그먼트는 실제44pt·큰 글자 높이를 갖고 잘못된 �
   tree.props.onChange({ nativeEvent: { selectedSegmentIndex: 0 } });
   assert.equal(changes, 0);
   tree.props.onChange({ nativeEvent: { selectedSegmentIndex: 1 } }); assert.equal(changes, 1);
-  module.default({ ...props, enabled: false }).props.onChange({ nativeEvent: { selectedSegmentIndex: 1 } });
+  choice(false).props.onChange({ nativeEvent: { selectedSegmentIndex: 1 } });
   assert.equal(changes, 1);
+});
+
+test('UIKit 탭 이벤트가 빠져도 선택하고, 드래그와 중복 이벤트는 기존 경로를 따른다', () => {
+  const Control = () => null;
+  for (const isRTL of [false, true]) {
+    const selected: string[] = [];
+    const module = loadModule<any>('components/ui/NativeChoiceControl.tsx', {
+      ...deps, 'react-native': { ...deps['react-native'], I18nManager: { isRTL } },
+      '@/lib/nativeUI': { nativeUI: { views, modifiers }, NativeSegmentedControl: Control },
+    });
+    const tree = module.default({ presentation: 'segmented', label: '제보 종류', value: 'place', options: [
+      { value: 'place', label: '장소' }, { value: 'hazard', label: '위험' }, { value: 'feedback', label: '건의' },
+    ], onChange: (value: string) => selected.push(value) });
+    const tap = tree.props.gesture;
+    tap({ x: 50 }, true);
+    tree.props.children.props.onLayout({ nativeEvent: { layout: { width: 300 } } });
+    tap({ x: isRTL ? 50 : 250 }, false);
+    tap({ x: 300 }, true);
+    assert.deepEqual(selected, []);
+    tap({ x: isRTL ? 50 : 250 }, true);
+    const native = tree.props.children.props.children;
+    native.props.onChange({ nativeEvent: { selectedSegmentIndex: 2 } });
+    native.props.onChange({ nativeEvent: { selectedSegmentIndex: 1 } });
+    assert.deepEqual(selected, ['feedback', 'hazard']);
+  }
 });
 
 test('테마 세그먼트는 다음 렌더 전에 원래 항목으로 돌아와도 마지막 선택을 전달한다', () => {
@@ -207,7 +244,8 @@ test('테마 세그먼트는 다음 렌더 전에 원래 항목으로 돌아와�
       { value: 'system', label: '시스템' }, { value: 'light', label: '라이트' }, { value: 'dark', label: '다크' },
     ], onChange: (value: string) => selected.push(value) });
     if (UIKit) {
-      const choose = (index: number) => tree.props.onChange({ nativeEvent: { selectedSegmentIndex: index } });
+      const native = nodes(tree).find(node => node.type === UIKit);
+      const choose = (index: number) => native.props.onChange({ nativeEvent: { selectedSegmentIndex: index } });
       choose(2);
       choose(0);
       choose(0);

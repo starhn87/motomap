@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
-import { useWindowDimensions } from 'react-native';
+import { I18nManager, useWindowDimensions, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { APP_FONT_FAMILY } from '@/lib/typography';
 import { nativeUI, NativeSegmentedControl } from '@/lib/nativeUI';
 import Colors from '@/constants/Colors';
@@ -19,6 +20,7 @@ export default function NativeChoiceControl<T extends string>({ value, options, 
   const scheme = useColorScheme() ?? 'light';
   const { fontScale } = useWindowDimensions();
   const latestSelection = useRef(value);
+  const segmentWidth = useRef(0);
   useLayoutEffect(() => { latestSelection.current = value; }, [value]);
   const select = (option: ChoiceOption<T> | undefined) => {
     // 다음 React 렌더 전에 두 선택이 들어와도 마지막 네이티브 이벤트를 기준으로 비교한다.
@@ -26,16 +28,30 @@ export default function NativeChoiceControl<T extends string>({ value, options, 
     latestSelection.current = option.value;
     onChange(option.value);
   };
-  if (presentation === 'segmented' && NativeSegmentedControl) return <NativeSegmentedControl
-    accessibilityLabel={label}
-    accessibilityHint={options.filter(option => option.accessibilityLabel).map(option => option.accessibilityLabel).join('. ') || undefined}
-    testID={`native-choice-${label}`}
-    values={options.map(option => option.label)}
-    selectedIndex={options.findIndex(option => option.value === value)} appearance={scheme} enabled={enabled}
-    style={{ width: '100%', height: Math.max(44, Math.round(36 * fontScale)) }}
-    fontStyle={{ fontFamily: APP_FONT_FAMILY ? 'Pretendard-Medium' : undefined, fontSize: 15 * fontScale, fontWeight: '500', color: Colors[scheme].text }}
-    activeFontStyle={{ fontFamily: APP_FONT_FAMILY ? 'Pretendard-SemiBold' : undefined, fontSize: 15 * fontScale, fontWeight: '600', color: Colors[scheme].text }}
-    onChange={event => select(options[event.nativeEvent.selectedSegmentIndex])} />;
+  if (presentation === 'segmented' && NativeSegmentedControl) {
+    // UIKit의 드래그와 접근성 입력은 유지하고, 값 변경을 보내지 않은 짧은 탭도 처리한다.
+    const tap = Gesture.Tap().enabled(enabled).maxDistance(8).cancelsTouchesInView(false).runOnJS(true)
+      .onEnd(({ x }, success) => {
+        const width = segmentWidth.current;
+        if (!success || x < 0 || x >= width) return;
+        const index = Math.floor(x / width * options.length);
+        select(options[I18nManager.isRTL ? options.length - 1 - index : index]);
+      });
+    return <GestureDetector gesture={tap}>
+      <View collapsable={false} onLayout={event => { segmentWidth.current = event.nativeEvent.layout.width; }}>
+        <NativeSegmentedControl
+          accessibilityLabel={label}
+          accessibilityHint={options.filter(option => option.accessibilityLabel).map(option => option.accessibilityLabel).join('. ') || undefined}
+          testID={`native-choice-${label}`}
+          values={options.map(option => option.label)}
+          selectedIndex={options.findIndex(option => option.value === value)} appearance={scheme} enabled={enabled}
+          style={{ width: '100%', height: Math.max(44, Math.round(36 * fontScale)) }}
+          fontStyle={{ fontFamily: APP_FONT_FAMILY ? 'Pretendard-Medium' : undefined, fontSize: 15 * fontScale, fontWeight: '500', color: Colors[scheme].text }}
+          activeFontStyle={{ fontFamily: APP_FONT_FAMILY ? 'Pretendard-SemiBold' : undefined, fontSize: 15 * fontScale, fontWeight: '600', color: Colors[scheme].text }}
+          onChange={event => select(options[event.nativeEvent.selectedSegmentIndex])} />
+      </View>
+    </GestureDetector>;
+  }
   if (!nativeUI) return null;
   const { Host, Picker, Text, HStack, Image, Menu } = nativeUI.views;
   const { accessibilityIdentifier, accessibilityLabel, accessibilityValue, accessibilityHidden, disabled, font, controlSize, frame, contentShape, shapes, foregroundStyle, buttonStyle, labelsHidden, pickerStyle, tag } = nativeUI.modifiers;
