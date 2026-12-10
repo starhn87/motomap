@@ -71,7 +71,7 @@ test('내 정보 메뉴는 손을 뗀 상태로 즉시 돌아오고 스프링이
 test('제보 종류 선택은 선택 상태와 손을 누르는 동안의 피드백을 구분한다', () => {
   let selected = '';
   const tab = renderPart('app/(tabs)/submit.tsx', returnedBy('SubmitTypeTab'), {
-    isIOS: false, transparent: false, type: 'place', isActive: true, label: '장소',
+    isIOS: false, type: 'place', isActive: true, label: '장소',
     onPress: (type: string) => { selected = type; },
   });
   assert.equal(tab.props.accessibilityState.selected, true);
@@ -81,36 +81,42 @@ test('제보 종류 선택은 선택 상태와 손을 누르는 동안의 피드
   assert.equal(selected, 'place');
 });
 
-test('iOS 제보 세그먼트는 네이티브 모양을 유지하고 버튼이 폼 상태를 직접 바꾼다', () => {
+test('iOS 제보 세그먼트가 입력을 직접 받아 폼을 바꾼다', () => {
   let selected = 'place';
-  const options = ['place', 'hazard', 'feedback'];
+  const options = [
+    { value: 'place', label: '장소' },
+    { value: 'hazard', label: '위험' },
+    { value: 'feedback', label: '건의' },
+  ];
   const selectType = (type: string) => { selected = type; };
-  const renderTabs = (transparent: boolean) => options.map(type => ({
-    type: 'SubmitTypeTab', props: { type, current: selected, onPress: selectType, transparent },
-  }));
   const tablist = renderPart('app/(tabs)/submit.tsx', node => ts.isParenthesizedExpression(node)
     && ts.isVariableDeclaration(node.parent) && node.parent.name.getText() === 'selector', {
     fixedSelector: false, headerInset: 0, setTabHeight() {}, HeaderBackdrop: 'Backdrop',
     backToPlace: null, renderNativeSegments: true, NativeChoiceControl: 'NativeChoiceControl',
-    SubmitTypeTab: 'SubmitTypeTab', submitType: selected, setSubmitType: selectType,
-    renderTabs, SUBMIT_OPTIONS: options,
+    submitType: selected, setSubmitType: selectType, SUBMIT_OPTIONS: options,
+    renderTabs: () => assert.fail('네이티브 컨트롤 위에 탭 버튼이 겹치면 안 됨'),
   });
-  const presentation = nodes(tablist).find(node => node.type === 'NativeChoiceControl');
-  assert.equal(presentation?.props.presentation, 'segmented');
-  assert.equal(presentation.props.value, 'place');
-  const decorativeView = nodes(tablist).find(node => node.props.children === presentation);
-  assert.equal(decorativeView?.props.pointerEvents, 'none');
-  assert.equal(decorativeView.props.accessibilityElementsHidden, true);
-  const tabs = nodes(tablist).filter(node => node.type === 'SubmitTypeTab');
-  assert.deepEqual(tabs.map(tab => tab.props.type), options);
-  assert.ok(tabs.every(tab => tab.props.transparent));
-  const tappableRow = nodes(tablist).find(node => Array.isArray(node.props.children) && node.props.children[0] === tabs[0]);
-  assert.equal(flat(tappableRow?.props.style).position, 'absolute');
-  assert.equal(flat(tappableRow?.props.style).flexDirection, 'row');
-  tabs[1].props.onPress('hazard');
-  assert.equal(selected, 'hazard');
-  tabs[2].props.onPress('feedback');
-  assert.equal(selected, 'feedback');
+  const ancestors = [];
+  let control = tablist;
+  while (control.type !== 'NativeChoiceControl') {
+    ancestors.push(control);
+    const children = [control.props.children].flat().filter(child => child?.props && child.type !== 'Backdrop');
+    assert.equal(children.length, 1);
+    control = children[0];
+  }
+  for (const { props } of [...ancestors, control]) {
+    assert.notEqual(props.pointerEvents, 'none');
+    assert.notEqual(props.pointerEvents, 'box-only');
+    assert.notEqual(props.accessibilityElementsHidden, true);
+    assert.notEqual(props.importantForAccessibility, 'no-hide-descendants');
+  }
+  assert.equal(control.props.presentation, 'segmented');
+  assert.equal(control.props.value, 'place');
+  assert.equal(control.props.options, options);
+  for (const type of ['hazard', 'feedback', 'place']) {
+    control.props.onChange(type);
+    assert.equal(selected, type);
+  }
 });
 
 test('전송 중에는 제보 문구 공간을 유지하면서 스피너만 표시하고 중복 탭을 막는다', () => {

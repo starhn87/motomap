@@ -58,13 +58,11 @@ function SubmitTypeTab({
   label,
   current,
   onPress,
-  transparent = false,
 }: {
   type: SubmitType;
   label: string;
   current: SubmitType;
   onPress: (t: SubmitType) => void;
-  transparent?: boolean;
 }) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -78,10 +76,7 @@ function SubmitTypeTab({
       accessibilityLabel={label}
       accessibilityState={{ selected: isActive }}
       onPress={() => onPress(type)}
-      style={({ pressed }) => transparent ? [
-        styles.segmentHitTarget,
-        pressed && { backgroundColor: `${colors.text}0D` },
-      ] : [
+      style={({ pressed }) => [
         styles.tab,
         isIOS && styles.iosSegment,
         {
@@ -90,13 +85,13 @@ function SubmitTypeTab({
           opacity: pressed ? 0.7 : 1,
         },
       ]}>
-      {!transparent && <Text
+      <Text
         style={[
           styles.tabLabel,
           { color: isIOS ? colors.text : isActive ? colors.background : colors.textSecondary },
         ]}>
         {label}
-      </Text>}
+      </Text>
     </Pressable>
   );
 }
@@ -489,8 +484,8 @@ function SubmitScreen() {
 
   const fixedSelector = Platform.OS === 'android';
   const renderNativeSegments = !fixedSelector && !!nativeUI;
-  const renderTabs = (transparent = false) => SUBMIT_OPTIONS.map(({ value, label }) => (
-    <SubmitTypeTab key={value} type={value} label={label} current={submitType} onPress={setSubmitType} transparent={transparent} />
+  const renderTabs = () => SUBMIT_OPTIONS.map(({ value, label }) => (
+    <SubmitTypeTab key={value} type={value} label={label} current={submitType} onPress={setSubmitType} />
   ));
   const selector = (
     <View
@@ -501,14 +496,10 @@ function SubmitScreen() {
       {backToPlace}
       {fixedSelector ? renderTabs() : (
         <View style={styles.iosSegments}>
-          {renderNativeSegments ? <>
-            {/* 시스템 세그먼트가 선택을 그리고, 제보 폼 전환은 위의 탭 버튼이 처리한다. */}
-            <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <NativeChoiceControl label="제보 종류" presentation="segmented"
-                value={submitType} onChange={setSubmitType} options={SUBMIT_OPTIONS} />
-            </View>
-            <View style={[StyleSheet.absoluteFill, styles.segmentHitTargets]}>{renderTabs(true)}</View>
-          </> : (
+          {renderNativeSegments ? (
+            <NativeChoiceControl label="제보 종류" presentation="segmented"
+              value={submitType} onChange={setSubmitType} options={SUBMIT_OPTIONS} />
+          ) : (
             <View style={[styles.iosSegmentTrack, {
               backgroundColor: colorScheme === 'dark' ? colors.surfaceElevated : colors.surfaceMuted,
             }]}>{renderTabs()}</View>
@@ -545,8 +536,6 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   iosSegments: { flex: 1 },
-  segmentHitTargets: { flexDirection: 'row' },
-  segmentHitTarget: { flex: 1, borderRadius: 24 },
   iosSegmentTrack: { flexDirection: 'row', borderRadius: 24, padding: 2 },
   iosSegment: { borderRadius: 22, borderWidth: 0 },
   tab: {
