@@ -889,8 +889,13 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     vehicleGPSValid = self.guidance.locationGuide.gpsMatched.valid;
   }
   self.trafficBar.vehicleGPSValid = vehicleGPSValid;
-  if (canSample && (positionAvailable || (!self.trafficBar.hasVerifiedPosition &&
-      (!self.trafficBar.states.count || self.trafficDisplayedRoute != currentRoute)))) {
+  // 첫 교통 표본이 모두 정보 없음이면 경로를 표시한 뒤에도 다시 읽는다.
+  BOOL needsInitialTraffic = !self.trafficBar.hasVerifiedPosition &&
+      (self.trafficDisplayedRoute != currentRoute ||
+       [self.trafficBar.states indexOfObjectPassingTest:^BOOL(NSNumber *state, NSUInteger index, BOOL *stop) {
+         return state.intValue != KNTrafficState_Unknown;
+       }] == NSNotFound);
+  if (canSample && (positionAvailable || needsInitialTraffic)) {
     // 첫 경로 매칭 전에는 확인된 출발점에서 교통 표본을 읽는다.
     if (!positionAvailable) {
       origin = currentRoute.mainRoadList.firstObject.fromLocation;

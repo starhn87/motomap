@@ -483,6 +483,27 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check(!activeBar.positionAvailable && !activeBar.hasVerifiedPosition &&
         [activeBar positionY] == activeBar.bounds.size.height - 11 &&
         TrafficMarkerRGB(activeBar) == 0xA1A1AA, @"first GPS wait draws a gray marker at departure");
+  SInt32 originalTraffic = location.encoded;
+  [controller resetTrafficBar];
+  location.encoded = 500;
+  [controller refreshTrafficBar];
+  check(activeBar.states.count == 48 && activeBar.states.firstObject.intValue == KNTrafficState_Unknown,
+        @"initial route traffic may be unavailable before GPS");
+  location.encoded = 1004;
+  NSUInteger readsBeforeRetry = location.reads;
+  [controller refreshTrafficBar];
+  check(location.reads == readsBeforeRetry, @"waiting for route traffic uses the sampling interval");
+  [activeBar setValue:@(NSProcessInfo.processInfo.systemUptime - 11) forKey:@"sampledAt"];
+  [controller refreshTrafficBar];
+  check([activeBar.states containsObject:@(KNTrafficState_Blue)] && !activeBar.positionAvailable &&
+        TrafficMarkerRGB(activeBar) == 0xA1A1AA,
+        @"late traffic data colors the route while the first GPS fix is still pending");
+  [activeBar setValue:@(NSProcessInfo.processInfo.systemUptime - 11) forKey:@"sampledAt"];
+  location.encoded = 500;
+  [controller refreshTrafficBar];
+  check([activeBar.states containsObject:@(KNTrafficState_Blue)],
+        @"verified departure traffic stays visible while GPS is pending");
+  location.encoded = originalTraffic;
   [controller resetTrafficBar];
   route.totalOverride = route.remaining + 20; [controller refreshTrafficBar];
   check(!activeBar.hidden && !activeBar.states.count && !activeBar.positionAvailable,
