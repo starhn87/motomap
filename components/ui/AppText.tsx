@@ -18,7 +18,7 @@ export function useAppTypographyScale() {
   return useContext(TypographyScaleContext);
 }
 
-function useWidthAdjustedStyle(style: StyleProp<TextStyle>, allowFontScaling?: boolean) {
+export function useAppTypographyStyle(style: StyleProp<TextStyle>, allowFontScaling?: boolean) {
   const scale = useAppTypographyScale();
   if (scale === 1 || allowFontScaling === false) return undefined;
   const text = StyleSheet.flatten(style);
@@ -28,14 +28,14 @@ function useWidthAdjustedStyle(style: StyleProp<TextStyle>, allowFontScaling?: b
 
 export type Text = NativeText;
 export const Text = forwardRef<NativeText, TextProps>((props, ref) => {
-  const adjusted = useWidthAdjustedStyle(props.style, props.allowFontScaling);
+  const adjusted = useAppTypographyStyle(props.style, props.allowFontScaling);
   return <NativeText {...props} ref={ref} style={[APP_FONT_STYLE, props.style, adjusted]} />;
 });
 Text.displayName = 'AppText';
 
 export type TextInput = NativeTextInput;
 export const TextInput = forwardRef<NativeTextInput, TextInputProps>((props, ref) => {
-  const adjusted = useWidthAdjustedStyle(props.style, props.allowFontScaling);
+  const adjusted = useAppTypographyStyle(props.style, props.allowFontScaling);
   return <NativeTextInput {...props} ref={ref} style={[APP_FONT_STYLE, props.style, adjusted]} />;
 });
 TextInput.displayName = 'AppTextInput';

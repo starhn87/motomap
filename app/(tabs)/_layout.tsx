@@ -99,7 +99,9 @@ function TabBarIcon({
 }
 
 function LegacyTabLayout() {
-  const headerTitleSize = fitTextToAndroidWidth(18, undefined, useAppTypographyScale())?.fontSize ?? 18;
+  const typographyScale = useAppTypographyScale();
+  const headerTitleSize = fitTextToAndroidWidth(18, undefined, typographyScale)?.fontSize ?? 18;
+  const tabLabelSize = fitTextToAndroidWidth(11, undefined, typographyScale)?.fontSize ?? 11;
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const insets = useSafeAreaInsets();
@@ -146,7 +148,7 @@ function LegacyTabLayout() {
         tabBarLabelStyle: {
           fontFamily: APP_FONT_FAMILY,
           marginTop: 2,
-          fontSize: 11,
+          fontSize: tabLabelSize,
           fontWeight: '600',
         },
         headerTitleAlign: 'center',

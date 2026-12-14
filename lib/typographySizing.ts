@@ -2,10 +2,13 @@
 const IPHONE_REFERENCE_WIDTH = 393;
 const MIN_ANDROID_TEXT_SCALE = 0.9;
 const MIN_ADAPTED_FONT_SIZE = 12;
+// 같은 폭의 화면에서 Android가 올림한 글자 크기를 iOS에 가깝게 보정한다.
+const ANDROID_FONT_CALIBRATION = 0.98;
 
 export function getAndroidTypographyScale(width: number): number {
   if (!(width > 0)) return 1;
-  return Math.max(MIN_ANDROID_TEXT_SCALE, Math.min(1, width / IPHONE_REFERENCE_WIDTH));
+  const widthScale = Math.min(1, width / IPHONE_REFERENCE_WIDTH);
+  return Math.max(MIN_ANDROID_TEXT_SCALE, widthScale * ANDROID_FONT_CALIBRATION);
 }
 
 export function fitTextToAndroidWidth(
@@ -13,8 +16,10 @@ export function fitTextToAndroidWidth(
   lineHeight: number | undefined,
   scale: number,
 ) {
-  if (scale === 1 || fontSize === undefined || fontSize <= MIN_ADAPTED_FONT_SIZE) return undefined;
-  const size = Math.max(MIN_ADAPTED_FONT_SIZE, fontSize * scale);
+  if (scale === 1 || fontSize === undefined || fontSize <= 0) return undefined;
+  const size = fontSize <= MIN_ADAPTED_FONT_SIZE
+    ? fontSize * ANDROID_FONT_CALIBRATION
+    : Math.max(MIN_ADAPTED_FONT_SIZE, fontSize * scale);
   return lineHeight === undefined
     ? { fontSize: size }
     : { fontSize: size, lineHeight: lineHeight * (size / fontSize) };

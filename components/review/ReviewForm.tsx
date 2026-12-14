@@ -1,6 +1,6 @@
 import { APP_FONT_STYLE } from '@/lib/typography';
 import { View, StyleSheet, ActivityIndicator, Keyboard, Pressable } from 'react-native';
-import { Text } from '@/components/ui/AppText';
+import { Text, useAppTypographyStyle } from '@/components/ui/AppText';
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { router } from 'expo-router';
 import { TouchableOpacity } from 'react-native-gesture-handler';
@@ -25,6 +25,7 @@ interface Props {
 }
 
 export default function ReviewForm({ target, onInputFocus }: Props) {
+  const inputTypography = useAppTypographyStyle(styles.input);
   // 바이크 미등록이면 폼 아래에서 한 번 권한다 — 리뷰에 기종 뱃지가 붙는
   // 순간이라 등록의 보상이 가장 눈에 보이는 자리다
   const { model: myBikeModel } = useMyBike();
@@ -110,6 +111,7 @@ export default function ReviewForm({ target, onInputFocus }: Props) {
         style={[
           APP_FONT_STYLE,
           styles.input,
+          inputTypography,
           {
             backgroundColor: colors.surface,
             color: colors.text,

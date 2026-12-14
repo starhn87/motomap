@@ -34,21 +34,24 @@ test('앱 Text/Input은 ref·접근성·편집 이벤트·기존 크기와 굵�
     scale = sizing.getAndroidTypographyScale(360);
     const compact = Component({ style: { ...style, lineHeight: 24 }, allowFontScaling: true }, ref);
     assert.equal(compact.props.style[2].fontSize, 18 * scale);
-    assert.equal(compact.props.style[2].lineHeight, 24 * scale);
+    assert.ok(Math.abs(compact.props.style[2].lineHeight - 24 * scale) < 1e-10);
     assert.equal(compact.props.allowFontScaling, true);
     assert.equal(Component({ style, allowFontScaling: false }, ref).props.style[2], undefined);
     scale = 1;
   }
 });
 
-test('Android 화면 폭 보정은 제목 비율을 맞추고 작은 라벨과 넓은 화면의 기본 크기를 보존한다', () => {
+test('Android는 iPhone 기준에 맞춰 글자를 보정하고 좁은 화면의 축소 폭을 제한한다', () => {
   const phone = sizing.getAndroidTypographyScale(360);
+  const referencePhone = sizing.getAndroidTypographyScale(393);
   const title = sizing.fitTextToAndroidWidth(22, undefined, phone);
   assert.ok(title);
-  assert.equal(title.fontSize / 360, 22 / 393);
-  assert.equal(sizing.fitTextToAndroidWidth(11, 14, phone), undefined);
+  assert.equal(title.fontSize, 22 * 0.9);
+  assert.deepEqual(sizing.fitTextToAndroidWidth(11, 14, phone), { fontSize: 11 * 0.98, lineHeight: 14 * 0.98 });
+  assert.deepEqual(sizing.fitTextToAndroidWidth(18, 24, referencePhone), { fontSize: 18 * 0.98, lineHeight: 24 * 0.98 });
   assert.equal(sizing.fitTextToAndroidWidth(13, undefined, sizing.getAndroidTypographyScale(300))?.fontSize, 12);
-  assert.equal(sizing.fitTextToAndroidWidth(22, 27, sizing.getAndroidTypographyScale(448)), undefined);
+  assert.equal(sizing.fitTextToAndroidWidth(22, undefined, sizing.getAndroidTypographyScale(448))?.fontSize, 22 * 0.98);
+  assert.equal(sizing.fitTextToAndroidWidth(undefined, 14, referencePhone), undefined);
   assert.equal(sizing.getAndroidTypographyScale(0), 1);
 });
 

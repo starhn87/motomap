@@ -8,7 +8,7 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { Text } from '@/components/ui/AppText';
+import { Text, useAppTypographyStyle } from '@/components/ui/AppText';
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { Image as RNImage } from 'expo-image';
 import { TouchableOpacity } from 'react-native-gesture-handler';
@@ -127,6 +127,7 @@ interface Props {
 }
 
 export default function ReviewList({ target, reviewQuery, allowWriting, highlight, onHighlightLayout, onInputFocus }: Props) {
+  const inputTypography = useAppTypographyStyle(styles.editInput);
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const user = useAuthStore((s) => s.user);
@@ -382,6 +383,7 @@ export default function ReviewList({ target, reviewQuery, allowWriting, highligh
                   style={[
                     APP_FONT_STYLE,
                     styles.editInput,
+                    inputTypography,
                     {
                       backgroundColor: colors.surfaceElevated,
                       color: colors.text,

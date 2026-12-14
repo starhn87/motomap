@@ -14,7 +14,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { Text } from '@/components/ui/AppText';
+import { Text, useAppTypographyStyle } from '@/components/ui/AppText';
 import { APP_FONT_STYLE } from '@/lib/typography';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -48,6 +48,7 @@ export default function PlaceChangeReportSheet({
   operationalStatus,
   onClose,
 }: Props) {
+  const inputTypography = useAppTypographyStyle(styles.input);
   const scrollRef = useRef<BottomSheetScrollViewMethods>(null);
   const keyboardInput = useRevealKeyboardInput(scrollRef);
   const { bottom } = useSafeAreaInsets();
@@ -234,6 +235,7 @@ export default function PlaceChangeReportSheet({
             style={[
               APP_FONT_STYLE,
               styles.input,
+              inputTypography,
               {
                 backgroundColor: colors.surface,
                 color: colors.text,
