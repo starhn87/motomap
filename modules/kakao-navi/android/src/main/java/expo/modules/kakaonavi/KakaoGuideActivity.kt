@@ -615,8 +615,9 @@ internal class KakaoGuideController(
   private fun cacheTrafficStart(route: KNRoute) {
     trafficStartRoute = route
     val first = route.mainRoadList().orEmpty().firstOrNull()?.fromLocation
+    val departure = route.mainDirectionList().orEmpty().firstOrNull()?.location
     val poi = guideTrip?.start?.let { route.locationOfPoi(it) }
-    trafficStart = listOfNotNull(first, poi).firstOrNull {
+    trafficStart = listOfNotNull(first, departure, poi).firstOrNull {
       it.route === route && abs(route.totalDist - route.remainDistFromLocation(it)) <= 3
     }
   }

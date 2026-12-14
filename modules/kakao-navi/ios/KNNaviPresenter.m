@@ -909,6 +909,11 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     if (!positionAvailable) {
       origin = sampleRoute.mainRoadList.firstObject.fromLocation;
       distance = origin ? [sampleRoute remainDistFromLocation:origin] : 0;
+      if (distance <= 0 || distance > total || total - distance > 3) {
+        // 첫 주요 도로가 출발 구간을 건너뛸 때는 SDK의 출발 안내 지점을 확인한다.
+        origin = sampleRoute.mainDirectionList.firstObject.location;
+        distance = origin ? [sampleRoute remainDistFromLocation:origin] : 0;
+      }
     }
     if (distance > 0 && total > 0 && (positionAvailable || llabs((int64_t)distance - total) <= 3)) {
       BOOL restart = positionAvailable && self.trafficRestartRoute == sampleRoute;

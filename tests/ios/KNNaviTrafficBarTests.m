@@ -60,20 +60,32 @@
 @property(nonatomic, strong) KNLocation *fromLocation;
 @end
 @implementation TrafficRoadProbe @end
+@interface TrafficDirectionProbe : NSObject
+@property(nonatomic, strong) KNLocation *location;
+@end
+@implementation TrafficDirectionProbe @end
 @interface TrafficRouteProbe : NSObject
 @property(nonatomic) SInt32 remaining;
 @property(nonatomic) SInt32 totalOverride;
 @property(nonatomic) SInt32 originRemaining;
 @property(nonatomic, strong) KNLocation *origin;
+@property(nonatomic, strong) KNLocation *departureDirection;
 @end
 @implementation TrafficRouteProbe
 - (SInt32)remainDistFromLocation:(KNLocation *)location {
+  if (location == self.departureDirection) return self.totalDist;
   return location == self.origin && self.originRemaining > 0 ? self.originRemaining : self.remaining;
 }
 - (SInt32)totalDist { return self.totalOverride ?: self.remaining; }
 - (NSArray *)mainRoadList {
   if (!self.origin) return @[];
   TrafficRoadProbe *road = [TrafficRoadProbe new]; road.fromLocation = self.origin; return @[road];
+}
+- (NSArray *)mainDirectionList {
+  if (!self.departureDirection) return @[];
+  TrafficDirectionProbe *direction = [TrafficDirectionProbe new];
+  direction.location = self.departureDirection;
+  return @[direction];
 }
 @end
 @interface TrafficGuidanceProbe : NSObject
@@ -537,6 +549,21 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check(!activeBar.hidden && TrafficMarkerRGB(activeBar) == 0xA1A1AA, @"map recenter restores the waiting marker before the first fix");
   route.totalOverride = 0; [controller refreshTrafficBar];
   check(!activeBar.hidden && !activeBar.positionAvailable, @"verified route origin restores waiting overview");
+  TrafficLocationProbe *departure = [TrafficLocationProbe new];
+  departure.encoded = 1004;
+  route.totalOverride = 44100;
+  route.originRemaining = 43794;
+  route.departureDirection = (KNLocation *)departure;
+  [controller resetTrafficBar];
+  [controller refreshTrafficBar];
+  check(activeBar.states.count == 48 && [activeBar.states containsObject:@(KNTrafficState_Blue)] &&
+        !activeBar.positionAvailable && TrafficMarkerRGB(activeBar) == 0xA1A1AA,
+        @"departure direction supplies traffic when the first main road starts 306m later");
+  route.departureDirection = nil;
+  route.totalOverride = 0;
+  route.originRemaining = 0;
+  [controller resetTrafficBar];
+  [controller refreshTrafficBar];
   guide.gpsOrigin.valid = YES; guide.gpsOrigin.posTrust = YES; guide.gpsOrigin.timestamp = NSDate.date;
   map.userLocation.icon = nil;
   setGuide(); [controller refreshTrafficBar];
