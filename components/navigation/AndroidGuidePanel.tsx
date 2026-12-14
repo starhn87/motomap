@@ -55,9 +55,9 @@ const bridge = requireOptionalNativeModule<GuideBridge>('KakaoNavi');
 
 const INK = '#18181B';
 const PAPER = '#FAFAFA';
-const LIGHT = { ink: INK, bar: PAPER, sheet: '#FFFFFF', floating: '#FFFFFFCC', line: '#E4E4E7',
+const LIGHT = { ink: INK, sheet: '#FFFFFF', floating: '#FFFFFFCC', line: '#E4E4E7',
   muted: '#71717A', volume: '#1268FA', track: '#E4E4E7', action: INK, onAction: '#FFFFFF' };
-const DARK = { ink: PAPER, bar: INK, sheet: '#0A0A0A', floating: '#0A0A0ACC', line: '#27272A',
+const DARK = { ink: PAPER, sheet: '#0A0A0A', floating: '#0A0A0ACC', line: '#27272A',
   muted: '#A1A1AA', volume: '#3984FF', track: '#3F3F46', action: PAPER, onAction: '#0A0A0A' };
 const TRACK = '#A1A8B1';
 const LEGACY_UNKNOWN = '#B8BBC0';
@@ -337,21 +337,21 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     </Pressable>}
     <View pointerEvents={expanded ? 'none' : 'auto'}
       importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
-      style={[styles.bar, { backgroundColor: tone.bar, borderColor: tone.line }, expanded && styles.hidden]}>
-      {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={[styles.wideStatus, { color: tone.ink }]}>{state.fullWidthStatus}</Text> : <>
-        <Control color={tone.ink} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
+      style={[styles.bar, expanded && styles.hidden]}>
+      {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={styles.wideStatus}>{state.fullWidthStatus}</Text> : <>
+        <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
         <View style={styles.summary} {...sheetDrag.panHandlers}>
           <View style={[styles.inline, styles.placeRow]}>
-            <Ionicons name={destination ? 'location-outline' : 'navigate'} size={21} color={tone.ink} />
+            <Ionicons name={destination ? 'location-outline' : 'navigate'} size={21} color={PAPER} />
             <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
-              style={[styles.place, { color: tone.ink }]}>{place}</Text>
+              style={styles.place}>{place}</Text>
           </View>
           <View style={[styles.inline, styles.metrics]}>
-            {valid ? <GuideSummaryMetrics seconds={time} meters={meters} color={tone.ink} />
-              : <Text numberOfLines={1} style={[styles.label, { color: tone.ink }]}>{state.status ?? '안내 준비 중'}</Text>}
+            {valid ? <GuideSummaryMetrics seconds={time} meters={meters} color={PAPER} />
+              : <Text numberOfLines={1} style={[styles.label, styles.barLabel]}>{state.status ?? '안내 준비 중'}</Text>}
           </View>
         </View>
-        <Control color={tone.ink} icon="menu" label="길안내 메뉴 열기" onPress={() => act('menu')} expanded={false} />
+        <Control color={PAPER} icon="menu" label="길안내 메뉴 열기" onPress={() => act('menu')} expanded={false} />
       </>}
     </View>
     {/* 시트와 하단 바를 유지해 전환 프레임에서 뷰를 다시 만들지 않는다. */}
@@ -389,12 +389,14 @@ const styles = StyleSheet.create({
   dimmed: { opacity: 0.45 },
   hidden: { opacity: 0 },
   bar: { position: 'absolute', bottom: BAR_INSET, left: 12, right: 12, height: BAR_HEIGHT,
-    borderRadius: 16, borderWidth: 1, elevation: 4, flexDirection: 'row', alignItems: 'center' },
+    backgroundColor: INK, borderColor: DARK.line, borderRadius: 16, borderWidth: 1, elevation: 4,
+    flexDirection: 'row', alignItems: 'center' },
   summary: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
   placeRow: { gap: 6 },
-  place: { fontFamily: APP_FONT_FAMILY, fontWeight: '600', fontSize: 16, lineHeight: 23, includeFontPadding: false, flexShrink: 1 },
+  place: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontWeight: '600', fontSize: 16, lineHeight: 23, includeFontPadding: false, flexShrink: 1 },
   label: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600', flexShrink: 1 },
-  wideStatus: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 16, fontWeight: '600', flex: 1, textAlign: 'center' },
+  barLabel: { color: PAPER },
+  wideStatus: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontSize: 16, fontWeight: '600', flex: 1, textAlign: 'center' },
   recenter: { position: 'absolute', bottom: 84, width: 132, alignSelf: 'center', height: 44, borderRadius: 22, borderWidth: 1,
     backgroundColor: PAPER, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 5, paddingHorizontal: 12, elevation: 3 },

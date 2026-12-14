@@ -123,6 +123,7 @@ class KakaoGuideActivity : AppCompatActivity() {
       resumedReactHost = (application as? ReactApplication)?.reactHost
       resumedReactHost?.onHostResume(this)
     }
+    guide?.resumeTraffic()
   }
 
   override fun onPause() {
@@ -178,6 +179,7 @@ internal class KakaoGuideController(
   private var guideRoot: FrameLayout? = null
   private var traffic: MotoTrafficRail? = null
   private val trafficProgress = TrafficRailProgress()
+  private val trafficProfiles = TrafficRailProfileCache()
   private var trafficRestartRoute: KNRoute? = null
   private var viewState = KNNaviViewState.NONE
   private var directionPopup: ViewGroup? = null
@@ -436,7 +438,7 @@ internal class KakaoGuideController(
     nativeInfoView = naviView.findViewById(NaviResources.id.component_info)
     nativeToastView = naviView.findViewById(NaviResources.id.component_custom_toast)
     bottomOverlays = listOfNotNull(laneGuide, hipassGuide)
-    traffic = MotoTrafficRail(screen, trafficProgress).also { rail ->
+    traffic = MotoTrafficRail(screen, trafficProgress, trafficProfiles).also { rail ->
       root.addView(rail, FrameLayout.LayoutParams(dp(24), dp(240), Gravity.BOTTOM or Gravity.END).apply {
         marginEnd = dp(12)
         bottomMargin = dp(92)
@@ -580,6 +582,12 @@ internal class KakaoGuideController(
     )
   }
 
+  fun resumeTraffic() {
+    val map = view?.mapComponent?.mapView
+    if (map != null) traffic?.followMapTheme(map.getNight())
+    updateTraffic()
+  }
+
   private fun publishTraffic(rail: MotoTrafficRail) {
     (panel as? MotoGuideRnPanel)?.updateTraffic(rail.snapshot(
       (rail.layoutParams.height / application.resources.displayMetrics.density).roundToInt()
@@ -593,7 +601,8 @@ internal class KakaoGuideController(
     awaitingUnchangedTrafficRoute = false
     trafficRestartRoute = null
     trafficProgress.clear()
-    traffic?.clear()
+    trafficProfiles.clear()
+    traffic?.reset()
   }
 
   private fun replaceTrafficRoute(previous: KNRoute, next: KNRoute) {
@@ -619,7 +628,7 @@ internal class KakaoGuideController(
   private fun retainTrafficRoute(next: KNRoute) {
     val previous = trafficStartRoute ?: return
     if (previous === next || next === trafficReplacedRoute?.get()) return
-    traffic?.rebind(previous, next)
+    trafficProfiles.rebind(previous, next)
     awaitingUnchangedTrafficRoute = false
     trafficReplacedRoute = WeakReference(previous)
     cacheTrafficStart(next)

@@ -1,9 +1,25 @@
 package expo.modules.kakaonavi
 
+import com.kakaomobility.knsdk.KNTrafficState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MotoTrafficRailTest {
+  @Test
+  fun missingTrafficSampleAfterResumeKeepsOnlyTheSameRoutesKnownProfile() {
+    val unknown = KNTrafficState.KNTrafficState_Unknown
+    val normal = KNTrafficState.KNTrafficState_Blue
+    val jam = KNTrafficState.KNTrafficState_Red
+    val verified = TrafficRailProfile(listOf(normal, jam), .9f)
+    val missing = TrafficRailProfile(listOf(unknown, unknown), .8f)
+    val updated = TrafficRailProfile(listOf(unknown, jam), .7f)
+
+    assertEquals(verified, selectTrafficProfile(verified, missing, sameRoute = true))
+    assertEquals(updated, selectTrafficProfile(verified, updated, sameRoute = true))
+    assertEquals(missing, selectTrafficProfile(verified, missing, sameRoute = false))
+    assertEquals(missing, selectTrafficProfile(null, missing, sameRoute = true))
+  }
+
   @Test
   fun routeProgressRejectsRegressionsAndIsolatedJumps() {
     val progress = TrafficRailProgress()

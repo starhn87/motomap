@@ -84,7 +84,43 @@ internal data class MotoTrafficSnapshot(
   val height: Int,
 )
 
-internal class MotoTrafficRail(context: Context, private val progress: TrafficRailProgress) : View(context) {
+internal data class TrafficRailProfile(val states: List<KNTrafficState>, val fraction: Float)
+
+internal fun selectTrafficProfile(
+  previous: TrafficRailProfile?, next: TrafficRailProfile, sameRoute: Boolean,
+): TrafficRailProfile {
+  val unknown = KNTrafficState.KNTrafficState_Unknown
+  // 복귀 직후 같은 경로에서 SDK 교통 표본이 비면 마지막으로 확인한 색을 유지한다.
+  if (sameRoute && previous != null && next.states.all { it == unknown } && previous.states.any { it != unknown }) {
+    return previous
+  }
+  return next
+}
+
+internal class TrafficRailProfileCache {
+  var route: KNRoute? = null
+  var generation = 0
+  var profile: TrafficRailProfile? = null
+  var sampledAt = 0L
+  var sampledRemaining = 0
+
+  fun rebind(previous: KNRoute, next: KNRoute) {
+    if (route === previous) route = next
+  }
+
+  fun clear() {
+    route = null
+    profile = null
+    sampledAt = 0L
+    sampledRemaining = 0
+  }
+}
+
+internal class MotoTrafficRail(
+  context: Context,
+  private val progress: TrafficRailProgress,
+  private val cache: TrafficRailProfileCache,
+) : View(context) {
   private val hiddenTranslation = 36 * resources.displayMetrics.density
   var drawNative = true
     set(value) {
@@ -95,8 +131,6 @@ internal class MotoTrafficRail(context: Context, private val progress: TrafficRa
       translationX = if (visible) 0f else hiddenTranslation
       importantForAccessibility = if (value && visible) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-  private data class Profile(val states: List<KNTrafficState>, val fraction: Float)
-
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val outline = RectF()
   private val segment = RectF()
@@ -105,12 +139,7 @@ internal class MotoTrafficRail(context: Context, private val progress: TrafficRa
   private val dayColors = KNMapRouteTheme.trafficDay().lineColors
   private val nightColors = KNMapRouteTheme.trafficNight().lineColors
   private var lineColors = dayColors
-  private var route: KNRoute? = null
-  private var routeGeneration = 0
-  private var profile: Profile? = null
-  private var previousProfile: Profile? = null
-  private var sampledAt = 0L
-  private var sampledRemaining = 0
+  private var previousProfile: TrafficRailProfile? = null
   private var displayedFraction = progress.fraction
   private var targetFraction = progress.fraction
   private var positioned = false
@@ -165,23 +194,23 @@ internal class MotoTrafficRail(context: Context, private val progress: TrafficRa
     if (gpsTime != null && !progress.accept(distance, route.totalDist, gpsTime, newRoute)) return false
     if (!hasPosition && wasVerified) return false
     val fraction = progress.fraction
-    val sameRoute = this.route === route
+    val sameRoute = cache.route === route
     val samePositionMode = sameRoute && positioned == hasPosition
     setProgress(fraction, drawNative && visible && wasVerified && hasPosition && ValueAnimator.areAnimatorsEnabled())
     val now = SystemClock.elapsedRealtime()
-    if (samePositionMode && profile != null &&
-      now - sampledAt < 10_000 && abs(distance - sampledRemaining) < maxOf(100, sampledRemaining / 48)
+    if (samePositionMode && cache.profile != null &&
+      now - cache.sampledAt < 10_000 && abs(distance - cache.sampledRemaining) < maxOf(100, cache.sampledRemaining / 48)
     ) return true
     if (!sameRoute) {
-      routeGeneration++
+      cache.generation++
       previousProfile = null
     }
-    this.route = route
-    sampledRemaining = distance
-    sampledAt = now
+    cache.route = route
+    cache.sampledRemaining = distance
+    cache.sampledAt = now
     positioned = hasPosition
     // 새 표본이 시작되는 곳까지 화살표가 갈 동안, 이미 그려 둔 색을 유지한다.
-    val oldProfile = profile
+    val oldProfile = cache.profile
     if (sameRoute && progressAnimator.isRunning && fraction < displayedFraction &&
       oldProfile != null && oldProfile.fraction > (previousProfile?.fraction ?: fraction)
     ) previousProfile = oldProfile
@@ -198,7 +227,7 @@ internal class MotoTrafficRail(context: Context, private val progress: TrafficRa
         status
       }
     }
-    profile = Profile(samples, fraction)
+    cache.profile = selectTrafficProfile(oldProfile, TrafficRailProfile(samples, fraction), sameRoute)
     updateDescription()
     invalidate()
     return true
@@ -216,10 +245,6 @@ internal class MotoTrafficRail(context: Context, private val progress: TrafficRa
       previousProfile = null
       invalidate()
     }
-  }
-
-  fun rebind(previous: KNRoute, next: KNRoute) {
-    if (route === previous) route = next
   }
 
   fun awaitPosition() {
@@ -247,14 +272,9 @@ internal class MotoTrafficRail(context: Context, private val progress: TrafficRa
     }
   }
 
-  fun clear() {
-    route = null
-    profile = null
+  fun reset() {
     previousProfile = null
-    sampledAt = 0L
-    sampledRemaining = 0
     positioned = false
-    progress.clear()
     setProgress(1f, false)
     show(false)
     updateDescription()
@@ -264,8 +284,8 @@ internal class MotoTrafficRail(context: Context, private val progress: TrafficRa
   private fun updateDescription() {
     contentDescription = when {
       !gpsAvailable -> "경로 교통 흐름, GPS 수신 대기"
-      positioned -> "남은 경로 교통 흐름, ${sampledRemaining / 1000.0}킬로미터"
-      sampledAt != 0L -> "경로 교통 흐름, 확인된 구간 길이 ${sampledRemaining / 1000.0}킬로미터"
+      positioned -> "남은 경로 교통 흐름, ${cache.sampledRemaining / 1000.0}킬로미터"
+      cache.profile != null -> "경로 교통 흐름, 확인된 구간 길이 ${cache.sampledRemaining / 1000.0}킬로미터"
       else -> "경로 교통 흐름, 정보 없음"
     }
   }
@@ -296,7 +316,7 @@ internal class MotoTrafficRail(context: Context, private val progress: TrafficRa
     paint.color = lineColors.unknown
     canvas.drawRect(outline, paint)
     previousProfile?.let { drawProfile(canvas, it, unit) }
-    profile?.let { drawProfile(canvas, it, unit) }
+    cache.profile?.let { drawProfile(canvas, it, unit) }
     canvas.restore()
     // 첫 매칭 전에는 출발점에서 지도 자차와 같은 GPS 색으로 표시한다.
     val accent = if (gpsAvailable) vehicleGpsOn else vehicleGpsOff
@@ -316,11 +336,12 @@ internal class MotoTrafficRail(context: Context, private val progress: TrafficRa
   }
 
   fun snapshot(heightDp: Int): MotoTrafficSnapshot? {
+    val profile = cache.profile
     if (!visible && profile == null) return null
     val states = profile?.states.orEmpty()
     val blocked = states.indices.filter { index -> states[index] == KNTrafficState.KNTrafficState_Blocked }
     return MotoTrafficSnapshot(states.map(::trafficColor), blocked, lineColors.unknown, targetFraction, profile?.fraction ?: 1f,
-      routeGeneration, positioned, hasVerifiedPosition, gpsAvailable, visible, heightDp)
+      cache.generation, positioned, hasVerifiedPosition, gpsAvailable, visible, heightDp)
   }
 
   private fun trafficColor(state: KNTrafficState): Int = when (state) {
@@ -332,7 +353,7 @@ internal class MotoTrafficRail(context: Context, private val progress: TrafficRa
     else -> lineColors.unknown
   }
 
-  private fun drawProfile(canvas: Canvas, profile: Profile, unit: Float) {
+  private fun drawProfile(canvas: Canvas, profile: TrafficRailProfile, unit: Float) {
     val sampledBottom = outline.top + outline.height() * profile.fraction
     val step = (sampledBottom - outline.top) / profile.states.size
     profile.states.forEachIndexed { index, state ->
