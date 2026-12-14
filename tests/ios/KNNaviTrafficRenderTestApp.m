@@ -3,10 +3,12 @@
 #import <KNSDK/KNNaviView.h>
 #import <KNSDK/KNMapView.h>
 #import <KNSDK/KNMapUserLocation.h>
+#import <objc/runtime.h>
 #import "KNNaviTheme.h"
 #import "KNSDKBridge.h"
 #import "KNNaviTrafficBar.h"
 #import "KNNaviBottomPanel.h"
+#import "KNNaviRouteView.h"
 @interface KNNaviViewController : UIViewController
 - (void)guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)guide;
 - (void)refreshTrafficBar;
@@ -51,6 +53,46 @@ static BOOL CheckVehicleGPSColors(KNNaviViewController *host, KNNaviTrafficBar *
  setValid(map, setGPS, initialValid);
  [host refreshTrafficBar];
  return matches;
+}
+
+// SDK가 직접 배치하는 일반 차선과 포켓 차선의 이미지 높이를 번갈아 입력한다.
+static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop) {
+  Ivar containerField = class_getInstanceVariable(routeView.class, "laneView");
+  UIView *lane = containerField ? object_getIvar(routeView, containerField) : nil;
+  Ivar imageField = class_getInstanceVariable(lane.class, "laneView");
+  Ivar bitmapField = class_getInstanceVariable(lane.class, "laneImg");
+  Ivar widthField = class_getInstanceVariable(lane.class, "laneBgWidth");
+  if (!imageField || !bitmapField || !widthField || lane.superview != routeView || footerTop <= 0) return NO;
+  UIImageView *laneImage = object_getIvar(lane, imageField);
+  UIImage *original = object_getIvar(lane, bitmapField);
+  UIImage *originalImage = laneImage.image;
+  NSNumber *originalWidth = [lane valueForKey:@"laneBgWidth"];
+  [lane setValue:@240 forKey:@"laneBgWidth"];
+  BOOL matches = YES;
+  for (NSNumber *height in @[@46, @38, @46]) {
+    CGSize size = CGSizeMake(240, height.doubleValue);
+    UIImage *fixture = [[[UIGraphicsImageRenderer alloc] initWithSize:size]
+        imageWithActions:^(UIGraphicsImageRendererContext *context) {
+          [UIColor.systemBlueColor setFill];
+          UIRectFill((CGRect){CGPointZero, size});
+        }];
+    object_setIvar(lane, bitmapField, fixture);
+    laneImage.image = fixture;
+    [lane layoutSubviews];
+    CGRect frame = [laneImage convertRect:laneImage.bounds toView:routeView];
+    CGFloat displayedHeight = CGRectGetHeight(frame);
+    CGFloat gap = footerTop - CGRectGetMaxY(frame);
+    if (fabs(displayedHeight - 38) >= 0.5 || fabs(gap - 20) >= 0.5) {
+      NSLog(@"FAIL compact lane fixture %.0fpt displayed %.1fpt gap %.1fpt (footer %.1f, configured %.1f)",
+          height.doubleValue, displayedHeight, gap, footerTop, routeView.compactLaneFooterTop);
+      matches = NO;
+    }
+  }
+  object_setIvar(lane, bitmapField, original);
+  laneImage.image = originalImage;
+  [lane setValue:originalWidth forKey:@"laneBgWidth"];
+  [routeView setNeedsLayout];
+  return matches;
 }
 @interface ProbeScene : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic,strong) UIWindow *window;
@@ -126,8 +168,11 @@ static BOOL CheckVehicleGPSColors(KNNaviViewController *host, KNNaviTrafficBar *
   d[@"originProfileCount"]=@(origin?KNNaviTrafficStates(origin,[route remainDistFromLocation:origin]).count:0);
   BOOL visible=bar && !bar.hidden && bar.states.count;
   BOOL colorMatched=visible && CheckVehicleGPSColors(host, bar);
+  KNNaviRouteView *routeView=[host valueForKey:@"naviView"];
+  BOOL compactLane=CheckCompactLane(routeView, CGRectGetMaxY([panel frame])-KNNaviBottomCollapsedHeight);
   d[@"sdkVehicleColorMatched"]=@(colorMatched);
-  d[@"result"]=visible?(colorMatched?@"VISIBLE":@"COLOR_MISMATCH"):@"INVISIBLE";
+  d[@"sdkCompactLaneMatched"]=@(compactLane);
+  d[@"result"]=visible?(colorMatched?(compactLane?@"VISIBLE":@"LANE_MISMATCH"):@"COLOR_MISMATCH"):@"INVISIBLE";
   UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithBounds:host.view.bounds];
   UIImage *image=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){[host.view drawViewHierarchyInRect:host.view.bounds afterScreenUpdates:YES];}];
   NSString *dir=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;

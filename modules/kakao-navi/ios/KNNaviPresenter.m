@@ -806,6 +806,11 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     self.bottomPanel.frame = CGRectMake(12, self.view.bounds.size.height - gap - height, MAX(0, self.view.bounds.size.width - 24), height);
     [self updateBottomPanelVisibility];
   }
+  if ([self.naviView isKindOfClass:KNNaviRouteView.class]) {
+    KNNaviRouteView *routeView = (KNNaviRouteView *)self.naviView;
+    routeView.compactLaneFooterTop = self.preview || !self.bottomPanel
+        ? 0 : CGRectGetMaxY(self.bottomPanel.frame) - KNNaviBottomCollapsedHeight;
+  }
   self.menuBackdrop.frame = self.view.bounds;
   UIView *sheet = self.bottomPanel.menuView;
   // 메뉴 배경은 화면 하단까지, 조작부는 홈 인디케이터 위에 둔다.

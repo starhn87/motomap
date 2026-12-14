@@ -9,6 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^onMapTrackingChanged)(BOOL detached);
 @property(nonatomic, readonly) BOOL mapDetached;
 @property(nonatomic, copy, nullable) void (^onBottomNotice)(NSString *message);
+@property(nonatomic) CGFloat compactLaneFooterTop;
 - (void)refreshBottomNotice;
 + (BOOL)isSDKMapStateBoundaryCompatible;
 + (BOOL)isSDKModeBoundaryCompatible;

@@ -22,6 +22,57 @@
 
 static char kBottomNoticeContext;
 
+static Ivar gLaneContainer;
+static Ivar gLaneImage;
+static Ivar gLaneHipass;
+static IMP gOriginalLaneLayout;
+static const CGFloat kLaneToFooterGap = 20;
+
+static void MotoMapLaneLayout(UIView *lane, SEL selector) {
+  ((void (*)(id, SEL))gOriginalLaneLayout)(lane, selector);
+  if (![lane.superview isKindOfClass:KNNaviRouteView.class]) return;
+  KNNaviRouteView *routeView = (KNNaviRouteView *)lane.superview;
+  CGFloat footerTop = routeView.compactLaneFooterTop;
+  if (footerTop <= 0 || object_getIvar(lane, gLaneHipass)) return;
+  UIImageView *image = object_getIvar(lane, gLaneImage);
+  CGFloat scale = lane.transform.d;
+  if (![image isKindOfClass:UIImageView.class] || image.superview != lane || !image.image || scale <= 0) return;
+  CGRect frame = image.frame;
+  if (CGRectIsEmpty(frame)) return;
+  // 거리 라벨과 SDK의 가로 배치를 유지하고, 차선 그림만 짧게 줄여 하단을 맞춘다.
+  frame.size.height = 38 / scale;
+  image.frame = frame;
+  CGFloat bottom = CGRectGetMaxY([lane convertRect:frame toView:routeView]);
+  CGPoint center = lane.center;
+  center.y += footerTop - kLaneToFooterGap - bottom;
+  lane.center = center;
+}
+
+static Ivar LaneObjectIvar(Class cls, const char *name) {
+  Ivar ivar = class_getInstanceVariable(cls, name);
+  const char *type = ivar ? ivar_getTypeEncoding(ivar) : NULL;
+  return type && type[0] == '@' ? ivar : NULL;
+}
+
+static void InstallLaneLayout(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    Class laneClass = NSClassFromString(@"KNLaneView");
+    if (![laneClass isSubclassOfClass:UIView.class]) return;
+    Ivar container = LaneObjectIvar(KNNaviView.class, "laneView");
+    Ivar image = LaneObjectIvar(laneClass, "laneView");
+    Ivar hipass = LaneObjectIvar(laneClass, "hipassInfo");
+    Method layout = class_getInstanceMethod(laneClass, @selector(layoutSubviews));
+    if (!container || !image || !hipass || !layout ||
+        layout == class_getInstanceMethod(class_getSuperclass(laneClass), @selector(layoutSubviews))) return;
+    gLaneContainer = container;
+    gLaneImage = image;
+    gLaneHipass = hipass;
+    gOriginalLaneLayout = method_getImplementation(layout);
+    method_setImplementation(layout, (IMP)MotoMapLaneLayout);
+  });
+}
+
 static IMP gOriginalMapState = NULL;
 static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *map, MapState state) {
   ((void (*)(id, SEL, id, MapState))gOriginalMapState)(view, selector, map, state);
@@ -112,6 +163,17 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 - (void)layoutSubviews {
   [super layoutSubviews];
   [self refreshBottomNotice];
+  if (gLaneContainer && self.compactLaneFooterTop > 0) {
+    UIView *lane = object_getIvar(self, gLaneContainer);
+    if ([lane isKindOfClass:UIView.class]) [lane setNeedsLayout];
+  }
+}
+
+- (void)setCompactLaneFooterTop:(CGFloat)compactLaneFooterTop {
+  if (_compactLaneFooterTop == compactLaneFooterTop) return;
+  _compactLaneFooterTop = compactLaneFooterTop;
+  if (compactLaneFooterTop > 0) InstallLaneLayout();
+  [self setNeedsLayout];
 }
 
 - (void)guidanceRouteChanged:(KNGuidance *)guidance {
