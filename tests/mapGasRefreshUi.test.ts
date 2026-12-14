@@ -30,9 +30,12 @@ const { PropsFilter } = loadModule<any>('node_modules/react-native-reanimated/sr
 const source = readFileSync(new URL('../components/map/MapHome.tsx', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('MapHome.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 let expression: ts.Expression | undefined;
+let markerList: ts.Expression | undefined;
 let styles: ts.Expression | undefined;
 let followStyle: ts.Expression | undefined;
 function visit(node: ts.Node) {
+  if (ts.isJsxExpression(node) && node.expression && ts.isCallExpression(node.expression)
+    && node.expression.expression.getText(ast) === 'stations.map') markerList = node.expression;
   if (ts.isJsxExpression(node) && node.expression && ts.isBinaryExpression(node.expression)) {
     let first: ts.Expression = node.expression;
     while (ts.isBinaryExpression(first)) first = first.left;
@@ -46,10 +49,10 @@ function visit(node: ts.Node) {
   ts.forEachChild(node, visit);
 }
 visit(ast);
-assert.ok(expression && styles && followStyle);
+assert.ok(expression && markerList && styles && followStyle);
 const { code } = transformSync(`const styles = ${styles.getText(ast)};
 const myLocationFollowStyle = ${followStyle.getText(ast)};
-export default () => ({ tree: (${expression.getText(ast)}), styles, myLocationFollowStyle });`, {
+export default () => ({ tree: (${expression.getText(ast)}), markers: (${markerList.getText(ast)}), styles, myLocationFollowStyle });`, {
   loader: 'tsx', format: 'cjs', jsx: 'automatic',
 });
 
@@ -58,22 +61,32 @@ function fixture(overrides: Record<string, unknown> = {}) {
   let retries = 0;
   let settings = 0;
   const module = { exports: {} as { default: () => any } };
-  const jsx = (type: string, props: unknown) => ({ type, props });
+  const jsx = (type: string, props: unknown, key?: string) => ({ type, props, key });
   new Script(code).runInNewContext({
     module, exports: module.exports, require: () => ({ jsx, jsxs: jsx }),
     StyleSheet: { create: (style: unknown) => style },
     Animated: { View: 'AnimatedView' }, AnimatedPressable: 'AnimatedPressable', Pressable: 'Pressable',
-    View: 'View', Text: 'Text', ActivityIndicator: 'Spinner', Ionicons: 'Icon',
+    View: 'View', Text: 'Text', ActivityIndicator: 'Spinner', Ionicons: 'Icon', GasStationMarker: 'GasStationMarker',
     FadeIn: { duration: () => ({}) }, useAnimatedStyle: (fn: () => unknown) => fn(),
     containerHeight: { value: 0 }, sheetPosition: { value: 999999 },
     tabOcclusion: 0, tabOcclusionSv: { value: 0 },
     showGasRefresh: true, gasLocationBlocked: false, selectedStation: null, placeDetailOpen: false, weatherOpen: false,
-    gasFetching: false, gasError: null, stations: [],
+    gasFetching: false, gasError: null, stations: [], cheapestId: null,
     colors: { surfaceElevated: 'white', border: 'gray', text: 'black', tint: 'black' },
     refreshGasHere: () => retries++, openLocationSettings: () => settings++, ...overrides,
   });
   return { ...module.exports.default(), retries: () => retries, settings: () => settings };
 }
+
+test('주유소 선택은 같은 마커를 유지하고 새 가격은 비트맵을 다시 준비한다', () => {
+  const station = { id: 'gas', brand: 'SK에너지', price: 1599 };
+  const [idle] = fixture({ stations: [station], cheapestId: station.id }).markers;
+  const [selected] = fixture({ stations: [station], cheapestId: station.id, selectedStation: station }).markers;
+  const [newPrice] = fixture({ stations: [{ ...station, price: 1589 }], cheapestId: station.id }).markers;
+  assert.equal(selected.key, idle.key);
+  assert.ok(selected.props.isSelected && !idle.props.isSelected);
+  assert.notEqual(newPrice.key, idle.key);
+});
 function nativeNodes(element: Element, pressed = false): any[] {
   if (!element?.props) return [];
   let props = element.props;
