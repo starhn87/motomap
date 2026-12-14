@@ -1,5 +1,6 @@
 #import "KNNaviTrafficBar.h"
 #import "KNNaviTheme.h"
+#import <KNSDK/KNMapRouteThemeDef.h>
 #import <limits.h>
 #import "KNSDKBridge.h"
 
@@ -162,6 +163,14 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   void (^check)(BOOL, NSString *) = ^(BOOL pass, NSString *name) {
     if (!pass) { failures++; NSLog(@"FAIL traffic-bar %@", name); }
   };
+  NSArray<KNMapRouteTheme *> *themes = @[[KNNaviTheme driveThemeDay], [KNNaviTheme driveThemeNight],
+                                       [KNNaviTheme routeThemeDay], [KNNaviTheme routeThemeNight]];
+  for (KNMapRouteTheme *theme in themes) {
+    check(theme.strokeWidth == 0 && theme.alterRoute.strokeWidth == 0,
+          @"main and alternate SDK routes have no outline");
+    check(theme.lineWidth > 0 && theme.alterRoute.lineWidth > 0,
+          @"main and alternate SDK route lines remain visible");
+  }
   TrafficLocationProbe *location = [TrafficLocationProbe new];
   location.encoded = 1004;
   NSArray<NSNumber *> *states = KNNaviTrafficStates((KNLocation *)location, 4800);

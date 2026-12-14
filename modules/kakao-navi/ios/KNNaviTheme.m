@@ -27,6 +27,7 @@ static const CGFloat kRingWidth = 4;
   dispatch_once(&once, ^{
     theme = [KNMapRouteTheme trafficDay];
     theme.strokeWidth = 0;
+    theme.alterRoute.strokeWidth = 0;
   });
   return theme;
 }
@@ -37,6 +38,7 @@ static const CGFloat kRingWidth = 4;
   dispatch_once(&once, ^{
     theme = [KNMapRouteTheme trafficNight];
     theme.strokeWidth = 0;
+    theme.alterRoute.strokeWidth = 0;
   });
   return theme;
 }
@@ -47,6 +49,7 @@ static const CGFloat kRingWidth = 4;
   dispatch_once(&once, ^{
     theme = [KNMapRouteTheme driveDay];
     theme.strokeWidth = 0;
+    theme.alterRoute.strokeWidth = 0;
     theme.lineColors = [self routeThemeDay].lineColors;
   });
   return theme;
@@ -58,6 +61,7 @@ static const CGFloat kRingWidth = 4;
   dispatch_once(&once, ^{
     theme = [KNMapRouteTheme driveNight];
     theme.strokeWidth = 0;
+    theme.alterRoute.strokeWidth = 0;
     theme.lineColors = [self routeThemeNight].lineColors;
   });
   return theme;
