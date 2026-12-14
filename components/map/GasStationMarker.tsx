@@ -18,49 +18,54 @@ interface Props {
 
 // 캡슐 자연 폭이 얼마든 잘리지 않도록 마커 캔버스를 넉넉히 잡는다 (여백은 투명으로 캡처됨)
 const HEIGHT = 40;
-const RESTING_ALPHA = 0.84;
+const SCALE_STEPS = 4;
+const SCALE_INCREMENT = 0.03 / SCALE_STEPS;
 
-// 가격 캡슐은 한 번 캡처하고, 선택 전환은 네이버 지도에서 합성하는 불투명도만 갱신한다.
+// 가격 뷰는 정해진 크기로 한 번 캡처하고, 지도에는 최대 네 단계의 확대 크기만 전달한다.
 export default function GasStationMarker({ station, isCheapest, isSelected, rank, onTap }: Props) {
   const badge = BRAND_BADGES[station.brand];
   const width = isCheapest ? 150 : 120;
-  const targetAlpha = isSelected ? 1 : RESTING_ALPHA;
+  const targetStep = isSelected ? SCALE_STEPS : 0;
   const reduceMotion = useReducedMotion();
-  const currentAlpha = useRef(targetAlpha);
-  const [alpha, setAlpha] = useState(targetAlpha);
+  const currentStep = useRef(0);
+  const [scaleStep, setScaleStep] = useState(0);
 
   useEffect(() => {
-    const from = currentAlpha.current;
-    if (from === targetAlpha) return;
+    const from = currentStep.current;
+    if (from === targetStep) return;
+    let frame: number;
     if (reduceMotion) {
-      currentAlpha.current = targetAlpha;
-      setAlpha(targetAlpha);
-      return;
+      frame = requestAnimationFrame(() => {
+        currentStep.current = targetStep;
+        setScaleStep(targetStep);
+      });
+      return () => cancelAnimationFrame(frame);
     }
 
     let startedAt: number | undefined;
-    let frame: number;
     const advance = (now: number) => {
       startedAt ??= now;
       const progress = Math.min(1, (now - startedAt) / MARKER_TRANSITION_MS);
       const eased = progress * progress * (3 - 2 * progress);
-      const next = progress === 1 ? targetAlpha : from + (targetAlpha - from) * eased;
-      currentAlpha.current = next;
-      setAlpha(next);
+      const next = Math.round(from + (targetStep - from) * eased);
+      if (next !== currentStep.current) {
+        currentStep.current = next;
+        setScaleStep(next);
+      }
       if (progress < 1) frame = requestAnimationFrame(advance);
     };
     frame = requestAnimationFrame(advance);
     return () => cancelAnimationFrame(frame);
-  }, [targetAlpha, reduceMotion]);
+  }, [targetStep, reduceMotion]);
 
+  const scale = 1 + scaleStep * SCALE_INCREMENT;
   return (
     <NaverMapMarkerOverlay
       latitude={station.latitude}
       longitude={station.longitude}
       anchor={{ x: 0.5, y: 1 }}
-      width={width}
-      height={HEIGHT}
-      alpha={reduceMotion ? targetAlpha : alpha}
+      width={width * scale}
+      height={HEIGHT * scale}
       zIndex={isSelected ? 2000 : 1000 - rank}
       isHideCollidedMarkers
       isForceShowIcon={isCheapest || isSelected}

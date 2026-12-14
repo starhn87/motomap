@@ -11,17 +11,17 @@ function fixture(reduceMotion = false) {
   const anchor = { current: 0 };
   const frames = new Map<number, FrameRequestCallback>();
   let frameId = 0;
-  let alpha: number | undefined;
+  let step: number | undefined;
   let previousTarget: number | undefined;
   let cleanup: void | (() => void);
   const jsx = (type: string, props: Record<string, unknown>) => ({ type, props });
   const { default: render } = loadModule<{ default: (props: Parameters<typeof GasStationMarker>[0]) => {
-    props: { width: number; height: number; anchor: { x: number; y: number }; alpha: number;
+    props: { width: number; height: number; anchor: { x: number; y: number };
       zIndex: number; isForceShowIcon: boolean; children: object };
   } }>('components/map/GasStationMarker.tsx', {
     react: {
-      useRef(value: number) { if (alpha === undefined) anchor.current = value; return anchor; },
-      useState(value: number) { alpha ??= value; return [alpha, (next: number) => { alpha = next; }]; },
+      useRef(value: number) { if (step === undefined) anchor.current = value; return anchor; },
+      useState(value: number) { step ??= value; return [step, (next: number) => { step = next; }]; },
       useEffect(effect: () => void | (() => void), [target]: [number]) {
         if (previousTarget === target) return;
         previousTarget = target;
@@ -51,7 +51,7 @@ function fixture(reduceMotion = false) {
   };
 }
 
-test('선택·해제 중 같은 크기와 기준점에서 가격 캡슐 강조만 부드럽게 바뀐다', () => {
+test('가격 캡슐 캡처와 기준점을 유지하면서 최대 네 단계로 3% 커진다', () => {
   const { draw, tick, frames } = fixture();
   const idle = draw(false);
   const selected = draw(true);
@@ -60,34 +60,44 @@ test('선택·해제 중 같은 크기와 기준점에서 가격 캡슐 강조�
   assert.deepEqual(selected.anchor, idle.anchor);
   assert.deepEqual(selected.children, idle.children);
   assert.ok(selected.zIndex > idle.zIndex && selected.isForceShowIcon);
-  assert.equal(selected.alpha, idle.alpha);
-  tick(0);
-  tick(DURATION / 2);
-  const halfway = draw(true).alpha;
-  assert.ok(halfway > idle.alpha && halfway < 1);
+  const widths = new Set<number>();
+  for (let time = 0; time <= DURATION; time += 5) {
+    tick(time);
+    const marker = draw(true);
+    assert.deepEqual(marker.children, idle.children);
+    assert.deepEqual(marker.anchor, idle.anchor);
+    widths.add(marker.width);
+  }
+  assert.equal(widths.size, 5);
+  assert.equal(draw(true).width, idle.width * 1.03);
+  assert.equal(draw(true).height, idle.height * 1.03);
+  assert.equal(frames.size, 0);
 
-  // 빠르게 닫아도 현재 프레임에서 뒤집히고, 완전히 선택했을 때는 선명하게 남는다.
-  assert.equal(draw(false).alpha, halfway);
-  tick(DURATION / 2);
-  tick(DURATION);
-  assert.ok(draw(false).alpha < halfway && draw(false).alpha > idle.alpha);
-  tick(DURATION * 1.5);
-  assert.equal(draw(false).alpha, idle.alpha);
-  draw(true);
-  tick(DURATION * 2);
-  tick(DURATION * 3);
-  assert.equal(draw(true).alpha, 1);
+  draw(false);
+  tick(200);
+  tick(200 + DURATION / 2);
+  const halfway = draw(false).width;
+  assert.ok(halfway > idle.width && halfway < idle.width * 1.03);
+  assert.equal(draw(true).width, halfway);
+  tick(280);
+  tick(280 + DURATION);
+  assert.equal(draw(true).width, idle.width * 1.03);
+  draw(false);
+  tick(450);
+  tick(450 + DURATION);
+  assert.equal(draw(false).width, idle.width);
   assert.equal(frames.size, 0);
 });
 
-test('동작 줄이기는 캡슐을 바로 강조하고 최저가의 우선순위를 유지한다', () => {
-  const { draw, frames } = fixture(true);
+test('동작 줄이기는 한 번에 확대하고 최저가의 우선순위를 유지한다', () => {
+  const { draw, tick, frames } = fixture(true);
   const idle = draw(false, true);
   draw(true, true);
+  tick(0);
   const selected = draw(true, true);
   assert.ok(idle.isForceShowIcon);
-  assert.equal(selected.alpha, 1);
-  assert.equal(selected.height, idle.height);
-  assert.equal(selected.width, idle.width);
+  assert.equal(selected.width, idle.width * 1.03);
+  assert.equal(selected.height, idle.height * 1.03);
+  assert.deepEqual(selected.children, idle.children);
   assert.equal(frames.size, 0);
 });
