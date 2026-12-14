@@ -348,6 +348,7 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
 @property(nonatomic, strong) KNRoute *trafficMatchedRoute;
 @property(nonatomic, strong) KNRoute *trafficRestartRoute;
 @property(nonatomic, strong) KNRoute *trafficDisplayedRoute;
+@property(nonatomic, strong, nullable) KNRoute *initialTrafficRoute;
 @property(nonatomic, weak) KNRoute *trafficReplacedRoute;
 @property(nonatomic) BOOL trafficRouteChanging;
 @property(nonatomic, copy) void (^onArrival)(NSDictionary *);
@@ -840,6 +841,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)resetTrafficBar {
   [self clearTrafficLocation];
+  self.initialTrafficRoute = nil;
   self.trafficDisplayedRoute = nil;
   self.trafficReplacedRoute = nil;
   self.trafficRestartRoute = nil;
@@ -855,7 +857,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (void)replaceTrafficRoute:(KNRoute *)previous withRoute:(KNRoute *)next {
   [self clearTrafficLocation];
   // 교체 콜백 직후에도 routesOnGuide가 직전 경로를 반환할 수 있다.
-  if (next && next != previous) self.trafficReplacedRoute = previous;
+  if (next && next != previous) {
+    self.initialTrafficRoute = nil;
+    self.trafficReplacedRoute = previous;
+  }
 }
 
 - (void)refreshTrafficBar {
@@ -870,13 +875,17 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     [self hideTrafficBarWhileInactive]; return;
   }
   KNRoute *currentRoute = self.guidance.routesOnGuide.firstObject;
-  BOOL canSample = !self.trafficRouteChanging && !self.changingDestination && !self.safetyScreenQuarantined && !self.arrivalRecovery.waiting &&
-      !self.arrivalMessage && self.guidance.guideState == KNGuideState_OnRouteGuide &&
+  BOOL liveRouteAvailable = self.guidance.guideState == KNGuideState_OnRouteGuide &&
       currentRoute && currentRoute != self.trafficReplacedRoute;
-  KNLocation *origin = canSample && route == currentRoute && guide.gpsMatched.valid && [self usableRecoveryGPS:guide.gpsOrigin]
+  if (liveRouteAvailable) self.initialTrafficRoute = nil;
+  // 안내 엔진이 주 경로를 전달하기 전에도 출발 직전 계산한 경로의 교통색을 사용한다.
+  KNRoute *sampleRoute = liveRouteAvailable ? currentRoute : self.initialTrafficRoute;
+  BOOL canSample = !self.trafficRouteChanging && !self.changingDestination && !self.safetyScreenQuarantined && !self.arrivalRecovery.waiting &&
+      !self.arrivalMessage && sampleRoute;
+  KNLocation *origin = canSample && liveRouteAvailable && route == currentRoute && guide.gpsMatched.valid && [self usableRecoveryGPS:guide.gpsOrigin]
       ? guide.locationForPrimaryRoute : nil;
-  SInt32 total = currentRoute.totalDist;
-  SInt32 distance = origin ? [currentRoute remainDistFromLocation:origin] : 0;
+  SInt32 total = sampleRoute.totalDist;
+  SInt32 distance = origin ? [sampleRoute remainDistFromLocation:origin] : 0;
   BOOL positionAvailable = distance > 0 && distance <= total;
   if (!positionAvailable) [self clearTrafficLocation];
   self.trafficBar.positionAvailable = positionAvailable;
@@ -891,26 +900,26 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   self.trafficBar.vehicleGPSValid = vehicleGPSValid;
   // 첫 교통 표본이 모두 정보 없음이면 경로를 표시한 뒤에도 다시 읽는다.
   BOOL needsInitialTraffic = !self.trafficBar.hasVerifiedPosition &&
-      (self.trafficDisplayedRoute != currentRoute ||
+      (self.trafficDisplayedRoute != sampleRoute ||
        [self.trafficBar.states indexOfObjectPassingTest:^BOOL(NSNumber *state, NSUInteger index, BOOL *stop) {
          return state.intValue != KNTrafficState_Unknown;
        }] == NSNotFound);
   if (canSample && (positionAvailable || needsInitialTraffic)) {
     // 첫 경로 매칭 전에는 확인된 출발점에서 교통 표본을 읽는다.
     if (!positionAvailable) {
-      origin = currentRoute.mainRoadList.firstObject.fromLocation;
-      distance = origin ? [currentRoute remainDistFromLocation:origin] : 0;
+      origin = sampleRoute.mainRoadList.firstObject.fromLocation;
+      distance = origin ? [sampleRoute remainDistFromLocation:origin] : 0;
     }
     if (distance > 0 && total > 0 && (positionAvailable || llabs((int64_t)distance - total) <= 3)) {
-      BOOL restart = positionAvailable && self.trafficRestartRoute == currentRoute;
+      BOOL restart = positionAvailable && self.trafficRestartRoute == sampleRoute;
       if (restart) [self.trafficBar allowProgressRestart];
-      else if (self.trafficDisplayedRoute != currentRoute) [self.trafficBar resampleOnNextPosition];
+      else if (self.trafficDisplayedRoute != sampleRoute) [self.trafficBar resampleOnNextPosition];
       BOOL accepted = [self.trafficBar updateFromLocation:origin
                       remainingDistance:distance
                           totalDistance:total
                                    time:positionAvailable ? guide.gpsOrigin.timestamp.timeIntervalSince1970 : NSProcessInfo.processInfo.systemUptime];
       if (accepted) {
-        self.trafficDisplayedRoute = currentRoute;
+        self.trafficDisplayedRoute = sampleRoute;
         self.trafficReplacedRoute = nil;
         if (restart) self.trafficRestartRoute = nil;
       } else {
@@ -1680,6 +1689,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)refreshFooterPosition {
   if (![self canRefreshFooterPosition]) { [self pauseFooterPosition]; return; }
+  // 위치 요청이 아직 끝나지 않았어도 타이머에서 교통 정보를 갱신한다.
+  if (self.trafficBar && !self.trafficBar.hasVerifiedPosition) [self refreshTrafficBar];
   if (!self.poiListenerMap) [self attachPoiListener];
   if (self.currentLocationGPSAt && fabs(self.currentLocationGPSAt.timeIntervalSinceNow) <= 5) {
     [self requestCurrentRegionIfNeeded]; [self updateBottomPanel]; return;
@@ -1953,6 +1964,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
                                  return;
                                }
                                [self presentWithTrip:trip
+                                  initialTrafficRoute:routes.firstObject
                                           generation:generation
                                             priority:(KNRoutePriority)priority
                                              preview:preview
@@ -1969,6 +1981,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 + (void)presentWithTrip:(KNTrip *)trip
+    initialTrafficRoute:(KNRoute *)initialTrafficRoute
              generation:(NSUInteger)generation
                priority:(KNRoutePriority)priority
                 preview:(BOOL)preview
@@ -1996,6 +2009,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     vc.trip = trip;
     vc.priority = priority;
     vc.preview = preview;
+    if (!preview) vc.initialTrafficRoute = initialTrafficRoute;
     vc.onStarted = onStarted;
     vc.onMenu = onMenu;
     vc.onPoiTap = onPoiTap;

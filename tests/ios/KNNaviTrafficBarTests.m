@@ -10,6 +10,7 @@
 
 @interface KNNaviViewController : UIViewController
 - (void)refreshTrafficBar;
+- (void)refreshFooterPosition;
 - (void)resetTrafficBar;
 - (void)pauseForInactive;
 - (void)updateBottomPanel;
@@ -485,6 +486,22 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
         TrafficMarkerRGB(activeBar) == 0xA1A1AA, @"first GPS wait draws a gray marker at departure");
   SInt32 originalTraffic = location.encoded;
   [controller resetTrafficBar];
+  NSArray *liveRoutes = guidance.routesOnGuide;
+  KNGuideState liveState = guidance.guideState;
+  guidance.guideState = KNGuideState_Init;
+  guidance.routesOnGuide = @[];
+  location.encoded = 1004;
+  [controller setValue:route forKey:@"initialTrafficRoute"];
+  [controller refreshTrafficBar];
+  check([activeBar.states containsObject:@(KNTrafficState_Blue)] && !activeBar.positionAvailable &&
+        TrafficMarkerRGB(activeBar) == 0xA1A1AA,
+        @"entry shows calculated route traffic before guidance or GPS starts");
+  guidance.guideState = liveState;
+  guidance.routesOnGuide = liveRoutes;
+  [controller refreshTrafficBar];
+  check(![controller valueForKey:@"initialTrafficRoute"] && [activeBar.states containsObject:@(KNTrafficState_Blue)],
+        @"active guidance supersedes the initial route without losing its colors");
+  [controller resetTrafficBar];
   location.encoded = 500;
   [controller refreshTrafficBar];
   check(activeBar.states.count == 48 && activeBar.states.firstObject.intValue == KNTrafficState_Unknown,
@@ -494,10 +511,15 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [controller refreshTrafficBar];
   check(location.reads == readsBeforeRetry, @"waiting for route traffic uses the sampling interval");
   [activeBar setValue:@(NSProcessInfo.processInfo.systemUptime - 11) forKey:@"sampledAt"];
-  [controller refreshTrafficBar];
+  NSDate *lastFooterFix = [controller valueForKey:@"currentLocationGPSAt"];
+  [controller setValue:nil forKey:@"currentLocationGPSAt"];
+  [controller setValue:NSDate.date forKey:@"footerPositionRequestAt"];
+  [controller refreshFooterPosition];
+  [controller setValue:nil forKey:@"footerPositionRequestAt"];
+  [controller setValue:lastFooterFix forKey:@"currentLocationGPSAt"];
   check([activeBar.states containsObject:@(KNTrafficState_Blue)] && !activeBar.positionAvailable &&
         TrafficMarkerRGB(activeBar) == 0xA1A1AA,
-        @"late traffic data colors the route while the first GPS fix is still pending");
+        @"position timer refreshes late traffic without waiting for a GPS callback");
   [activeBar setValue:@(NSProcessInfo.processInfo.systemUptime - 11) forKey:@"sampledAt"];
   location.encoded = 500;
   [controller refreshTrafficBar];
