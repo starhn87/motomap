@@ -19,7 +19,7 @@ interface Props {
 // 캡슐 자연 폭이 얼마든 잘리지 않도록 마커 캔버스를 넉넉히 잡는다 (여백은 투명으로 캡처됨)
 const HEIGHT = 40;
 const SCALE_STEPS = 4;
-const SCALE_INCREMENT = 0.03 / SCALE_STEPS;
+const SCALE_INCREMENT = 0.05 / SCALE_STEPS;
 
 // 가격 뷰는 정해진 크기로 한 번 캡처하고, 지도에는 최대 네 단계의 확대 크기만 전달한다.
 export default function GasStationMarker({ station, isCheapest, isSelected, rank, onTap }: Props) {

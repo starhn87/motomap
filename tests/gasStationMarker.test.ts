@@ -51,7 +51,7 @@ function fixture(reduceMotion = false) {
   };
 }
 
-test('가격 캡슐 캡처와 기준점을 유지하면서 최대 네 단계로 3% 커진다', () => {
+test('가격 캡슐 캡처와 기준점을 유지하면서 최대 네 단계로 5% 커진다', () => {
   const { draw, tick, frames } = fixture();
   const idle = draw(false);
   const selected = draw(true);
@@ -69,19 +69,19 @@ test('가격 캡슐 캡처와 기준점을 유지하면서 최대 네 단계로 
     widths.add(marker.width);
   }
   assert.equal(widths.size, 5);
-  assert.equal(draw(true).width, idle.width * 1.03);
-  assert.equal(draw(true).height, idle.height * 1.03);
+  assert.equal(draw(true).width, idle.width * 1.05);
+  assert.equal(draw(true).height, idle.height * 1.05);
   assert.equal(frames.size, 0);
 
   draw(false);
   tick(200);
   tick(200 + DURATION / 2);
   const halfway = draw(false).width;
-  assert.ok(halfway > idle.width && halfway < idle.width * 1.03);
+  assert.ok(halfway > idle.width && halfway < idle.width * 1.05);
   assert.equal(draw(true).width, halfway);
   tick(280);
   tick(280 + DURATION);
-  assert.equal(draw(true).width, idle.width * 1.03);
+  assert.equal(draw(true).width, idle.width * 1.05);
   draw(false);
   tick(450);
   tick(450 + DURATION);
@@ -96,8 +96,8 @@ test('동작 줄이기는 한 번에 확대하고 최저가의 우선순위를 �
   tick(0);
   const selected = draw(true, true);
   assert.ok(idle.isForceShowIcon);
-  assert.equal(selected.width, idle.width * 1.03);
-  assert.equal(selected.height, idle.height * 1.03);
+  assert.equal(selected.width, idle.width * 1.05);
+  assert.equal(selected.height, idle.height * 1.05);
   assert.deepEqual(selected.children, idle.children);
   assert.equal(frames.size, 0);
 });
