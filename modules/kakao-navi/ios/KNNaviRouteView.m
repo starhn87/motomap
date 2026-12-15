@@ -22,9 +22,10 @@
 @property(nonatomic, strong) KNNaviHiddenViews *laneLock;
 @property(nonatomic, strong) UIView *directionStatusBackground;
 @property(nonatomic, strong) CAShapeLayer *directionMask;
-@property(nonatomic, strong) CAShapeLayer *directionShadow;
+@property(nonatomic, strong) CALayer *directionShadow;
 @property(nonatomic, strong) CAShapeLayer *nextDirectionBacking;
 @property(nonatomic, strong) CAShapeLayer *currentDirectionBacking;
+@property(nonatomic) BOOL directionTransitionPending;
 @property(nonatomic, copy) NSString *lastBottomNotice;
 @end
 
@@ -40,6 +41,16 @@ static const CGFloat kLaneToFooterGap = 20;
 static IMP gOriginalDirectionLayout;
 static IMP gOriginalMapLayout;
 
+static void AnimateDirectionLayer(CALayer *layer, NSString *key, id from, id to) {
+  if (!from || [from isEqual:to]) return;
+  CABasicAnimation *animation = [CABasicAnimation animationWithKeyPath:key];
+  animation.fromValue = from;
+  animation.toValue = to;
+  animation.duration = .27;
+  animation.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+  [layer addAnimation:animation forKey:key];
+}
+
 static void ShortenDrivingRoadName(UIView *road, UILabel *label) {
   NSString *original = label.attributedText.string ?: label.text;
   NSString *name = [original stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -50,9 +61,27 @@ static void ShortenDrivingRoadName(UIView *road, UILabel *label) {
 }
 
 static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
+  KNNaviRouteView *view = [banner.superview isKindOfClass:KNNaviRouteView.class] ? (KNNaviRouteView *)banner.superview : nil;
+  BOOL animate = view.directionTransitionPending && banner == view.curDirView &&
+      view.directionMask && banner.layer.mask == view.directionMask;
+  NSArray<CALayer *> *layers = nil;
+  NSMutableArray<NSDictionary *> *previous = nil;
+  id oldMaskPath = nil;
+  id oldBackingPath = nil;
+  if (animate) {
+    previous = [NSMutableArray new];
+    layers = [@[view.directionMask, view.currentDirectionBacking, view.nextDirectionBacking, view.nextDirView.layer]
+        arrayByAddingObjectsFromArray:[banner.subviews valueForKey:@"layer"]];
+    for (CALayer *layer in layers) {
+      CALayer *visible = layer.presentationLayer ?: layer;
+      [previous addObject:[visible dictionaryWithValuesForKeys:@[@"position", @"bounds", @"opacity"]]];
+    }
+    CAShapeLayer *oldMask = view.directionMask.presentationLayer ?: view.directionMask;
+    CAShapeLayer *oldBacking = view.currentDirectionBacking.presentationLayer ?: view.currentDirectionBacking;
+    oldMaskPath = (__bridge id)oldMask.path;
+    oldBackingPath = (__bridge id)oldBacking.path;
+  }
   ((void (*)(id, SEL))gOriginalDirectionLayout)(banner, selector);
-  if (![banner.superview isKindOfClass:KNNaviRouteView.class]) return;
-  KNNaviRouteView *view = (KNNaviRouteView *)banner.superview;
   if (banner != view.curDirView || !view.compactDrivingDirection) return;
   NSArray<UIView *> *content = banner.subviews;
   if (content.count != 4 || ![content[2] isKindOfClass:UILabel.class]) return;
@@ -60,14 +89,17 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   UILabel *roadLabel = [road.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)road.subviews.firstObject : nil;
   ShortenDrivingRoadName(road, roadLabel);
   if (!view.directionMask || banner.layer.mask != view.directionMask) return;
+  view.directionTransitionPending = NO;
 
-  // SDK의 화살표, 거리, 도로명 배치를 사용하고 왼쪽과 위에 지도 여백을 둔다.
+  // 지도 둘러보기와 복귀에서 같은 윗선과 왼쪽 기준점을 사용한다.
   const CGFloat inset = 12;
   const CGFloat padding = 18;
   const CGFloat radius = 14;
   const CGFloat topInset = 8;
   const CGFloat top = view.safeAreaInsets.top + topInset;
-  const CGFloat width = MIN(212, CGRectGetWidth(banner.bounds) - 44);
+  BOOL browsing = view.mapDetached;
+  const CGFloat fullWidth = CGRectGetWidth(banner.bounds);
+  const CGFloat width = browsing ? fullWidth - 2 * inset : MIN(212, fullWidth - 44);
   const CGFloat right = inset + width - padding;
   UIView *icon = content[1];
   UILabel *distance = (UILabel *)content[2];
@@ -76,34 +108,44 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   CGRect distanceFrame = CGRectOffset(distance.frame, contentOffset, topInset);
   CGRect roadFrame = CGRectOffset(road.frame, contentOffset, topInset);
   BOOL hasRoad = !road.hidden && (roadLabel.attributedText.string ?: roadLabel.text).length > 0;
+  CGFloat roadWidth = ceil([roadLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGRectGetHeight(roadFrame))].width);
+  if (browsing) {
+    distanceFrame.origin.y = CGRectGetMidY(iconFrame) - CGRectGetHeight(distanceFrame) / 2;
+    CGFloat distanceWidth = ceil([distance sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGRectGetHeight(distanceFrame))].width);
+    roadFrame.origin.x = CGRectGetMinX(distanceFrame) + distanceWidth + 12;
+    roadFrame.origin.y = CGRectGetMidY(iconFrame) - CGRectGetHeight(roadFrame) / 2;
+    distanceFrame.size.width = MIN(distanceWidth, MAX(0, right - CGRectGetMinX(distanceFrame)));
+  } else {
+    distanceFrame.size.width = MAX(0, right - CGRectGetMinX(distanceFrame));
+  }
   CGFloat bottom = MAX(CGRectGetMaxY(iconFrame), CGRectGetMaxY(distanceFrame));
   icon.frame = iconFrame;
-  distanceFrame.size.width = MAX(0, right - CGRectGetMinX(distanceFrame));
   distance.adjustsFontSizeToFitWidth = YES;
   distance.minimumScaleFactor = .5;
   distance.frame = distanceFrame;
   if (hasRoad) {
-    CGFloat roadWidth = [roadLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGRectGetHeight(roadFrame))].width;
-    roadFrame.size.width = MIN(ceil(roadWidth), MAX(0, right - CGRectGetMinX(roadFrame)));
+    roadFrame.size.width = MIN(roadWidth, MAX(0, right - CGRectGetMinX(roadFrame)));
     road.frame = roadFrame;
     bottom = MAX(bottom, CGRectGetMaxY(roadFrame));
   }
 
   UIView *nextView = view.nextDirView;
   CGRect next = nextView.frame;
-  BOOL joined = !nextView.hidden && !CGRectIsEmpty(next);
+  BOOL joined = !browsing && !nextView.hidden && !CGRectIsEmpty(next);
   CGRect card = CGRectMake(inset, top, width, ceil(bottom + 8) - top);
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
   view.directionMask.frame = card;
   view.directionMask.path = [UIBezierPath bezierPathWithRoundedRect:view.directionMask.bounds cornerRadius:radius].CGPath;
-  next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card));
-  nextView.frame = next;
+  if (!browsing) {
+    next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card));
+    nextView.frame = next;
+  }
+  nextView.alpha = browsing ? 0 : 1;
 
   // 아래 카드의 배경만 위쪽으로 올려 겹치고, 다음 회전 아이콘과 거리 행은 가리지 않는다.
   UIBezierPath *currentShape = [UIBezierPath bezierPathWithRoundedRect:[banner convertRect:card toView:view] cornerRadius:radius];
-  UIBezierPath *silhouette = [currentShape copy];
-  view.nextDirectionBacking.hidden = !joined;
+  view.nextDirectionBacking.opacity = joined ? 1 : 0;
   if (joined) {
     CGRect backing = next;
     backing.origin.y -= radius;
@@ -112,13 +154,10 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
         byRoundingCorners:UIRectCornerBottomLeft | UIRectCornerBottomRight cornerRadii:CGSizeMake(12, 12)];
     view.nextDirectionBacking.frame = view.bounds;
     view.nextDirectionBacking.path = nextShape.CGPath;
+    view.nextDirectionBacking.shadowPath = nextShape.CGPath;
     view.nextDirectionBacking.fillColor = [KNNaviTheme nextTurnColorForNight:view.nextDirView.isNight].CGColor;
-    [silhouette appendPath:nextShape];
   }
   view.directionShadow.frame = view.bounds;
-  view.directionShadow.path = silhouette.CGPath;
-  view.directionShadow.shadowPath = silhouette.CGPath;
-  view.directionShadow.fillColor = content[0].backgroundColor.CGColor;
   view.currentDirectionBacking.frame = view.bounds;
   view.currentDirectionBacking.path = currentShape.CGPath;
   view.currentDirectionBacking.shadowPath = currentShape.CGPath;
@@ -128,6 +167,17 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   CGRect background = content[0].frame;
   background.size.height = MAX(CGRectGetHeight(background), CGRectGetMaxY(card));
   content[0].frame = background;
+
+  if (animate) {
+    for (NSUInteger i = 0; i < layers.count; i++) {
+      CALayer *layer = layers[i];
+      NSDictionary *oldValues = previous[i];
+      for (NSString *key in oldValues) AnimateDirectionLayer(layer, key, oldValues[key], [layer valueForKey:key]);
+    }
+    AnimateDirectionLayer(view.directionMask, @"path", oldMaskPath, (__bridge id)view.directionMask.path);
+    AnimateDirectionLayer(view.currentDirectionBacking, @"path", oldBackingPath, (__bridge id)view.currentDirectionBacking.path);
+    AnimateDirectionLayer(view.currentDirectionBacking, @"shadowPath", oldBackingPath, (__bridge id)view.currentDirectionBacking.shadowPath);
+  }
 }
 
 static void MotoMapDrivingMapLayout(KNNaviMapView *mapView, SEL selector) {
@@ -230,6 +280,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   BOOL detached = state != MapState_None && state != MapState_CurPos;
   if (view.mapDetached == detached) return;
   view.mapDetached = detached;
+  view.directionTransitionPending = view.window && !UIAccessibilityIsReduceMotionEnabled();
   [view setNeedsLayout];
   if (view.onMapTrackingChanged) view.onMapTrackingChanged(detached);
 }
@@ -329,7 +380,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   NSArray<UIView *> *content = banner.subviews;
   UIView *map = self.mapView.subviews.firstObject;
   CGFloat statusHeight = self.safeAreaInsets.top;
-  BOOL compact = self.compactDrivingDirection && !self.mapDetached && !banner.hidden && self.window &&
+  BOOL compact = self.compactDrivingDirection && !banner.hidden && self.window &&
       banner.superview == self && [map isKindOfClass:KNMapView.class] && content.count == 4 &&
       [content[0] isKindOfClass:UIImageView.class] && [content[1] isKindOfClass:UIImageView.class] &&
       [content[2] isKindOfClass:UILabel.class] && [NSStringFromClass(content[3].class) isEqualToString:@"KNAutoScrollLabel"] &&
@@ -341,6 +392,8 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   if (!compact) {
     banner.layer.mask = nil;
     self.directionShadow.hidden = YES;
+    self.directionTransitionPending = NO;
+    self.nextDirView.alpha = 1;
     if (content.count == 4 && [content[2] isKindOfClass:UILabel.class]) {
       ((UILabel *)content[2]).adjustsFontSizeToFitWidth = NO;
     }
@@ -356,12 +409,12 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     self.directionStatusBackground.userInteractionEnabled = NO;
     [self insertSubview:self.directionStatusBackground belowSubview:banner];
     self.directionMask = [CAShapeLayer layer];
-    self.directionShadow = [CAShapeLayer layer];
-    self.directionShadow.shadowOpacity = .20;
-    self.directionShadow.shadowRadius = 7;
-    self.directionShadow.shadowOffset = CGSizeMake(0, 3);
+    self.directionShadow = [CALayer layer];
     [self.layer insertSublayer:self.directionShadow below:self.directionStatusBackground.layer];
     self.nextDirectionBacking = [CAShapeLayer layer];
+    self.nextDirectionBacking.shadowOpacity = .20;
+    self.nextDirectionBacking.shadowRadius = 7;
+    self.nextDirectionBacking.shadowOffset = CGSizeMake(0, 3);
     [self.directionShadow addSublayer:self.nextDirectionBacking];
     self.currentDirectionBacking = [CAShapeLayer layer];
     self.currentDirectionBacking.shadowOpacity = .30;
@@ -384,7 +437,8 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   UIView *banner = self.curDirView;
   if (self.directionMask && banner.layer.mask == self.directionMask &&
       (hit == banner || [hit isDescendantOfView:banner]) &&
-      !CGRectContainsPoint(self.directionMask.frame, [self convertPoint:point toView:banner])) {
+      !CGRectContainsPoint((self.directionMask.presentationLayer ?: self.directionMask).frame,
+                           [self convertPoint:point toView:banner])) {
     return [self.mapView hitTest:[self convertPoint:point toView:self.mapView] withEvent:event];
   }
   return hit;

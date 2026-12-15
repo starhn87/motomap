@@ -9,6 +9,9 @@
 #import "KNNaviTrafficBar.h"
 #import "KNNaviBottomPanel.h"
 #import "KNNaviRouteView.h"
+@interface KNNaviRouteView (TrafficRenderMapState)
+- (void)naviMapView:(KNNaviMapView *)mapView mapState:(MapState)state;
+@end
 @interface KNNaviViewController : UIViewController
 - (void)guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)guide;
 - (void)refreshTrafficBar;
@@ -159,6 +162,45 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   return compact && longContentFits && restored;
 }
 
+static BOOL CaptureGuide(UIView *view, NSString *filename) {
+  UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithBounds:view.bounds];
+  UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+    [view drawViewHierarchyInRect:view.bounds afterScreenUpdates:YES];
+  }];
+  NSString *dir = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+  return [UIImagePNGRepresentation(image) writeToFile:[dir stringByAppendingPathComponent:filename] atomically:YES];
+}
+
+static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(BOOL)) {
+  UIView *banner = routeView.curDirView;
+  UIView *map = routeView.mapView.subviews.firstObject;
+  CALayer *mask = banner.layer.mask;
+  CGRect tracking = mask.frame;
+  CGFloat mapTop = CGRectGetMinY(map.frame);
+  [routeView naviMapView:routeView.mapView mapState:MapState_Panning];
+  [routeView layoutIfNeeded];
+  CGRect browsing = mask.frame;
+  BOOL expanded = routeView.mapDetached && banner.layer.mask == mask &&
+      CGPointEqualToPoint(tracking.origin, browsing.origin) &&
+      CGRectGetWidth(browsing) > CGRectGetWidth(tracking) &&
+      CGRectGetHeight(browsing) < CGRectGetHeight(tracking) &&
+      CGRectGetMinY(map.frame) == mapTop;
+  BOOL expandMotion = UIAccessibilityIsReduceMotionEnabled() || [mask animationForKey:@"bounds"].duration == .27;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    CaptureGuide(routeView, @"traffic-browsing.png");
+    [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
+    [routeView layoutIfNeeded];
+    BOOL followed = !routeView.mapDetached && banner.layer.mask == mask &&
+        CGRectEqualToRect(mask.frame, tracking) && CGRectGetMinY(map.frame) == mapTop;
+    BOOL returnMotion = UIAccessibilityIsReduceMotionEnabled() || [mask animationForKey:@"bounds"].duration == .27;
+    NSLog(@"Direction browsing: expanded=%d followed=%d motion=%d/%d tracking=%@ browsing=%@",
+        expanded, followed, expandMotion, returnMotion, NSStringFromCGRect(tracking), NSStringFromCGRect(browsing));
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      complete(expanded && followed && expandMotion && returnMotion);
+    });
+  });
+}
+
 @interface ProbeScene : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic,strong) UIWindow *window;
 @property(nonatomic,strong) NSTimer *timer;
@@ -245,12 +287,12 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   if ([road isKindOfClass:UILabel.class]) d[@"directionRoad"] = road.attributedText.string ?: road.text ?: @"";
   d[@"result"]=visible?(colorMatched?(compactLane?@"VISIBLE":@"LANE_MISMATCH"):@"COLOR_MISMATCH"):@"INVISIBLE";
   if (visible && colorMatched && compactLane && !compactDirection) d[@"result"]=@"DIRECTION_MISMATCH";
-  UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithBounds:host.view.bounds];
-  UIImage *image=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){[host.view drawViewHierarchyInRect:host.view.bounds afterScreenUpdates:YES];}];
-  NSString *dir=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
-  BOOL captured=[UIImagePNGRepresentation(image) writeToFile:[dir stringByAppendingPathComponent:@"traffic-live.png"] atomically:YES];
-  if(!captured)d[@"result"]=@"CAPTURE_FAILED";
-  [self write:d file:@"traffic-result.json"];
+  CheckDirectionBrowsing(routeView, ^(BOOL directionBrowsing) {
+    d[@"sdkDirectionBrowsingMatched"] = @(directionBrowsing);
+    if (visible && colorMatched && compactLane && compactDirection && !directionBrowsing) d[@"result"] = @"BROWSE_MISMATCH";
+    if (!CaptureGuide(host.view, @"traffic-live.png")) d[@"result"] = @"CAPTURE_FAILED";
+    [self write:d file:@"traffic-result.json"];
+  });
  }
 }
 @end

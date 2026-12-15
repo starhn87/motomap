@@ -18,12 +18,12 @@ static const CGFloat kRingWidth = 4;
 @implementation KNNaviTheme
 
 + (UIColor *)currentTurnColorForNight:(BOOL)night {
-  CGFloat gray = (night ? 0x33 : 0x3B) / 255.0;
+  CGFloat gray = (night ? 0x1A : 0x24) / 255.0;
   return [UIColor colorWithRed:gray green:gray blue:gray + 8 / 255.0 alpha:1];
 }
 
 + (UIColor *)nextTurnColorForNight:(BOOL)night {
-  CGFloat gray = (night ? 0x1A : 0x24) / 255.0;
+  CGFloat gray = (night ? 0x33 : 0x3B) / 255.0;
   return [UIColor colorWithRed:gray green:gray blue:gray + 8 / 255.0 alpha:1];
 }
 

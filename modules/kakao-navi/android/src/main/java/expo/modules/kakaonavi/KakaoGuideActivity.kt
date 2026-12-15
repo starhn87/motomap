@@ -3,6 +3,7 @@ package expo.modules.kakaonavi
 import android.animation.ValueAnimator
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -25,6 +26,7 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.animation.AlphaAnimation
 import android.view.animation.Animation
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.view.WindowManager
@@ -35,6 +37,7 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.animation.doOnEnd
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -124,6 +127,8 @@ private class TurnCardBackground {
 }
 
 private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop: Float) : View(context) {
+  private data class Frame(val image: Bitmap, val bounds: Rect)
+
   private val main = Rect()
   private val next = Rect()
   private val mainShape = Path()
@@ -142,6 +147,11 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
   private val foreground = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     setShadowLayer(blur * .7f, 0f, drop, 0x4D000000)
   }
+  private val imagePaint = Paint()
+  private var outgoing: Frame? = null
+  private var incoming: Frame? = null
+  private var progress = 0f
+  private var motion: ValueAnimator? = null
 
   init {
     id = View.generateViewId()
@@ -151,7 +161,20 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
   }
 
   fun update(mainView: View?, nextView: View?, mainColor: Int, nextColor: Int) {
-    val mainChanged = main.readBounds(mainView)
+    val from = outgoing
+    val to = incoming
+    val mainChanged = if (from != null && to != null) {
+      val right = interpolate(from.bounds.right, to.bounds.right)
+      val bottom = interpolate(from.bounds.bottom, to.bounds.bottom)
+      val changed = main.left != to.bounds.left || main.top != to.bounds.top ||
+        main.right != right || main.bottom != bottom
+      main.set(to.bounds.left, to.bounds.top, right, bottom)
+      changed
+    } else main.readBounds(mainView)
+    nextView?.let { view ->
+      val offset = if (to != null) (main.bottom - view.top).toFloat() else 0f
+      if (view.translationY != offset) view.translationY = offset
+    }
     val nextChanged = next.readBounds(nextView)
     if (!mainChanged && !nextChanged && foreground.color == mainColor && underlay.color == nextColor) return
     foreground.color = mainColor
@@ -173,13 +196,66 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     invalidate()
   }
 
+  fun prepareMotion(turn: View) {
+    stopMotion()
+    if (ValueAnimator.areAnimatorsEnabled() && turn.isShown && turn.width > 0 && turn.height > 0) {
+      outgoing = capture(turn)
+    }
+  }
+
+  fun animateTo(turn: View) {
+    val from = outgoing ?: return
+    if (incoming != null || turn.isLayoutRequested) return
+    if (!turn.isShown || turn.width <= 0 || turn.height <= 0 ||
+      from.bounds == Rect(turn.left, turn.top, turn.right, turn.bottom)) {
+      outgoing = null
+      return
+    }
+    // SDK가 두 배치를 갱신한 뒤 그려서 전환 중에도 아이콘과 텍스트가 잘리지 않는다.
+    incoming = capture(turn)
+    progress = 0f
+    turn.alpha = 0f
+    motion = ValueAnimator.ofFloat(0f, 1f).apply {
+      duration = 270
+      interpolator = AccelerateDecelerateInterpolator()
+      addUpdateListener {
+        progress = it.animatedFraction
+        invalidate()
+      }
+      doOnEnd {
+        turn.alpha = 1f
+        outgoing = null
+        incoming = null
+        motion = null
+        invalidate()
+      }
+      start()
+    }
+  }
+
+  fun stopMotion() {
+    motion?.cancel()
+    outgoing = null
+    incoming = null
+  }
+
+  private fun capture(turn: View): Frame {
+    val image = Bitmap.createBitmap(turn.width, turn.height, Bitmap.Config.ARGB_8888)
+    turn.draw(Canvas(image))
+    return Frame(image, Rect(turn.left, turn.top, turn.right, turn.bottom))
+  }
+
+  private fun interpolate(start: Int, end: Int) = (start + (end - start) * progress).roundToInt()
+
   private fun Rect.readBounds(view: View?): Boolean {
     if (view == null || view.visibility != VISIBLE) {
       if (isEmpty) return false
       setEmpty()
     } else {
-      if (left == view.left && top == view.top && right == view.right && bottom == view.bottom) return false
-      set(view.left, view.top, view.right, view.bottom)
+      val top = view.y.roundToInt()
+      val bottom = top + view.height
+      if (left == view.left && this.top == top && right == view.right && this.bottom == bottom) return false
+      set(view.left, top, view.right, bottom)
     }
     return true
   }
@@ -188,6 +264,20 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     canvas.drawPath(silhouette, paint)
     canvas.drawPath(nextShape, underlay)
     canvas.drawPath(mainShape, foreground)
+    val from = outgoing ?: return
+    val to = incoming ?: return
+    val state = canvas.save()
+    canvas.clipPath(mainShape)
+    drawMotionFrame(canvas, from, ((.54f - progress) / .17f).coerceIn(0f, 1f))
+    drawMotionFrame(canvas, to, ((progress - .46f) / .17f).coerceIn(0f, 1f))
+    canvas.restoreToCount(state)
+  }
+
+  private fun drawMotionFrame(canvas: Canvas, frame: Frame, opacity: Float) {
+    if (opacity == 0f) return
+    imagePaint.alpha = (255 * opacity).roundToInt()
+    val top = main.top + (main.height() - frame.image.height) / 2f
+    canvas.drawBitmap(frame.image, main.left.toFloat(), top, imagePaint)
   }
 }
 
@@ -327,8 +417,24 @@ internal class KakaoGuideController(
   private var nativeControls = emptyList<View>()
   private val keepNativeControlsHidden = ViewTreeObserver.OnPreDrawListener {
     val naviView = view
-    val showTurn = arrival == null && !isBrowsingMap() && !isSafetyScreen()
-    turnCardShadow?.update(naviView?.curDirComponent?.takeIf { showTurn }, naviView?.nextDirComponent?.takeIf { showTurn },
+    val showTurn = arrival == null && !isSafetyScreen()
+    val turn = naviView?.curDirComponent
+    if (showTurn && naviView != null && turn != null) {
+      val params = turn.layoutParams as? ConstraintLayout.LayoutParams
+      val inset = dp(12)
+      val top = (directionStatusInset ?: naviView.statusbarHeight) + dp(8)
+      if (params != null && (params.width != directionBannerWidth(turn) ||
+          params.marginStart != inset || params.marginEnd != inset || params.topMargin != top)) {
+        // SDK 복귀 콜백 뒤에 기본 배치를 다시 쓰더라도 그 프레임은 표시하지 않는다.
+        updateDirectionBanner()
+        return@OnPreDrawListener false
+      }
+      turnCardShadow?.animateTo(turn)
+    } else {
+      turnCardShadow?.stopMotion()
+    }
+    turnCardShadow?.update(turn?.takeIf { showTurn },
+      naviView?.nextDirComponent?.takeIf { showTurn && !isBrowsingMap() },
       currentTurnBackground.color, nextTurnBackground.color)
     nativeControls.forEach {
       if (it.visibility == View.VISIBLE) it.visibility = View.GONE
@@ -405,11 +511,18 @@ internal class KakaoGuideController(
     }
   }
 
+  private fun directionBannerWidth(banner: View): Int {
+    if (isBrowsingMap() || isSafetyScreen()) return 0
+    val available = ((banner.parent as? View)?.width ?: 0) - dp(44)
+    return if (available > 0) minOf(dp(TURN_CARD_WIDTH_DP), available) else dp(TURN_CARD_WIDTH_DP)
+  }
+
   private fun updateDirectionBanner() {
     val naviView = view ?: return
     val banner = naviView.curDirComponent
     val content = banner.findViewById<View>(NaviResources.id.cur_direction_layout) ?: return
-    val compact = !isBrowsingMap() && !isSafetyScreen()
+    val floating = !isSafetyScreen()
+    val compact = floating && !isBrowsingMap()
     val params = banner.layoutParams as? ConstraintLayout.LayoutParams ?: return
     val next = naviView.nextDirComponent
     val nextParams = next.layoutParams as? ConstraintLayout.LayoutParams ?: return
@@ -420,17 +533,16 @@ internal class KakaoGuideController(
     if (shorterMarquee != marqueeRoad) marquee.text = shorterMarquee
     val shorterRoad = road.text.withoutDirectionSuffix()
     if (shorterRoad.length != road.text.length) road.text = shorterRoad
-    val start = if (compact) dp(12) else 0
+    val start = if (floating) dp(12) else 0
     val statusHeight = directionStatusInset ?: naviView.statusbarHeight
-    val top = if (compact) statusHeight + dp(8) else 0
-    val paddingTop = if (compact) 0 else naviView.statusbarHeight
-    val leading = if (compact) dp(10) else 0 // SDK 아이콘 기본 8dp와 합쳐 18dp를 확보한다.
+    val top = if (floating) statusHeight + dp(8) else 0
+    val paddingTop = if (floating) 0 else naviView.statusbarHeight
+    val leading = if (floating) dp(10) else 0 // SDK 아이콘 기본 8dp와 합쳐 18dp를 확보한다.
     if (content.paddingTop != paddingTop || content.paddingLeft != leading) {
       content.setPadding(leading, paddingTop, content.paddingRight, content.paddingBottom)
     }
-    val available = ((banner.parent as? View)?.width ?: 0) - dp(44)
-    val width = if (!compact) 0 else if (available > 0) minOf(dp(TURN_CARD_WIDTH_DP), available) else dp(TURN_CARD_WIDTH_DP)
-    if (compact) {
+    val width = directionBannerWidth(banner)
+    if (floating) {
       for (label in listOf(marquee, road)) {
         val labelParams = label.layoutParams as ViewGroup.MarginLayoutParams
         if (labelParams.marginEnd != dp(18)) {
@@ -440,9 +552,10 @@ internal class KakaoGuideController(
       }
     }
     fitTurnDistance(content, width)
-    if (params.width != width || params.marginStart != start || params.topMargin != top) {
+    if (params.width != width || params.marginStart != start || params.marginEnd != start || params.topMargin != top) {
       params.width = width
       params.marginStart = start
+      params.marginEnd = start
       params.topMargin = top
       params.horizontalBias = 0f
       banner.layoutParams = params
@@ -452,7 +565,7 @@ internal class KakaoGuideController(
       nextParams.topMargin = 0
       next.layoutParams = nextParams
     }
-    currentTurnBackground.update(content, compact, dp(14).toFloat(),
+    currentTurnBackground.update(content, floating, dp(14).toFloat(),
       content.context.getColor(R.color.moto_guide_current_turn_day))
     next.findViewById<View>(NaviResources.id.next_direction_layout)?.let {
       // 아래 카드는 뒤쪽 배경으로 확장하고, SDK의 다음 회전 행은 원래 높이에 둔다.
@@ -1379,6 +1492,7 @@ internal class KakaoGuideController(
     traffic = null
     fallback = null
     directionPopup = null
+    turnCardShadow?.stopMotion()
     turnCardShadow = null
     laneGuide = null
     laneCode = null
@@ -1422,7 +1536,12 @@ internal class KakaoGuideController(
     updatePanel()
   }
   override fun naviViewScreenState(state: KNNaviViewState) {
+    val wasBrowsing = isBrowsingMap()
+    val wasSafety = isSafetyScreen()
     viewState = state
+    if (!wasSafety && !isSafetyScreen() && wasBrowsing != isBrowsingMap()) {
+      view?.curDirComponent?.let { turnCardShadow?.prepareMotion(it) }
+    }
     updateDirectionBanner()
     if (state != KNNaviViewState.DriveTouch && state != KNNaviViewState.DriveFullRoute &&
       state != KNNaviViewState.SafetyTouch
