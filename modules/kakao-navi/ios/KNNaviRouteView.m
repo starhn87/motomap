@@ -1,5 +1,6 @@
 #import "KNNaviRouteView.h"
 #import "KNNaviHiddenViews.h"
+#import "KNNaviTheme.h"
 #import <KNSDK/KNComponentView.h>
 #import <KNSDK/KNMapView.h>
 #import <objc/runtime.h>
@@ -22,6 +23,8 @@
 @property(nonatomic, strong) UIView *directionStatusBackground;
 @property(nonatomic, strong) CAShapeLayer *directionMask;
 @property(nonatomic, strong) CAShapeLayer *directionShadow;
+@property(nonatomic, strong) CAShapeLayer *nextDirectionBacking;
+@property(nonatomic, strong) CAShapeLayer *currentDirectionBacking;
 @property(nonatomic, copy) NSString *lastBottomNotice;
 @end
 
@@ -60,15 +63,17 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
 
   // SDK의 화살표, 거리, 도로명 배치를 사용하고 왼쪽과 위에 지도 여백을 둔다.
   const CGFloat inset = 12;
-  const CGFloat radius = 12;
+  const CGFloat padding = 18;
+  const CGFloat radius = 14;
   const CGFloat topInset = 8;
   const CGFloat top = view.safeAreaInsets.top + topInset;
   const CGFloat rightLimit = CGRectGetWidth(banner.bounds) - 32;
   UIView *icon = content[1];
   UILabel *distance = (UILabel *)content[2];
-  CGRect iconFrame = CGRectOffset(icon.frame, inset, topInset);
-  CGRect distanceFrame = CGRectOffset(distance.frame, inset, topInset);
-  CGRect roadFrame = CGRectOffset(road.frame, inset, topInset);
+  CGFloat contentOffset = inset + padding - CGRectGetMinX(icon.frame);
+  CGRect iconFrame = CGRectOffset(icon.frame, contentOffset, topInset);
+  CGRect distanceFrame = CGRectOffset(distance.frame, contentOffset, topInset);
+  CGRect roadFrame = CGRectOffset(road.frame, contentOffset, topInset);
   CGSize text = [distance sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGRectGetHeight(distanceFrame))];
   BOOL hasRoad = !road.hidden && (roadLabel.attributedText.string ?: roadLabel.text).length > 0;
   CGFloat right = MAX(CGRectGetMaxX(iconFrame), CGRectGetMinX(distanceFrame) + text.width);
@@ -77,7 +82,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   distance.frame = distanceFrame;
   if (hasRoad) {
     CGFloat roadWidth = [roadLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGRectGetHeight(roadFrame))].width;
-    roadFrame.size.width = MIN(ceil(roadWidth), MAX(0, rightLimit - CGRectGetMinX(roadFrame) - inset));
+    roadFrame.size.width = MIN(ceil(roadWidth), MAX(0, rightLimit - CGRectGetMinX(roadFrame) - padding));
     road.frame = roadFrame;
     right = MAX(right, CGRectGetMaxX(roadFrame));
     bottom = MAX(bottom, CGRectGetMaxY(roadFrame));
@@ -86,31 +91,38 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   UIView *nextView = view.nextDirView;
   CGRect next = nextView.frame;
   BOOL joined = !nextView.hidden && !CGRectIsEmpty(next);
-  if (joined) right = MAX(right, CGRectGetWidth(next) + radius);
-  CGRect card = CGRectMake(inset, top, MIN(ceil(right + inset), rightLimit) - inset,
-                           ceil(bottom + 8) - top);
-  UIRectCorner corners = joined ? UIRectCornerTopLeft | UIRectCornerTopRight | UIRectCornerBottomRight : UIRectCornerAllCorners;
-  CGSize rounding = CGSizeMake(radius, radius);
+  CGFloat width = MIN(MAX(212, ceil(right + padding - inset)), rightLimit - inset);
+  CGRect card = CGRectMake(inset, top, width, ceil(bottom + 8) - top);
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
   view.directionMask.frame = card;
-  view.directionMask.path = [UIBezierPath bezierPathWithRoundedRect:view.directionMask.bounds
-      byRoundingCorners:corners cornerRadii:rounding].CGPath;
+  view.directionMask.path = [UIBezierPath bezierPathWithRoundedRect:view.directionMask.bounds cornerRadius:radius].CGPath;
   next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card));
   nextView.frame = next;
-  nextView.layer.cornerRadius = radius;
-  nextView.layer.maskedCorners = kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
-  nextView.layer.masksToBounds = YES;
 
-  // 맞닿는 모서리를 한 윤곽으로 그려 접합부를 채우고, 지도 위 외곽에만 그림자를 낸다.
-  UIBezierPath *silhouette = [UIBezierPath bezierPathWithRoundedRect:[banner convertRect:card toView:view]
-      byRoundingCorners:corners cornerRadii:rounding];
-  if (joined) [silhouette appendPath:[UIBezierPath bezierPathWithRoundedRect:next
-      byRoundingCorners:UIRectCornerBottomLeft | UIRectCornerBottomRight cornerRadii:rounding]];
+  // 아래 카드의 배경만 위쪽으로 올려 겹치고, 다음 회전 아이콘과 거리 행은 가리지 않는다.
+  UIBezierPath *currentShape = [UIBezierPath bezierPathWithRoundedRect:[banner convertRect:card toView:view] cornerRadius:radius];
+  UIBezierPath *silhouette = [currentShape copy];
+  view.nextDirectionBacking.hidden = !joined;
+  if (joined) {
+    CGRect backing = next;
+    backing.origin.y -= radius;
+    backing.size.height += radius;
+    UIBezierPath *nextShape = [UIBezierPath bezierPathWithRoundedRect:backing
+        byRoundingCorners:UIRectCornerBottomLeft | UIRectCornerBottomRight cornerRadii:CGSizeMake(12, 12)];
+    view.nextDirectionBacking.frame = view.bounds;
+    view.nextDirectionBacking.path = nextShape.CGPath;
+    view.nextDirectionBacking.fillColor = [KNNaviTheme nextTurnColorForNight:view.nextDirView.isNight].CGColor;
+    [silhouette appendPath:nextShape];
+  }
   view.directionShadow.frame = view.bounds;
   view.directionShadow.path = silhouette.CGPath;
   view.directionShadow.shadowPath = silhouette.CGPath;
   view.directionShadow.fillColor = content[0].backgroundColor.CGColor;
+  view.currentDirectionBacking.frame = view.bounds;
+  view.currentDirectionBacking.path = currentShape.CGPath;
+  view.currentDirectionBacking.shadowPath = currentShape.CGPath;
+  view.currentDirectionBacking.fillColor = content[0].backgroundColor.CGColor;
   [CATransaction commit];
 
   CGRect background = content[0].frame;
@@ -329,10 +341,8 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   if (!compact) {
     banner.layer.mask = nil;
     self.directionShadow.hidden = YES;
-    self.nextDirView.layer.cornerRadius = 0;
-    self.nextDirView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner |
-        kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
-    self.nextDirView.layer.masksToBounds = NO;
+    [self.nextDirView setBackgroundColor:[KNNaviTheme nextTurnColorForNight:NO]
+                              nightColor:[KNNaviTheme nextTurnColorForNight:YES]];
     [banner setNeedsLayout];
     [self.mapView setNeedsLayout];
     return;
@@ -344,11 +354,19 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     [self insertSubview:self.directionStatusBackground belowSubview:banner];
     self.directionMask = [CAShapeLayer layer];
     self.directionShadow = [CAShapeLayer layer];
-    self.directionShadow.shadowOpacity = .26;
+    self.directionShadow.shadowOpacity = .20;
     self.directionShadow.shadowRadius = 7;
     self.directionShadow.shadowOffset = CGSizeMake(0, 3);
     [self.layer insertSublayer:self.directionShadow below:self.directionStatusBackground.layer];
+    self.nextDirectionBacking = [CAShapeLayer layer];
+    [self.directionShadow addSublayer:self.nextDirectionBacking];
+    self.currentDirectionBacking = [CAShapeLayer layer];
+    self.currentDirectionBacking.shadowOpacity = .30;
+    self.currentDirectionBacking.shadowRadius = 5;
+    self.currentDirectionBacking.shadowOffset = CGSizeMake(0, 3);
+    [self.directionShadow addSublayer:self.currentDirectionBacking];
   }
+  if (!wasCompact) [self.nextDirView setBackgroundColor:UIColor.clearColor nightColor:UIColor.clearColor];
   self.directionShadow.hidden = NO;
   self.directionStatusBackground.frame = CGRectMake(0, 0, CGRectGetWidth(self.bounds), statusHeight);
   self.directionStatusBackground.backgroundColor = content[0].backgroundColor;

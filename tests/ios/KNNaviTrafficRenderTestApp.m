@@ -118,17 +118,18 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   CGFloat end = MAX(MAX(CGRectGetMaxX(content[1].frame), CGRectGetMinX(label.frame) + textWidth), CGRectGetMaxX(road.frame));
   CGPoint mapPoint = CGPointMake(screenWidth - 20, statusHeight + 30);
   UIView *hit = [routeView hitTest:mapPoint withEvent:nil];
+  CGFloat expectedWidth = MIN(MAX(212, ceil(end + 18 - CGRectGetMinX(card))), screenWidth - 44);
   BOOL compact = fabs(CGRectGetMinX(card) - 12) < 1 && fabs(CGRectGetMinY(card) - statusHeight - 8) < 1 &&
-      fabs(CGRectGetMaxX(card) - end - 12) < 1 &&
+      fabs(CGRectGetWidth(card) - expectedWidth) < 1 &&
+      fabs(CGRectGetMinX(content[1].frame) - CGRectGetMinX(card) - 18) < 1 &&
       fabs(CGRectGetMinY(map.frame) - statusHeight) < 1 &&
       CGRectContainsRect(card, content[1].frame) && !CGRectIsEmpty(content[1].frame) &&
       road.alpha == 1 && roadName.length && ![roadName hasSuffix:@" 방면"] &&
       CGRectGetMinY(road.frame) > CGRectGetMinY(label.frame) && CGRectContainsRect(card, road.frame) &&
       (hit == map || [hit isDescendantOfView:map]) &&
       fabs(CGRectGetMinY(routeView.nextDirView.frame) - CGRectGetMaxY(card)) < 1 &&
-      routeView.nextDirView.layer.cornerRadius == 12 &&
-      routeView.nextDirView.layer.maskedCorners == (kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner) &&
-      mask.path && CGPathContainsPoint(mask.path, NULL, CGPointMake(1, CGRectGetHeight(card) - 1), NO);
+      mask.path && !CGPathContainsPoint(mask.path, NULL, CGPointMake(1, CGRectGetHeight(card) - 1), NO) &&
+      !CGPathContainsPoint(mask.path, NULL, CGPointMake(CGRectGetWidth(card) - 1, CGRectGetHeight(card) - 1), NO);
   routeView.compactDrivingDirection = NO;
   [routeView setNeedsLayout];
   [routeView layoutIfNeeded];

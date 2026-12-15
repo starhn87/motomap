@@ -95,40 +95,28 @@ private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
 internal const val GUIDE_FOOTER_OCCLUSION_DP = 76
 
-private enum class TurnCardCorners { ALL, TOP, BOTTOM }
-
-private fun TurnCardCorners.radii(radius: Float): FloatArray {
-  val top = if (this == TurnCardCorners.BOTTOM) 0f else radius
-  val lowerLeft = if (this == TurnCardCorners.TOP) 0f else radius
-  return floatArrayOf(top, top, top, top, radius, radius, lowerLeft, lowerLeft)
-}
-
 private class TurnCardBackground {
   private val shape = PaintDrawable()
   private var sdkBackground: Drawable? = null
-  private var previousCorners: TurnCardCorners? = null
-  private var previousRadius = 0f
+  var color: Int = Color.BLACK
+    private set
 
-  fun update(content: View, corners: TurnCardCorners?, radius: Float, fallbackColor: Int) {
-    if (corners == null) {
+  fun update(content: View, enabled: Boolean, radius: Float, fallbackColor: Int, transparent: Boolean = false) {
+    if (!enabled) {
       if (content.background === shape) content.background = sdkBackground
       return
     }
     if (content.background !== shape) {
       sdkBackground = content.background
-      shape.paint.color = when (val background = sdkBackground) {
+      color = when (val background = sdkBackground) {
         is ColorDrawable -> background.color
         is PaintDrawable -> background.paint.color
         is GradientDrawable -> background.color?.defaultColor ?: fallbackColor
         else -> fallbackColor
       }
+      shape.setCornerRadius(radius)
+      shape.paint.color = if (transparent) Color.TRANSPARENT else color
       content.background = shape
-    }
-    if (corners != previousCorners || radius != previousRadius) {
-      shape.setCornerRadii(corners.radii(radius))
-      previousCorners = corners
-      previousRadius = radius
-      content.invalidateOutline()
     }
   }
 }
@@ -136,14 +124,21 @@ private class TurnCardBackground {
 private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop: Float) : View(context) {
   private val main = Rect()
   private val next = Rect()
+  private val mainShape = Path()
+  private val nextShape = Path()
   private val silhouette = Path()
-  private val single = TurnCardCorners.ALL.radii(radius)
-  private val upper = TurnCardCorners.TOP.radii(radius)
-  private val lower = TurnCardCorners.BOTTOM.radii(radius)
+  private val overlap = radius
+  private val upper = FloatArray(8) { radius }
+  private val lowerRadius = 12f * resources.displayMetrics.density
+  private val lower = floatArrayOf(0f, 0f, 0f, 0f, lowerRadius, lowerRadius, lowerRadius, lowerRadius)
   private val extraHeight = ceil(blur * 2 + drop).toInt()
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.BLACK
-    setShadowLayer(blur, 0f, drop, 0x50000000)
+    setShadowLayer(blur, 0f, drop, 0x38000000)
+  }
+  private val underlay = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val foreground = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    setShadowLayer(blur * .7f, 0f, drop, 0x4D000000)
   }
 
   init {
@@ -153,15 +148,24 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     setLayerType(LAYER_TYPE_SOFTWARE, null)
   }
 
-  fun update(mainView: View?, nextView: View?) {
+  fun update(mainView: View?, nextView: View?, mainColor: Int, nextColor: Int) {
     val mainChanged = main.readBounds(mainView)
     val nextChanged = next.readBounds(nextView)
-    if (!mainChanged && !nextChanged) return
+    if (!mainChanged && !nextChanged && foreground.color == mainColor && underlay.color == nextColor) return
+    foreground.color = mainColor
+    underlay.color = nextColor
     visibility = if (main.isEmpty) INVISIBLE else VISIBLE
     if (main.isEmpty) return
+    mainShape.rewind()
+    nextShape.rewind()
     silhouette.rewind()
-    silhouette.addRoundRect(RectF(main), if (next.isEmpty) single else upper, Path.Direction.CW)
-    if (!next.isEmpty) silhouette.addRoundRect(RectF(next), lower, Path.Direction.CW)
+    mainShape.addRoundRect(RectF(main), upper, Path.Direction.CW)
+    if (!next.isEmpty) {
+      val backing = RectF(next).apply { top -= overlap }
+      nextShape.addRoundRect(backing, lower, Path.Direction.CW)
+    }
+    silhouette.addPath(mainShape)
+    silhouette.addPath(nextShape)
     val height = maxOf(main.bottom, next.bottom) + extraHeight
     if (layoutParams.height != height) layoutParams = layoutParams.apply { this.height = height }
     invalidate()
@@ -178,7 +182,11 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     return true
   }
 
-  override fun onDraw(canvas: Canvas) = canvas.drawPath(silhouette, paint)
+  override fun onDraw(canvas: Canvas) {
+    canvas.drawPath(silhouette, paint)
+    canvas.drawPath(nextShape, underlay)
+    canvas.drawPath(mainShape, foreground)
+  }
 }
 
 private fun CharSequence.withoutDirectionSuffix(): CharSequence {
@@ -318,7 +326,8 @@ internal class KakaoGuideController(
   private val keepNativeControlsHidden = ViewTreeObserver.OnPreDrawListener {
     val naviView = view
     val showTurn = arrival == null && !isBrowsingMap() && !isSafetyScreen()
-    turnCardShadow?.update(naviView?.curDirComponent?.takeIf { showTurn }, naviView?.nextDirComponent?.takeIf { showTurn })
+    turnCardShadow?.update(naviView?.curDirComponent?.takeIf { showTurn }, naviView?.nextDirComponent?.takeIf { showTurn },
+      currentTurnBackground.color, nextTurnBackground.color)
     nativeControls.forEach {
       if (it.visibility == View.VISIBLE) it.visibility = View.GONE
     }
@@ -402,7 +411,6 @@ internal class KakaoGuideController(
     val params = banner.layoutParams as? ConstraintLayout.LayoutParams ?: return
     val next = naviView.nextDirComponent
     val nextParams = next.layoutParams as? ConstraintLayout.LayoutParams ?: return
-    val joined = compact && next.visibility == View.VISIBLE
     val marquee = content.findViewById<KNMarqueeTextView>(NaviResources.id.cur_direction_marquee_name)
     val road = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
     val marqueeRoad = marquee.text.orEmpty()
@@ -414,8 +422,9 @@ internal class KakaoGuideController(
     val statusHeight = directionStatusInset ?: naviView.statusbarHeight
     val top = if (compact) statusHeight + dp(8) else 0
     val paddingTop = if (compact) 0 else naviView.statusbarHeight
-    if (content.paddingTop != paddingTop) {
-      content.setPadding(content.paddingLeft, paddingTop, content.paddingRight, content.paddingBottom)
+    val leading = if (compact) dp(10) else 0 // SDK 아이콘 기본 8dp와 합쳐 18dp를 확보한다.
+    if (content.paddingTop != paddingTop || content.paddingLeft != leading) {
+      content.setPadding(leading, paddingTop, content.paddingRight, content.paddingBottom)
     }
     val width = if (compact) {
       val icon = content.findViewById<View>(NaviResources.id.cur_direction_img)
@@ -434,13 +443,13 @@ internal class KakaoGuideController(
       } else if (road.visibility == View.VISIBLE) startMargin(road) + textWidth(road) else 0
       for (label in listOf(marquee, road)) {
         val labelParams = label.layoutParams as ViewGroup.MarginLayoutParams
-        if (labelParams.marginEnd != dp(12)) {
-          labelParams.marginEnd = dp(12)
+        if (labelParams.marginEnd != dp(18)) {
+          labelParams.marginEnd = dp(18)
           label.layoutParams = labelParams
         }
       }
-      val contentWidth = iconParams.marginStart + iconParams.width + maxOf(distanceWidth, roadWidth) + dp(12)
-      val desired = if (joined) maxOf(contentWidth, nextParams.width + dp(12)) else contentWidth
+      val contentWidth = leading + iconParams.marginStart + iconParams.width + maxOf(distanceWidth, roadWidth) + dp(18)
+      val desired = maxOf(dp(212), contentWidth)
       val available = ((banner.parent as? View)?.width ?: 0) - dp(44)
       if (available > 0) desired.coerceAtMost(available) else desired
     } else 0
@@ -456,11 +465,10 @@ internal class KakaoGuideController(
       nextParams.topMargin = 0
       next.layoutParams = nextParams
     }
-    val radius = dp(12).toFloat()
-    val currentCorners = if (joined) TurnCardCorners.TOP else if (compact) TurnCardCorners.ALL else null
-    currentTurnBackground.update(content, currentCorners, radius, 0xFF18181B.toInt())
+    currentTurnBackground.update(content, compact, dp(14).toFloat(), 0xFF18181B.toInt())
     next.findViewById<View>(NaviResources.id.next_direction_layout)?.let {
-      nextTurnBackground.update(it, if (compact) TurnCardCorners.BOTTOM else null, radius, 0xFF27272A.toInt())
+      // 아래 카드는 뒤쪽 배경으로 확장하고, SDK의 다음 회전 행은 원래 높이에 둔다.
+      nextTurnBackground.update(it, compact && turnCardShadow != null, dp(12).toFloat(), 0xFF27272A.toInt(), transparent = true)
     }
   }
 
@@ -608,7 +616,7 @@ internal class KakaoGuideController(
     val turn = naviView.curDirComponent
     (turn.parent as? ConstraintLayout)?.let { parent ->
       // 하나의 윤곽 아래에서 그림자를 그려 SDK 지도와 경고의 높이 순서를 보존한다.
-      turnCardShadow = TurnCardShadow(screen, dp(12).toFloat(), dp(7).toFloat(), dp(3).toFloat()).also { shadow ->
+      turnCardShadow = TurnCardShadow(screen, dp(14).toFloat(), dp(7).toFloat(), dp(3).toFloat()).also { shadow ->
         parent.addView(shadow, parent.indexOfChild(turn), ConstraintLayout.LayoutParams(0, 0).apply {
           startToStart = ConstraintLayout.LayoutParams.PARENT_ID
           endToEnd = ConstraintLayout.LayoutParams.PARENT_ID

@@ -486,6 +486,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   naviView.frame = self.view.bounds;
   naviView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   naviView.compactDrivingDirection = !self.preview;
+  [naviView.nextDirView setBackgroundColor:[KNNaviTheme nextTurnColorForNight:NO]
+                               nightColor:[KNNaviTheme nextTurnColorForNight:YES]];
 
   self.naviView = naviView;
   __weak KNNaviViewController *weakController = self;
@@ -532,16 +534,6 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
               nightColor:[UIColor colorWithRed:0x0A / 255.0
                                          green:0x0A / 255.0
                                           blue:0x0A / 255.0
-                                         alpha:1.0]];
-
-  [naviView.nextDirView
-      setBackgroundColor:[UIColor colorWithRed:0x27 / 255.0
-                                         green:0x27 / 255.0
-                                          blue:0x2A / 255.0
-                                         alpha:1.0]
-              nightColor:[UIColor colorWithRed:0x1A / 255.0
-                                         green:0x1A / 255.0
-                                          blue:0x1A / 255.0
                                          alpha:1.0]];
 
   // 안내를 끝내려면 메뉴를 열어야 했다 — 주행 중에 두 단계는 많다. SDK 는 하단
