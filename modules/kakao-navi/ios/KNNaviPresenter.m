@@ -485,6 +485,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   // 건드리지 않는다 — 그래야 커스텀 마커가 적용된다.
   naviView.frame = self.view.bounds;
   naviView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  naviView.compactDrivingDirection = !self.preview;
 
   self.naviView = naviView;
   __weak KNNaviViewController *weakController = self;
@@ -521,7 +522,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [naviView.menuView setCustomMenu:@[]];
   [naviView.menuView useGuideCancel:NO];
 
-  // 회전 정보와 SDK 배치는 유지하고 앱의 모노크롬 브랜드 팔레트를 적용한다.
+  // 회전 정보에는 앱의 모노크롬 브랜드 팔레트를 적용한다.
   // SDK의 흰 안내 글자가 묻히지 않도록 주·야간 모두 어두운 바탕을 쓴다.
   [naviView.curDirView
       setBackgroundColor:[UIColor colorWithRed:0x18 / 255.0

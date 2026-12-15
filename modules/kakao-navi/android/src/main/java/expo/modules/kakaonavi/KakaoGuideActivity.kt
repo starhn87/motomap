@@ -281,6 +281,41 @@ internal class KakaoGuideController(
     }
   }
 
+  private fun updateDirectionBanner() {
+    val banner = view?.curDirComponent ?: return
+    val compact = !isBrowsingMap() && !isSafetyScreen()
+    val params = banner.layoutParams as? ConstraintLayout.LayoutParams ?: return
+    val width = if (compact) .68f else 1f
+    if (params.matchConstraintPercentWidth != width) {
+      params.matchConstraintDefaultWidth = ConstraintLayout.LayoutParams.MATCH_CONSTRAINT_PERCENT
+      params.matchConstraintPercentWidth = width
+      params.horizontalBias = 0f
+      banner.layoutParams = params
+    }
+    banner.clipToOutline = compact
+    if (!compact) return
+    banner.findViewById<View>(NaviResources.id.cur_direction_marquee_name)?.visibility = View.GONE
+    banner.findViewById<View>(NaviResources.id.cur_direction_name)?.visibility = View.GONE
+    banner.findViewById<View>(NaviResources.id.cur_direction_distance)?.let { distance ->
+      val distanceParams = distance.layoutParams as? ConstraintLayout.LayoutParams ?: return@let
+      if (distanceParams.topToTop != NaviResources.id.cur_direction_img) {
+        distanceParams.topToTop = NaviResources.id.cur_direction_img
+        distanceParams.bottomToTop = ConstraintLayout.LayoutParams.UNSET
+        distanceParams.bottomToBottom = NaviResources.id.cur_direction_img
+        distanceParams.topMargin = 0
+        distance.layoutParams = distanceParams
+      }
+    }
+    banner.findViewById<View>(NaviResources.id.cur_direction_bottom_line)?.let { divider ->
+      val dividerParams = divider.layoutParams as? ConstraintLayout.LayoutParams ?: return@let
+      if (dividerParams.topToBottom != NaviResources.id.cur_direction_img) {
+        dividerParams.topToBottom = NaviResources.id.cur_direction_img
+        dividerParams.topMargin = dp(6)
+        divider.layoutParams = dividerParams
+      }
+    }
+  }
+
   private var guideTrip: KNTrip? = null
   private var lastRouteSummary: Pair<Number, Number>? = null
   private var activePriority = KNRoutePriority.KNRoutePriority_Recommand
@@ -421,6 +456,13 @@ internal class KakaoGuideController(
     }
     guideRoot = root
     viewState = KNNaviViewState.NONE
+    naviView.curDirComponent.outlineProvider = object : android.view.ViewOutlineProvider() {
+      override fun getOutline(view: View, outline: android.graphics.Outline) {
+        val radius = dp(12)
+        outline.setRoundRect(-radius, 0, view.width, view.height, radius.toFloat())
+      }
+    }
+    updateDirectionBanner()
     directionPopup = naviView.findViewById<ViewGroup>(NaviResources.id.component_cur_direction_popup)?.apply {
       val params = layoutParams as ConstraintLayout.LayoutParams
       params.width = dp(160)
@@ -1204,6 +1246,7 @@ internal class KakaoGuideController(
   }
   override fun naviViewScreenState(state: KNNaviViewState) {
     viewState = state
+    updateDirectionBanner()
     if (state != KNNaviViewState.DriveTouch && state != KNNaviViewState.DriveFullRoute &&
       state != KNNaviViewState.SafetyTouch
     ) cancelRecenter()
@@ -1366,6 +1409,7 @@ internal class KakaoGuideController(
 
   override fun guidanceDidUpdateRouteGuide(guidance: KNGuidance, routeGuide: KNGuide_Route) {
     if (arrival == null && !isSafetyScreen()) view?.guidanceDidUpdateRouteGuide(guidance, routeGuide)
+    updateDirectionBanner()
     routeLaneGuide = routeGuide.takeUnless { refreshing }
     laneRoute = guidance.routesOnGuide?.firstOrNull()?.let(::WeakReference)
     updatePanel()

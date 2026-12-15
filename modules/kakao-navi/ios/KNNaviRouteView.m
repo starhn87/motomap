@@ -1,6 +1,7 @@
 #import "KNNaviRouteView.h"
 #import "KNNaviHiddenViews.h"
 #import <KNSDK/KNComponentView.h>
+#import <KNSDK/KNMapView.h>
 #import <objc/runtime.h>
 #import <string.h>
 
@@ -18,6 +19,8 @@
 @property(nonatomic, strong) UILabel *bottomNoticeLabel;
 @property(nonatomic, strong) KNNaviHiddenViews *bottomNoticeLock;
 @property(nonatomic, strong) KNNaviHiddenViews *laneLock;
+@property(nonatomic, strong) UIView *directionStatusBackground;
+@property(nonatomic, strong) CAShapeLayer *directionMask;
 @property(nonatomic, copy) NSString *lastBottomNotice;
 @end
 
@@ -29,6 +32,52 @@ static Ivar gLaneImage;
 static Ivar gLaneHipass;
 static IMP gOriginalLaneLayout;
 static const CGFloat kLaneToFooterGap = 20;
+static const CGFloat kDrivingDirectionHeight = 62;
+
+static IMP gOriginalDirectionLayout;
+static IMP gOriginalMapLayout;
+
+static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
+  ((void (*)(id, SEL))gOriginalDirectionLayout)(banner, selector);
+  if (![banner.superview isKindOfClass:KNNaviRouteView.class]) return;
+  KNNaviRouteView *view = (KNNaviRouteView *)banner.superview;
+  if (banner != view.curDirView || !view.directionMask || banner.layer.mask != view.directionMask) return;
+  NSArray<UIView *> *content = banner.subviews;
+  if (content.count != 4 || ![content[2] isKindOfClass:UILabel.class]) return;
+  CGFloat top = view.safeAreaInsets.top;
+  content[1].frame = CGRectMake(10, top + 7, 48, 48);
+  content[2].frame = CGRectMake(68, top, CGRectGetWidth(banner.bounds) - 80, kDrivingDirectionHeight);
+  content[3].alpha = 0;
+}
+
+static void MotoMapDrivingMapLayout(KNNaviMapView *mapView, SEL selector) {
+  ((void (*)(id, SEL))gOriginalMapLayout)(mapView, selector);
+  if (![mapView.superview isKindOfClass:KNNaviRouteView.class]) return;
+  KNNaviRouteView *view = (KNNaviRouteView *)mapView.superview;
+  UIView *map = mapView.subviews.firstObject;
+  if (mapView != view.mapView || !view.directionMask || view.curDirView.layer.mask != view.directionMask ||
+      ![map isKindOfClass:KNMapView.class]) return;
+  // SDK 지도 프레임의 아래 경계는 그대로 사용한다.
+  CGRect frame = map.frame;
+  CGFloat top = view.safeAreaInsets.top;
+  map.frame = CGRectMake(frame.origin.x, top, CGRectGetWidth(frame), CGRectGetMaxY(frame) - top);
+}
+
+static BOOL InstallDrivingLayout(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    Class directionClass = NSClassFromString(@"KNCurDirectionView");
+    Class mapClass = KNNaviMapView.class;
+    SEL selector = @selector(layoutSubviews);
+    Method direction = class_getInstanceMethod(directionClass, selector);
+    Method map = class_getInstanceMethod(mapClass, selector);
+    if (!direction || direction == class_getInstanceMethod(class_getSuperclass(directionClass), selector) ||
+        !map || map == class_getInstanceMethod(class_getSuperclass(mapClass), selector)) return;
+    gOriginalDirectionLayout = method_setImplementation(direction, (IMP)MotoMapDrivingDirectionLayout);
+    gOriginalMapLayout = method_setImplementation(map, (IMP)MotoMapDrivingMapLayout);
+  });
+  return gOriginalDirectionLayout && gOriginalMapLayout;
+}
 
 static void MotoMapLaneLayout(UIView *lane, SEL selector) {
   ((void (*)(id, SEL))gOriginalLaneLayout)(lane, selector);
@@ -101,6 +150,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   BOOL detached = state != MapState_None && state != MapState_CurPos;
   if (view.mapDetached == detached) return;
   view.mapDetached = detached;
+  [view setNeedsLayout];
   if (view.onMapTrackingChanged) view.onMapTrackingChanged(detached);
 }
 
@@ -194,8 +244,72 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   }
 }
 
+- (void)layoutDrivingDirection {
+  UIView *banner = self.curDirView;
+  NSArray<UIView *> *content = banner.subviews;
+  UIView *map = self.mapView.subviews.firstObject;
+  CGFloat statusHeight = self.safeAreaInsets.top;
+  BOOL compact = self.compactDrivingDirection && !self.mapDetached && !banner.hidden && self.window &&
+      banner.superview == self && [map isKindOfClass:KNMapView.class] && content.count == 4 &&
+      [content[0] isKindOfClass:UIImageView.class] && [content[1] isKindOfClass:UIImageView.class] &&
+      [content[2] isKindOfClass:UILabel.class] && [NSStringFromClass(content[3].class) isEqualToString:@"KNAutoScrollLabel"] &&
+      (!banner.layer.mask || banner.layer.mask == self.directionMask) && InstallDrivingLayout();
+
+  BOOL wasCompact = self.directionMask && banner.layer.mask == self.directionMask;
+  if (!compact && !wasCompact) return;
+  self.directionStatusBackground.hidden = !compact;
+  if (!compact) {
+    banner.layer.mask = nil;
+    if (content.count == 4 && [NSStringFromClass(content[3].class) isEqualToString:@"KNAutoScrollLabel"]) content[3].alpha = 1;
+    [banner setNeedsLayout];
+    [self.mapView setNeedsLayout];
+    return;
+  }
+
+  if (!self.directionStatusBackground) {
+    self.directionStatusBackground = [UIView new];
+    self.directionStatusBackground.userInteractionEnabled = NO;
+    [self insertSubview:self.directionStatusBackground belowSubview:banner];
+    self.directionMask = [CAShapeLayer layer];
+  }
+  self.directionStatusBackground.frame = CGRectMake(0, 0, CGRectGetWidth(self.bounds), statusHeight);
+  self.directionStatusBackground.backgroundColor = content[0].backgroundColor;
+
+  CGRect frame = banner.frame;
+  frame.size.width = floor(CGRectGetWidth(self.bounds) * .68);
+  banner.frame = frame;
+  // SDK가 거리와 이미지 배치에 쓰는 높이는 유지하고, 그릴 영역만 한 줄로 자른다.
+  CGRect maskFrame = CGRectMake(0, 0, frame.size.width, statusHeight + kDrivingDirectionHeight);
+  if (!CGRectEqualToRect(self.directionMask.frame, maskFrame)) {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.directionMask.frame = maskFrame;
+    self.directionMask.path = [UIBezierPath bezierPathWithRoundedRect:self.directionMask.bounds
+        byRoundingCorners:UIRectCornerBottomRight cornerRadii:CGSizeMake(12, 12)].CGPath;
+    [CATransaction commit];
+  }
+  banner.layer.mask = self.directionMask;
+  if (!wasCompact || CGRectGetMinY(map.frame) != statusHeight) [self.mapView setNeedsLayout];
+  [banner setNeedsLayout];
+  CGRect next = self.nextDirView.frame;
+  next.origin.y = CGRectGetMinY(frame) + CGRectGetHeight(maskFrame);
+  self.nextDirView.frame = next;
+}
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+  UIView *hit = [super hitTest:point withEvent:event];
+  UIView *banner = self.curDirView;
+  if (self.directionMask && banner.layer.mask == self.directionMask &&
+      (hit == banner || [hit isDescendantOfView:banner]) &&
+      [self convertPoint:point toView:banner].y > CGRectGetMaxY(self.directionMask.frame)) {
+    return [self.mapView hitTest:[self convertPoint:point toView:self.mapView] withEvent:event];
+  }
+  return hit;
+}
+
 - (void)layoutSubviews {
   [super layoutSubviews];
+  [self layoutDrivingDirection];
   [self refreshBottomNotice];
   if (gLaneContainer && self.compactLaneFooterTop > 0) {
     UIView *lane = object_getIvar(self, gLaneContainer);
