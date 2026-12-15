@@ -78,10 +78,6 @@ internal class MotoGuideRnPanel(
   fun action(key: String, action: String, value: Float?) {
     if (!accepts(key) || !ready) return
     when (action) {
-      "laneSurface" -> {
-        laneSurfaceReady = true
-        onAction(action, null)
-      }
       "menu" -> setExpanded(!expanded)
       "volume" -> value?.takeIf { it.isFinite() }?.let { onAction(action, it.coerceIn(0f, 1f)) }
       "routeEdit" -> if (state["canRouteEdit"] == true && state["busy"] != true) {
@@ -94,9 +90,6 @@ internal class MotoGuideRnPanel(
       }
     }
   }
-
-  var laneSurfaceReady = false
-    private set
 
   private fun accepts(key: String) = !closed && token == key
 
@@ -138,7 +131,6 @@ internal class MotoGuideRnPanel(
         is String -> putString(key, value)
         is Number -> putDouble(key, value.toDouble())
         is Boolean -> putBoolean(key, value)
-        is Bundle -> putBundle(key, value)
         null -> Unit
       }
     })

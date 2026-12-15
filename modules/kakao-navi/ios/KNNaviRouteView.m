@@ -22,6 +22,7 @@
 @end
 
 static char kBottomNoticeContext;
+static char kLaneMaskKey;
 
 static Ivar gLaneContainer;
 static Ivar gLaneImage;
@@ -34,15 +35,34 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
   if (![lane.superview isKindOfClass:KNNaviRouteView.class]) return;
   KNNaviRouteView *routeView = (KNNaviRouteView *)lane.superview;
   CGFloat footerTop = routeView.compactLaneFooterTop;
-  if (footerTop <= 0 || object_getIvar(lane, gLaneHipass)) return;
   UIImageView *image = object_getIvar(lane, gLaneImage);
+  if (![image isKindOfClass:UIImageView.class] || image.superview != lane) return;
+  CALayer *mask = objc_getAssociatedObject(image, &kLaneMaskKey);
+  if (footerTop <= 0 || object_getIvar(lane, gLaneHipass)) {
+    if (mask && image.layer.mask == mask) image.layer.mask = nil;
+    return;
+  }
   CGFloat scale = lane.transform.d;
-  if (![image isKindOfClass:UIImageView.class] || image.superview != lane || !image.image || scale <= 0) return;
+  if (!image.image || scale <= 0) return;
   CGRect frame = image.frame;
   if (CGRectIsEmpty(frame)) return;
   // 거리 라벨과 SDK의 가로 배치를 유지하고, 차선 그림만 짧게 줄여 하단을 맞춘다.
   frame.size.height = 38 / scale;
   image.frame = frame;
+  if (!image.layer.mask || image.layer.mask == mask) {
+    if (!mask) {
+      mask = [CALayer layer];
+      mask.backgroundColor = UIColor.blackColor.CGColor;
+      objc_setAssociatedObject(image, &kLaneMaskKey, mask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    // SDK 차로 비트맵과 거리 라벨은 건드리지 않고 이미지 네 모서리만 자른다.
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    mask.frame = image.bounds;
+    mask.cornerRadius = 8 / scale;
+    if (image.layer.mask != mask) image.layer.mask = mask;
+    [CATransaction commit];
+  }
   CGFloat bottom = CGRectGetMaxY([lane convertRect:frame toView:routeView]);
   CGPoint center = lane.center;
   center.y += footerTop - kLaneToFooterGap - bottom;
@@ -161,18 +181,12 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   }
 }
 
-- (BOOL)supportsLaneSurface {
+- (void)setLaneSuppressed:(BOOL)suppressed {
   InstallLaneLayout();
-  if (!gLaneContainer) return NO;
+  if (!gLaneContainer) return;
   UIView *lane = object_getIvar(self, gLaneContainer);
-  return [lane isKindOfClass:NSClassFromString(@"KNLaneView")];
-}
-
-- (void)setUsesLaneSurface:(BOOL)enabled {
-  if (![self supportsLaneSurface]) return;
-  UIView *lane = object_getIvar(self, gLaneContainer);
-  // 하이패스도 같은 SDK 컨테이너를 쓰므로 차로를 대체할 때만 숨긴다.
-  if (enabled && !object_getIvar(lane, gLaneHipass)) {
+  if (![lane isKindOfClass:NSClassFromString(@"KNLaneView")]) return;
+  if (suppressed && !object_getIvar(lane, gLaneHipass)) {
     if (!self.laneLock) self.laneLock = [KNNaviHiddenViews new];
     [self.laneLock hideView:lane];
   } else {

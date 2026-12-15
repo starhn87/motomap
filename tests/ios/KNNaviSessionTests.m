@@ -129,11 +129,6 @@
 @implementation BottomStateProbe
 - (BOOL)ready { return YES; }
 - (void)updateState:(NSDictionary *)state { self.state = state; }
-- (void)clearLane {
-  NSMutableDictionary *state = [self.state mutableCopy];
-  [state removeObjectForKey:@"lane"];
-  self.state = state;
-}
 - (void)invalidate { self.state = nil; }
 @end
 
@@ -699,23 +694,11 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
   [KNNaviBottomPanel surfaceRendered:token menu:NO];
   if (panel.ready || ![KNNaviBottomPanel connectSurface:token menu:YES]) failures++;
   [KNNaviBottomPanel surfaceAction:token action:@"laneSurface" value:nil];
-  if (![actions isEqualToArray:@[@"laneSurface"]]) { NSLog(@"FAIL lane surface layout signal"); failures++; }
-  [actions removeAllObjects];
+  if (actions.count) { NSLog(@"FAIL legacy lane replacement action was accepted"); failures++; }
   [KNNaviBottomPanel surfaceRendered:token menu:YES];
   if (!panel.ready) { NSLog(@"FAIL RN panel not ready"); completion(failures + 1); return; }
     [controller.view layoutIfNeeded];
     CGRect beforePan = panel.frame;
-    NSMutableDictionary *laneState = [[panel valueForKey:@"state"] mutableCopy];
-    laneState[@"lane"] = @{@"distance":@93, @"turnCode":@2, @"lanes":@[]};
-    [panel updateState:laneState];
-    [controller.view layoutIfNeeded];
-    if (height != 152 || CGRectGetMaxY(panel.frame) != CGRectGetMaxY(beforePan) ||
-        [panel pointInside:CGPointMake(panel.bounds.size.width / 2, 25) withEvent:nil]) {
-      NSLog(@"FAIL lane height or footer anchor changed unexpectedly"); failures++;
-    }
-    [panel clearLane];
-    [controller.view layoutIfNeeded];
-    if (!CGRectEqualToRect(panel.frame, beforePan)) { NSLog(@"FAIL footer height was not restored"); failures++; }
     if ([panel pointInside:CGPointMake(panel.bounds.size.width/2,10) withEvent:nil]) {
       NSLog(@"FAIL empty recenter area intercepted map"); failures++;
     }

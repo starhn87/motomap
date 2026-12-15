@@ -5,7 +5,6 @@
 
 const CGFloat KNNaviBottomCollapsedHeight = 68;
 const CGFloat KNNaviBottomRecenterHeight = 54;
-static const CGFloat KNNaviBottomLaneHeight = 20 + 26 + 38;
 
 static KNNaviGuideSurfaceFactory surfaceFactory;
 static KNNaviGuideSurfaceEvent surfaceEvent;
@@ -59,10 +58,6 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 + (void)surfaceAction:(NSString *)token action:(NSString *)action value:(NSNumber *)value {
   KNNaviBottomPanel *panel = [panels objectForKey:token];
   if (!panel || panel.failed) return;
-  if ([action isEqualToString:@"laneSurface"]) {
-    if (panel.footerReady && panel.onAction) panel.onAction(action, @{});
-    return;
-  }
   if (!panel.ready) return;
   if ([action isEqualToString:@"menu"]) { [panel setMenuOpen:!panel.expanded]; return; }
   if ([action isEqualToString:@"volume"]) {
@@ -338,22 +333,13 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
 - (void)publishHeight {
   self.accessibilityElementsHidden = self.expanded;
   self.menuView.accessibilityViewIsModal = self.expanded && self.ready;
-  CGFloat rowHeight = self.state[@"lane"] && !self.expanded ? KNNaviBottomLaneHeight : KNNaviBottomRecenterHeight;
-  if (self.onHeight) self.onHeight(KNNaviBottomCollapsedHeight + rowHeight + self.bottomInset);
+  if (self.onHeight) self.onHeight(KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight + self.bottomInset);
 }
 - (void)updateState:(NSDictionary *)state {
   if ([self.state isEqualToDictionary:state]) return;
-  BOOL laneVisibilityChanged = (self.state[@"lane"] == nil) != (state[@"lane"] == nil);
   self.state = state;
-  if (laneVisibilityChanged) [self publishHeight];
   [self updateFallbackBar];
   [self publish];
-}
-- (void)clearLane {
-  if (!self.state[@"lane"]) return;
-  NSMutableDictionary *state = [self.state mutableCopy];
-  [state removeObjectForKey:@"lane"];
-  [self updateState:state];
 }
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
   CGFloat barTop = MAX(0, self.bounds.size.height - KNNaviBottomCollapsedHeight - self.bottomInset);

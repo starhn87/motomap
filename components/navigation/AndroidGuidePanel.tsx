@@ -49,12 +49,14 @@ type Snapshot = { token: string; state: Summary; expanded: boolean; traffic?: Tr
 type PanelEvent = Snapshot | { token: string; toast: string };
 type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume';
 type GuideBridge = {
+  bridgeVersion?: number;
   connectAndroidGuidePanel(token: string): Promise<Snapshot | null>;
   androidGuidePanelRendered(token: string): Promise<void>;
   androidGuidePanelAction(token: string, action: Action | 'laneSurface', value: number | null): Promise<void>;
   addListener(event: 'onAndroidGuidePanel', listener: (payload: PanelEvent) => void): { remove(): void };
 };
 const bridge = requireOptionalNativeModule<GuideBridge>('KakaoNavi');
+const legacyLanePanel = (bridge?.bridgeVersion ?? 74) < 76;
 
 const INK = '#18181B';
 const PAPER = '#FAFAFA';
@@ -331,10 +333,12 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   return <View pointerEvents="box-none" style={styles.root} onLayout={() => {
     if (ready.current) return;
     ready.current = true;
-    void bridge?.androidGuidePanelRendered(token).then(() => bridge.androidGuidePanelAction(token, 'laneSurface', null)).catch(() => {});
+    void bridge?.androidGuidePanelRendered(token).then(() => {
+      if (legacyLanePanel) return bridge.androidGuidePanelAction(token, 'laneSurface', null);
+    }).catch(() => {});
   }}>
     {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion} />}
-    {!expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
+    {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
       bottom={BAR_HEIGHT + BAR_INSET + 4} dark={tone === DARK} />}
     {!expanded && browsing && !state.fullWidthStatus && <Pressable
       accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}

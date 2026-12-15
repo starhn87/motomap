@@ -82,8 +82,10 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop) {
     CGRect frame = [laneImage convertRect:laneImage.bounds toView:routeView];
     CGFloat displayedHeight = CGRectGetHeight(frame);
     CGFloat gap = footerTop - CGRectGetMaxY(frame);
-    if (fabs(displayedHeight - 38) >= 0.5 || fabs(gap - 20) >= 0.5) {
-      NSLog(@"FAIL compact lane fixture %.0fpt displayed %.1fpt gap %.1fpt (footer %.1f, configured %.1f)",
+    CALayer *mask = laneImage.layer.mask;
+    if (fabs(displayedHeight - 38) >= 0.5 || fabs(gap - 20) >= 0.5 || laneImage.image != fixture ||
+        !CGRectEqualToRect(mask.frame, laneImage.bounds) || fabs(mask.cornerRadius * lane.transform.d - 8) >= 0.5) {
+      NSLog(@"FAIL lane image or mask %.0fpt displayed %.1fpt gap %.1fpt (footer %.1f, configured %.1f)",
           height.doubleValue, displayedHeight, gap, footerTop, routeView.compactLaneFooterTop);
       matches = NO;
     }

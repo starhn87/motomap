@@ -348,7 +348,6 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
 @property(nonatomic, strong) KNRoute *trafficMatchedRoute;
 @property(nonatomic, strong) KNGuide_Route *laneGuide;
 @property(nonatomic, weak) KNRoute *laneRoute;
-@property(nonatomic) BOOL laneSurfaceReady;
 @property(nonatomic, strong) KNRoute *trafficRestartRoute;
 @property(nonatomic, strong) KNRoute *trafficDisplayedRoute;
 @property(nonatomic, strong, nullable) KNRoute *initialTrafficRoute;
@@ -686,8 +685,6 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
       [vc.arrivalBanner removeFromSuperview]; vc.arrivalBanner = nil;
       [vc refreshHiddenViews]; [vc updateCustomControlsVisibility];
       [vc.view setNeedsLayout];
-    } else if ([action isEqualToString:@"laneSurface"]) {
-      vc.laneSurfaceReady = YES;
     } else if ([action isEqualToString:@"volume"]) {
       vc.volume = [payload[@"value"] floatValue]; [vc.naviView sndVolume:vc.volume];
     } else if ([action isEqualToString:@"recenter"]) {
@@ -946,7 +943,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self.trafficBar setVisible:hasFrame && guiding && !browsing animated:hasFrame && guiding];
 }
 
-- (NSDictionary *)laneSnapshot {
+- (BOOL)canShowLane {
   KNGuide_Route *guide = self.laneGuide;
   KNRoute *route = self.guidance.routesOnGuide.firstObject;
   KNGuide_Location *position = self.trafficLocationGuide;
@@ -959,21 +956,37 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
       self.mapDetached || guide.hipassInfo || !lane.location || !turn.location || !origin ||
       !position.gpsMatched.valid || ![self usableRecoveryGPS:position.gpsOrigin] ||
       fabs(position.gpsOrigin.timestamp.timeIntervalSinceNow) >= 3 ||
-      lane.laneInfos.count == 0 || lane.laneInfos.count > 10) return nil;
+      lane.laneInfos.count == 0 || lane.laneInfos.count > 10) return NO;
 
   SInt32 remaining = [route remainDistFromLocation:origin];
   SInt32 laneEnd = [route remainDistFromLocation:lane.location];
   SInt32 turnEnd = [route remainDistFromLocation:turn.location];
-  // 차로 종료와 다음 회전이 같은 경로 지점일 때만 추천을 전달한다.
+  // 차로 종료와 다음 회전이 같은 경로 지점일 때만 차로를 표시한다.
   if (turnEnd < 0 || laneEnd != turnEnd || ![lane.location isSameToLocation:turn.location] ||
-      remaining <= laneEnd || remaining > route.totalDist) return nil;
+      remaining <= laneEnd || remaining > route.totalDist) return NO;
 
-  NSMutableArray *lanes = [NSMutableArray arrayWithCapacity:lane.laneInfos.count];
-  for (KNLane_LaneInfo *info in lane.laneInfos) {
-    [lanes addObject:@{@"turnType":@(info.turnType), @"highlightType":@(info.highlightType),
-                       @"suggest":@(info.suggest), @"busType":@(info.busType)}];
+  NSInteger expectedHighlight = 0;
+  switch (turn.rgCode) {
+    case KNRGCode_Straight: expectedHighlight = 4; break;
+    case KNRGCode_LeftTurn: expectedHighlight = 2; break;
+    case KNRGCode_RightTurn: expectedHighlight = 6; break;
+    case KNRGCode_UTurn: expectedHighlight = 1; break;
+    case KNRGCode_LeftDirection: expectedHighlight = 3; break;
+    case KNRGCode_RightDirection: expectedHighlight = 5; break;
+    default: break;
   }
-  return @{@"distance":@(remaining - laneEnd), @"turnCode":@(turn.rgCode), @"lanes":lanes};
+  // 복합 차로에서는 SDK가 진행 화살표와 추천 차로를 따로 알려 준다.
+  BOOL hasSuggestion = NO;
+  for (KNLane_LaneInfo *info in lane.laneInfos) {
+    if (info.suggest > 0) { hasSuggestion = YES; break; }
+  }
+  for (KNLane_LaneInfo *info in lane.laneInfos) {
+    if (!(hasSuggestion ? info.suggest > 0 : info.highlightType > 0)) continue;
+    if (!expectedHighlight || info.busType != 0 ||
+        (!hasSuggestion && info.highlightType != expectedHighlight) ||
+        !(info.turnType & (1 << (expectedHighlight - 1)))) return NO;
+  }
+  return YES;
 }
 
 - (void)updateBottomPanel {
@@ -1005,11 +1018,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   state[@"currentLocationStatus"] = freshGPS ? (self.regionRequestInFlight ? @"주소 확인 중" : @"주소 정보 없음") : @"GPS 수신 대기";
   state[@"showRecenter"] = @(self.mapControlsHidden && self.mapDetached);
   state[@"canRouteEdit"] = @(KNNaviRouteEditingEnabled && self.trip.vias.count <= 3);
-  if ([self.naviView isKindOfClass:KNNaviRouteView.class]) {
-    KNNaviRouteView *routeView = (KNNaviRouteView *)self.naviView;
-    BOOL enabled = self.laneSurfaceReady && self.bottomPanel.ready && !self.preview && [routeView supportsLaneSurface];
-    [routeView setUsesLaneSurface:enabled && !self.laneGuide.hipassInfo];
-    if (enabled) state[@"lane"] = [self laneSnapshot];
+  BOOL showLane = !self.preview && [self canShowLane];
+  if (!self.preview && [self.naviView isKindOfClass:KNNaviRouteView.class]) {
+    [(KNNaviRouteView *)self.naviView setLaneSuppressed:!showLane && !self.laneGuide.hipassInfo];
   }
   [self.bottomPanel updateState:state];
   // SDK 콜백이 끊겨도 마지막 위치 문자열이 화면에 무기한 남지 않게 한다.
@@ -1020,7 +1031,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     NSTimeInterval remaining = 10 + timestamp.timeIntervalSinceNow;
     if (remaining > 0) expiry = MIN(expiry, remaining);
   }
-  if (state[@"lane"]) {
+  if (showLane) {
     expiry = MIN(expiry, 3 + self.trafficLocationGuide.gpsOrigin.timestamp.timeIntervalSinceNow);
   }
   if ((!self.currentRoadAvailable || !freshName) && [self hasCurrentRegion]) {
@@ -1731,7 +1742,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (void)pauseForInactive {
   self.laneGuide = nil;
   [self hideTrafficBarWhileInactive];
-  [self.bottomPanel clearLane];
+  if (!self.preview && [self.naviView isKindOfClass:KNNaviRouteView.class]) {
+    [(KNNaviRouteView *)self.naviView setLaneSuppressed:YES];
+  }
   [self cancelArrivalPrompt];
   [self pauseFooterPosition];
 }

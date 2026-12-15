@@ -98,12 +98,10 @@
 @interface TrafficPanelProbe : NSObject
 @property(nonatomic) BOOL ready;
 @property(nonatomic) BOOL expanded;
-@property(nonatomic) BOOL laneCleared;
 @end
 @implementation TrafficPanelProbe
 - (void)invalidate {}
 - (void)updateState:(NSDictionary *)state {}
-- (void)clearLane { self.laneCleared = YES; }
 @end
 
 // 경로 좌표·교통정보 요청 없이 공개 KNLocation 메시지의 거리·상태 계약을 대역한다.
@@ -472,7 +470,6 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [controller pauseForInactive];
   check(activeBar.hidden && activeBar.states.count && [activeBar positionY] == beforeInactive &&
         ![controller valueForKey:@"trafficLocationGuide"], @"inactive hides the strip and preserves verified progress");
-  check(panel.laneCleared, @"inactive clears the native lane snapshot");
   [controller setValue:@YES forKey:@"preview"]; setGuide(); [controller refreshTrafficBar];
   check(activeBar.hidden && !activeBar.states.count, @"simulation excluded");
   [controller setValue:@NO forKey:@"preview"];

@@ -35,6 +35,7 @@ type GuideBridge = {
 };
 const bridge = requireOptionalNativeModule<GuideBridge>('KakaoNavi');
 const compactLanes = bridge?.bridgeVersion === 74;
+const legacyLanePanel = (bridge?.bridgeVersion ?? 74) < 76;
 
 const LIGHT = { ink: '#18181B', bar: '#FAFAFA', sheet: '#FFFFFF', floating: '#FFFFFFCC', line: '#E4E4E7',
   muted: '#71717A', volume: '#1268FA', track: '#E4E4E7', action: '#18181B', onAction: '#FFFFFF', toast: '#18181B' };
@@ -170,7 +171,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
     if (ready.current || event.nativeEvent.layout.width <= 0 || event.nativeEvent.layout.height <= 0) return;
     ready.current = true;
     void bridge?.iosGuidePanelRendered(token, menu).then(() => {
-      if (!menu) return bridge.iosGuidePanelAction(token, 'laneSurface', null);
+      if (!menu && legacyLanePanel) return bridge.iosGuidePanelAction(token, 'laneSurface', null);
     }).catch(() => {});
   }}>
     {menu ? <View style={[styles.sheet, { backgroundColor: tone.sheet, borderColor: tone.line, paddingBottom: bottomInset + 14 }]}>
@@ -187,7 +188,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         <Ionicons name="navigate-outline" size={18} color={tone.onAction} /><Text style={[styles.label, { color: tone.onAction }]}>길안내 종료</Text>
       </Pressable>
     </View> : <>
-      {!expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
+      {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
         bottom={compactLanes ? 76 : 88} dark={tone === DARK} compact={compactLanes} />}
       {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
         style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
