@@ -44,26 +44,35 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   NSArray<UIView *> *content = banner.subviews;
   if (content.count != 4 || ![content[2] isKindOfClass:UILabel.class]) return;
 
-  // SDK가 계산한 이미지와 거리의 크기는 그대로 두고 위치와 보이는 배경만 옮긴다.
+  // SDK의 화살표, 거리, 도로명 배치를 사용하고 왼쪽과 위에 지도 여백을 둔다.
   const CGFloat inset = 12;
-  const CGFloat top = view.safeAreaInsets.top + 8;
+  const CGFloat gap = 6;
+  const CGFloat topInset = 8;
+  const CGFloat top = view.safeAreaInsets.top + topInset;
+  const CGFloat rightLimit = CGRectGetWidth(banner.bounds) - 32;
   UIView *icon = content[1];
   UILabel *distance = (UILabel *)content[2];
-  CGRect iconFrame = icon.frame;
-  CGRect distanceFrame = distance.frame;
+  UIView *road = content[3];
+  UILabel *roadLabel = [road.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)road.subviews.firstObject : nil;
+  CGRect iconFrame = CGRectOffset(icon.frame, inset, topInset);
+  CGRect distanceFrame = CGRectOffset(distance.frame, inset, topInset);
+  CGRect roadFrame = CGRectOffset(road.frame, inset, topInset);
   CGSize text = [distance sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGRectGetHeight(distanceFrame))];
-  iconFrame.origin.x += inset;
-  iconFrame.origin.y = top + 4;
-  distanceFrame.origin.x += inset;
-  distanceFrame.origin.y = CGRectGetMidY(iconFrame) - CGRectGetHeight(distanceFrame) / 2;
+  BOOL hasRoad = !road.hidden && (roadLabel.attributedText.string ?: roadLabel.text).length > 0;
+  CGFloat right = MAX(CGRectGetMaxX(iconFrame), CGRectGetMinX(distanceFrame) + text.width);
+  CGFloat bottom = MAX(CGRectGetMaxY(iconFrame), CGRectGetMaxY(distanceFrame));
   icon.frame = iconFrame;
   distance.frame = distanceFrame;
-  content[3].alpha = 0;
+  if (hasRoad) {
+    CGFloat roadWidth = [roadLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGRectGetHeight(roadFrame))].width;
+    roadFrame.size.width = MIN(ceil(roadWidth), MAX(0, rightLimit - CGRectGetMinX(roadFrame) - inset));
+    road.frame = roadFrame;
+    right = MAX(right, CGRectGetMaxX(roadFrame));
+    bottom = MAX(bottom, CGRectGetMaxY(roadFrame));
+  }
 
-  CGFloat right = MAX(CGRectGetMaxX(iconFrame), CGRectGetMinX(distanceFrame) + text.width) + 12;
-  CGFloat bottom = MAX(CGRectGetMaxY(iconFrame), CGRectGetMaxY(distanceFrame)) + 6;
-  CGRect card = CGRectMake(inset, top, MIN(ceil(right), CGRectGetWidth(banner.bounds) - inset) - inset,
-                           ceil(bottom) - top);
+  CGRect card = CGRectMake(inset, top, MIN(ceil(right + inset), rightLimit) - inset,
+                           ceil(bottom + 8) - top);
   if (!CGRectEqualToRect(view.directionMask.frame, card)) {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
@@ -76,8 +85,10 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   content[0].frame = background;
 
   CGRect next = view.nextDirView.frame;
-  next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card));
+  next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card) + gap);
   view.nextDirView.frame = next;
+  view.nextDirView.layer.cornerRadius = 12;
+  view.nextDirView.layer.masksToBounds = YES;
 }
 
 static void MotoMapDrivingMapLayout(KNNaviMapView *mapView, SEL selector) {
@@ -290,7 +301,8 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   self.directionStatusBackground.hidden = !compact;
   if (!compact) {
     banner.layer.mask = nil;
-    if (content.count == 4 && [NSStringFromClass(content[3].class) isEqualToString:@"KNAutoScrollLabel"]) content[3].alpha = 1;
+    self.nextDirView.layer.cornerRadius = 0;
+    self.nextDirView.layer.masksToBounds = NO;
     [banner setNeedsLayout];
     [self.mapView setNeedsLayout];
     return;

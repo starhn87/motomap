@@ -61,6 +61,7 @@ import com.kakaomobility.knsdk.trip.knrouteconfiguration.KNRouteConfiguration
 import com.kakaomobility.knsdk.trip.kntrip.KNTrip
 import com.kakaomobility.knsdk.trip.kntrip.knroute.KNRoute
 import com.kakaomobility.knsdk.ui.view.KNNaviView
+import com.kakaomobility.knsdk.ui.view.KNMarqueeTextView
 import com.kakaomobility.knsdk.map.uicustomsupport.renewal.theme.base.KNMapRouteTheme
 import com.kakaomobility.knsdk.ui.component.KNComponentCurPositionView
 import com.kakaomobility.knsdk.ui.component.MapViewCameraMode
@@ -301,15 +302,29 @@ internal class KakaoGuideController(
     val width = if (compact) {
       val icon = content.findViewById<View>(NaviResources.id.cur_direction_img)
       val iconParams = icon.layoutParams as ViewGroup.MarginLayoutParams
-      fun textWidth(id: Int): Int {
-        val label = content.findViewById<TextView>(id)
-        val labelParams = label.layoutParams as ViewGroup.MarginLayoutParams
-        return ceil(Layout.getDesiredWidth(label.text, label.paint)).toInt() + labelParams.marginStart +
+      fun textWidth(label: TextView, text: CharSequence = label.text): Int {
+        return ceil(Layout.getDesiredWidth(text, label.paint)).toInt() +
           label.compoundPaddingLeft + label.compoundPaddingRight
       }
-      val desired = iconParams.marginStart + iconParams.width + textWidth(NaviResources.id.cur_direction_distance) +
-        textWidth(NaviResources.id.cur_direction_unit) + dp(12)
-      val available = ((banner.parent as? View)?.width ?: 0) - dp(24)
+      fun startMargin(child: View) = (child.layoutParams as ViewGroup.MarginLayoutParams).marginStart
+
+      val distance = content.findViewById<TextView>(NaviResources.id.cur_direction_distance)
+      val unit = content.findViewById<TextView>(NaviResources.id.cur_direction_unit)
+      val distanceWidth = startMargin(distance) + textWidth(distance) + startMargin(unit) + textWidth(unit)
+      val marquee = content.findViewById<KNMarqueeTextView>(NaviResources.id.cur_direction_marquee_name)
+      val road = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
+      val roadWidth = if (marquee.visibility == View.VISIBLE) {
+        (marquee.getChildAt(0) as? TextView)?.let { startMargin(marquee) + textWidth(it, marquee.text.orEmpty()) } ?: 0
+      } else if (road.visibility == View.VISIBLE) startMargin(road) + textWidth(road) else 0
+      for (label in listOf(marquee, road)) {
+        val labelParams = label.layoutParams as ViewGroup.MarginLayoutParams
+        if (labelParams.marginEnd != dp(12)) {
+          labelParams.marginEnd = dp(12)
+          label.layoutParams = labelParams
+        }
+      }
+      val desired = iconParams.marginStart + iconParams.width + maxOf(distanceWidth, roadWidth) + dp(12)
+      val available = ((banner.parent as? View)?.width ?: 0) - dp(44)
       if (available > 0) desired.coerceAtMost(available) else desired
     } else 0
     if (params.width != width || params.marginStart != start || params.topMargin != top) {
@@ -322,31 +337,13 @@ internal class KakaoGuideController(
     banner.clipToOutline = compact
     val next = naviView.nextDirComponent
     val nextParams = next.layoutParams as? ConstraintLayout.LayoutParams
-    if (nextParams != null && nextParams.marginStart != start) {
+    val gap = if (compact) dp(6) else 0
+    if (nextParams != null && (nextParams.marginStart != start || nextParams.topMargin != gap)) {
       nextParams.marginStart = start
+      nextParams.topMargin = gap
       next.layoutParams = nextParams
     }
-    if (!compact) return
-    banner.findViewById<View>(NaviResources.id.cur_direction_marquee_name)?.visibility = View.GONE
-    banner.findViewById<View>(NaviResources.id.cur_direction_name)?.visibility = View.GONE
-    banner.findViewById<View>(NaviResources.id.cur_direction_distance)?.let { distance ->
-      val distanceParams = distance.layoutParams as? ConstraintLayout.LayoutParams ?: return@let
-      if (distanceParams.topToTop != NaviResources.id.cur_direction_img) {
-        distanceParams.topToTop = NaviResources.id.cur_direction_img
-        distanceParams.bottomToTop = ConstraintLayout.LayoutParams.UNSET
-        distanceParams.bottomToBottom = NaviResources.id.cur_direction_img
-        distanceParams.topMargin = 0
-        distance.layoutParams = distanceParams
-      }
-    }
-    banner.findViewById<View>(NaviResources.id.cur_direction_bottom_line)?.let { divider ->
-      val dividerParams = divider.layoutParams as? ConstraintLayout.LayoutParams ?: return@let
-      if (dividerParams.topToBottom != NaviResources.id.cur_direction_img) {
-        dividerParams.topToBottom = NaviResources.id.cur_direction_img
-        dividerParams.topMargin = dp(6)
-        divider.layoutParams = dividerParams
-      }
-    }
+    next.clipToOutline = compact
   }
 
   private var guideTrip: KNTrip? = null
@@ -495,6 +492,7 @@ internal class KakaoGuideController(
         outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
       }
     }
+    naviView.nextDirComponent.outlineProvider = naviView.curDirComponent.outlineProvider
     updateDirectionBanner()
     directionPopup = naviView.findViewById<ViewGroup>(NaviResources.id.component_cur_direction_popup)?.apply {
       val params = layoutParams as ConstraintLayout.LayoutParams

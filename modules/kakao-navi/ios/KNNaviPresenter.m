@@ -535,9 +535,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
                                          alpha:1.0]];
 
   [naviView.nextDirView
-      setBackgroundColor:[UIColor colorWithRed:0x2A / 255.0
-                                         green:0x2A / 255.0
-                                          blue:0x2E / 255.0
+      setBackgroundColor:[UIColor colorWithRed:0x27 / 255.0
+                                         green:0x27 / 255.0
+                                          blue:0x2A / 255.0
                                          alpha:1.0]
               nightColor:[UIColor colorWithRed:0x1A / 255.0
                                          green:0x1A / 255.0

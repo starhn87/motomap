@@ -111,15 +111,20 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   CGFloat fontSize = label.font.pointSize;
   CGSize nextSize = routeView.nextDirView.frame.size;
   CGFloat textWidth = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, distanceSize.height)].width;
-  CGFloat end = MAX(CGRectGetMaxX(content[1].frame), CGRectGetMinX(label.frame) + textWidth);
+  UIView *road = content[3];
+  UILabel *roadLabel = [road.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)road.subviews.firstObject : nil;
+  CGFloat end = MAX(MAX(CGRectGetMaxX(content[1].frame), CGRectGetMinX(label.frame) + textWidth), CGRectGetMaxX(road.frame));
   CGPoint mapPoint = CGPointMake(screenWidth - 20, statusHeight + 30);
   UIView *hit = [routeView hitTest:mapPoint withEvent:nil];
   BOOL compact = fabs(CGRectGetMinX(card) - 12) < 1 && fabs(CGRectGetMinY(card) - statusHeight - 8) < 1 &&
       fabs(CGRectGetMaxX(card) - end - 12) < 1 &&
       fabs(CGRectGetMinY(map.frame) - statusHeight) < 1 &&
       CGRectContainsRect(card, content[1].frame) && !CGRectIsEmpty(content[1].frame) &&
-      content[3].alpha == 0 && (hit == map || [hit isDescendantOfView:map]) &&
-      fabs(CGRectGetMinY(routeView.nextDirView.frame) - CGRectGetMaxY(card)) < 1;
+      road.alpha == 1 && (roadLabel.attributedText.string ?: roadLabel.text).length &&
+      CGRectGetMinY(road.frame) > CGRectGetMinY(label.frame) && CGRectContainsRect(card, road.frame) &&
+      (hit == map || [hit isDescendantOfView:map]) &&
+      fabs(CGRectGetMinY(routeView.nextDirView.frame) - CGRectGetMaxY(card) - 6) < 1 &&
+      routeView.nextDirView.layer.cornerRadius == 12;
   routeView.compactDrivingDirection = NO;
   [routeView setNeedsLayout];
   [routeView layoutIfNeeded];
