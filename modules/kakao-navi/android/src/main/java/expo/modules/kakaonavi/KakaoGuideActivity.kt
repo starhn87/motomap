@@ -14,6 +14,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.PaintDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -134,6 +135,7 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
   private val mainShape = Path()
   private val nextShape = Path()
   private val silhouette = Path()
+  private val shapeBounds = RectF()
   private val overlap = radius
   private val upper = FloatArray(8) { radius }
   private val lowerRadius = 12f * resources.displayMetrics.density
@@ -157,7 +159,8 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     id = View.generateViewId()
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     visibility = INVISIBLE
-    setLayerType(LAYER_TYPE_SOFTWARE, null)
+    // Pie부터는 Path의 그림자도 하드웨어 캔버스에서 그릴 수 있다.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) setLayerType(LAYER_TYPE_SOFTWARE, null)
   }
 
   fun update(mainView: View?, nextView: View?, mainColor: Int, nextColor: Int) {
@@ -176,6 +179,13 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
       if (view.translationY != offset) view.translationY = offset
     }
     val nextChanged = next.readBounds(nextView)
+    val height = if (from != null && to != null) {
+      maxOf(from.bounds.bottom, to.bounds.bottom) + (nextView?.height ?: 0) + extraHeight
+    } else {
+      maxOf(main.bottom, next.bottom) + extraHeight
+    }
+    // 전환 전후를 모두 담는 영역을 한 번만 잡고 매 프레임에는 그리기만 한다.
+    if (layoutParams.height != height) layoutParams = layoutParams.apply { this.height = height }
     if (!mainChanged && !nextChanged && foreground.color == mainColor && underlay.color == nextColor) return
     foreground.color = mainColor
     underlay.color = nextColor
@@ -184,15 +194,15 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     mainShape.rewind()
     nextShape.rewind()
     silhouette.rewind()
-    mainShape.addRoundRect(RectF(main), upper, Path.Direction.CW)
+    shapeBounds.set(main)
+    mainShape.addRoundRect(shapeBounds, upper, Path.Direction.CW)
     if (!next.isEmpty) {
-      val backing = RectF(next).apply { top -= overlap }
-      nextShape.addRoundRect(backing, lower, Path.Direction.CW)
+      shapeBounds.set(next)
+      shapeBounds.top -= overlap
+      nextShape.addRoundRect(shapeBounds, lower, Path.Direction.CW)
     }
     silhouette.addPath(mainShape)
     silhouette.addPath(nextShape)
-    val height = maxOf(main.bottom, next.bottom) + extraHeight
-    if (layoutParams.height != height) layoutParams = layoutParams.apply { this.height = height }
     invalidate()
   }
 
@@ -281,9 +291,11 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
   }
 }
 
-private fun CharSequence.withoutDirectionSuffix(): CharSequence {
-  val trimmed = trimEnd()
-  return if (trimmed.endsWith(" 방면")) trimmed.dropLast(" 방면".length).trimEnd() else this
+private val numberedTurnRoad = Regex("""^(.+(?:대로|로))\s*[0-9]+(?:번|[가나다라마바사아자차카타파하])?길$""")
+
+internal fun String.turnCardRoadName(): String {
+  val name = trim().removeSuffix(" 방면").trimEnd()
+  return numberedTurnRoad.matchEntire(name)?.groupValues?.get(1) ?: name
 }
 
 class KakaoGuideActivity : AppCompatActivity() {
@@ -529,10 +541,11 @@ internal class KakaoGuideController(
     val marquee = content.findViewById<KNMarqueeTextView>(NaviResources.id.cur_direction_marquee_name)
     val road = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
     val marqueeRoad = marquee.text.orEmpty()
-    val shorterMarquee = marqueeRoad.withoutDirectionSuffix().toString()
+    val shorterMarquee = marqueeRoad.turnCardRoadName()
     if (shorterMarquee != marqueeRoad) marquee.text = shorterMarquee
-    val shorterRoad = road.text.withoutDirectionSuffix()
-    if (shorterRoad.length != road.text.length) road.text = shorterRoad
+    val roadName = road.text.toString()
+    val shorterRoad = roadName.turnCardRoadName()
+    if (shorterRoad != roadName) road.text = shorterRoad
     val start = if (floating) dp(12) else 0
     val statusHeight = directionStatusInset ?: naviView.statusbarHeight
     val top = if (floating) statusHeight + dp(8) else 0
@@ -571,6 +584,10 @@ internal class KakaoGuideController(
       // 아래 카드는 뒤쪽 배경으로 확장하고, SDK의 다음 회전 행은 원래 높이에 둔다.
       nextTurnBackground.update(it, compact && turnCardShadow != null, dp(12).toFloat(),
         content.context.getColor(R.color.moto_guide_next_turn_day), transparent = true)
+      val distance = it.findViewById<TextView>(NaviResources.id.next_direction_distance)
+      val unit = it.findViewById<TextView>(NaviResources.id.next_direction_unit)
+      if (distance.currentTextColor != Color.WHITE) distance.setTextColor(Color.WHITE)
+      if (unit.currentTextColor != Color.WHITE) unit.setTextColor(Color.WHITE)
     }
   }
 

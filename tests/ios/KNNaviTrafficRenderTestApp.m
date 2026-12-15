@@ -171,6 +171,24 @@ static BOOL CaptureGuide(UIView *view, NSString *filename) {
   return [UIImagePNGRepresentation(image) writeToFile:[dir stringByAppendingPathComponent:filename] atomically:YES];
 }
 
+static BOOL CheckNextDirectionColor(KNNaviRouteView *routeView) {
+  KNNextDirectionView *next = routeView.nextDirView;
+  NSMutableArray<UILabel *> *labels = [NSMutableArray new];
+  for (UIView *child in next.subviews) {
+    if ([child isKindOfClass:UILabel.class]) {
+      UILabel *label = (UILabel *)child;
+      label.textColor = UIColor.lightGrayColor;
+      [labels addObject:label];
+    }
+  }
+  [next setNeedsLayout];
+  [next layoutIfNeeded];
+  for (UILabel *label in labels) {
+    if (![label.textColor isEqual:UIColor.whiteColor]) return NO;
+  }
+  return labels.count > 0;
+}
+
 static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(BOOL)) {
   UIView *banner = routeView.curDirView;
   UIView *map = routeView.mapView.subviews.firstObject;
@@ -180,6 +198,18 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   [routeView naviMapView:routeView.mapView mapState:MapState_Panning];
   [routeView layoutIfNeeded];
   CGRect browsing = mask.frame;
+  UILabel *browsingDistance = [routeView respondsToSelector:NSSelectorFromString(@"browsingDistance")]
+      ? [routeView valueForKey:@"browsingDistance"] : nil;
+  UILabel *browsingRoad = [routeView respondsToSelector:NSSelectorFromString(@"browsingRoad")]
+      ? [routeView valueForKey:@"browsingRoad"] : nil;
+  UIFont *numberFont = browsingDistance.attributedText.length ?
+      [browsingDistance.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] : nil;
+  BOOL typography = browsingDistance.alpha == 1 && browsingRoad.alpha == 1 &&
+      numberFont.pointSize == 32 && browsingRoad.font.pointSize == 23 &&
+      browsingRoad.text.length > 0 &&
+      fabs(CGRectGetMidY(browsingDistance.frame) - CGRectGetMidY(browsingRoad.frame)) < 1 &&
+      fabs(CGRectGetMidY([browsingDistance.superview convertRect:browsingDistance.frame toView:banner]) -
+          CGRectGetMidY(browsing)) < 1;
   BOOL expanded = routeView.mapDetached && banner.layer.mask == mask &&
       CGPointEqualToPoint(tracking.origin, browsing.origin) &&
       CGRectGetWidth(browsing) > CGRectGetWidth(tracking) &&
@@ -196,7 +226,7 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
     NSLog(@"Direction browsing: expanded=%d followed=%d motion=%d/%d tracking=%@ browsing=%@",
         expanded, followed, expandMotion, returnMotion, NSStringFromCGRect(tracking), NSStringFromCGRect(browsing));
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-      complete(expanded && followed && expandMotion && returnMotion);
+      complete(expanded && followed && expandMotion && returnMotion && typography);
     });
   });
 }
@@ -281,6 +311,7 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   d[@"sdkVehicleColorMatched"]=@(colorMatched);
   d[@"sdkCompactLaneMatched"]=@(compactLane);
   d[@"sdkCompactDirectionMatched"]=@(compactDirection);
+  d[@"sdkNextTurnTextWhite"]=@(CheckNextDirectionColor(routeView));
   d[@"directionIconSize"]=NSStringFromCGSize(routeView.curDirView.subviews[1].frame.size);
   d[@"directionCard"]=NSStringFromCGRect(routeView.curDirView.layer.mask.frame);
   UILabel *road = (UILabel *)routeView.curDirView.subviews.lastObject.subviews.firstObject;
@@ -290,6 +321,7 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   CheckDirectionBrowsing(routeView, ^(BOOL directionBrowsing) {
     d[@"sdkDirectionBrowsingMatched"] = @(directionBrowsing);
     if (visible && colorMatched && compactLane && compactDirection && !directionBrowsing) d[@"result"] = @"BROWSE_MISMATCH";
+    if (![d[@"sdkNextTurnTextWhite"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"NEXT_TEXT_MISMATCH";
     if (!CaptureGuide(host.view, @"traffic-live.png")) d[@"result"] = @"CAPTURE_FAILED";
     [self write:d file:@"traffic-result.json"];
   });
