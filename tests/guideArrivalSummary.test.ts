@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import * as guideLanes from '../lib/guide-lanes';
 import * as guideDistance from '../lib/guideDistance';
 import { loadModule } from './helpers/loadModule';
 
@@ -33,6 +34,12 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
     '@/lib/guideDistance': guideDistance,
     '@/components/ui/AppText': { Text: 'Text' },
     '@/lib/typography': { APP_FONT_STYLE: { fontFamily: 'Pretendard' } },
+  });
+  const guideLaneStrip = loadModule('components/navigation/GuideLaneStrip.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+    'react-native': { Text: 'Text', View: 'View', StyleSheet: { create: (value: unknown) => value, hairlineWidth: 1 } },
+    '@expo/vector-icons/MaterialCommunityIcons': () => null,
+    '@/lib/guide-lanes': guideLanes,
   });
   const module = { exports: {} as { default?: (props: unknown) => unknown } };
   const code = ts.transpileModule(readFileSync(new URL(`../components/navigation/${platform}GuidePanel.tsx`, import.meta.url), 'utf8'), {
@@ -66,6 +73,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       __esModule: true, default: { View: 'View' },
       useSharedValue: (value: unknown) => ({ value }), useAnimatedStyle: (create: () => unknown) => create(),
     };
+    if (name === './GuideLaneStrip') return guideLaneStrip;
     if (name === './GuideSummaryMetrics') return guideSummaryMetrics;
     if (name === '@/components/ui/AppText') return { Text: 'Text' };
     if (name === '@/lib/typography') return { APP_FONT_FAMILY: 'Pretendard' };
@@ -139,7 +147,7 @@ test('Android 교통 막대는 메뉴와 재탐색 중에도 마지막 확인된
   const fixture = { traffic, marker: [], expanded: true, visible: false, bottom: 0 };
   renderPanel('Android', { ...summary, status: '경로를 다시 찾고 있어요' }, false, fixture);
   assert.equal(fixture.visible, true);
-  assert.equal(fixture.bottom, 254);
+  assert.equal(fixture.bottom, 246);
   assert.deepEqual(fixture.marker, [{ color: '#A1A1AA', position: 100 }]);
 });
 
@@ -212,3 +220,11 @@ test(`${platform}: 확인된 경로 요약이 없으면 남은 거리와 시간�
   assert.doesNotMatch(text, /0분|0m/);
 });
 }
+
+test('양쪽 하단 패널은 차로 안내 카드를 지도 복귀 버튼과 동시에 표시하지 않는다', () => {
+  const lane = { distance: 350, turnCode: 2, lanes: [{ turnType: 40, highlightType: 6, suggest: 0, busType: 0 }] };
+  for (const platform of ['IOS', 'Android'] as const) {
+    assert.match(renderPanel(platform, { ...summary, lane }), /350m/);
+    assert.doesNotMatch(renderPanel(platform, { ...summary, lane, showRecenter: true }), /350m/);
+  }
+});

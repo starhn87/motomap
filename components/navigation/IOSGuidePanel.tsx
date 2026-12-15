@@ -1,3 +1,5 @@
+import GuideLaneStrip from './GuideLaneStrip';
+import type { GuideLanes } from '@/lib/guide-lanes';
 import GuideSummaryMetrics from './GuideSummaryMetrics';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useGuidePlaceLabel } from './useGuidePlaceLabel';
@@ -20,13 +22,14 @@ type GuideState = {
   canRouteEdit?: boolean;
   busy?: boolean;
   volume?: number;
+  lane?: GuideLanes;
 };
 type Snapshot = Props & { state: GuideState; expanded: boolean; bottomInset: number };
 type PanelEvent = Snapshot | (Props & { toast: string });
 type GuideBridge = {
   connectIOSGuidePanel(token: string, menu: boolean): Promise<Snapshot | null>;
   iosGuidePanelRendered(token: string, menu: boolean): Promise<void>;
-  iosGuidePanelAction(token: string, action: Action, value: number | null): Promise<void>;
+  iosGuidePanelAction(token: string, action: Action | 'laneSurface', value: number | null): Promise<void>;
   addListener(event: 'onIOSGuidePanel', listener: (payload: PanelEvent) => void): { remove(): void };
 };
 const bridge = requireOptionalNativeModule<GuideBridge>('KakaoNavi');
@@ -164,7 +167,9 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   return <View style={styles.root} onLayout={event => {
     if (ready.current || event.nativeEvent.layout.width <= 0 || event.nativeEvent.layout.height <= 0) return;
     ready.current = true;
-    void bridge?.iosGuidePanelRendered(token, menu).catch(() => {});
+    void bridge?.iosGuidePanelRendered(token, menu).then(() => {
+      if (!menu) return bridge.iosGuidePanelAction(token, 'laneSurface', null);
+    }).catch(() => {});
   }}>
     {menu ? <View style={[styles.sheet, { backgroundColor: tone.sheet, borderColor: tone.line, paddingBottom: bottomInset + 14 }]}>
       <View {...drag.panHandlers} style={styles.handleTarget}><View style={styles.handle} /></View>
@@ -180,6 +185,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         <Ionicons name="navigate-outline" size={18} color={tone.onAction} /><Text style={[styles.label, { color: tone.onAction }]}>길안내 종료</Text>
       </Pressable>
     </View> : <>
+      {!expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane} bottom={76} dark={tone === DARK} />}
       {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
         style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
         <Glyph name="position" size={20} color={tone.ink} />

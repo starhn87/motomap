@@ -70,6 +70,7 @@ async function volumeFixture(initial = 0.4) {
       '@/lib/typography': { APP_FONT_FAMILY: 'Pretendard' },
       '@/components/ui/AppText': { Text: 'Text' },
       './GuideSummaryMetrics': { __esModule: true, default: 'GuideSummaryMetrics' },
+      './GuideLaneStrip': { __esModule: true, default: 'GuideLaneStrip' },
     }, {
       setInterval: () => 0, clearInterval: () => {}, Date: { now: () => now },
       setTimeout: (run: () => void, delay: number) => {

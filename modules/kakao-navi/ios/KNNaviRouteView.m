@@ -17,6 +17,7 @@
 @property(nonatomic, strong) UIView *bottomNoticeTitle;
 @property(nonatomic, strong) UILabel *bottomNoticeLabel;
 @property(nonatomic, strong) KNNaviHiddenViews *bottomNoticeLock;
+@property(nonatomic, strong) KNNaviHiddenViews *laneLock;
 @property(nonatomic, copy) NSString *lastBottomNotice;
 @end
 
@@ -157,6 +158,25 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
         return;
       }
     }
+  }
+}
+
+- (BOOL)supportsLaneSurface {
+  InstallLaneLayout();
+  if (!gLaneContainer) return NO;
+  UIView *lane = object_getIvar(self, gLaneContainer);
+  return [lane isKindOfClass:NSClassFromString(@"KNLaneView")];
+}
+
+- (void)setUsesLaneSurface:(BOOL)enabled {
+  if (![self supportsLaneSurface]) return;
+  UIView *lane = object_getIvar(self, gLaneContainer);
+  // 하이패스도 같은 SDK 컨테이너를 쓰므로 차로를 대체할 때만 숨긴다.
+  if (enabled && !object_getIvar(lane, gLaneHipass)) {
+    if (!self.laneLock) self.laneLock = [KNNaviHiddenViews new];
+    [self.laneLock hideView:lane];
+  } else {
+    [self.laneLock restore];
   }
 }
 

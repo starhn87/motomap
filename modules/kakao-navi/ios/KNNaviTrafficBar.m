@@ -27,7 +27,7 @@ NSArray<NSNumber *> *KNNaviTrafficStates(KNLocation *location, SInt32 remainingD
 CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
   if (CGRectIsEmpty(safeBounds) || !isfinite(top) || !isfinite(bottom)) return CGRectZero;
   top = MAX(CGRectGetMinY(safeBounds), top) + 16;
-  bottom = MIN(CGRectGetMaxY(safeBounds), bottom) - 16;
+  bottom = MIN(CGRectGetMaxY(safeBounds), bottom) - 8;
   CGFloat available = bottom - top;
   if (available < 112 || safeBounds.size.width < 48) return CGRectZero;
   CGFloat height = MIN(240, available);

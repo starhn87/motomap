@@ -1,4 +1,6 @@
 import { useGuidePlaceLabel } from './useGuidePlaceLabel';
+import GuideLaneStrip from './GuideLaneStrip';
+import type { GuideLanes } from '@/lib/guide-lanes';
 import GuideSummaryMetrics from './GuideSummaryMetrics';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
@@ -40,6 +42,7 @@ type Summary = {
   canRouteEdit?: boolean;
   busy?: boolean;
   volume?: number;
+  lane?: GuideLanes;
 };
 
 type Snapshot = { token: string; state: Summary; expanded: boolean; traffic?: Traffic };
@@ -48,7 +51,7 @@ type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume';
 type GuideBridge = {
   connectAndroidGuidePanel(token: string): Promise<Snapshot | null>;
   androidGuidePanelRendered(token: string): Promise<void>;
-  androidGuidePanelAction(token: string, action: Action, value: number | null): Promise<void>;
+  androidGuidePanelAction(token: string, action: Action | 'laneSurface', value: number | null): Promise<void>;
   addListener(event: 'onAndroidGuidePanel', listener: (payload: PanelEvent) => void): { remove(): void };
 };
 const bridge = requireOptionalNativeModule<GuideBridge>('KakaoNavi');
@@ -157,7 +160,7 @@ function TrafficRail({ traffic, expanded, reducedMotion }: {
     importantForAccessibility={visible ? 'yes' : 'no-hide-descendants'}
     accessibilityLabel={!gpsAvailable ? '경로 교통 흐름, GPS 수신 대기' :
       traffic.positioned ? '남은 경로 교통 흐름' : '경로 교통 흐름'}
-    style={[styles.rail, { height: traffic.height, bottom: expanded ? MENU_HEIGHT + 16 : 92 }, visibility]}>
+    style={[styles.rail, { height: traffic.height, bottom: (expanded ? MENU_HEIGHT : BAR_HEIGHT + BAR_INSET) + 8 }, visibility]}>
     <View style={[styles.track, { height: contentHeight }]}>
       <Animated.View style={[styles.liveTrack, { backgroundColor: unknownColor }, clip]}>
         {previous && segments(previous)}
@@ -327,9 +330,10 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   return <View pointerEvents="box-none" style={styles.root} onLayout={() => {
     if (ready.current) return;
     ready.current = true;
-    void bridge?.androidGuidePanelRendered(token).catch(() => {});
+    void bridge?.androidGuidePanelRendered(token).then(() => bridge.androidGuidePanelAction(token, 'laneSurface', null)).catch(() => {});
   }}>
     {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion} />}
+    {!expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane} bottom={84} dark={tone === DARK} />}
     {!expanded && browsing && !state.fullWidthStatus && <Pressable
       accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
       style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>

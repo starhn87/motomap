@@ -57,7 +57,12 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 }
 + (void)surfaceAction:(NSString *)token action:(NSString *)action value:(NSNumber *)value {
   KNNaviBottomPanel *panel = [panels objectForKey:token];
-  if (!panel.ready || panel.failed) return;
+  if (!panel || panel.failed) return;
+  if ([action isEqualToString:@"laneSurface"]) {
+    if (panel.footerReady && panel.onAction) panel.onAction(action, @{});
+    return;
+  }
+  if (!panel.ready) return;
   if ([action isEqualToString:@"menu"]) { [panel setMenuOpen:!panel.expanded]; return; }
   if ([action isEqualToString:@"volume"]) {
     if (!panel.expanded || !value || !isfinite(value.doubleValue)) return;
@@ -339,6 +344,12 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   self.state = state;
   [self updateFallbackBar];
   [self publish];
+}
+- (void)clearLane {
+  if (!self.state[@"lane"]) return;
+  NSMutableDictionary *state = [self.state mutableCopy];
+  [state removeObjectForKey:@"lane"];
+  [self updateState:state];
 }
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
   CGFloat barTop = MAX(0, self.bounds.size.height - KNNaviBottomCollapsedHeight - self.bottomInset);

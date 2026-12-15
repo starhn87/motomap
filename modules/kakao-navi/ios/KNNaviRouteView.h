@@ -11,6 +11,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^onBottomNotice)(NSString *message);
 @property(nonatomic) CGFloat compactLaneFooterTop;
 - (void)refreshBottomNotice;
+- (BOOL)supportsLaneSurface;
+- (void)setUsesLaneSurface:(BOOL)enabled;
 + (BOOL)isSDKMapStateBoundaryCompatible;
 + (BOOL)isSDKModeBoundaryCompatible;
 - (void)resumeRouteModeForPreview:(BOOL)preview;

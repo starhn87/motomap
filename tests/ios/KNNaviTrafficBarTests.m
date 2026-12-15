@@ -98,10 +98,12 @@
 @interface TrafficPanelProbe : NSObject
 @property(nonatomic) BOOL ready;
 @property(nonatomic) BOOL expanded;
+@property(nonatomic) BOOL laneCleared;
 @end
 @implementation TrafficPanelProbe
 - (void)invalidate {}
 - (void)updateState:(NSDictionary *)state {}
+- (void)clearLane { self.laneCleared = YES; }
 @end
 
 // 경로 좌표·교통정보 요청 없이 공개 KNLocation 메시지의 거리·상태 계약을 대역한다.
@@ -243,7 +245,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check([bar positionY] == 11 && TrafficMarkerRGB(bar) == 0xA1A1AA, @"destination marker fits above the traffic track");
 
   CGRect frame = KNNaviTrafficBarFrame(CGRectMake(0, 59, 393, 759), 200, 700);
-  check(frame.size.width == 24 && frame.size.height <= 240 && CGRectGetMinY(frame) >= 216 && CGRectGetMaxY(frame) == 684 &&
+  check(frame.size.width == 24 && frame.size.height <= 240 && CGRectGetMinY(frame) >= 216 && CGRectGetMaxY(frame) == 692 &&
         CGRectGetMaxX(frame) <= 381, @"bar stays between maneuver and footer with right inset");
   check(CGRectIsEmpty(KNNaviTrafficBarFrame(CGRectMake(0, 0, 600, 250), 100, 200)), @"hide in cramped layout");
 
@@ -470,6 +472,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [controller pauseForInactive];
   check(activeBar.hidden && activeBar.states.count && [activeBar positionY] == beforeInactive &&
         ![controller valueForKey:@"trafficLocationGuide"], @"inactive hides the strip and preserves verified progress");
+  check(panel.laneCleared, @"inactive clears the native lane snapshot");
   [controller setValue:@YES forKey:@"preview"]; setGuide(); [controller refreshTrafficBar];
   check(activeBar.hidden && !activeBar.states.count, @"simulation excluded");
   [controller setValue:@NO forKey:@"preview"];

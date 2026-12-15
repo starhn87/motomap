@@ -129,6 +129,11 @@
 @implementation BottomStateProbe
 - (BOOL)ready { return YES; }
 - (void)updateState:(NSDictionary *)state { self.state = state; }
+- (void)clearLane {
+  NSMutableDictionary *state = [self.state mutableCopy];
+  [state removeObjectForKey:@"lane"];
+  self.state = state;
+}
 - (void)invalidate { self.state = nil; }
 @end
 
@@ -689,8 +694,13 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
     [weakController updateBottomPanel];
   } copy] forKey:@"onMapTrackingChanged"];
   [controller updateBottomPanel];
+  [KNNaviBottomPanel surfaceAction:token action:@"laneSurface" value:nil];
+  if (actions.count) { NSLog(@"FAIL lane surface registered before footer layout"); failures++; }
   [KNNaviBottomPanel surfaceRendered:token menu:NO];
   if (panel.ready || ![KNNaviBottomPanel connectSurface:token menu:YES]) failures++;
+  [KNNaviBottomPanel surfaceAction:token action:@"laneSurface" value:nil];
+  if (![actions isEqualToArray:@[@"laneSurface"]]) { NSLog(@"FAIL lane surface layout signal"); failures++; }
+  [actions removeAllObjects];
   [KNNaviBottomPanel surfaceRendered:token menu:YES];
   if (!panel.ready) { NSLog(@"FAIL RN panel not ready"); completion(failures + 1); return; }
     [controller.view layoutIfNeeded];

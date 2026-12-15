@@ -18,6 +18,7 @@ typedef void (^KNNaviGuideSurfaceEvent)(NSDictionary<NSString *, id> *payload);
 @property(nonatomic, strong, readonly) UIView *menuView;
 @property(nonatomic, copy, nullable) void (^onMenuVisibility)(BOOL visible);
 - (void)updateState:(NSDictionary *)state;
+- (void)clearLane;
 - (void)setBottomInset:(CGFloat)inset;
 - (void)setMenuBottomInset:(CGFloat)inset;
 - (void)showToast:(NSString *)message;

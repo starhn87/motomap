@@ -74,6 +74,7 @@ import kotlin.math.roundToInt
 
 private const val LANE_DISTANCE_HEIGHT_DP = 26
 private const val LANE_CODE_HEIGHT_DP = 38
+private const val LANE_GPS_MAX_AGE_MS = 3_000L
 private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
 internal const val GUIDE_FOOTER_OCCLUSION_DP = 76
@@ -184,6 +185,8 @@ internal class KakaoGuideController(
   private var viewState = KNNaviViewState.NONE
   private var directionPopup: ViewGroup? = null
   private var laneGuide: View? = null
+  private var routeLaneGuide: KNGuide_Route? = null
+  private var laneRoute: WeakReference<KNRoute>? = null
   private var laneCode: View? = null
   private var deferredLaneLayout = false
   private var bottomOverlays = emptyList<View>()
@@ -198,12 +201,20 @@ internal class KakaoGuideController(
   private var awaitingUnchangedTrafficRoute = false
   private var trafficStart: KNLocation? = null
   private val expireTraffic = Runnable { updateTraffic() }
+  private val expireLane = Runnable { if (routeLaneGuide?.lane != null) updatePanel() }
   private var nativeControls = emptyList<View>()
   private val keepNativeControlsHidden = ViewTreeObserver.OnPreDrawListener {
     nativeControls.forEach {
       if (it.visibility == View.VISIBLE) it.visibility = View.GONE
     }
-    val lane = laneGuide?.takeIf { it.visibility == View.VISIBLE }
+    // 투명도만 바꿔 SDK가 차로 뷰의 자체 갱신과 레이아웃을 계속 수행하게 한다.
+    laneGuide?.let {
+      val custom = (panel as? MotoGuideRnPanel)?.laneSurfaceReady == true
+      it.alpha = if (custom) 0f else 1f
+      it.importantForAccessibility = if (custom) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+    val lane = laneGuide?.takeIf { it.visibility == View.VISIBLE && it.alpha > 0f }
     lane?.let(::sizeLaneGuide)
     val laneNeedsLayout = lane != null && (lane.height != dp(LANE_HEIGHT_DP) ||
       laneCode?.let { it.height != dp(LANE_CODE_HEIGHT_DP) || it.top != dp(LANE_DISTANCE_HEIGHT_DP) } == true)
@@ -441,7 +452,7 @@ internal class KakaoGuideController(
     traffic = MotoTrafficRail(screen, trafficProgress, trafficProfiles).also { rail ->
       root.addView(rail, FrameLayout.LayoutParams(dp(24), dp(240), Gravity.BOTTOM or Gravity.END).apply {
         marginEnd = dp(12)
-        bottomMargin = dp(92)
+        bottomMargin = dp(GUIDE_FOOTER_OCCLUSION_DP + 8)
       })
       root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTraffic() }
     }
@@ -603,6 +614,7 @@ internal class KakaoGuideController(
 
   private fun replaceTrafficRoute(previous: KNRoute, next: KNRoute) {
     if (previous === next) return
+    routeLaneGuide = null
     // 교체 콜백 직후에도 SDK 조회에서 직전 경로가 반환될 수 있다.
     trafficReplacedRoute = WeakReference(previous)
     if (trafficStartRoute !== next) {
@@ -641,7 +653,7 @@ internal class KakaoGuideController(
     val rail = traffic ?: return
     try {
       guideRoot?.let { root ->
-        val bottom = dp(if (panel?.expanded == true) 238 + 16 else 92)
+        val bottom = dp((if (panel?.expanded == true) 238 else GUIDE_FOOTER_OCCLUSION_DP) + 8)
         val height = (root.height - root.paddingTop - root.paddingBottom - dp(148) - bottom).coerceIn(0, dp(240))
         val layout = rail.layoutParams as FrameLayout.LayoutParams
         if (layout.height != height || layout.bottomMargin != bottom) {
@@ -681,6 +693,10 @@ internal class KakaoGuideController(
   }
 
   private fun handlePanelAction(action: String, value: Float?) {
+    if (!ended && action == "laneSurface") {
+      updatePanel()
+      return
+    }
     if (ended || !started) return
     when (action) {
       "end" -> finishGuide()
@@ -736,6 +752,42 @@ internal class KakaoGuideController(
     return true
   }
 
+  private fun laneSnapshot(): Bundle? {
+    val engine = guidance ?: return null
+    val route = engine.routesOnGuide?.firstOrNull() ?: return null
+    val guide = routeLaneGuide ?: return null
+    val lane = guide.lane ?: return null
+    val lanes = lane.laneInfos ?: return null
+    val turn = guide.curDirection ?: return null
+    val origin = lastMatched ?: return null
+    if (ended || !started || previewToken != null || refreshing || arrival != null || isSafetyScreen() || isBrowsingMap() ||
+      route !== laneRoute?.get() || route === trafficReplacedRoute?.get() ||
+      engine.guideState != KNGuideState.KNGuideState_OnRouteGuide || guide.hipassInfo != null ||
+      lastGps?.let { it.isFresh() && it.posTrust && abs(System.currentTimeMillis() - it.timestamp.timeInMillis) < LANE_GPS_MAX_AGE_MS } != true ||
+      origin.route !== route ||
+      lane.location.route !== route || turn.location.route !== route || lanes.size !in 1..10) return null
+
+    val remaining = route.remainDistFromLocation(origin)
+    val laneEnd = route.remainDistFromLocation(lane.location)
+    val turnEnd = route.remainDistFromLocation(turn.location)
+    // 차로 종료와 다음 회전이 같은 경로 지점일 때만 추천을 전달한다.
+    if (turnEnd < 0 || laneEnd != turnEnd || !lane.location.isSameToLocation(turn.location) ||
+      remaining <= laneEnd || remaining > route.totalDist) return null
+
+    return Bundle().apply {
+      putInt("distance", remaining - laneEnd)
+      putInt("turnCode", turn.rgCode.value)
+      putParcelableArrayList("lanes", ArrayList(lanes.map { info ->
+        Bundle().apply {
+          putInt("turnType", info.turnType.toInt())
+          putInt("highlightType", info.highlightType.toInt())
+          putInt("suggest", info.suggest.toInt())
+          putInt("busType", info.busType.toInt())
+        }
+      }))
+    }
+  }
+
   private fun updatePanel(target: MotoGuideControls? = panel) {
     val trip = guidance?.trip ?: guideTrip
     updateTraffic()
@@ -759,6 +811,7 @@ internal class KakaoGuideController(
       "canRouteEdit" to (started && previewToken == null && remainingVias().size <= 3),
       "busy" to refreshing,
       "volume" to volume,
+      "lane" to if (laneGuide != null && (target as? MotoGuideRnPanel)?.laneSurfaceReady == true) laneSnapshot() else null,
     ))
   }
 
@@ -1210,6 +1263,7 @@ internal class KakaoGuideController(
   override fun guidanceCheckingRouteChange(guidance: KNGuidance) {
     awaitingUnchangedTrafficRoute = false
     refreshing = true
+    routeLaneGuide = null
     view?.guidanceCheckingRouteChange(guidance)
     updatePanel()
   }
@@ -1241,7 +1295,9 @@ internal class KakaoGuideController(
   }
 
   override fun guidanceOutOfRoute(guidance: KNGuidance) {
+    routeLaneGuide = null
     view?.guidanceOutOfRoute(guidance)
+    updatePanel()
   }
 
   override fun guidanceRouteChanged(
@@ -1268,7 +1324,7 @@ internal class KakaoGuideController(
       awaitingUnchangedTrafficRoute = false
     }
     view?.guidanceDidUpdateRoutes(guidance, routes, multiRouteInfo)
-    updateTraffic()
+    updatePanel()
   }
 
   override fun guidanceDidUpdateIndoorRoute(guidance: KNGuidance, route: KNRoute?) {
@@ -1280,6 +1336,9 @@ internal class KakaoGuideController(
     view?.guidanceDidUpdateLocation(guidance, locationGuide)
     val gps = locationGuide.gpsOrigin
     lastGps = gps
+    handler.removeCallbacks(expireLane)
+    val laneExpiry = LANE_GPS_MAX_AGE_MS + gps.timestamp.timeInMillis - System.currentTimeMillis()
+    if (laneExpiry in 1..(2 * LANE_GPS_MAX_AGE_MS)) handler.postDelayed(expireLane, laneExpiry + 20)
     lastMatched = locationGuide.locationForPrimaryRoute?.takeIf { locationGuide.gpsMatched?.valid == true }
     handler.removeCallbacks(expireTraffic)
     handler.postDelayed(expireTraffic, 10_100)
@@ -1291,6 +1350,8 @@ internal class KakaoGuideController(
 
   override fun guidanceDidUpdateRouteGuide(guidance: KNGuidance, routeGuide: KNGuide_Route) {
     if (arrival == null && !isSafetyScreen()) view?.guidanceDidUpdateRouteGuide(guidance, routeGuide)
+    routeLaneGuide = routeGuide.takeUnless { refreshing }
+    laneRoute = guidance.routesOnGuide?.firstOrNull()?.let(::WeakReference)
     updatePanel()
   }
 
