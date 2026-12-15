@@ -3,7 +3,6 @@ package expo.modules.kakaonavi
 import android.animation.ValueAnimator
 import android.app.Application
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -129,10 +128,47 @@ private class TurnCardBackground {
 }
 
 private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop: Float) : View(context) {
-  private data class Frame(val image: Bitmap, val bounds: Rect)
+  private data class Element(val view: View, val x: Float, val y: Float, val size: Float)
+  private data class Frame(val bounds: Rect, val elements: List<Element>)
+  private class ElementMotion(from: Element, to: Element) {
+    private val view = to.view
+    private val horizontal = from.x - to.x
+    private val vertical = from.y - to.y
+    private val scale = (from.size / to.size - 1f).coerceIn(-.6f, 1f)
+    private val pivotX = view.pivotX
+    private val pivotY = view.pivotY
+    private val roadLabel = view.id == NaviResources.id.cur_direction_marquee_name ||
+      view.id == NaviResources.id.cur_direction_name
+    private val alpha = view.alpha
+
+    init {
+      view.pivotX = 0f
+      view.pivotY = 0f
+    }
+
+    fun update(remaining: Float) {
+      view.translationX = horizontal * remaining
+      view.translationY = vertical * remaining
+      val factor = 1f + scale * remaining
+      view.scaleX = factor
+      view.scaleY = factor
+      if (roadLabel) {
+        // 도로명이 거리 줄을 가로지르는 동안 두 글자가 겹치지 않게 한다.
+        val opacity = ((abs(remaining - .5f) - .24f) / .16f).coerceIn(0f, 1f)
+        view.alpha = alpha * opacity
+      }
+    }
+
+    fun finish() {
+      update(0f)
+      view.pivotX = pivotX
+      view.pivotY = pivotY
+    }
+  }
 
   private val main = Rect()
   private val next = Rect()
+  private val clip = Rect()
   private val mainShape = Path()
   private val nextShape = Path()
   private val silhouette = Path()
@@ -150,11 +186,11 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
   private val foreground = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     setShadowLayer(blur * .7f, 0f, drop, 0x4D000000)
   }
-  private val imagePaint = Paint()
   private var outgoing: Frame? = null
   private var incoming: Frame? = null
   private var progress = 0f
   private var motion: ValueAnimator? = null
+  val cardBottom get() = main.bottom
 
   init {
     id = View.generateViewId()
@@ -173,6 +209,10 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
       val changed = main.left != to.bounds.left || main.top != to.bounds.top ||
         main.right != right || main.bottom != bottom
       main.set(to.bounds.left, to.bounds.top, right, bottom)
+      if (changed && mainView != null) {
+        clip.set(0, 0, main.width(), main.height())
+        mainView.clipBounds = clip
+      }
       changed
     } else main.readBounds(mainView)
     nextView?.let { view ->
@@ -185,8 +225,8 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     } else {
       maxOf(main.bottom, next.bottom) + extraHeight
     }
-    // 전환 전후를 모두 담는 영역을 한 번만 잡고 매 프레임에는 그리기만 한다.
-    if (layoutParams.height != height) layoutParams = layoutParams.apply { this.height = height }
+    // 안내가 접힐 때 영역을 유지해 전환 시작과 끝에 부모 레이아웃을 다시 계산하지 않는다.
+    if (layoutParams.height < height) layoutParams = layoutParams.apply { this.height = height }
     if (!mainChanged && !nextChanged && foreground.color == mainColor && underlay.color == nextColor) return
     foreground.color = mainColor
     underlay.color = nextColor
@@ -208,10 +248,11 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
   }
 
   fun prepareMotion(turn: View) {
+    val frame = if (ValueAnimator.areAnimatorsEnabled() && turn.isShown && turn.width > 0 && turn.height > 0) {
+      capture(turn, if (incoming != null) main else null)
+    } else null
     stopMotion()
-    if (ValueAnimator.areAnimatorsEnabled() && turn.isShown && turn.width > 0 && turn.height > 0) {
-      outgoing = capture(turn)
-    }
+    outgoing = frame
   }
 
   fun animateTo(turn: View) {
@@ -222,19 +263,26 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
       outgoing = null
       return
     }
-    // SDK가 두 배치를 갱신한 뒤 그려서 전환 중에도 아이콘과 텍스트가 잘리지 않는다.
-    incoming = capture(turn)
+    val to = capture(turn)
+    incoming = to
+    val elements = to.elements.mapNotNull { target ->
+      from.elements.firstOrNull { it.view.id == target.view.id }?.let { ElementMotion(it, target) }
+    }
     progress = 0f
-    turn.alpha = 0f
+    val savedClip = turn.clipBounds
+    clip.set(0, 0, from.bounds.width(), from.bounds.height())
+    turn.clipBounds = clip
     motion = ValueAnimator.ofFloat(0f, 1f).apply {
       duration = 270
       interpolator = AccelerateDecelerateInterpolator()
       addUpdateListener {
         progress = it.animatedFraction
+        elements.forEach { element -> element.update(1f - progress) }
         invalidate()
       }
       doOnEnd {
-        turn.alpha = 1f
+        elements.forEach { it.finish() }
+        turn.clipBounds = savedClip
         outgoing = null
         incoming = null
         motion = null
@@ -250,10 +298,28 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     incoming = null
   }
 
-  private fun capture(turn: View): Frame {
-    val image = Bitmap.createBitmap(turn.width, turn.height, Bitmap.Config.ARGB_8888)
-    turn.draw(Canvas(image))
-    return Frame(image, Rect(turn.left, turn.top, turn.right, turn.bottom))
+  private fun capture(turn: View, visible: Rect? = null): Frame {
+    val content = turn.findViewById<ViewGroup>(NaviResources.id.cur_direction_layout)
+    val items = content?.let { group ->
+      listOf(
+        NaviResources.id.cur_direction_img,
+        NaviResources.id.cur_direction_distance,
+        NaviResources.id.cur_direction_unit,
+        NaviResources.id.cur_direction_marquee_name,
+        NaviResources.id.cur_direction_name,
+      ).mapNotNull { id ->
+        val child = group.findViewById<View>(id)?.takeIf { it.visibility == VISIBLE && it.height > 0 }
+          ?: return@mapNotNull null
+        val size = when {
+          child is TextView && id != NaviResources.id.cur_direction_name -> child.textSize
+          id == NaviResources.id.cur_direction_img -> child.height.toFloat()
+          else -> 1f
+        }
+        Element(child, group.left + child.x, group.top + child.y, size * child.scaleY)
+      }
+    }.orEmpty()
+    val bounds = visible?.let(::Rect) ?: Rect(turn.left, turn.top, turn.right, turn.bottom)
+    return Frame(bounds, items)
   }
 
   private fun interpolate(start: Int, end: Int) = (start + (end - start) * progress).roundToInt()
@@ -275,20 +341,6 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     canvas.drawPath(silhouette, paint)
     canvas.drawPath(nextShape, underlay)
     canvas.drawPath(mainShape, foreground)
-    val from = outgoing ?: return
-    val to = incoming ?: return
-    val state = canvas.save()
-    canvas.clipPath(mainShape)
-    drawMotionFrame(canvas, from, ((.54f - progress) / .17f).coerceIn(0f, 1f))
-    drawMotionFrame(canvas, to, ((progress - .46f) / .17f).coerceIn(0f, 1f))
-    canvas.restoreToCount(state)
-  }
-
-  private fun drawMotionFrame(canvas: Canvas, frame: Frame, opacity: Float) {
-    if (opacity == 0f) return
-    imagePaint.alpha = (255 * opacity).roundToInt()
-    val top = main.top + (main.height() - frame.image.height) / 2f
-    canvas.drawBitmap(frame.image, main.left.toFloat(), top, imagePaint)
   }
 }
 
@@ -428,6 +480,7 @@ internal class KakaoGuideController(
   private val expireTraffic = Runnable { updateTraffic() }
   private val expireLane = Runnable { if (routeLaneGuide?.lane != null) updatePanel() }
   private var nativeControls = emptyList<View>()
+  private var compass: View? = null
   private var speedLabel: TextView? = null
   private var lastSpeedAt = 0L
   private var speedText = "—"
@@ -437,14 +490,19 @@ internal class KakaoGuideController(
   }
   private val keepNativeControlsHidden = ViewTreeObserver.OnPreDrawListener {
     val naviView = view
+    nativeControls.forEach {
+      if (it.visibility == View.VISIBLE) it.visibility = View.GONE
+    }
     val showTurn = arrival == null && !isSafetyScreen()
     val turn = naviView?.curDirComponent
     if (showTurn && naviView != null && turn != null) {
       val params = turn.layoutParams as? ConstraintLayout.LayoutParams
+      val content = turn.findViewById<View>(NaviResources.id.cur_direction_layout)
       val inset = dp(12)
       val top = (directionStatusInset ?: naviView.statusbarHeight) + dp(8)
       if (params != null && (params.width != directionBannerWidth(turn) ||
-          params.marginStart != inset || params.marginEnd != inset || params.topMargin != top)) {
+          params.marginStart != inset || params.marginEnd != inset || params.topMargin != top ||
+          (content != null && (content.paddingTop != 0 || content.paddingLeft != dp(10))))) {
         // SDK 복귀 콜백 뒤에 기본 배치를 다시 쓰더라도 그 프레임은 표시하지 않는다.
         updateDirectionBanner()
         return@OnPreDrawListener false
@@ -458,8 +516,11 @@ internal class KakaoGuideController(
     turnCardShadow?.update(turn?.takeIf { showTurn },
       naviView?.nextDirComponent?.takeIf { showTurn && !isBrowsingMap() },
       currentTurnBackground.color, nextTurnBackground.color)
-    nativeControls.forEach {
-      if (it.visibility == View.VISIBLE) it.visibility = View.GONE
+    compass?.let { compass ->
+      val offset = if (showTurn && turn?.isShown == true && isBrowsingMap()) {
+        ((turnCardShadow?.cardBottom ?: turn.bottom) + dp(12) - compass.top).toFloat()
+      } else 0f
+      if (compass.translationY != offset) compass.translationY = offset
     }
     // 투명도만 바꿔 SDK가 차로 뷰의 자체 갱신과 레이아웃을 계속 수행하게 한다.
     applyLaneVisibility()
@@ -606,8 +667,13 @@ internal class KakaoGuideController(
       nextParams.topMargin = 0
       next.layoutParams = nextParams
     }
+    if (floating && !compact) trimBrowsingDirectionPadding(banner)
+    content.findViewById<View>(NaviResources.id.cur_direction_bottom_line)?.let { line ->
+      val alpha = if (floating) 0f else 1f
+      if (line.alpha != alpha) line.alpha = alpha
+    }
     currentTurnBackground.update(content, floating, dp(14).toFloat(),
-      content.context.getColor(R.color.moto_guide_current_turn_day))
+      content.context.getColor(R.color.moto_guide_current_turn_day), transparent = turnCardShadow != null)
     next.findViewById<View>(NaviResources.id.next_direction_layout)?.let {
       // 아래 카드는 뒤쪽 배경으로 확장하고, SDK의 다음 회전 행은 원래 높이에 둔다.
       nextTurnBackground.update(it, compact && turnCardShadow != null, dp(12).toFloat(),
@@ -849,6 +915,7 @@ internal class KakaoGuideController(
       root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTraffic() }
     }
     root.viewTreeObserver.addOnPreDrawListener(keepNativeControlsHidden)
+    compass = naviView.findViewById(NaviResources.id.component_compass)
     nativeControls = listOfNotNull(
       naviView.bottomComponent,
       naviView.bottomMenuComponent,
@@ -1568,6 +1635,7 @@ internal class KakaoGuideController(
     view?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
     view = null
     guideRoot = null
+    compass = null
     nativeControls = emptyList()
   }
 

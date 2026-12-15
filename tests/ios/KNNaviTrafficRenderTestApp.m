@@ -219,7 +219,7 @@ static BOOL CheckSpeedGap(KNNaviRouteView *routeView) {
   return NO;
 }
 
-static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(BOOL)) {
+static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(BOOL, NSDictionary *)) {
   UIView *banner = routeView.curDirView;
   UIView *map = routeView.mapView.subviews.firstObject;
   CALayer *mask = banner.layer.mask;
@@ -247,6 +247,19 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
       CGRectGetMinY(map.frame) == mapTop;
   BOOL expandMotion = UIAccessibilityIsReduceMotionEnabled() || [mask animationForKey:@"bounds"].duration == .27;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    UIView *compass = nil;
+    for (UIView *child in routeView.subviews) {
+      if ([child isKindOfClass:NSClassFromString(@"KNCompassView")]) {
+        compass = child;
+        break;
+      }
+    }
+    // 정지된 시뮬레이터에서도 SDK가 나침반을 표시하는 둘러보기 배치를 검사한다.
+    compass.hidden = NO;
+    CGFloat cardBottom = CGRectGetMaxY([banner convertRect:mask.frame toView:routeView]);
+    CGFloat compassGap = CGRectGetMinY(compass.frame) - cardBottom;
+    BOOL compassVisible = compass && !compass.hidden;
+    BOOL compassSpaced = compassVisible && fabs(compassGap - 12) < 1;
     CaptureGuide(routeView, @"traffic-browsing.png");
     [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
     [routeView layoutIfNeeded];
@@ -256,7 +269,11 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
     NSLog(@"Direction browsing: expanded=%d followed=%d motion=%d/%d tracking=%@ browsing=%@",
         expanded, followed, expandMotion, returnMotion, NSStringFromCGRect(tracking), NSStringFromCGRect(browsing));
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-      complete(expanded && followed && expandMotion && returnMotion && typography);
+      NSDictionary *checks = @{@"expanded": @(expanded), @"followed": @(followed),
+        @"expandMotion": @(expandMotion), @"returnMotion": @(returnMotion), @"typography": @(typography),
+        @"compassVisible": @(compassVisible), @"compassGap": @(compassGap),
+        @"compassSpaced": @(compassSpaced)};
+      complete(expanded && followed && expandMotion && returnMotion && typography && compassSpaced, checks);
     });
   });
 }
@@ -348,8 +365,9 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   if ([road isKindOfClass:UILabel.class]) d[@"directionRoad"] = road.attributedText.string ?: road.text ?: @"";
   d[@"result"]=visible?(colorMatched?(compactLane?@"VISIBLE":@"LANE_MISMATCH"):@"COLOR_MISMATCH"):@"INVISIBLE";
   if (visible && colorMatched && compactLane && !compactDirection) d[@"result"]=@"DIRECTION_MISMATCH";
-  CheckDirectionBrowsing(routeView, ^(BOOL directionBrowsing) {
+  CheckDirectionBrowsing(routeView, ^(BOOL directionBrowsing, NSDictionary *browsingChecks) {
     d[@"sdkDirectionBrowsingMatched"] = @(directionBrowsing);
+    d[@"browsingChecks"] = browsingChecks;
     d[@"sdkSpeedGapMatched"] = @(CheckSpeedGap(routeView));
     if (visible && colorMatched && compactLane && compactDirection && !directionBrowsing) d[@"result"] = @"BROWSE_MISMATCH";
     if (![d[@"sdkNextTurnTextWhite"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"NEXT_TEXT_MISMATCH";

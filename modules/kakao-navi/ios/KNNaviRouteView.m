@@ -45,6 +45,7 @@ static const CGFloat kLaneToFooterGap = 20;
 static IMP gOriginalDirectionLayout;
 static IMP gOriginalNextDirectionLayout;
 static IMP gOriginalMapLayout;
+static IMP gOriginalCompassLayout;
 static IMP gOriginalSpeedGPS;
 static const NSTimeInterval kSpeedFreshTime = 2;
 
@@ -133,10 +134,38 @@ static void LayoutBrowsingText(KNNaviRouteView *view, UIView *banner, CGRect row
   view.browsingRoad.frame = [banner convertRect:roadFrame toView:view.browsingRoad.superview];
 }
 
+static void SetCompassGap(UIView *compass, CGRect card) {
+  CGRect frame = compass.frame;
+  CGFloat top = CGRectGetMaxY(card) + 12;
+  if (CGRectGetMinY(frame) == top) return;
+  frame.origin.y = top;
+  compass.frame = frame;
+}
+
+static void MotoMapCompassLayout(UIView *compass, SEL selector) {
+  ((void (*)(id, SEL))gOriginalCompassLayout)(compass, selector);
+  if (![compass.superview isKindOfClass:KNNaviRouteView.class]) return;
+  KNNaviRouteView *view = (KNNaviRouteView *)compass.superview;
+  UIView *banner = view.curDirView;
+  if (view.mapDetached && view.directionMask && banner.layer.mask == view.directionMask) {
+    SetCompassGap(compass, [banner convertRect:view.directionMask.frame toView:view]);
+  }
+}
+
 static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   KNNaviRouteView *view = [banner.superview isKindOfClass:KNNaviRouteView.class] ? (KNNaviRouteView *)banner.superview : nil;
   BOOL animate = view.directionTransitionPending && banner == view.curDirView &&
       view.directionMask && banner.layer.mask == view.directionMask;
+  UIView *compass = nil;
+  if (view.mapDetached || animate) {
+    Class compassClass = NSClassFromString(@"KNCompassView");
+    for (UIView *child in view.subviews) {
+      if ([child isKindOfClass:compassClass]) {
+        compass = child;
+        break;
+      }
+    }
+  }
   NSArray<CALayer *> *layers = nil;
   NSMutableArray<NSDictionary *> *previous = nil;
   id oldMaskPath = nil;
@@ -146,6 +175,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     layers = [@[view.directionMask, view.currentDirectionBacking, view.nextDirectionBacking, view.nextDirView.layer,
         view.browsingDistance.layer, view.browsingRoad.layer]
         arrayByAddingObjectsFromArray:[banner.subviews valueForKey:@"layer"]];
+    if (compass) layers = [layers arrayByAddingObject:compass.layer];
     for (CALayer *layer in layers) {
       CALayer *visible = layer.presentationLayer ?: layer;
       [previous addObject:[visible dictionaryWithValuesForKeys:@[@"position", @"bounds", @"opacity"]]];
@@ -225,7 +255,12 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   nextView.alpha = browsing ? 0 : 1;
 
   // 아래 카드의 배경만 위쪽으로 올려 겹치고, 다음 회전 아이콘과 거리 행은 가리지 않는다.
-  UIBezierPath *currentShape = [UIBezierPath bezierPathWithRoundedRect:[banner convertRect:card toView:view] cornerRadius:radius];
+  CGRect cardInRoute = [banner convertRect:card toView:view];
+  if (browsing && compass) {
+    SetCompassGap(compass, cardInRoute);
+    [compass setNeedsLayout];
+  }
+  UIBezierPath *currentShape = [UIBezierPath bezierPathWithRoundedRect:cardInRoute cornerRadius:radius];
   view.nextDirectionBacking.opacity = joined ? 1 : 0;
   if (joined) {
     CGRect backing = next;
@@ -280,6 +315,7 @@ static BOOL InstallDrivingLayout(void) {
     Class directionClass = NSClassFromString(@"KNCurDirectionView");
     Class nextDirectionClass = KNNextDirectionView.class;
     Class speedClass = NSClassFromString(@"KNCurSpeedView");
+    Class compassClass = NSClassFromString(@"KNCompassView");
     Class mapClass = KNNaviMapView.class;
     SEL selector = @selector(layoutSubviews);
     Method direction = class_getInstanceMethod(directionClass, selector);
@@ -290,6 +326,10 @@ static BOOL InstallDrivingLayout(void) {
     gOriginalDirectionLayout = method_setImplementation(direction, (IMP)MotoMapDrivingDirectionLayout);
     if (nextDirection && nextDirection != class_getInstanceMethod(class_getSuperclass(nextDirectionClass), selector)) {
       gOriginalNextDirectionLayout = method_setImplementation(nextDirection, (IMP)MotoMapNextDirectionLayout);
+    }
+    Method compass = class_getInstanceMethod(compassClass, selector);
+    if (compass && compass != class_getInstanceMethod(class_getSuperclass(compassClass), selector)) {
+      gOriginalCompassLayout = method_setImplementation(compass, (IMP)MotoMapCompassLayout);
     }
     SEL speedGPS = NSSelectorFromString(@"setCurGPSData:");
     Method speed = class_getInstanceMethod(speedClass, speedGPS);
