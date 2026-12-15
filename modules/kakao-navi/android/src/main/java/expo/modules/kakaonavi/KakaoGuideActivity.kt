@@ -2,6 +2,17 @@ package expo.modules.kakaonavi
 
 import android.animation.ValueAnimator
 import android.app.Application
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.PaintDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -83,6 +94,97 @@ private const val LANE_GPS_MAX_AGE_MS = 3_000L
 private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
 internal const val GUIDE_FOOTER_OCCLUSION_DP = 76
+
+private enum class TurnCardCorners { ALL, TOP, BOTTOM }
+
+private fun TurnCardCorners.radii(radius: Float): FloatArray {
+  val top = if (this == TurnCardCorners.BOTTOM) 0f else radius
+  val lowerLeft = if (this == TurnCardCorners.TOP) 0f else radius
+  return floatArrayOf(top, top, top, top, radius, radius, lowerLeft, lowerLeft)
+}
+
+private class TurnCardBackground {
+  private val shape = PaintDrawable()
+  private var sdkBackground: Drawable? = null
+  private var previousCorners: TurnCardCorners? = null
+  private var previousRadius = 0f
+
+  fun update(content: View, corners: TurnCardCorners?, radius: Float, fallbackColor: Int) {
+    if (corners == null) {
+      if (content.background === shape) content.background = sdkBackground
+      return
+    }
+    if (content.background !== shape) {
+      sdkBackground = content.background
+      shape.paint.color = when (val background = sdkBackground) {
+        is ColorDrawable -> background.color
+        is PaintDrawable -> background.paint.color
+        is GradientDrawable -> background.color?.defaultColor ?: fallbackColor
+        else -> fallbackColor
+      }
+      content.background = shape
+    }
+    if (corners != previousCorners || radius != previousRadius) {
+      shape.setCornerRadii(corners.radii(radius))
+      previousCorners = corners
+      previousRadius = radius
+      content.invalidateOutline()
+    }
+  }
+}
+
+private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop: Float) : View(context) {
+  private val main = Rect()
+  private val next = Rect()
+  private val silhouette = Path()
+  private val single = TurnCardCorners.ALL.radii(radius)
+  private val upper = TurnCardCorners.TOP.radii(radius)
+  private val lower = TurnCardCorners.BOTTOM.radii(radius)
+  private val extraHeight = ceil(blur * 2 + drop).toInt()
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.BLACK
+    setShadowLayer(blur, 0f, drop, 0x50000000)
+  }
+
+  init {
+    id = View.generateViewId()
+    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    visibility = INVISIBLE
+    setLayerType(LAYER_TYPE_SOFTWARE, null)
+  }
+
+  fun update(mainView: View?, nextView: View?) {
+    val mainChanged = main.readBounds(mainView)
+    val nextChanged = next.readBounds(nextView)
+    if (!mainChanged && !nextChanged) return
+    visibility = if (main.isEmpty) INVISIBLE else VISIBLE
+    if (main.isEmpty) return
+    silhouette.rewind()
+    silhouette.addRoundRect(RectF(main), if (next.isEmpty) single else upper, Path.Direction.CW)
+    if (!next.isEmpty) silhouette.addRoundRect(RectF(next), lower, Path.Direction.CW)
+    val height = maxOf(main.bottom, next.bottom) + extraHeight
+    if (layoutParams.height != height) layoutParams = layoutParams.apply { this.height = height }
+    invalidate()
+  }
+
+  private fun Rect.readBounds(view: View?): Boolean {
+    if (view == null || view.visibility != VISIBLE) {
+      if (isEmpty) return false
+      setEmpty()
+    } else {
+      if (left == view.left && top == view.top && right == view.right && bottom == view.bottom) return false
+      set(view.left, view.top, view.right, view.bottom)
+    }
+    return true
+  }
+
+  override fun onDraw(canvas: Canvas) = canvas.drawPath(silhouette, paint)
+}
+
+private fun CharSequence.withoutDirectionSuffix(): CharSequence {
+  val trimmed = trimEnd()
+  return if (trimmed.endsWith(" 방면")) trimmed.dropLast(" 방면".length).trimEnd() else this
+}
 
 class KakaoGuideActivity : AppCompatActivity() {
   companion object {
@@ -189,6 +291,9 @@ internal class KakaoGuideController(
   private var trafficRestartRoute: KNRoute? = null
   private var viewState = KNNaviViewState.NONE
   private var directionStatusInset: Int? = null
+  private val currentTurnBackground = TurnCardBackground()
+  private val nextTurnBackground = TurnCardBackground()
+  private var turnCardShadow: TurnCardShadow? = null
   private var directionPopup: ViewGroup? = null
   private var laneGuide: View? = null
   private var routeLaneGuide: KNGuide_Route? = null
@@ -211,6 +316,9 @@ internal class KakaoGuideController(
   private val expireLane = Runnable { if (routeLaneGuide?.lane != null) updatePanel() }
   private var nativeControls = emptyList<View>()
   private val keepNativeControlsHidden = ViewTreeObserver.OnPreDrawListener {
+    val naviView = view
+    val showTurn = arrival == null && !isBrowsingMap() && !isSafetyScreen()
+    turnCardShadow?.update(naviView?.curDirComponent?.takeIf { showTurn }, naviView?.nextDirComponent?.takeIf { showTurn })
     nativeControls.forEach {
       if (it.visibility == View.VISIBLE) it.visibility = View.GONE
     }
@@ -292,6 +400,16 @@ internal class KakaoGuideController(
     val content = banner.findViewById<View>(NaviResources.id.cur_direction_layout) ?: return
     val compact = !isBrowsingMap() && !isSafetyScreen()
     val params = banner.layoutParams as? ConstraintLayout.LayoutParams ?: return
+    val next = naviView.nextDirComponent
+    val nextParams = next.layoutParams as? ConstraintLayout.LayoutParams ?: return
+    val joined = compact && next.visibility == View.VISIBLE
+    val marquee = content.findViewById<KNMarqueeTextView>(NaviResources.id.cur_direction_marquee_name)
+    val road = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
+    val marqueeRoad = marquee.text.orEmpty()
+    val shorterMarquee = marqueeRoad.withoutDirectionSuffix().toString()
+    if (shorterMarquee != marqueeRoad) marquee.text = shorterMarquee
+    val shorterRoad = road.text.withoutDirectionSuffix()
+    if (shorterRoad.length != road.text.length) road.text = shorterRoad
     val start = if (compact) dp(12) else 0
     val statusHeight = directionStatusInset ?: naviView.statusbarHeight
     val top = if (compact) statusHeight + dp(8) else 0
@@ -311,8 +429,6 @@ internal class KakaoGuideController(
       val distance = content.findViewById<TextView>(NaviResources.id.cur_direction_distance)
       val unit = content.findViewById<TextView>(NaviResources.id.cur_direction_unit)
       val distanceWidth = startMargin(distance) + textWidth(distance) + startMargin(unit) + textWidth(unit)
-      val marquee = content.findViewById<KNMarqueeTextView>(NaviResources.id.cur_direction_marquee_name)
-      val road = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
       val roadWidth = if (marquee.visibility == View.VISIBLE) {
         (marquee.getChildAt(0) as? TextView)?.let { startMargin(marquee) + textWidth(it, marquee.text.orEmpty()) } ?: 0
       } else if (road.visibility == View.VISIBLE) startMargin(road) + textWidth(road) else 0
@@ -323,7 +439,8 @@ internal class KakaoGuideController(
           label.layoutParams = labelParams
         }
       }
-      val desired = iconParams.marginStart + iconParams.width + maxOf(distanceWidth, roadWidth) + dp(12)
+      val contentWidth = iconParams.marginStart + iconParams.width + maxOf(distanceWidth, roadWidth) + dp(12)
+      val desired = if (joined) maxOf(contentWidth, nextParams.width + dp(12)) else contentWidth
       val available = ((banner.parent as? View)?.width ?: 0) - dp(44)
       if (available > 0) desired.coerceAtMost(available) else desired
     } else 0
@@ -334,16 +451,17 @@ internal class KakaoGuideController(
       params.horizontalBias = 0f
       banner.layoutParams = params
     }
-    banner.clipToOutline = compact
-    val next = naviView.nextDirComponent
-    val nextParams = next.layoutParams as? ConstraintLayout.LayoutParams
-    val gap = if (compact) dp(6) else 0
-    if (nextParams != null && (nextParams.marginStart != start || nextParams.topMargin != gap)) {
+    if (nextParams.marginStart != start || nextParams.topMargin != 0) {
       nextParams.marginStart = start
-      nextParams.topMargin = gap
+      nextParams.topMargin = 0
       next.layoutParams = nextParams
     }
-    next.clipToOutline = compact
+    val radius = dp(12).toFloat()
+    val currentCorners = if (joined) TurnCardCorners.TOP else if (compact) TurnCardCorners.ALL else null
+    currentTurnBackground.update(content, currentCorners, radius, 0xFF18181B.toInt())
+    next.findViewById<View>(NaviResources.id.next_direction_layout)?.let {
+      nextTurnBackground.update(it, if (compact) TurnCardCorners.BOTTOM else null, radius, 0xFF27272A.toInt())
+    }
   }
 
   private var guideTrip: KNTrip? = null
@@ -487,12 +605,17 @@ internal class KakaoGuideController(
     guideRoot = root
     viewState = KNNaviViewState.NONE
     directionStatusInset = null
-    naviView.curDirComponent.outlineProvider = object : android.view.ViewOutlineProvider() {
-      override fun getOutline(view: View, outline: android.graphics.Outline) {
-        outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
+    val turn = naviView.curDirComponent
+    (turn.parent as? ConstraintLayout)?.let { parent ->
+      // 하나의 윤곽 아래에서 그림자를 그려 SDK 지도와 경고의 높이 순서를 보존한다.
+      turnCardShadow = TurnCardShadow(screen, dp(12).toFloat(), dp(7).toFloat(), dp(3).toFloat()).also { shadow ->
+        parent.addView(shadow, parent.indexOfChild(turn), ConstraintLayout.LayoutParams(0, 0).apply {
+          startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+          endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+          topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+        })
       }
     }
-    naviView.nextDirComponent.outlineProvider = naviView.curDirComponent.outlineProvider
     updateDirectionBanner()
     directionPopup = naviView.findViewById<ViewGroup>(NaviResources.id.component_cur_direction_popup)?.apply {
       val params = layoutParams as ConstraintLayout.LayoutParams
@@ -1236,6 +1359,7 @@ internal class KakaoGuideController(
     traffic = null
     fallback = null
     directionPopup = null
+    turnCardShadow = null
     laneGuide = null
     laneCode = null
     laneVisible = false

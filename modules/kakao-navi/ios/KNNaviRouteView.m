@@ -21,6 +21,7 @@
 @property(nonatomic, strong) KNNaviHiddenViews *laneLock;
 @property(nonatomic, strong) UIView *directionStatusBackground;
 @property(nonatomic, strong) CAShapeLayer *directionMask;
+@property(nonatomic, strong) CAShapeLayer *directionShadow;
 @property(nonatomic, copy) NSString *lastBottomNotice;
 @end
 
@@ -36,24 +37,35 @@ static const CGFloat kLaneToFooterGap = 20;
 static IMP gOriginalDirectionLayout;
 static IMP gOriginalMapLayout;
 
+static void ShortenDrivingRoadName(UIView *road, UILabel *label) {
+  NSString *original = label.attributedText.string ?: label.text;
+  NSString *name = [original stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  if ([name hasSuffix:@" 방면"] && [road respondsToSelector:@selector(setText:)]) {
+    [(id)road setText:[[name substringToIndex:name.length - @" 방면".length]
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]];
+  }
+}
+
 static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   ((void (*)(id, SEL))gOriginalDirectionLayout)(banner, selector);
   if (![banner.superview isKindOfClass:KNNaviRouteView.class]) return;
   KNNaviRouteView *view = (KNNaviRouteView *)banner.superview;
-  if (banner != view.curDirView || !view.directionMask || banner.layer.mask != view.directionMask) return;
+  if (banner != view.curDirView || !view.compactDrivingDirection) return;
   NSArray<UIView *> *content = banner.subviews;
   if (content.count != 4 || ![content[2] isKindOfClass:UILabel.class]) return;
+  UIView *road = content[3];
+  UILabel *roadLabel = [road.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)road.subviews.firstObject : nil;
+  ShortenDrivingRoadName(road, roadLabel);
+  if (!view.directionMask || banner.layer.mask != view.directionMask) return;
 
   // SDK의 화살표, 거리, 도로명 배치를 사용하고 왼쪽과 위에 지도 여백을 둔다.
   const CGFloat inset = 12;
-  const CGFloat gap = 6;
+  const CGFloat radius = 12;
   const CGFloat topInset = 8;
   const CGFloat top = view.safeAreaInsets.top + topInset;
   const CGFloat rightLimit = CGRectGetWidth(banner.bounds) - 32;
   UIView *icon = content[1];
   UILabel *distance = (UILabel *)content[2];
-  UIView *road = content[3];
-  UILabel *roadLabel = [road.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)road.subviews.firstObject : nil;
   CGRect iconFrame = CGRectOffset(icon.frame, inset, topInset);
   CGRect distanceFrame = CGRectOffset(distance.frame, inset, topInset);
   CGRect roadFrame = CGRectOffset(road.frame, inset, topInset);
@@ -71,24 +83,39 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     bottom = MAX(bottom, CGRectGetMaxY(roadFrame));
   }
 
+  UIView *nextView = view.nextDirView;
+  CGRect next = nextView.frame;
+  BOOL joined = !nextView.hidden && !CGRectIsEmpty(next);
+  if (joined) right = MAX(right, CGRectGetWidth(next) + radius);
   CGRect card = CGRectMake(inset, top, MIN(ceil(right + inset), rightLimit) - inset,
                            ceil(bottom + 8) - top);
-  if (!CGRectEqualToRect(view.directionMask.frame, card)) {
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    view.directionMask.frame = card;
-    view.directionMask.path = [UIBezierPath bezierPathWithRoundedRect:view.directionMask.bounds cornerRadius:12].CGPath;
-    [CATransaction commit];
-  }
+  UIRectCorner corners = joined ? UIRectCornerTopLeft | UIRectCornerTopRight | UIRectCornerBottomRight : UIRectCornerAllCorners;
+  CGSize rounding = CGSizeMake(radius, radius);
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  view.directionMask.frame = card;
+  view.directionMask.path = [UIBezierPath bezierPathWithRoundedRect:view.directionMask.bounds
+      byRoundingCorners:corners cornerRadii:rounding].CGPath;
+  next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card));
+  nextView.frame = next;
+  nextView.layer.cornerRadius = radius;
+  nextView.layer.maskedCorners = kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+  nextView.layer.masksToBounds = YES;
+
+  // 맞닿는 모서리를 한 윤곽으로 그려 접합부를 채우고, 지도 위 외곽에만 그림자를 낸다.
+  UIBezierPath *silhouette = [UIBezierPath bezierPathWithRoundedRect:[banner convertRect:card toView:view]
+      byRoundingCorners:corners cornerRadii:rounding];
+  if (joined) [silhouette appendPath:[UIBezierPath bezierPathWithRoundedRect:next
+      byRoundingCorners:UIRectCornerBottomLeft | UIRectCornerBottomRight cornerRadii:rounding]];
+  view.directionShadow.frame = view.bounds;
+  view.directionShadow.path = silhouette.CGPath;
+  view.directionShadow.shadowPath = silhouette.CGPath;
+  view.directionShadow.fillColor = content[0].backgroundColor.CGColor;
+  [CATransaction commit];
+
   CGRect background = content[0].frame;
   background.size.height = MAX(CGRectGetHeight(background), CGRectGetMaxY(card));
   content[0].frame = background;
-
-  CGRect next = view.nextDirView.frame;
-  next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card) + gap);
-  view.nextDirView.frame = next;
-  view.nextDirView.layer.cornerRadius = 12;
-  view.nextDirView.layer.masksToBounds = YES;
 }
 
 static void MotoMapDrivingMapLayout(KNNaviMapView *mapView, SEL selector) {
@@ -301,7 +328,10 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   self.directionStatusBackground.hidden = !compact;
   if (!compact) {
     banner.layer.mask = nil;
+    self.directionShadow.hidden = YES;
     self.nextDirView.layer.cornerRadius = 0;
+    self.nextDirView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner |
+        kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
     self.nextDirView.layer.masksToBounds = NO;
     [banner setNeedsLayout];
     [self.mapView setNeedsLayout];
@@ -313,7 +343,13 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     self.directionStatusBackground.userInteractionEnabled = NO;
     [self insertSubview:self.directionStatusBackground belowSubview:banner];
     self.directionMask = [CAShapeLayer layer];
+    self.directionShadow = [CAShapeLayer layer];
+    self.directionShadow.shadowOpacity = .26;
+    self.directionShadow.shadowRadius = 7;
+    self.directionShadow.shadowOffset = CGSizeMake(0, 3);
+    [self.layer insertSublayer:self.directionShadow below:self.directionStatusBackground.layer];
   }
+  self.directionShadow.hidden = NO;
   self.directionStatusBackground.frame = CGRectMake(0, 0, CGRectGetWidth(self.bounds), statusHeight);
   self.directionStatusBackground.backgroundColor = content[0].backgroundColor;
 

@@ -105,7 +105,8 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   CGFloat statusHeight = routeView.safeAreaInsets.top;
   if (content.count != 4 || ![content[2] isKindOfClass:UILabel.class] || ![map isKindOfClass:KNMapView.class]) return NO;
   UILabel *label = (UILabel *)content[2];
-  CGRect card = banner.layer.mask.frame;
+  CAShapeLayer *mask = [banner.layer.mask isKindOfClass:CAShapeLayer.class] ? (CAShapeLayer *)banner.layer.mask : nil;
+  CGRect card = mask.frame;
   CGSize iconSize = content[1].frame.size;
   CGSize distanceSize = label.frame.size;
   CGFloat fontSize = label.font.pointSize;
@@ -113,6 +114,7 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   CGFloat textWidth = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, distanceSize.height)].width;
   UIView *road = content[3];
   UILabel *roadLabel = [road.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)road.subviews.firstObject : nil;
+  NSString *roadName = roadLabel.attributedText.string ?: roadLabel.text;
   CGFloat end = MAX(MAX(CGRectGetMaxX(content[1].frame), CGRectGetMinX(label.frame) + textWidth), CGRectGetMaxX(road.frame));
   CGPoint mapPoint = CGPointMake(screenWidth - 20, statusHeight + 30);
   UIView *hit = [routeView hitTest:mapPoint withEvent:nil];
@@ -120,11 +122,13 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
       fabs(CGRectGetMaxX(card) - end - 12) < 1 &&
       fabs(CGRectGetMinY(map.frame) - statusHeight) < 1 &&
       CGRectContainsRect(card, content[1].frame) && !CGRectIsEmpty(content[1].frame) &&
-      road.alpha == 1 && (roadLabel.attributedText.string ?: roadLabel.text).length &&
+      road.alpha == 1 && roadName.length && ![roadName hasSuffix:@" 방면"] &&
       CGRectGetMinY(road.frame) > CGRectGetMinY(label.frame) && CGRectContainsRect(card, road.frame) &&
       (hit == map || [hit isDescendantOfView:map]) &&
-      fabs(CGRectGetMinY(routeView.nextDirView.frame) - CGRectGetMaxY(card) - 6) < 1 &&
-      routeView.nextDirView.layer.cornerRadius == 12;
+      fabs(CGRectGetMinY(routeView.nextDirView.frame) - CGRectGetMaxY(card)) < 1 &&
+      routeView.nextDirView.layer.cornerRadius == 12 &&
+      routeView.nextDirView.layer.maskedCorners == (kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner) &&
+      mask.path && CGPathContainsPoint(mask.path, NULL, CGPointMake(1, CGRectGetHeight(card) - 1), NO);
   routeView.compactDrivingDirection = NO;
   [routeView setNeedsLayout];
   [routeView layoutIfNeeded];
@@ -221,6 +225,8 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   d[@"sdkCompactDirectionMatched"]=@(compactDirection);
   d[@"directionIconSize"]=NSStringFromCGSize(routeView.curDirView.subviews[1].frame.size);
   d[@"directionCard"]=NSStringFromCGRect(routeView.curDirView.layer.mask.frame);
+  UILabel *road = (UILabel *)routeView.curDirView.subviews.lastObject.subviews.firstObject;
+  if ([road isKindOfClass:UILabel.class]) d[@"directionRoad"] = road.attributedText.string ?: road.text ?: @"";
   d[@"result"]=visible?(colorMatched?(compactLane?@"VISIBLE":@"LANE_MISMATCH"):@"COLOR_MISMATCH"):@"INVISIBLE";
   if (visible && colorMatched && compactLane && !compactDirection) d[@"result"]=@"DIRECTION_MISMATCH";
   UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithBounds:host.view.bounds];
