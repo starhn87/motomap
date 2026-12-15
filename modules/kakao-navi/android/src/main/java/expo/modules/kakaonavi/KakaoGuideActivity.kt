@@ -5,6 +5,7 @@ import android.app.Application
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Layout
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -13,6 +14,7 @@ import android.view.ViewTreeObserver
 import android.view.animation.AlphaAnimation
 import android.view.animation.Animation
 import android.widget.FrameLayout
+import android.widget.TextView
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
@@ -69,6 +71,7 @@ import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import java.lang.ref.WeakReference
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -184,6 +187,7 @@ internal class KakaoGuideController(
   private val trafficProfiles = TrafficRailProfileCache()
   private var trafficRestartRoute: KNRoute? = null
   private var viewState = KNNaviViewState.NONE
+  private var directionStatusInset: Int? = null
   private var directionPopup: ViewGroup? = null
   private var laneGuide: View? = null
   private var routeLaneGuide: KNGuide_Route? = null
@@ -282,17 +286,46 @@ internal class KakaoGuideController(
   }
 
   private fun updateDirectionBanner() {
-    val banner = view?.curDirComponent ?: return
+    val naviView = view ?: return
+    val banner = naviView.curDirComponent
+    val content = banner.findViewById<View>(NaviResources.id.cur_direction_layout) ?: return
     val compact = !isBrowsingMap() && !isSafetyScreen()
     val params = banner.layoutParams as? ConstraintLayout.LayoutParams ?: return
-    val width = if (compact) .68f else 1f
-    if (params.matchConstraintPercentWidth != width) {
-      params.matchConstraintDefaultWidth = ConstraintLayout.LayoutParams.MATCH_CONSTRAINT_PERCENT
-      params.matchConstraintPercentWidth = width
+    val start = if (compact) dp(12) else 0
+    val statusHeight = directionStatusInset ?: naviView.statusbarHeight
+    val top = if (compact) statusHeight + dp(8) else 0
+    val paddingTop = if (compact) 0 else naviView.statusbarHeight
+    if (content.paddingTop != paddingTop) {
+      content.setPadding(content.paddingLeft, paddingTop, content.paddingRight, content.paddingBottom)
+    }
+    val width = if (compact) {
+      val icon = content.findViewById<View>(NaviResources.id.cur_direction_img)
+      val iconParams = icon.layoutParams as ViewGroup.MarginLayoutParams
+      fun textWidth(id: Int): Int {
+        val label = content.findViewById<TextView>(id)
+        val labelParams = label.layoutParams as ViewGroup.MarginLayoutParams
+        return ceil(Layout.getDesiredWidth(label.text, label.paint)).toInt() + labelParams.marginStart +
+          label.compoundPaddingLeft + label.compoundPaddingRight
+      }
+      val desired = iconParams.marginStart + iconParams.width + textWidth(NaviResources.id.cur_direction_distance) +
+        textWidth(NaviResources.id.cur_direction_unit) + dp(12)
+      val available = ((banner.parent as? View)?.width ?: 0) - dp(24)
+      if (available > 0) desired.coerceAtMost(available) else desired
+    } else 0
+    if (params.width != width || params.marginStart != start || params.topMargin != top) {
+      params.width = width
+      params.marginStart = start
+      params.topMargin = top
       params.horizontalBias = 0f
       banner.layoutParams = params
     }
     banner.clipToOutline = compact
+    val next = naviView.nextDirComponent
+    val nextParams = next.layoutParams as? ConstraintLayout.LayoutParams
+    if (nextParams != null && nextParams.marginStart != start) {
+      nextParams.marginStart = start
+      next.layoutParams = nextParams
+    }
     if (!compact) return
     banner.findViewById<View>(NaviResources.id.cur_direction_marquee_name)?.visibility = View.GONE
     banner.findViewById<View>(NaviResources.id.cur_direction_name)?.visibility = View.GONE
@@ -456,10 +489,10 @@ internal class KakaoGuideController(
     }
     guideRoot = root
     viewState = KNNaviViewState.NONE
+    directionStatusInset = null
     naviView.curDirComponent.outlineProvider = object : android.view.ViewOutlineProvider() {
       override fun getOutline(view: View, outline: android.graphics.Outline) {
-        val radius = dp(12)
-        outline.setRoundRect(-radius, 0, view.width, view.height, radius.toFloat())
+        outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
       }
     }
     updateDirectionBanner()
@@ -522,9 +555,11 @@ internal class KakaoGuideController(
       val extraTop = (statusTop - naviView.statusbarHeight).coerceAtLeast(0) + dp(8)
       target.setPadding(bars.left, extraTop, bars.right, bars.bottom)
       val backgroundHeight = (statusTop - extraTop).coerceAtLeast(0)
+      directionStatusInset = backgroundHeight
       if (statusBarBackground.layoutParams.height != backgroundHeight) {
         statusBarBackground.layoutParams = statusBarBackground.layoutParams.apply { height = backgroundHeight }
       }
+      updateDirectionBanner()
       insets
     }
     screen.setContentView(root)
@@ -1393,6 +1428,7 @@ internal class KakaoGuideController(
   override fun guidanceDidUpdateLocation(guidance: KNGuidance, locationGuide: KNGuide_Location) {
     if (ended) return
     view?.guidanceDidUpdateLocation(guidance, locationGuide)
+    updateDirectionBanner()
     val gps = locationGuide.gpsOrigin
     lastGps = gps
     handler.removeCallbacks(expireLane)

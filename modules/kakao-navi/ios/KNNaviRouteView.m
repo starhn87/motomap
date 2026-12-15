@@ -32,7 +32,6 @@ static Ivar gLaneImage;
 static Ivar gLaneHipass;
 static IMP gOriginalLaneLayout;
 static const CGFloat kLaneToFooterGap = 20;
-static const CGFloat kDrivingDirectionHeight = 62;
 
 static IMP gOriginalDirectionLayout;
 static IMP gOriginalMapLayout;
@@ -44,10 +43,41 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   if (banner != view.curDirView || !view.directionMask || banner.layer.mask != view.directionMask) return;
   NSArray<UIView *> *content = banner.subviews;
   if (content.count != 4 || ![content[2] isKindOfClass:UILabel.class]) return;
-  CGFloat top = view.safeAreaInsets.top;
-  content[1].frame = CGRectMake(10, top + 7, 48, 48);
-  content[2].frame = CGRectMake(68, top, CGRectGetWidth(banner.bounds) - 80, kDrivingDirectionHeight);
+
+  // SDK가 계산한 이미지와 거리의 크기는 그대로 두고 위치와 보이는 배경만 옮긴다.
+  const CGFloat inset = 12;
+  const CGFloat top = view.safeAreaInsets.top + 8;
+  UIView *icon = content[1];
+  UILabel *distance = (UILabel *)content[2];
+  CGRect iconFrame = icon.frame;
+  CGRect distanceFrame = distance.frame;
+  CGSize text = [distance sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGRectGetHeight(distanceFrame))];
+  iconFrame.origin.x += inset;
+  iconFrame.origin.y = top + 4;
+  distanceFrame.origin.x += inset;
+  distanceFrame.origin.y = CGRectGetMidY(iconFrame) - CGRectGetHeight(distanceFrame) / 2;
+  icon.frame = iconFrame;
+  distance.frame = distanceFrame;
   content[3].alpha = 0;
+
+  CGFloat right = MAX(CGRectGetMaxX(iconFrame), CGRectGetMinX(distanceFrame) + text.width) + 12;
+  CGFloat bottom = MAX(CGRectGetMaxY(iconFrame), CGRectGetMaxY(distanceFrame)) + 6;
+  CGRect card = CGRectMake(inset, top, MIN(ceil(right), CGRectGetWidth(banner.bounds) - inset) - inset,
+                           ceil(bottom) - top);
+  if (!CGRectEqualToRect(view.directionMask.frame, card)) {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    view.directionMask.frame = card;
+    view.directionMask.path = [UIBezierPath bezierPathWithRoundedRect:view.directionMask.bounds cornerRadius:12].CGPath;
+    [CATransaction commit];
+  }
+  CGRect background = content[0].frame;
+  background.size.height = MAX(CGRectGetHeight(background), CGRectGetMaxY(card));
+  content[0].frame = background;
+
+  CGRect next = view.nextDirView.frame;
+  next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card));
+  view.nextDirView.frame = next;
 }
 
 static void MotoMapDrivingMapLayout(KNNaviMapView *mapView, SEL selector) {
@@ -275,25 +305,9 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   self.directionStatusBackground.frame = CGRectMake(0, 0, CGRectGetWidth(self.bounds), statusHeight);
   self.directionStatusBackground.backgroundColor = content[0].backgroundColor;
 
-  CGRect frame = banner.frame;
-  frame.size.width = floor(CGRectGetWidth(self.bounds) * .68);
-  banner.frame = frame;
-  // SDK가 거리와 이미지 배치에 쓰는 높이는 유지하고, 그릴 영역만 한 줄로 자른다.
-  CGRect maskFrame = CGRectMake(0, 0, frame.size.width, statusHeight + kDrivingDirectionHeight);
-  if (!CGRectEqualToRect(self.directionMask.frame, maskFrame)) {
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    self.directionMask.frame = maskFrame;
-    self.directionMask.path = [UIBezierPath bezierPathWithRoundedRect:self.directionMask.bounds
-        byRoundingCorners:UIRectCornerBottomRight cornerRadii:CGSizeMake(12, 12)].CGPath;
-    [CATransaction commit];
-  }
   banner.layer.mask = self.directionMask;
   if (!wasCompact || CGRectGetMinY(map.frame) != statusHeight) [self.mapView setNeedsLayout];
   [banner setNeedsLayout];
-  CGRect next = self.nextDirView.frame;
-  next.origin.y = CGRectGetMinY(frame) + CGRectGetHeight(maskFrame);
-  self.nextDirView.frame = next;
 }
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
@@ -301,7 +315,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   UIView *banner = self.curDirView;
   if (self.directionMask && banner.layer.mask == self.directionMask &&
       (hit == banner || [hit isDescendantOfView:banner]) &&
-      [self convertPoint:point toView:banner].y > CGRectGetMaxY(self.directionMask.frame)) {
+      !CGRectContainsPoint(self.directionMask.frame, [self convertPoint:point toView:banner])) {
     return [self.mapView hitTest:[self convertPoint:point toView:self.mapView] withEvent:event];
   }
   return hit;
