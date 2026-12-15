@@ -5,6 +5,7 @@
 
 const CGFloat KNNaviBottomCollapsedHeight = 68;
 const CGFloat KNNaviBottomRecenterHeight = 54;
+static const CGFloat KNNaviBottomLaneHeight = 20 + 26 + 38;
 
 static KNNaviGuideSurfaceFactory surfaceFactory;
 static KNNaviGuideSurfaceEvent surfaceEvent;
@@ -337,11 +338,14 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
 - (void)publishHeight {
   self.accessibilityElementsHidden = self.expanded;
   self.menuView.accessibilityViewIsModal = self.expanded && self.ready;
-  if (self.onHeight) self.onHeight(KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight + self.bottomInset);
+  CGFloat rowHeight = self.state[@"lane"] && !self.expanded ? KNNaviBottomLaneHeight : KNNaviBottomRecenterHeight;
+  if (self.onHeight) self.onHeight(KNNaviBottomCollapsedHeight + rowHeight + self.bottomInset);
 }
 - (void)updateState:(NSDictionary *)state {
   if ([self.state isEqualToDictionary:state]) return;
+  BOOL laneVisibilityChanged = (self.state[@"lane"] == nil) != (state[@"lane"] == nil);
   self.state = state;
+  if (laneVisibilityChanged) [self publishHeight];
   [self updateFallbackBar];
   [self publish];
 }

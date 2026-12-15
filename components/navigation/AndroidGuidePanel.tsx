@@ -68,6 +68,7 @@ const MENU_HEIGHT = 238;
 const BAR_HEIGHT = 68;
 const BAR_INSET = 8;
 const RAIL_WIDTH = 24;
+const RAIL_TRACK_WIDTH = 10;
 const RAIL_RIGHT_INSET = 12;
 const ACCENT = '#22C55E';
 const VOLUME_CONFIRMATION_MS = 500;
@@ -333,7 +334,8 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     void bridge?.androidGuidePanelRendered(token).then(() => bridge.androidGuidePanelAction(token, 'laneSurface', null)).catch(() => {});
   }}>
     {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion} />}
-    {!expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane} bottom={84} dark={tone === DARK} />}
+    {!expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
+      bottom={BAR_HEIGHT + BAR_INSET + 4} dark={tone === DARK} />}
     {!expanded && browsing && !state.fullWidthStatus && <Pressable
       accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
       style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
@@ -423,12 +425,12 @@ const styles = StyleSheet.create({
   toast: { position: 'absolute', height: BAR_HEIGHT, alignItems: 'center', justifyContent: 'center',
     borderRadius: 16, backgroundColor: '#18181B', paddingHorizontal: 16 },
   rail: { position: 'absolute', right: RAIL_RIGHT_INSET, width: RAIL_WIDTH, alignItems: 'center' },
-  track: { position: 'absolute', top: 11, width: 8, borderRadius: 4, backgroundColor: TRACK,
+  track: { position: 'absolute', top: 11, width: RAIL_TRACK_WIDTH, borderRadius: RAIL_TRACK_WIDTH / 2, backgroundColor: TRACK,
     borderWidth: 1.5, borderColor: '#FFFFFF', overflow: 'hidden' },
   liveTrack: { overflow: 'hidden' },
   segments: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden' },
   segment: { position: 'absolute', left: 0, right: 0, overflow: 'hidden' },
-  blockedStripe: { position: 'absolute', left: -1, width: 8, height: 1,
+  blockedStripe: { position: 'absolute', left: -1, width: RAIL_TRACK_WIDTH, height: 1,
     backgroundColor: '#FFFFFF', transform: [{ rotate: '-31deg' }] },
   marker: { position: 'absolute', top: 0, width: 22, height: 22, borderRadius: 11, borderWidth: 2,
     backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },

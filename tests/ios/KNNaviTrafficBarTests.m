@@ -245,7 +245,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check([bar positionY] == 11 && TrafficMarkerRGB(bar) == 0xA1A1AA, @"destination marker fits above the traffic track");
 
   CGRect frame = KNNaviTrafficBarFrame(CGRectMake(0, 59, 393, 759), 200, 700);
-  check(frame.size.width == 24 && frame.size.height <= 240 && CGRectGetMinY(frame) >= 216 && CGRectGetMaxY(frame) == 692 &&
+  check(frame.size.width == 24 && frame.size.height == 248 && CGRectGetMinY(frame) >= 216 && CGRectGetMaxY(frame) == 692 &&
         CGRectGetMaxX(frame) <= 381, @"bar stays between maneuver and footer with right inset");
   check(CGRectIsEmpty(KNNaviTrafficBarFrame(CGRectMake(0, 0, 600, 250), 100, 200)), @"hide in cramped layout");
 

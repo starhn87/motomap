@@ -30,7 +30,7 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
   bottom = MIN(CGRectGetMaxY(safeBounds), bottom) - 8;
   CGFloat available = bottom - top;
   if (available < 112 || safeBounds.size.width < 48) return CGRectZero;
-  CGFloat height = MIN(240, available);
+  CGFloat height = MIN(248, available);
   return CGRectMake(CGRectGetMaxX(safeBounds) - 36, bottom - height, 24, height);
 }
 
@@ -236,14 +236,14 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
   }
 }
 - (void)drawRect:(CGRect)rect {
-  // 공개 네이버 안내 화면처럼 지도 위에 흰 외곽선의 얇은 막대만 둔다.
-  CGRect outer = CGRectMake(8, 11, 8, MAX(0, self.bounds.size.height - 22));
+  const CGFloat trackRadius = 5;
+  CGRect outer = CGRectMake(CGRectGetMidX(self.bounds) - trackRadius, 11, trackRadius * 2, MAX(0, self.bounds.size.height - 22));
   [UIColor.whiteColor setFill];
-  [[UIBezierPath bezierPathWithRoundedRect:outer cornerRadius:4] fill];
+  [[UIBezierPath bezierPathWithRoundedRect:outer cornerRadius:trackRadius] fill];
   CGRect track = CGRectInset(outer, 1.5, 1.5);
   CGContextRef context = UIGraphicsGetCurrentContext();
   CGContextSaveGState(context);
-  [[UIBezierPath bezierPathWithRoundedRect:track cornerRadius:2.5] addClip];
+  [[UIBezierPath bezierPathWithRoundedRect:track cornerRadius:trackRadius - 1.5] addClip];
   // 캐시된 색 구간을 경로 거리 기준으로 배치하고 통과한 부분은 가린다.
   [[UIColor colorWithRed:0xA1 / 255.0 green:0xA8 / 255.0 blue:0xB1 / 255.0 alpha:1] setFill];
   UIRectFill(track);

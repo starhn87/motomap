@@ -72,6 +72,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+private const val TRAFFIC_RAIL_MAX_HEIGHT_DP = 248
 private const val LANE_DISTANCE_HEIGHT_DP = 26
 private const val LANE_CODE_HEIGHT_DP = 38
 private const val LANE_GPS_MAX_AGE_MS = 3_000L
@@ -450,7 +451,7 @@ internal class KakaoGuideController(
     nativeToastView = naviView.findViewById(NaviResources.id.component_custom_toast)
     bottomOverlays = listOfNotNull(laneGuide, hipassGuide)
     traffic = MotoTrafficRail(screen, trafficProgress, trafficProfiles).also { rail ->
-      root.addView(rail, FrameLayout.LayoutParams(dp(24), dp(240), Gravity.BOTTOM or Gravity.END).apply {
+      root.addView(rail, FrameLayout.LayoutParams(dp(24), dp(TRAFFIC_RAIL_MAX_HEIGHT_DP), Gravity.BOTTOM or Gravity.END).apply {
         marginEnd = dp(12)
         bottomMargin = dp(GUIDE_FOOTER_OCCLUSION_DP + 8)
       })
@@ -654,7 +655,7 @@ internal class KakaoGuideController(
     try {
       guideRoot?.let { root ->
         val bottom = dp((if (panel?.expanded == true) 238 else GUIDE_FOOTER_OCCLUSION_DP) + 8)
-        val height = (root.height - root.paddingTop - root.paddingBottom - dp(148) - bottom).coerceIn(0, dp(240))
+        val height = (root.height - root.paddingTop - root.paddingBottom - dp(148) - bottom).coerceIn(0, dp(TRAFFIC_RAIL_MAX_HEIGHT_DP))
         val layout = rail.layoutParams as FrameLayout.LayoutParams
         if (layout.height != height || layout.bottomMargin != bottom) {
           layout.height = height

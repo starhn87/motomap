@@ -705,6 +705,17 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
   if (!panel.ready) { NSLog(@"FAIL RN panel not ready"); completion(failures + 1); return; }
     [controller.view layoutIfNeeded];
     CGRect beforePan = panel.frame;
+    NSMutableDictionary *laneState = [[panel valueForKey:@"state"] mutableCopy];
+    laneState[@"lane"] = @{@"distance":@93, @"turnCode":@2, @"lanes":@[]};
+    [panel updateState:laneState];
+    [controller.view layoutIfNeeded];
+    if (height != 152 || CGRectGetMaxY(panel.frame) != CGRectGetMaxY(beforePan) ||
+        [panel pointInside:CGPointMake(panel.bounds.size.width / 2, 25) withEvent:nil]) {
+      NSLog(@"FAIL lane height or footer anchor changed unexpectedly"); failures++;
+    }
+    [panel clearLane];
+    [controller.view layoutIfNeeded];
+    if (!CGRectEqualToRect(panel.frame, beforePan)) { NSLog(@"FAIL footer height was not restored"); failures++; }
     if ([panel pointInside:CGPointMake(panel.bounds.size.width/2,10) withEvent:nil]) {
       NSLog(@"FAIL empty recenter area intercepted map"); failures++;
     }

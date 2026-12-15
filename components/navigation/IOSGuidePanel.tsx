@@ -27,12 +27,14 @@ type GuideState = {
 type Snapshot = Props & { state: GuideState; expanded: boolean; bottomInset: number };
 type PanelEvent = Snapshot | (Props & { toast: string });
 type GuideBridge = {
+  bridgeVersion?: number;
   connectIOSGuidePanel(token: string, menu: boolean): Promise<Snapshot | null>;
   iosGuidePanelRendered(token: string, menu: boolean): Promise<void>;
   iosGuidePanelAction(token: string, action: Action | 'laneSurface', value: number | null): Promise<void>;
   addListener(event: 'onIOSGuidePanel', listener: (payload: PanelEvent) => void): { remove(): void };
 };
 const bridge = requireOptionalNativeModule<GuideBridge>('KakaoNavi');
+const compactLanes = bridge?.bridgeVersion === 74;
 
 const LIGHT = { ink: '#18181B', bar: '#FAFAFA', sheet: '#FFFFFF', floating: '#FFFFFFCC', line: '#E4E4E7',
   muted: '#71717A', volume: '#1268FA', track: '#E4E4E7', action: '#18181B', onAction: '#FFFFFF', toast: '#18181B' };
@@ -185,7 +187,8 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         <Ionicons name="navigate-outline" size={18} color={tone.onAction} /><Text style={[styles.label, { color: tone.onAction }]}>길안내 종료</Text>
       </Pressable>
     </View> : <>
-      {!expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane} bottom={76} dark={tone === DARK} />}
+      {!expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
+        bottom={compactLanes ? 76 : 88} dark={tone === DARK} compact={compactLanes} />}
       {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
         style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
         <Glyph name="position" size={20} color={tone.ink} />

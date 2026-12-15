@@ -299,13 +299,15 @@ internal class MotoTrafficRail(
     val unit = resources.displayMetrics.density
     val x = width / 2f
     val radius = 11 * unit
-    outline.set(x - 4 * unit, radius, x + 4 * unit, height - radius)
+    val trackRadius = 5 * unit
+    outline.set(x - trackRadius, radius, x + trackRadius, height - radius)
     val y = outline.top + outline.height() * displayedFraction
     paint.color = Color.WHITE
-    canvas.drawRoundRect(outline, 4 * unit, 4 * unit, paint)
+    canvas.drawRoundRect(outline, trackRadius, trackRadius, paint)
     outline.inset(1.5f * unit, 1.5f * unit)
     path.reset()
-    path.addRoundRect(outline, 2.5f * unit, 2.5f * unit, Path.Direction.CW)
+    val innerRadius = trackRadius - 1.5f * unit
+    path.addRoundRect(outline, innerRadius, innerRadius, Path.Direction.CW)
     canvas.save()
     canvas.clipPath(path)
     // 캐시된 색 구간은 경로의 같은 거리에 두고 현재 위치 아래를 가린다.
