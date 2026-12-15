@@ -3,6 +3,7 @@
 #import "KNNaviTheme.h"
 #import <KNSDK/KNComponentView.h>
 #import <KNSDK/KNMapView.h>
+#import <KNSDK/KNGPSData.h>
 #import <objc/runtime.h>
 #import <string.h>
 
@@ -27,6 +28,7 @@
 @property(nonatomic, strong) CAShapeLayer *currentDirectionBacking;
 @property(nonatomic, strong) UILabel *browsingDistance;
 @property(nonatomic, strong) UILabel *browsingRoad;
+@property(nonatomic, strong) NSDate *lastSpeedAt;
 @property(nonatomic) BOOL directionTransitionPending;
 @property(nonatomic, copy) NSString *lastBottomNotice;
 @end
@@ -43,6 +45,44 @@ static const CGFloat kLaneToFooterGap = 20;
 static IMP gOriginalDirectionLayout;
 static IMP gOriginalNextDirectionLayout;
 static IMP gOriginalMapLayout;
+static IMP gOriginalSpeedGPS;
+static const NSTimeInterval kSpeedFreshTime = 2;
+
+static void SetSDKSpeed(UIView *meter, SEL selector, KNGPSData *gps) {
+  ((void (*)(id, SEL, id))gOriginalSpeedGPS)(meter, selector, gps);
+}
+
+static void ShowUnknownSpeed(UIView *meter, SEL selector, KNGPSData *gps) {
+  SetSDKSpeed(meter, selector, gps);
+  for (UIView *child in meter.subviews) {
+    if ([child isKindOfClass:UILabel.class]) ((UILabel *)child).text = @"—";
+  }
+}
+
+static void MotoMapSpeedGPS(UIView *meter, SEL selector, KNGPSData *gps) {
+  UIView *host = meter.superview;
+  while (host && ![host isKindOfClass:KNNaviView.class]) host = host.superview;
+  if (![host isKindOfClass:KNNaviRouteView.class]) {
+    SetSDKSpeed(meter, selector, gps);
+    return;
+  }
+  KNNaviRouteView *routeView = (KNNaviRouteView *)host;
+  NSDate *timestamp = gps.timestamp;
+  NSTimeInterval age = -timestamp.timeIntervalSinceNow;
+  if (gps.valid && gps.speed >= 0 && timestamp && age >= 0 && age < kSpeedFreshTime &&
+      (!routeView.lastSpeedAt || [timestamp compare:routeView.lastSpeedAt] == NSOrderedDescending)) {
+    routeView.lastSpeedAt = timestamp;
+    SetSDKSpeed(meter, selector, gps);
+    __weak UIView *weakMeter = meter;
+    __weak KNNaviRouteView *weakRouteView = routeView;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kSpeedFreshTime - age) * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+      if ([weakRouteView.lastSpeedAt isEqualToDate:timestamp] && weakMeter) ShowUnknownSpeed(weakMeter, selector, nil);
+    });
+  } else if (!routeView.lastSpeedAt || -routeView.lastSpeedAt.timeIntervalSinceNow >= kSpeedFreshTime) {
+    ShowUnknownSpeed(meter, selector, gps);
+  }
+}
 
 static void AnimateDirectionLayer(CALayer *layer, NSString *key, id from, id to) {
   if (!from || [from isEqual:to]) return;
@@ -151,7 +191,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   view.browsingDistance.alpha = browsing ? 1 : 0;
   view.browsingRoad.alpha = browsing ? 1 : 0;
   if (browsing) {
-    const CGFloat rowHeight = 62;
+    const CGFloat rowHeight = 52;
     iconFrame.origin.y = top + (rowHeight - CGRectGetHeight(iconFrame)) / 2;
     CGFloat rowStart = CGRectGetMaxX(iconFrame) + 10;
     CGRect row = CGRectMake(rowStart, top, MAX(0, right - rowStart), rowHeight);
@@ -239,6 +279,7 @@ static BOOL InstallDrivingLayout(void) {
   dispatch_once(&once, ^{
     Class directionClass = NSClassFromString(@"KNCurDirectionView");
     Class nextDirectionClass = KNNextDirectionView.class;
+    Class speedClass = NSClassFromString(@"KNCurSpeedView");
     Class mapClass = KNNaviMapView.class;
     SEL selector = @selector(layoutSubviews);
     Method direction = class_getInstanceMethod(directionClass, selector);
@@ -249,6 +290,12 @@ static BOOL InstallDrivingLayout(void) {
     gOriginalDirectionLayout = method_setImplementation(direction, (IMP)MotoMapDrivingDirectionLayout);
     if (nextDirection && nextDirection != class_getInstanceMethod(class_getSuperclass(nextDirectionClass), selector)) {
       gOriginalNextDirectionLayout = method_setImplementation(nextDirection, (IMP)MotoMapNextDirectionLayout);
+    }
+    SEL speedGPS = NSSelectorFromString(@"setCurGPSData:");
+    Method speed = class_getInstanceMethod(speedClass, speedGPS);
+    if (speed && speed != class_getInstanceMethod(class_getSuperclass(speedClass), speedGPS) &&
+        strcmp(method_getTypeEncoding(speed), "v24@0:8@16") == 0) {
+      gOriginalSpeedGPS = method_setImplementation(speed, (IMP)MotoMapSpeedGPS);
     }
     gOriginalMapLayout = method_setImplementation(map, (IMP)MotoMapDrivingMapLayout);
   });

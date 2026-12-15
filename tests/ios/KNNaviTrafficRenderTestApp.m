@@ -12,6 +12,18 @@
 @interface KNNaviRouteView (TrafficRenderMapState)
 - (void)naviMapView:(KNNaviMapView *)mapView mapState:(MapState)state;
 @end
+@interface UIView (TrafficRenderSpeed)
+- (void)setCurGPSData:(KNGPSData *)gps;
+@end
+@interface ProbeSpeedGPS : KNGPSData
+@property(nonatomic) BOOL probeValid;
+@property(nonatomic, strong) NSDate *probeTimestamp;
+@end
+@implementation ProbeSpeedGPS
+- (BOOL)valid { return self.probeValid; }
+- (SInt32)speed { return self.probeValid ? 25 : 0; }
+- (NSDate *)timestamp { return self.probeTimestamp; }
+@end
 @interface KNNaviViewController : UIViewController
 - (void)guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)guide;
 - (void)refreshTrafficBar;
@@ -189,6 +201,24 @@ static BOOL CheckNextDirectionColor(KNNaviRouteView *routeView) {
   return labels.count > 0;
 }
 
+static BOOL CheckSpeedGap(KNNaviRouteView *routeView) {
+  for (UIView *meter in routeView.subviews) {
+    if (![meter isKindOfClass:NSClassFromString(@"KNCurSpeedView")]) continue;
+    UILabel *label = (UILabel *)meter.subviews.firstObject;
+    if (![label isKindOfClass:UILabel.class] || ![meter respondsToSelector:@selector(setCurGPSData:)]) return NO;
+    ProbeSpeedGPS *valid = [ProbeSpeedGPS new];
+    valid.probeTimestamp = [NSDate date];
+    valid.probeValid = YES;
+    [meter setCurGPSData:valid];
+    BOOL was25 = [label.text isEqualToString:@"25"];
+    ProbeSpeedGPS *missing = [ProbeSpeedGPS new];
+    missing.probeTimestamp = [NSDate date];
+    [meter setCurGPSData:missing];
+    return was25 && [label.text isEqualToString:@"25"];
+  }
+  return NO;
+}
+
 static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(BOOL)) {
   UIView *banner = routeView.curDirView;
   UIView *map = routeView.mapView.subviews.firstObject;
@@ -212,8 +242,8 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
           CGRectGetMidY(browsing)) < 1;
   BOOL expanded = routeView.mapDetached && banner.layer.mask == mask &&
       CGPointEqualToPoint(tracking.origin, browsing.origin) &&
-      CGRectGetWidth(browsing) > CGRectGetWidth(tracking) &&
-      CGRectGetHeight(browsing) < CGRectGetHeight(tracking) &&
+      fabs(CGRectGetWidth(browsing) - CGRectGetWidth(banner.bounds) + 24) < 1 &&
+      fabs(CGRectGetHeight(browsing) - 52) < 1 &&
       CGRectGetMinY(map.frame) == mapTop;
   BOOL expandMotion = UIAccessibilityIsReduceMotionEnabled() || [mask animationForKey:@"bounds"].duration == .27;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
@@ -320,8 +350,10 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   if (visible && colorMatched && compactLane && !compactDirection) d[@"result"]=@"DIRECTION_MISMATCH";
   CheckDirectionBrowsing(routeView, ^(BOOL directionBrowsing) {
     d[@"sdkDirectionBrowsingMatched"] = @(directionBrowsing);
+    d[@"sdkSpeedGapMatched"] = @(CheckSpeedGap(routeView));
     if (visible && colorMatched && compactLane && compactDirection && !directionBrowsing) d[@"result"] = @"BROWSE_MISMATCH";
     if (![d[@"sdkNextTurnTextWhite"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"NEXT_TEXT_MISMATCH";
+    if (![d[@"sdkSpeedGapMatched"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"SPEED_GAP_MISMATCH";
     if (!CaptureGuide(host.view, @"traffic-live.png")) d[@"result"] = @"CAPTURE_FAILED";
     [self write:d file:@"traffic-result.json"];
   });

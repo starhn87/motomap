@@ -100,6 +100,7 @@ private const val LANE_GPS_MAX_AGE_MS = 3_000L
 private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
 internal const val GUIDE_FOOTER_OCCLUSION_DP = 76
+private const val SPEED_FRESH_MS = 2_000L
 
 private class TurnCardBackground {
   private val shape = PaintDrawable()
@@ -427,6 +428,13 @@ internal class KakaoGuideController(
   private val expireTraffic = Runnable { updateTraffic() }
   private val expireLane = Runnable { if (routeLaneGuide?.lane != null) updatePanel() }
   private var nativeControls = emptyList<View>()
+  private var speedLabel: TextView? = null
+  private var lastSpeedAt = 0L
+  private var speedText = "—"
+  private val expireSpeed = Runnable {
+    speedText = "—"
+    updateSpeedLabel()
+  }
   private val keepNativeControlsHidden = ViewTreeObserver.OnPreDrawListener {
     val naviView = view
     val showTurn = arrival == null && !isSafetyScreen()
@@ -441,10 +449,12 @@ internal class KakaoGuideController(
         updateDirectionBanner()
         return@OnPreDrawListener false
       }
+      if (isBrowsingMap() && trimBrowsingDirectionPadding(turn)) return@OnPreDrawListener false
       turnCardShadow?.animateTo(turn)
     } else {
       turnCardShadow?.stopMotion()
     }
+    updateSpeedLabel()
     turnCardShadow?.update(turn?.takeIf { showTurn },
       naviView?.nextDirComponent?.takeIf { showTurn && !isBrowsingMap() },
       currentTurnBackground.color, nextTurnBackground.color)
@@ -529,6 +539,24 @@ internal class KakaoGuideController(
     return if (available > 0) minOf(dp(TURN_CARD_WIDTH_DP), available) else dp(TURN_CARD_WIDTH_DP)
   }
 
+  private fun trimBrowsingDirectionPadding(banner: View): Boolean {
+    val road = banner.findViewById<View>(NaviResources.id.cur_direction_name)
+    val roadParams = road?.layoutParams as? ConstraintLayout.LayoutParams ?: return false
+    if (roadParams.startToEnd != NaviResources.id.cur_direction_unit) return false
+    val margin = dp(2)
+    fun trim(id: Int): Boolean {
+      val child = banner.findViewById<View>(id) ?: return false
+      val params = child.layoutParams as? ViewGroup.MarginLayoutParams ?: return false
+      if (params.topMargin == margin) return false
+      params.topMargin = margin
+      child.layoutParams = params
+      return true
+    }
+    val iconChanged = trim(NaviResources.id.cur_direction_img)
+    val dividerChanged = trim(NaviResources.id.cur_direction_bottom_line)
+    return iconChanged || dividerChanged
+  }
+
   private fun updateDirectionBanner() {
     val naviView = view ?: return
     val banner = naviView.curDirComponent
@@ -589,6 +617,17 @@ internal class KakaoGuideController(
       if (distance.currentTextColor != Color.WHITE) distance.setTextColor(Color.WHITE)
       if (unit.currentTextColor != Color.WHITE) unit.setTextColor(Color.WHITE)
     }
+  }
+
+  private fun updateSpeedLabel() {
+    val label = speedLabel ?: return
+    if (!label.isShown) return
+    if (!label.text.contentEquals(speedText)) label.text = speedText
+    val night = view?.useDarkMode == true
+    val color = if (speedText == "—") {
+      label.context.getColor(if (night) NaviResources.color.gray_400 else NaviResources.color.gray_600)
+    } else if (night) Color.WHITE else Color.BLACK
+    if (label.currentTextColor != color) label.setTextColor(color)
   }
 
   private fun fitTurnDistance(content: View, cardWidth: Int) {
@@ -753,6 +792,7 @@ internal class KakaoGuideController(
     guideRoot = root
     viewState = KNNaviViewState.NONE
     directionStatusInset = null
+    speedLabel = naviView.speedComponent.findViewById(NaviResources.id.speed_meter)
     naviView.curDirComponent.setBackgroundColor(R.color.moto_guide_current_turn_day, R.color.moto_guide_current_turn_night)
     naviView.nextDirComponent.setBackgroundColor(R.color.moto_guide_next_turn_day, R.color.moto_guide_next_turn_night)
     val turn = naviView.curDirComponent
@@ -1511,6 +1551,10 @@ internal class KakaoGuideController(
     directionPopup = null
     turnCardShadow?.stopMotion()
     turnCardShadow = null
+    speedLabel = null
+    handler.removeCallbacks(expireSpeed)
+    lastSpeedAt = 0
+    speedText = "—"
     laneGuide = null
     laneCode = null
     laneVisible = false
@@ -1706,6 +1750,17 @@ internal class KakaoGuideController(
   override fun guidanceDidUpdateLocation(guidance: KNGuidance, locationGuide: KNGuide_Location) {
     if (ended) return
     view?.guidanceDidUpdateLocation(guidance, locationGuide)
+    locationGuide.gpsMatched?.takeIf { it.valid && it.speed >= 0 }?.let { sample ->
+      val timestamp = sample.timestamp.timeInMillis
+      val age = System.currentTimeMillis() - timestamp
+      if (timestamp > lastSpeedAt && age in 0 until SPEED_FRESH_MS) {
+        lastSpeedAt = timestamp
+        speedText = sample.speed.toString()
+        handler.removeCallbacks(expireSpeed)
+        handler.postDelayed(expireSpeed, SPEED_FRESH_MS - age)
+      }
+    }
+    updateSpeedLabel()
     updateDirectionBanner()
     val gps = locationGuide.gpsOrigin
     lastGps = gps
