@@ -67,31 +67,31 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   const CGFloat radius = 14;
   const CGFloat topInset = 8;
   const CGFloat top = view.safeAreaInsets.top + topInset;
-  const CGFloat rightLimit = CGRectGetWidth(banner.bounds) - 32;
+  const CGFloat width = MIN(212, CGRectGetWidth(banner.bounds) - 44);
+  const CGFloat right = inset + width - padding;
   UIView *icon = content[1];
   UILabel *distance = (UILabel *)content[2];
   CGFloat contentOffset = inset + padding - CGRectGetMinX(icon.frame);
   CGRect iconFrame = CGRectOffset(icon.frame, contentOffset, topInset);
   CGRect distanceFrame = CGRectOffset(distance.frame, contentOffset, topInset);
   CGRect roadFrame = CGRectOffset(road.frame, contentOffset, topInset);
-  CGSize text = [distance sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGRectGetHeight(distanceFrame))];
   BOOL hasRoad = !road.hidden && (roadLabel.attributedText.string ?: roadLabel.text).length > 0;
-  CGFloat right = MAX(CGRectGetMaxX(iconFrame), CGRectGetMinX(distanceFrame) + text.width);
   CGFloat bottom = MAX(CGRectGetMaxY(iconFrame), CGRectGetMaxY(distanceFrame));
   icon.frame = iconFrame;
+  distanceFrame.size.width = MAX(0, right - CGRectGetMinX(distanceFrame));
+  distance.adjustsFontSizeToFitWidth = YES;
+  distance.minimumScaleFactor = .5;
   distance.frame = distanceFrame;
   if (hasRoad) {
     CGFloat roadWidth = [roadLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGRectGetHeight(roadFrame))].width;
-    roadFrame.size.width = MIN(ceil(roadWidth), MAX(0, rightLimit - CGRectGetMinX(roadFrame) - padding));
+    roadFrame.size.width = MIN(ceil(roadWidth), MAX(0, right - CGRectGetMinX(roadFrame)));
     road.frame = roadFrame;
-    right = MAX(right, CGRectGetMaxX(roadFrame));
     bottom = MAX(bottom, CGRectGetMaxY(roadFrame));
   }
 
   UIView *nextView = view.nextDirView;
   CGRect next = nextView.frame;
   BOOL joined = !nextView.hidden && !CGRectIsEmpty(next);
-  CGFloat width = MIN(MAX(212, ceil(right + padding - inset)), rightLimit - inset);
   CGRect card = CGRectMake(inset, top, width, ceil(bottom + 8) - top);
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
@@ -341,6 +341,9 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   if (!compact) {
     banner.layer.mask = nil;
     self.directionShadow.hidden = YES;
+    if (content.count == 4 && [content[2] isKindOfClass:UILabel.class]) {
+      ((UILabel *)content[2]).adjustsFontSizeToFitWidth = NO;
+    }
     [self.nextDirView setBackgroundColor:[KNNaviTheme nextTurnColorForNight:NO]
                               nightColor:[KNNaviTheme nextTurnColorForNight:YES]];
     [banner setNeedsLayout];

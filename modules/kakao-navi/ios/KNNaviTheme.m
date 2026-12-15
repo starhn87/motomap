@@ -17,9 +17,14 @@ static const CGFloat kRingWidth = 4;
 
 @implementation KNNaviTheme
 
++ (UIColor *)currentTurnColorForNight:(BOOL)night {
+  CGFloat gray = (night ? 0x33 : 0x3B) / 255.0;
+  return [UIColor colorWithRed:gray green:gray blue:gray + 8 / 255.0 alpha:1];
+}
+
 + (UIColor *)nextTurnColorForNight:(BOOL)night {
-  if (night) return [UIColor colorWithWhite:0x1A / 255.0 alpha:1];
-  return [UIColor colorWithRed:0x27 / 255.0 green:0x27 / 255.0 blue:0x2A / 255.0 alpha:1];
+  CGFloat gray = (night ? 0x1A : 0x24) / 255.0;
+  return [UIColor colorWithRed:gray green:gray blue:gray + 8 / 255.0 alpha:1];
 }
 
 + (UIColor *)vehicleAccentForGPSValid:(BOOL)valid {

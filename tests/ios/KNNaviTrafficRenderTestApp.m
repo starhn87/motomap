@@ -111,14 +111,12 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   CGSize distanceSize = label.frame.size;
   CGFloat fontSize = label.font.pointSize;
   CGSize nextSize = routeView.nextDirView.frame.size;
-  CGFloat textWidth = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, distanceSize.height)].width;
   UIView *road = content[3];
   UILabel *roadLabel = [road.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)road.subviews.firstObject : nil;
   NSString *roadName = roadLabel.attributedText.string ?: roadLabel.text;
-  CGFloat end = MAX(MAX(CGRectGetMaxX(content[1].frame), CGRectGetMinX(label.frame) + textWidth), CGRectGetMaxX(road.frame));
   CGPoint mapPoint = CGPointMake(screenWidth - 20, statusHeight + 30);
   UIView *hit = [routeView hitTest:mapPoint withEvent:nil];
-  CGFloat expectedWidth = MIN(MAX(212, ceil(end + 18 - CGRectGetMinX(card))), screenWidth - 44);
+  CGFloat expectedWidth = MIN(212, screenWidth - 44);
   BOOL compact = fabs(CGRectGetMinX(card) - 12) < 1 && fabs(CGRectGetMinY(card) - statusHeight - 8) < 1 &&
       fabs(CGRectGetWidth(card) - expectedWidth) < 1 &&
       fabs(CGRectGetMinX(content[1].frame) - CGRectGetMinX(card) - 18) < 1 &&
@@ -130,18 +128,35 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
       fabs(CGRectGetMinY(routeView.nextDirView.frame) - CGRectGetMaxY(card)) < 1 &&
       mask.path && !CGPathContainsPoint(mask.path, NULL, CGPointMake(1, CGRectGetHeight(card) - 1), NO) &&
       !CGPathContainsPoint(mask.path, NULL, CGPointMake(CGRectGetWidth(card) - 1, CGRectGetHeight(card) - 1), NO);
+
+  NSAttributedString *savedDistance = label.attributedText;
+  NSString *savedText = label.text;
+  NSDictionary *attributes = savedDistance.length ? [savedDistance attributesAtIndex:0 effectiveRange:NULL] : nil;
+  label.attributedText = [[NSAttributedString alloc] initWithString:@"999.9km" attributes:attributes];
+  [(id)road setText:@"아주긴회전안내도로명이들어오는경우로"];
+  [banner setNeedsLayout];
+  [banner layoutIfNeeded];
+  BOOL longContentFits = [label.text isEqualToString:@"999.9km"] && label.adjustsFontSizeToFitWidth &&
+      fabs(CGRectGetWidth(mask.frame) - expectedWidth) < 1 &&
+      CGRectContainsRect(mask.frame, label.frame) && CGRectContainsRect(mask.frame, road.frame);
+  if (savedDistance) label.attributedText = savedDistance;
+  else label.text = savedText;
+  [(id)road setText:roadName];
+
   routeView.compactDrivingDirection = NO;
   [routeView setNeedsLayout];
   [routeView layoutIfNeeded];
   BOOL restored = !banner.layer.mask && fabs(CGRectGetWidth(banner.frame) - screenWidth) < 1 &&
       CGRectGetMinY(map.frame) > statusHeight && content[3].alpha == 1 &&
-      CGSizeEqualToSize(iconSize, content[1].frame.size) && CGSizeEqualToSize(distanceSize, label.frame.size) &&
+      CGSizeEqualToSize(iconSize, content[1].frame.size) && CGRectGetHeight(label.frame) == distanceSize.height &&
       fontSize == label.font.pointSize && CGSizeEqualToSize(nextSize, routeView.nextDirView.frame.size);
   routeView.compactDrivingDirection = YES;
   [routeView setNeedsLayout];
   [routeView layoutIfNeeded];
-  if (!compact || !restored) NSLog(@"FAIL compact direction: compact=%d restored=%d", compact, restored);
-  return compact && restored;
+  if (!compact || !longContentFits || !restored) {
+    NSLog(@"FAIL compact direction: compact=%d longContentFits=%d restored=%d", compact, longContentFits, restored);
+  }
+  return compact && longContentFits && restored;
 }
 
 @interface ProbeScene : UIResponder <UIWindowSceneDelegate>

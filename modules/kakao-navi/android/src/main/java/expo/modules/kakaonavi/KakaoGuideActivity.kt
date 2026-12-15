@@ -17,6 +17,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.Layout
+import android.text.TextPaint
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -88,6 +89,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private const val TRAFFIC_RAIL_MAX_HEIGHT_DP = 248
+private const val TURN_CARD_WIDTH_DP = 212
 private const val LANE_DISTANCE_HEIGHT_DP = 26
 private const val LANE_CODE_HEIGHT_DP = 38
 private const val LANE_GPS_MAX_AGE_MS = 3_000L
@@ -426,21 +428,9 @@ internal class KakaoGuideController(
     if (content.paddingTop != paddingTop || content.paddingLeft != leading) {
       content.setPadding(leading, paddingTop, content.paddingRight, content.paddingBottom)
     }
-    val width = if (compact) {
-      val icon = content.findViewById<View>(NaviResources.id.cur_direction_img)
-      val iconParams = icon.layoutParams as ViewGroup.MarginLayoutParams
-      fun textWidth(label: TextView, text: CharSequence = label.text): Int {
-        return ceil(Layout.getDesiredWidth(text, label.paint)).toInt() +
-          label.compoundPaddingLeft + label.compoundPaddingRight
-      }
-      fun startMargin(child: View) = (child.layoutParams as ViewGroup.MarginLayoutParams).marginStart
-
-      val distance = content.findViewById<TextView>(NaviResources.id.cur_direction_distance)
-      val unit = content.findViewById<TextView>(NaviResources.id.cur_direction_unit)
-      val distanceWidth = startMargin(distance) + textWidth(distance) + startMargin(unit) + textWidth(unit)
-      val roadWidth = if (marquee.visibility == View.VISIBLE) {
-        (marquee.getChildAt(0) as? TextView)?.let { startMargin(marquee) + textWidth(it, marquee.text.orEmpty()) } ?: 0
-      } else if (road.visibility == View.VISIBLE) startMargin(road) + textWidth(road) else 0
+    val available = ((banner.parent as? View)?.width ?: 0) - dp(44)
+    val width = if (!compact) 0 else if (available > 0) minOf(dp(TURN_CARD_WIDTH_DP), available) else dp(TURN_CARD_WIDTH_DP)
+    if (compact) {
       for (label in listOf(marquee, road)) {
         val labelParams = label.layoutParams as ViewGroup.MarginLayoutParams
         if (labelParams.marginEnd != dp(18)) {
@@ -448,11 +438,8 @@ internal class KakaoGuideController(
           label.layoutParams = labelParams
         }
       }
-      val contentWidth = leading + iconParams.marginStart + iconParams.width + maxOf(distanceWidth, roadWidth) + dp(18)
-      val desired = maxOf(dp(212), contentWidth)
-      val available = ((banner.parent as? View)?.width ?: 0) - dp(44)
-      if (available > 0) desired.coerceAtMost(available) else desired
-    } else 0
+    }
+    fitTurnDistance(content, width)
     if (params.width != width || params.marginStart != start || params.topMargin != top) {
       params.width = width
       params.marginStart = start
@@ -465,11 +452,34 @@ internal class KakaoGuideController(
       nextParams.topMargin = 0
       next.layoutParams = nextParams
     }
-    currentTurnBackground.update(content, compact, dp(14).toFloat(), 0xFF18181B.toInt())
+    currentTurnBackground.update(content, compact, dp(14).toFloat(),
+      content.context.getColor(R.color.moto_guide_current_turn_day))
     next.findViewById<View>(NaviResources.id.next_direction_layout)?.let {
       // 아래 카드는 뒤쪽 배경으로 확장하고, SDK의 다음 회전 행은 원래 높이에 둔다.
-      nextTurnBackground.update(it, compact && turnCardShadow != null, dp(12).toFloat(), 0xFF27272A.toInt(), transparent = true)
+      nextTurnBackground.update(it, compact && turnCardShadow != null, dp(12).toFloat(),
+        content.context.getColor(R.color.moto_guide_next_turn_day), transparent = true)
     }
+  }
+
+  private fun fitTurnDistance(content: View, cardWidth: Int) {
+    val distance = content.findViewById<TextView>(NaviResources.id.cur_direction_distance)
+    val unit = content.findViewById<TextView>(NaviResources.id.cur_direction_unit)
+    var scale = 1f
+    if (cardWidth > 0) {
+      val icon = content.findViewById<View>(NaviResources.id.cur_direction_img)
+      val iconParams = icon.layoutParams as ViewGroup.MarginLayoutParams
+      fun horizontalSpace(label: TextView) = (label.layoutParams as ViewGroup.MarginLayoutParams).marginStart +
+        label.compoundPaddingLeft + label.compoundPaddingRight
+      val available = cardWidth - content.paddingLeft - iconParams.marginStart - iconParams.width - dp(18) -
+        horizontalSpace(distance) - horizontalSpace(unit)
+      fun naturalWidth(label: TextView): Float =
+        Layout.getDesiredWidth(label.text, TextPaint(label.paint).apply { textScaleX = 1f })
+      val natural = ceil(naturalWidth(distance)) + ceil(naturalWidth(unit))
+      // 거리와 단위가 길 때만 가로 폭을 함께 줄여 카드가 커지지 않게 한다.
+      if (natural > available) scale = (available - 1).coerceAtLeast(1) / natural
+    }
+    if (distance.textScaleX != scale) distance.textScaleX = scale
+    if (unit.textScaleX != scale) unit.textScaleX = scale
   }
 
   private var guideTrip: KNTrip? = null
@@ -613,6 +623,8 @@ internal class KakaoGuideController(
     guideRoot = root
     viewState = KNNaviViewState.NONE
     directionStatusInset = null
+    naviView.curDirComponent.setBackgroundColor(R.color.moto_guide_current_turn_day, R.color.moto_guide_current_turn_night)
+    naviView.nextDirComponent.setBackgroundColor(R.color.moto_guide_next_turn_day, R.color.moto_guide_next_turn_night)
     val turn = naviView.curDirComponent
     (turn.parent as? ConstraintLayout)?.let { parent ->
       // 하나의 윤곽 아래에서 그림자를 그려 SDK 지도와 경고의 높이 순서를 보존한다.

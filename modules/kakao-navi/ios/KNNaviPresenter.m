@@ -526,15 +526,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
   // 회전 정보에는 앱의 모노크롬 브랜드 팔레트를 적용한다.
   // SDK의 흰 안내 글자가 묻히지 않도록 주·야간 모두 어두운 바탕을 쓴다.
-  [naviView.curDirView
-      setBackgroundColor:[UIColor colorWithRed:0x18 / 255.0
-                                         green:0x18 / 255.0
-                                          blue:0x1B / 255.0
-                                         alpha:1.0]
-              nightColor:[UIColor colorWithRed:0x0A / 255.0
-                                         green:0x0A / 255.0
-                                          blue:0x0A / 255.0
-                                         alpha:1.0]];
+  [naviView.curDirView setBackgroundColor:[KNNaviTheme currentTurnColorForNight:NO]
+                              nightColor:[KNNaviTheme currentTurnColorForNight:YES]];
 
   // 안내를 끝내려면 메뉴를 열어야 했다 — 주행 중에 두 단계는 많다. SDK 는 하단
   // 바에 버튼을 얹는 API 를 주지 않지만(메뉴 항목과 경로 취소 토글뿐), 이 화면은
