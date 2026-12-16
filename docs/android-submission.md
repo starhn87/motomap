@@ -97,7 +97,7 @@ eas build -p android --profile internal-play
 
 ## 9. 버전 · OTA 정합
 
-- 가로 길안내의 넓어진 바로가기 간격과 터치 범위에는 네이티브 브리지 99가 필요하다.
+- 길안내 검색·주유소 두 버튼에 맞춘 터치 범위에는 네이티브 브리지 100이 필요하다.
 - Android의 앱 버전, 최소 실행 버전과 미출시 후보 표시는
   [릴리스 정책](../config/release-policy.json)의 `android`에서 관리한다. 앱 버전에서 Expo 런타임을
   결정한다. Play 업로드의 `versionCode`는 EAS `appVersionSource: remote`와 `autoIncrement`로

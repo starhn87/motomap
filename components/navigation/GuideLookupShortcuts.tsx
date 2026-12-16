@@ -1,13 +1,12 @@
 import { useState, type ComponentProps } from 'react';
-import GuideShortcuts from './GuideShortcuts';
+import GuideShortcuts, { type GuideLookupShortcut } from './GuideShortcuts';
 import { supportsKakaoNaviFeature } from '@/modules/kakao-navi';
-import type { GuideShortcut } from '@/lib/guideSession';
 
 export default function GuideLookupShortcuts({ lookupLeadingInset, ...props }: ComponentProps<typeof GuideShortcuts> & {
   lookupLeadingInset?: number;
 }) {
-  const [mode, setMode] = useState<GuideShortcut | null>(null);
-  const press = (action: GuideShortcut) => {
+  const [mode, setMode] = useState<GuideLookupShortcut | null>(null);
+  const press = (action: GuideLookupShortcut) => {
     if (supportsKakaoNaviFeature('guide_lookup_overlay')) {
       setMode(action);
     } else props.onPress(action);

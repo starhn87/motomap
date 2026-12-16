@@ -4,13 +4,13 @@ import { useEffect, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import type { GuideShortcut } from '@/lib/guideSession';
-import { getKakaoNaviCapabilities, supportsKakaoNaviFeature } from '@/modules/kakao-navi';
+import { getKakaoNaviCapabilities } from '@/modules/kakao-navi';
 
 const buttons = [
-  { action: 'fuel', accessibilityLabel: '주변 주유소' },
-  { action: 'search', accessibilityLabel: '길안내 장소 검색' },
-  { action: 'voice', accessibilityLabel: '길안내 음성 검색' },
-] as const;
+  { action: 'search', accessibilityLabel: '길안내 장소 검색', backgroundColor: '#245BB0' },
+  { action: 'fuel', accessibilityLabel: '주변 주유소', backgroundColor: '#16715C' },
+] as const satisfies ReadonlyArray<{ action: GuideShortcut; accessibilityLabel: string; backgroundColor: string }>;
+export type GuideLookupShortcut = (typeof buttons)[number]['action'];
 
 const portraitMotion = {
   duration: 270,
@@ -39,40 +39,33 @@ export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal =
   browsing?: boolean;
   bottomInset?: number;
   portraitTop?: number;
-  onPress: (action: GuideShortcut) => void;
+  onPress: (action: GuideLookupShortcut) => void;
 }) {
-  const color = dark ? '#FAFAFA' : '#18181B';
-  function button({ action, accessibilityLabel }: (typeof buttons)[number], separate = false) {
+  const { bridgeVersion } = getKakaoNaviCapabilities();
+  function button({ action, accessibilityLabel, backgroundColor }: (typeof buttons)[number], separate = false) {
     return (
       <Pressable key={action} accessibilityRole="button" accessibilityLabel={accessibilityLabel}
         accessibilityState={{ disabled }} disabled={disabled}
         onAccessibilityTap={disabled ? undefined : () => onPress(action)} onPress={() => onPress(action)}
         style={({ pressed }) => [styles.button, separate && styles.separate, {
-          backgroundColor: dark ? '#18181B' : '#FAFAFA',
-          borderColor: dark ? '#3F3F46' : '#E4E4E7',
+          backgroundColor,
+          borderColor: dark ? '#FFFFFF38' : '#18181B24',
           opacity: disabled ? 0.5 : pressed ? 0.76 : 1,
         }]}>
-        {action === 'fuel' ? <MaterialIcons name="local-gas-station" size={28} color={color} />
-          : <Ionicons name={action === 'search' ? 'search-outline' : 'mic-outline'} size={28} color={color} />}
+        {action === 'fuel' ? <MaterialIcons name="local-gas-station" size={28} color="#FFFFFF" />
+          : <Ionicons name="search-outline" size={28} color="#FFFFFF" />}
       </Pressable>
     );
   }
-  const [fuel, search, voice] = buttons;
   if (docked && horizontal) {
-    if (!supportsKakaoNaviFeature('guide_lookup_overlay')) {
-      return <View pointerEvents="box-none" style={[styles.docked, { left: edgeInset, bottom: 64 + bottomInset }]}>
-        {button(voice)}
-        <View pointerEvents="box-none" style={styles.legacyRow}>{button(search)}{button(fuel)}</View>
-      </View>;
-    }
     return <View pointerEvents="box-none" style={[styles.docked, styles.dockedRow,
-      getKakaoNaviCapabilities().bridgeVersion >= 99 && styles.spacedRow, { left: edgeInset, bottom: 64 + bottomInset }]}>
-      {button(voice)}{button(search)}{button(fuel)}
+      bridgeVersion >= 99 && styles.spaced, { left: edgeInset, bottom: 64 + bottomInset }]}>
+      {buttons.map(item => button(item))}
     </View>;
   }
   if (docked) {
     return <PortraitShortcuts right={edgeInset} top={portraitTop ?? (browsing ? 80 : 12)}>
-      {button(voice)}{button(search, true)}{button(fuel)}
+      {button(buttons[0])}{button(buttons[1], bridgeVersion < 100)}
     </PortraitShortcuts>;
   }
   return (
@@ -87,8 +80,7 @@ const styles = StyleSheet.create({
   row: { bottom: 132, flexDirection: 'row' },
   docked: { position: 'absolute', alignItems: 'flex-start', gap: 6 },
   dockedRow: { flexDirection: 'row' },
-  spacedRow: { gap: 14 },
-  legacyRow: { flexDirection: 'row', gap: 6 },
+  spaced: { gap: 14 },
   separate: { marginTop: 12 },
   button: { width: 48, height: 48, borderWidth: 1, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
 });

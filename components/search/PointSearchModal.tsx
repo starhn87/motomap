@@ -370,6 +370,7 @@ export default function PointSearchModal({
     requestAbort.current?.abort();
     requestSequence.current += 1;
     stopVoice();
+    if (overlay && !visible) return;
     setSelectionConfirmation(null);
     setMapPicking(false);
     setResults([]);
@@ -409,6 +410,8 @@ export default function PointSearchModal({
         stopVoice();
         setSearchIssue('음성 검색을 시작할 수 없어요. 다시 시도해 주세요.');
       });
+    } else if (overlay && !fuel) {
+      inputRef.current?.focus();
     } else if (isAndroid && !fuel) {
       focusAndroidInput();
     }
@@ -423,7 +426,7 @@ export default function PointSearchModal({
       placeholder={listening ? '듣고 있어요…' : searchLabel}
       placeholderTextColor={listening ? colors.tint : colors.textSecondary}
       accessibilityLabel={searchLabel}
-      autoFocus={!isAndroid && !fuel && guideShortcut !== 'voice'}
+      autoFocus={!overlay && !isAndroid && !fuel && guideShortcut !== 'voice'}
       disableFullscreenUI={isAndroid && overlay}
       returnKeyType={overlay ? 'search' : undefined}
       style={[isAndroid ? androidSearchInputStyle : styles.searchInput, { color: colors.text }]}
@@ -709,19 +712,20 @@ export default function PointSearchModal({
         )}
       </View>
   );
+  const requestClose = selectionConfirmation ? closeConfirmation : onClose;
+  if (overlay) {
+    return <GuideLookupSheet visible={visible} landscape={guideLandscape} leadingInset={guideLeadingInset}
+      onClose={requestClose} onShow={handleShow} onDismiss={onDismiss}>{content}</GuideLookupSheet>;
+  }
   return (
     <Modal
       visible={visible}
-      animationType={overlay ? 'fade' : 'slide'}
-      transparent={overlay}
-      presentationStyle={overlay ? 'overFullScreen' : undefined}
-      supportedOrientations={overlay ? [...GUIDE_LOOKUP_ORIENTATIONS] : undefined}
+      animationType="slide"
       statusBarTranslucent={isAndroid}
       onShow={handleShow}
       onDismiss={onDismiss}
-      onRequestClose={selectionConfirmation ? closeConfirmation : onClose}>
-      {overlay ? <GuideLookupSheet landscape={guideLandscape} leadingInset={guideLeadingInset}
-        onClose={onClose}>{content}</GuideLookupSheet> : content}
+      onRequestClose={requestClose}>
+      {content}
     </Modal>
   );
 }

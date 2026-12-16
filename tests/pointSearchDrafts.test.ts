@@ -152,7 +152,13 @@ test('Android 가로 길안내 검색은 키보드 전체 화면 입력 모드�
   f.props.guideShortcut = 'search';
   f.props.guideLandscape = true;
   f.render();
-  assert.equal(f.find('Modal')!.props.transparent, true);
+  const sheet = f.find('GuideLookupSheet')!;
+  assert.equal(sheet.props.landscape, true);
+  let focused = false;
+  f.find('TextInput')!.props.ref.current = { focus() { focused = true; } };
+  assert.equal(focused, false);
+  sheet.props.onShow();
+  assert.equal(focused, true);
   assert.equal(f.find('TextInput')!.props.disableFullscreenUI, true);
   assert.equal(f.find('TextInput')!.props.returnKeyType, 'search');
 });

@@ -21,6 +21,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 @interface KNNaviBottomPanel ()
 @property(nonatomic) BOOL shortcutsReady;
 @property(nonatomic) CGFloat landscapeShortcutStep;
+@property(nonatomic) BOOL twoShortcuts;
 @property(nonatomic, strong, nullable) UIView *footer;
 @property(nonatomic, strong) UIView *menuView;
 @property(nonatomic, strong, nullable) UIView *menu;
@@ -69,10 +70,12 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
   KNNaviBottomPanel *panel = [panels objectForKey:token];
   if (!panel || panel.failed) return;
   if ([action isEqualToString:@"shortcutsSurface"]) {
-    CGFloat step = [value isEqualToNumber:@2] ? 62 : ([value isEqualToNumber:@1] ? kShortcutStep : 0);
-    if (!panel.shortcutsReady || panel.landscapeShortcutStep != step) {
+    BOOL two = [value isEqualToNumber:@3];
+    CGFloat step = (two || [value isEqualToNumber:@2]) ? 62 : ([value isEqualToNumber:@1] ? kShortcutStep : 0);
+    if (!panel.shortcutsReady || panel.landscapeShortcutStep != step || panel.twoShortcuts != two) {
       panel.shortcutsReady = YES;
       panel.landscapeShortcutStep = step;
+      panel.twoShortcuts = two;
       [panel publishHeight];
     }
     return;
@@ -395,12 +398,13 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
     CGRect first = self.landscape ? CGRectMake(0, rowTop - (step > 0 ? 0 : kShortcutStep), kShortcutSize, kShortcutSize)
                                   : CGRectMake(column, top, kShortcutSize, kShortcutSize);
     CGRect second = self.landscape ? CGRectMake(step, rowTop, kShortcutSize, kShortcutSize)
-                                   : CGRectMake(column, top + 66, kShortcutSize, kShortcutSize);
+                                   : CGRectMake(column, top + (self.twoShortcuts ? kShortcutStep : 66), kShortcutSize, kShortcutSize);
     CGRect third = self.landscape ? CGRectMake(step > 0 ? 2 * step : kShortcutStep, rowTop, kShortcutSize, kShortcutSize)
                                   : CGRectMake(column, top + 120, kShortcutSize, kShortcutSize);
     BOOL shortcut = self.ready && !self.failed && self.shortcutsReady && !self.expanded && [self.state[@"canRouteEdit"] boolValue] &&
         ![self.state[@"busy"] boolValue] && !self.state[@"status"] &&
-        (CGRectContainsPoint(first, point) || CGRectContainsPoint(second, point) || CGRectContainsPoint(third, point));
+        (CGRectContainsPoint(first, point) || CGRectContainsPoint(second, point) ||
+         (!self.twoShortcuts && CGRectContainsPoint(third, point)));
     if (!recenter && !shortcut) return NO;
   }
   return [super pointInside:point withEvent:event];

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Text } from '@/components/ui/AppText';
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
-import GuideLookupSheet, { GUIDE_LOOKUP_ORIENTATIONS } from './GuideLookupSheet';
+import GuideLookupSheet from './GuideLookupSheet';
 import { fetchNearbyGasStationsSnapshot, FUEL_LABELS, type GasStation } from '@/lib/api/gasStations';
 import { searchKakaoLocal } from '@/lib/api/kakaoLocal';
 import { guideFuelCorridor } from '@/lib/guideFuelCorridor';
@@ -46,7 +46,7 @@ export default function GuideFuelPanel({ visible, landscape, leadingInset, conte
     ? guideFuelCorridor(context.polyline, location, context.remaining) : null, [context, location]);
   const route = scope === 'route' ? corridor : null;
   const key = `${revision}:${fuel}:${!!route}:${attempt}:${location?.longitude}:${location?.latitude}`;
-  const result = visible && response?.key === key ? response : null;
+  const result = response?.key === key ? response : null;
   const selection = result?.stations.find(station => station.id === selectedId);
   const { data: detail } = useGasStationDetail(opinet && selection?.provider === 'opinet' ? selection.id : null);
 
@@ -114,78 +114,75 @@ export default function GuideFuelPanel({ visible, landscape, leadingInset, conte
     </Pressable>;
 
   return (
-    <Modal visible={visible} transparent presentationStyle="overFullScreen" animationType="slide"
-      supportedOrientations={[...GUIDE_LOOKUP_ORIENTATIONS]} statusBarTranslucent
-      onDismiss={onDismiss} onRequestClose={onClose}>
-      <GuideLookupSheet landscape={landscape} leadingInset={leadingInset} onClose={onClose}>
-        <View style={styles.header}>
-          <MaterialIcons name="local-gas-station" size={21} color={colors.text} />
-          <Text style={[styles.title, { color: colors.text }]}>주유소 정보</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="주유소 닫기" onPress={onClose}
-            onAccessibilityTap={onClose} style={styles.close}>
-            <Ionicons name="close" size={23} color={colors.text} />
-          </Pressable>
-        </View>
-        <FlatList
-          data={stations} keyExtractor={station => station.id}
-          contentContainerStyle={styles.results}
-          ListHeaderComponent={<>
-            {opinet && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-              {corridor && chip('경로 주변', scope === 'route', () => setScope('route'))}
-              {chip('내 주변', !route, () => setScope('nearby'))}
-              {chip('거리순', !priceFirst, () => setPriceFirst(false))}
-              {chip('가격순', priceFirst, () => setPriceFirst(true))}
-              {chip('휘발유', fuel === 'B027', () => setFuel('B027'))}
-              {chip('고급휘발유', fuel === 'B034', () => setFuel('B034'))}
-            </ScrollView>}
-            {location && <Text style={[styles.hint, { color: colors.textSecondary }]}>
-              {opinet ? route ? '전방 경로 주변 · 예상 거리 · 오피넷' : '내 주변 5km · 직선거리 · 오피넷' : '내 주변 5km · 직선거리 · 카카오 장소 검색'}
-            </Text>}
-            {result?.issue && <View style={styles.message}>
-              <Text style={{ color: colors.textSecondary }}>{result.issue}</Text>
-              {action('다시 시도', () => setAttempt(value => value + 1))}
-            </View>}
-          </>}
-          ListEmptyComponent={
-            context === undefined || (location && !result)
-              ? <ActivityIndicator style={styles.message} color={colors.tint} accessibilityLabel="주유소 확인 중" />
-              : !location ? <View style={styles.message}>
-                <Text style={{ color: colors.textSecondary }}>현재 위치를 확인할 수 없어요.</Text>
-                {action('현재 위치 다시 확인', onContextRetry)}
-              </View> : !result?.issue ? <Text style={[styles.message, { color: colors.textSecondary }]}>
-                {route ? '전방 경로 주변에서 주유소를 찾지 못했어요.' : '내 주변에서 주유소를 찾지 못했어요.'}
-              </Text> : null
-          }
-          renderItem={({ item }) => {
-            const selected = selection?.id === item.id;
-            return <View style={[styles.station, { borderColor: colors.border }]}>
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded: selected }}
-                onPress={() => select(selected ? null : item.id)} style={styles.stationHeading}>
-                <View style={styles.stationCopy}>
-                  <Text style={[styles.stationName, { color: colors.text }]}>{item.name}</Text>
-                  <Text style={{ color: colors.textSecondary }}>
-                    {[item.brand, formatMeters(item.distance), item.isSelf ? '셀프' : ''].filter(Boolean).join(' · ')}
-                  </Text>
-                  {item.price > 0 && <Text style={{ color: colors.text, fontWeight: '700' }}>
-                    {FUEL_LABELS[fuel]} {item.price.toLocaleString('ko-KR')}원/L
-                    {stations.length > 1 && item.price === lowest ? ' · 목록 최저가' : ''}
-                  </Text>}
-                </View>
-                <Ionicons name={selected ? 'chevron-up' : 'chevron-down'} size={20} color={colors.textSecondary} />
-              </Pressable>
-              {selected && <>
-                {!!detail?.address && <Text style={{ color: colors.textSecondary }}>{detail.address}</Text>}
-                {detail?.carWash && <Text style={{ color: colors.textSecondary }}>세차장</Text>}
-                <View style={styles.actions}>
-                  {canAddVia && action('경유지 추가', () => onSelect(item, true))}
-                  {action('목적지로 변경', () => onSelect(item, false))}
-                </View>
-              </>}
-            </View>;
-          }}
-        />
-      </GuideLookupSheet>
-    </Modal>
+    <GuideLookupSheet visible={visible} landscape={landscape} leadingInset={leadingInset}
+      onClose={onClose} onDismiss={onDismiss}>
+      <View style={styles.header}>
+        <MaterialIcons name="local-gas-station" size={21} color={colors.text} />
+        <Text style={[styles.title, { color: colors.text }]}>주유소 정보</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="주유소 닫기" onPress={onClose}
+          onAccessibilityTap={onClose} style={styles.close}>
+          <Ionicons name="close" size={23} color={colors.text} />
+        </Pressable>
+      </View>
+      <FlatList
+        data={stations} keyExtractor={station => station.id}
+        contentContainerStyle={styles.results}
+        ListHeaderComponent={<>
+          {opinet && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+            {corridor && chip('경로 주변', scope === 'route', () => setScope('route'))}
+            {chip('내 주변', !route, () => setScope('nearby'))}
+            {chip('거리순', !priceFirst, () => setPriceFirst(false))}
+            {chip('가격순', priceFirst, () => setPriceFirst(true))}
+            {chip('휘발유', fuel === 'B027', () => setFuel('B027'))}
+            {chip('고급휘발유', fuel === 'B034', () => setFuel('B034'))}
+          </ScrollView>}
+          {location && <Text style={[styles.hint, { color: colors.textSecondary }]}>
+            {opinet ? route ? '전방 경로 주변 · 예상 거리 · 오피넷' : '내 주변 5km · 직선거리 · 오피넷' : '내 주변 5km · 직선거리 · 카카오 장소 검색'}
+          </Text>}
+          {result?.issue && <View style={styles.message}>
+            <Text style={{ color: colors.textSecondary }}>{result.issue}</Text>
+            {action('다시 시도', () => setAttempt(value => value + 1))}
+          </View>}
+        </>}
+        ListEmptyComponent={
+          context === undefined || (location && !result)
+            ? <ActivityIndicator style={styles.message} color={colors.tint} accessibilityLabel="주유소 확인 중" />
+            : !location ? <View style={styles.message}>
+              <Text style={{ color: colors.textSecondary }}>현재 위치를 확인할 수 없어요.</Text>
+              {action('현재 위치 다시 확인', onContextRetry)}
+            </View> : !result?.issue ? <Text style={[styles.message, { color: colors.textSecondary }]}>
+              {route ? '전방 경로 주변에서 주유소를 찾지 못했어요.' : '내 주변에서 주유소를 찾지 못했어요.'}
+            </Text> : null
+        }
+        renderItem={({ item }) => {
+          const selected = selection?.id === item.id;
+          return <View style={[styles.station, { borderColor: colors.border }]}>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: selected }}
+              onPress={() => select(selected ? null : item.id)} style={styles.stationHeading}>
+              <View style={styles.stationCopy}>
+                <Text style={[styles.stationName, { color: colors.text }]}>{item.name}</Text>
+                <Text style={{ color: colors.textSecondary }}>
+                  {[item.brand, formatMeters(item.distance), item.isSelf ? '셀프' : ''].filter(Boolean).join(' · ')}
+                </Text>
+                {item.price > 0 && <Text style={{ color: colors.text, fontWeight: '700' }}>
+                  {FUEL_LABELS[fuel]} {item.price.toLocaleString('ko-KR')}원/L
+                  {stations.length > 1 && item.price === lowest ? ' · 목록 최저가' : ''}
+                </Text>}
+              </View>
+              <Ionicons name={selected ? 'chevron-up' : 'chevron-down'} size={20} color={colors.textSecondary} />
+            </Pressable>
+            {selected && <>
+              {!!detail?.address && <Text style={{ color: colors.textSecondary }}>{detail.address}</Text>}
+              {detail?.carWash && <Text style={{ color: colors.textSecondary }}>세차장</Text>}
+              <View style={styles.actions}>
+                {canAddVia && action('경유지 추가', () => onSelect(item, true))}
+                {action('목적지로 변경', () => onSelect(item, false))}
+              </View>
+            </>}
+          </View>;
+        }}
+      />
+    </GuideLookupSheet>
   );
 }
 

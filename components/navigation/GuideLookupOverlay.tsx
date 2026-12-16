@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Platform } from 'react-native';
+import { Keyboard } from 'react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import PointSearchModal from '@/components/search/PointSearchModal';
 import GuideFuelPanel from './GuideFuelPanel';
 import KakaoNavi, { type GuideLookupContext } from '@/modules/kakao-navi';
 import { previewGuideLookup } from '@/lib/guideLookup';
-import { useGuideSession, type GuideShortcut } from '@/lib/guideSession';
+import { useGuideSession } from '@/lib/guideSession';
 import { loadRecentSearches, recentKey, recentTargets, saveRecentSearches } from '@/lib/recentSearches';
 import { queryClient } from '@/lib/queryClient';
 import type { NavTarget } from '@/lib/navigation';
 import { useMyPlacesStore } from '@/stores/useMyPlacesStore';
 import { useLocationPrivacyStore } from '@/stores/useLocationPrivacyStore';
+import type { GuideLookupShortcut } from './GuideShortcuts';
 
 export default function GuideLookupOverlay({ mode, landscape, leadingInset, onDismiss }: {
-  mode: GuideShortcut; landscape: boolean; leadingInset?: number; onDismiss: () => void;
+  mode: GuideLookupShortcut; landscape: boolean; leadingInset?: number; onDismiss: () => void;
 }) {
   const [context, setContext] = useState<GuideLookupContext | null>();
   const [recents, setRecents] = useState<NavTarget[]>([]);
@@ -27,7 +28,6 @@ export default function GuideLookupOverlay({ mode, landscape, leadingInset, onDi
   const closing = useRef(false);
   const finished = useRef(false);
   const pending = useRef<{ target: NavTarget; via: boolean } | null>(null);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     if (!visible) return;
@@ -49,12 +49,9 @@ export default function GuideLookupOverlay({ mode, landscape, leadingInset, onDi
     return () => { disposed = true; };
   }, [mode]);
 
-  useEffect(() => () => { clearTimeout(closeTimer.current); }, []);
-
   const finish = () => {
     if (!closing.current || finished.current) return;
     finished.current = true;
-    clearTimeout(closeTimer.current);
     const choice = pending.current;
     onDismiss();
     if (choice) void previewGuideLookup(choice.target, choice.via, original.current.goal, original.current.revision);
@@ -66,8 +63,6 @@ export default function GuideLookupOverlay({ mode, landscape, leadingInset, onDi
     pending.current = target ? { target, via } : null;
     Keyboard.dismiss();
     setVisible(false);
-    // Android Modal은 onDismiss를 보내지 않는다. 닫힘 전환 후 안내 창에서 경로를 연다.
-    if (Platform.OS === 'android') closeTimer.current = setTimeout(finish, 400);
   };
 
   const removeRecent = async (point: NavTarget) => {

@@ -37,6 +37,7 @@ internal class MotoGuideRnPanel(
   private var surface: ReactSurface? = null
   private var ready = false
   private var landscapeShortcutStep = 0
+  private var twoShortcuts = false
   private var closed = false
   private var state: Map<String, Any?> = emptyMap()
   private var traffic: MotoTrafficSnapshot? = null
@@ -61,14 +62,16 @@ internal class MotoGuideRnPanel(
           val rowTop = height - dp(120)
           val step = landscapeShortcutStep
           if (step > 0) {
-            inButton(dp(12), rowTop) || inButton(dp(12 + step), rowTop) || inButton(dp(12 + 2 * step), rowTop)
+            inButton(dp(12), rowTop) || inButton(dp(12 + step), rowTop) ||
+              (!twoShortcuts && inButton(dp(12 + 2 * step), rowTop))
           } else {
             inButton(dp(12), rowTop) || inButton(dp(66), rowTop) || inButton(dp(12), rowTop - dp(54))
           }
         } else {
           val rightColumn = width - dp(60)
           val top = portraitShortcutTop(browsing)
-          inButton(rightColumn, top) || inButton(rightColumn, top + dp(66)) || inButton(rightColumn, top + dp(120))
+          inButton(rightColumn, top) || inButton(rightColumn, top + dp(if (twoShortcuts) 54 else 66)) ||
+            (!twoShortcuts && inButton(rightColumn, top + dp(120)))
         }
         if (!inBar && !inRecenter && !inShortcuts) return false
       }
@@ -104,8 +107,9 @@ internal class MotoGuideRnPanel(
     if (!accepts(key) || !ready) return
     when (action) {
       "shortcutsSurface" -> {
+        twoShortcuts = value == 3f
         landscapeShortcutStep = when (value) {
-          2f -> 62
+          2f, 3f -> 62
           1f -> 54
           else -> 0
         }

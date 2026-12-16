@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { GuideShortcut } from '@/lib/guideSession';
+import type { GuideLookupShortcut } from '@/components/navigation/GuideShortcuts';
 import { loadModule } from './helpers/loadModule';
 
 type Element = { type: string | ((props: Record<string, unknown>) => Element); props: Record<string, any> };
 const jsx = (type: Element['type'], props: Element['props']): Element => ({ type, props });
 
-function fixture(bridgeVersion = 99) {
+function fixture(bridgeVersion = 100) {
   const motion: { target: number; duration: number; reduceMotion: string }[] = [];
   let shared: { value: number } | undefined;
   let lastTop: unknown;
@@ -32,7 +32,6 @@ function fixture(bridgeVersion = 99) {
       '@expo/vector-icons/Ionicons': 'Ionicons',
       '@expo/vector-icons/MaterialIcons': 'MaterialIcons',
       '@/modules/kakao-navi': {
-        supportsKakaoNaviFeature: () => bridgeVersion >= 98,
         getKakaoNaviCapabilities: () => ({ bridgeVersion }),
       },
     },
@@ -57,42 +56,53 @@ test('Android 세로 단축 버튼의 시작과 끝은 네이티브 터치 좌�
   assert.deepEqual(f.motion.map(frame => frame.target), [36, 90, 36]);
 });
 
-test('가로에서 검색 버튼은 음성·주유소와 한 행에 표시된다', () => {
-  const f = fixture();
-  const row = f.render({ horizontal: true, browsing: true });
-  assert.ok(row.props.style.some((style: { flexDirection?: string }) => style.flexDirection === 'row'));
-  assert.equal(Object.assign({}, ...row.props.style).gap, 14);
-  assert.deepEqual(Array.from(row.props.children, (button: Element) => button.props.accessibilityLabel),
-    ['길안내 음성 검색', '길안내 장소 검색', '주변 주유소']);
-  assert.equal(f.motion.length, 0);
+test('가로와 세로에서 독립 음성 버튼 없이 검색·주유소의 색을 구분한다', () => {
+  for (const horizontal of [true, false]) {
+    const f = fixture();
+    const row = f.render({ horizontal, browsing: true });
+    const buttons: Element[] = row.props.children;
+    assert.deepEqual(Array.from(buttons, button => button.props.accessibilityLabel),
+      ['길안내 장소 검색', '주변 주유소']);
+    const colors = buttons.map(button => Object.assign({}, ...button.props.style({ pressed: false })).backgroundColor);
+    assert.notEqual(colors[0], colors[1]);
+    if (horizontal) {
+      const layout = Object.assign({}, ...row.props.style);
+      assert.equal(layout.flexDirection, 'row');
+      assert.equal(layout.gap, 14);
+      assert.equal(f.motion.length, 0);
+    }
+  }
 });
 
 test('기존 네이티브 브리지의 가로 단축 버튼은 기존 터치 영역과 간격을 맞춘다', () => {
   const props = { horizontal: true };
   const row = fixture(98).render(props);
   assert.equal(Object.assign({}, ...row.props.style).gap, 6);
-  assert.equal(row.props.children.length, 3);
-  const stacked = fixture(97).render(props);
-  assert.equal(stacked.props.children[1].props.children.length, 2);
+  assert.equal(row.props.children.length, 2);
+  assert.equal(fixture(97).render(props).props.children.length, 2);
+  const portraitFuelStyle = (version: number) =>
+    Object.assign({}, ...fixture(version).render({ horizontal: false }).props.children[1].props.style({ pressed: false }));
+  assert.equal(portraitFuelStyle(99).marginTop, 12);
+  assert.equal(portraitFuelStyle(100).marginTop, undefined);
 });
 
-test('길안내의 음성·장소 검색과 주유소는 안내 위 패널에서 열고 취소한다', () => {
-  let mode: GuideShortcut | null = null;
+test('길안내의 장소 검색과 주유소는 안내 위 패널에서 열고 취소한다', () => {
+  let mode: GuideLookupShortcut | null = null;
   let legacy = false;
-  const forwarded: GuideShortcut[] = [];
+  const forwarded: GuideLookupShortcut[] = [];
   const { default: Shortcuts } = loadModule<{ default: (props: Record<string, unknown>) => Element }>(
     'components/navigation/GuideLookupShortcuts.tsx', {
       'react/jsx-runtime': { jsx, jsxs: jsx },
-      react: { useState: () => [mode, (value: GuideShortcut | null) => { mode = value; }] },
+      react: { useState: () => [mode, (value: GuideLookupShortcut | null) => { mode = value; }] },
       './GuideShortcuts': { __esModule: true, default: 'Shortcuts' },
       './GuideLookupOverlay': { default: 'Overlay' },
       '@/modules/kakao-navi': { supportsKakaoNaviFeature: () => !legacy },
     });
   const render = () => Shortcuts({
-    horizontal: true, lookupLeadingInset: 20, onPress: (action: GuideShortcut) => forwarded.push(action),
+    horizontal: true, lookupLeadingInset: 20, onPress: (action: GuideLookupShortcut) => forwarded.push(action),
   }).props.children;
 
-  for (const action of ['voice', 'search', 'fuel'] as const) {
+  for (const action of ['search', 'fuel'] as const) {
     render()[0].props.onPress(action);
     const [buttons, overlay] = render();
     assert.equal(buttons.props.disabled, true);
@@ -103,7 +113,7 @@ test('길안내의 음성·장소 검색과 주유소는 안내 위 패널에서
   }
   assert.deepEqual(forwarded, []);
   legacy = true;
-  render()[0].props.onPress('voice');
-  assert.deepEqual(forwarded, ['voice']);
+  render()[0].props.onPress('search');
+  assert.deepEqual(forwarded, ['search']);
   assert.equal(render()[1], null);
 });
