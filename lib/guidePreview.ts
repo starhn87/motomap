@@ -10,10 +10,14 @@ function samePoint(a: { latitude: number; longitude: number }, b: { latitude: nu
 }
 
 export function guidePreviewInitial(snapshot: GuidePreviewSnapshot, goal: GuideGoal, viaPlaces: GuideViaPlace[]): ParsedNaviParams {
-  const vias = snapshot.vias.map((via, index): NavTarget => ({
-    ...via,
-    placeId: (snapshot.gasViaAdded || snapshot.unregisteredViaAdded) && index === 0 ? undefined : viaPlaces.find((place) => samePoint(place, via))?.placeId,
-  }));
+  const vias = snapshot.vias.map((via, index): NavTarget => {
+    const inserted = index === 0 && (snapshot.gasViaAdded || snapshot.unregisteredViaAdded);
+    return {
+      ...via,
+      placeId: inserted ? snapshot.addedViaPlace?.placeId : viaPlaces.find((place) => samePoint(place, via))?.placeId,
+      ...(inserted && snapshot.addedViaPlace?.generalPlaceId ? { generalPlaceId: snapshot.addedViaPlace.generalPlaceId } : {}),
+    };
+  });
   return {
     goal: { ...snapshot.goal, ...(!snapshot.goalReplaced && samePoint(snapshot.goal, goal) ? goal : {}) },
     start: snapshot.start ? [snapshot.start.longitude, snapshot.start.latitude] : null,

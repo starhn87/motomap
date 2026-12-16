@@ -13,9 +13,10 @@ import type { NavTarget } from '@/lib/navigation';
 import { useMyPlacesStore } from '@/stores/useMyPlacesStore';
 import { useLocationPrivacyStore } from '@/stores/useLocationPrivacyStore';
 import type { GuideLookupShortcut } from './GuideShortcuts';
+import { guideControlColor } from './guideControlColor';
 
-export default function GuideLookupOverlay({ mode, landscape, leadingInset, onDismiss }: {
-  mode: GuideLookupShortcut; landscape: boolean; leadingInset?: number; onDismiss: () => void;
+export default function GuideLookupOverlay({ mode, landscape, leadingInset, night, onDismiss }: {
+  mode: GuideLookupShortcut; landscape: boolean; leadingInset?: number; night: boolean; onDismiss: () => void;
 }) {
   const [context, setContext] = useState<GuideLookupContext | null>();
   const [recents, setRecents] = useState<NavTarget[]>([]);
@@ -28,6 +29,7 @@ export default function GuideLookupOverlay({ mode, landscape, leadingInset, onDi
   const closing = useRef(false);
   const finished = useRef(false);
   const pending = useRef<{ target: NavTarget; via: boolean } | null>(null);
+  const canAddVia = !!original.current.goal && !original.current.goal.courseId && (context?.viaCount ?? 0) < 3;
 
   useEffect(() => {
     if (!visible) return;
@@ -78,11 +80,13 @@ export default function GuideLookupOverlay({ mode, landscape, leadingInset, onDi
   return <QueryClientProvider client={queryClient}>
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       {mode !== 'fuel' ? <PointSearchModal visible={visible} allowCurrent={false} allowSaved recents={recents}
-        guideShortcut={mode} guideSearchCenter={context?.location} guideLandscape={landscape} guideLeadingInset={leadingInset}
+        guideShortcut={mode} guideSearchCenter={context?.location} guideCanAddVia={canAddVia}
+        guideActionColor={guideControlColor(night)}
+        guideLandscape={landscape} guideLeadingInset={leadingInset}
         onClose={() => close()} onDismiss={finish} onRemoveRecent={point => { void removeRecent(point); }}
-        onSelect={point => { if (point !== 'current') close(point); }} />
+        onSelect={(point, _address, via) => { if (point !== 'current') close(point, via); }} />
         : <GuideFuelPanel visible={visible} landscape={landscape} leadingInset={leadingInset} context={context}
-          canAddVia={context != null && context.viaCount < 3 && !!original.current.goal && !original.current.goal.courseId}
+          canAddVia={canAddVia} actionColor={guideControlColor(night)}
           onContextRetry={() => setAttempt(value => value + 1)} onClose={() => close()} onDismiss={finish}
           onSelect={(station, via) => close({ name: station.name, latitude: station.latitude, longitude: station.longitude }, via)} />}
     </SafeAreaProvider>

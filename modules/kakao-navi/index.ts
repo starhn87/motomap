@@ -89,6 +89,7 @@ export interface GuidePreviewSnapshot {
   start: { latitude: number; longitude: number } | null;
   goal: { latitude: number; longitude: number; name: string; placeId?: string; generalPlaceId?: string };
   vias: { latitude: number; longitude: number; name: string }[];
+  addedViaPlace?: { placeId?: string; generalPlaceId?: string };
   passedVias: { latitude: number; longitude: number; name: string }[];
   priority: RoutePriority;
 }

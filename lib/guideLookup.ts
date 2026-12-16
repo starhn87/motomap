@@ -10,7 +10,11 @@ let handingOff: object | null = null;
 export async function previewGuideLookup(target: NavTarget, via: boolean, goal: GuideGoal | null, revision: number) {
   const current = () => goal && goal === useGuideSession.getState().goal
     && revision === useLocationPrivacyStore.getState().revision && providerLocationAllowed('kakao');
-  if (handingOff || !current() || useGuideSession.getState().preview) return;
+  if (handingOff || useGuideSession.getState().preview) return;
+  if (!current()) {
+    await KakaoNavi.showGuideToast('현재 안내와 위치정보 이용 상태를 확인해 주세요.').catch(() => {});
+    return;
+  }
   const request = {};
   handingOff = request;
   let token: number | undefined;
@@ -25,11 +29,10 @@ export async function previewGuideLookup(target: NavTarget, via: boolean, goal: 
         return;
       }
       const proposed = proposeGuidePoiPreview(snapshot, target, via, !!goal?.courseId);
+      const ids = { placeId: target.placeId, generalPlaceId: target.generalPlaceId };
       useGuideSession.getState().setPreview({
-        snapshot: via ? proposed : {
-          ...proposed,
-          goal: { ...proposed.goal, placeId: target.placeId, generalPlaceId: target.generalPlaceId },
-        },
+        snapshot: via ? { ...proposed, addedViaPlace: ids }
+          : { ...proposed, goal: { ...proposed.goal, ...ids } },
         edit: null, returnPending: false,
       });
       router.push({ pathname: '/navi', params: { resume: String(snapshot.token) } });

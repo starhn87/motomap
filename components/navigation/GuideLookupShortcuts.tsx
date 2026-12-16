@@ -16,6 +16,6 @@ export default function GuideLookupShortcuts({ lookupLeadingInset, ...props }: C
   return <>
     <GuideShortcuts {...props} disabled={props.disabled || mode !== null} onPress={press} />
     {Overlay && mode && <Overlay key={mode} mode={mode} landscape={!!props.horizontal}
-      leadingInset={lookupLeadingInset} onDismiss={() => setMode(null)} />}
+      leadingInset={lookupLeadingInset} night={props.nextTurnNight ?? props.dark} onDismiss={() => setMode(null)} />}
   </>;
 }

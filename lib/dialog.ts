@@ -8,6 +8,7 @@ import { create } from 'zustand';
 export interface DialogButton {
   text: string;
   style?: 'default' | 'cancel' | 'destructive';
+  disabled?: boolean;
   onPress?: () => void;
 }
 

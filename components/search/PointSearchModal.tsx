@@ -76,6 +76,8 @@ export default function PointSearchModal({
   draftKey,
   guideShortcut,
   guideSearchCenter,
+  guideCanAddVia,
+  guideActionColor,
   guideLandscape,
   guideLeadingInset,
   onDismiss,
@@ -88,13 +90,15 @@ export default function PointSearchModal({
   recents?: (NavTarget & { address?: string })[];
   title?: string;
   onClose: () => void;
-  onSelect: (point: Point, address?: string) => void;
+  onSelect: (point: Point, address?: string, via?: boolean) => void;
   /** 집·회사 설정에만 확인을 요구한다. 일반 출발/도착 선택에는 적용하지 않는다. */
   confirmSlot?: MyPlaceSlot | null;
   /** 지정한 길찾기 행의 입력만 이 모달 인스턴스 안에 보관한다. 영구 저장하지 않는다. */
   draftKey?: string;
   guideShortcut?: GuideShortcut;
   guideSearchCenter?: { latitude: number; longitude: number } | null;
+  guideCanAddVia?: boolean;
+  guideActionColor?: string;
   guideLandscape?: boolean;
   guideLeadingInset?: number;
   onDismiss?: () => void;
@@ -124,6 +128,24 @@ export default function PointSearchModal({
   };
   const [selectionConfirmation, setSelectionConfirmation] = useState<AppDialog | null>(null);
   const selectPoint = (point: Point, address?: string) => {
+    if (guideCanAddVia !== undefined && point !== 'current') {
+      Keyboard.dismiss();
+      const apply = (via: boolean) => {
+        setSelectionConfirmation(null);
+        onSelect(point, address, via);
+      };
+      setSelectionConfirmation({
+        title: point.name,
+        message: guideCanAddVia ? address : '현재 경로에는 경유지를 더 추가할 수 없어요.',
+        maskMessage: true,
+        buttons: [
+          { text: '경유지로', disabled: !guideCanAddVia, onPress: () => apply(true) },
+          { text: '도착지로', onPress: () => apply(false) },
+          { text: '취소', style: 'cancel', onPress: () => setSelectionConfirmation(null) },
+        ],
+      });
+      return;
+    }
     if (!confirmSlot || point === 'current') {
       onSelect(point, address);
       return;
@@ -311,7 +333,7 @@ export default function PointSearchModal({
       );
     } else {
       let generalPlaceId = item.k.generalPlaceId;
-      if (!generalPlaceId && user && allowSaved && !fuel) {
+      if (!generalPlaceId && user && allowSaved && !fuel && guideCanAddVia === undefined) {
         try {
           generalPlaceId = (
             await ensureGeneralPlace({
@@ -707,6 +729,7 @@ export default function PointSearchModal({
         {selectionConfirmation && (
           <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
             <DialogCard dialog={selectionConfirmation}
+              actionColor={guideActionColor}
               onPress={(button) => button?.onPress?.()} onDismiss={closeConfirmation} />
           </View>
         )}

@@ -5,11 +5,12 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import type { GuideShortcut } from '@/lib/guideSession';
 import { getKakaoNaviCapabilities } from '@/modules/kakao-navi';
+import { guideControlColor } from './guideControlColor';
 
 const buttons = [
-  { action: 'search', accessibilityLabel: '길안내 장소 검색', backgroundColor: '#245BB0' },
-  { action: 'fuel', accessibilityLabel: '주변 주유소', backgroundColor: '#16715C' },
-] as const satisfies ReadonlyArray<{ action: GuideShortcut; accessibilityLabel: string; backgroundColor: string }>;
+  { action: 'search', accessibilityLabel: '길안내 장소 검색' },
+  { action: 'fuel', accessibilityLabel: '주변 주유소' },
+] as const satisfies ReadonlyArray<{ action: GuideShortcut; accessibilityLabel: string }>;
 export type GuideLookupShortcut = (typeof buttons)[number]['action'];
 
 const portraitMotion = {
@@ -30,7 +31,7 @@ function PortraitShortcuts({ right, top, children }: { right: number; top: numbe
 }
 
 export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal = false, docked = false,
-  browsing = false, bottomInset = 0, portraitTop, onPress }: {
+  browsing = false, bottomInset = 0, portraitTop, nextTurnNight = dark, onPress }: {
   edgeInset: number;
   dark: boolean;
   disabled: boolean;
@@ -39,16 +40,17 @@ export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal =
   browsing?: boolean;
   bottomInset?: number;
   portraitTop?: number;
+  nextTurnNight?: boolean;
   onPress: (action: GuideLookupShortcut) => void;
 }) {
   const { bridgeVersion } = getKakaoNaviCapabilities();
-  function button({ action, accessibilityLabel, backgroundColor }: (typeof buttons)[number], separate = false) {
+  function button({ action, accessibilityLabel }: (typeof buttons)[number], separate = false) {
     return (
       <Pressable key={action} accessibilityRole="button" accessibilityLabel={accessibilityLabel}
         accessibilityState={{ disabled }} disabled={disabled}
         onAccessibilityTap={disabled ? undefined : () => onPress(action)} onPress={() => onPress(action)}
         style={({ pressed }) => [styles.button, separate && styles.separate, {
-          backgroundColor,
+          backgroundColor: guideControlColor(nextTurnNight),
           borderColor: dark ? '#FFFFFF38' : '#18181B24',
           opacity: disabled ? 0.5 : pressed ? 0.76 : 1,
         }]}>

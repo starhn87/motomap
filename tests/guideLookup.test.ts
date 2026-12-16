@@ -56,6 +56,7 @@ test('주유소 경유는 기존 목적지를 유지하고 첫 경유지에서 �
   await f.previewGuideLookup(selected, true, goal, 1);
   assert.equal(f.store.preview?.snapshot.goal, goal);
   assert.equal(f.store.preview?.snapshot.vias[0].name, selected.name);
+  assert.equal(f.store.preview?.snapshot.addedViaPlace?.placeId, selected.placeId);
   assert.deepEqual(f.pushed, ['5']);
 });
 

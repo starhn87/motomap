@@ -93,7 +93,9 @@ function setup(platform = 'ios', fuelStations: KakaoLocalResult[] = []) {
   const props: Record<string, any> = {
     visible: true, allowCurrent: true, allowSaved: true, draftKey: 'start',
     onClose() { closeCount++; },
-    onSelect(point: any) { selections.push(point); },
+    onSelect(point: any, _address?: string, via?: boolean) {
+      selections.push(via === undefined ? point : { point, via });
+    },
   };
   let tree: Node;
   const render = () => {
@@ -161,6 +163,30 @@ test('Android 가로 길안내 검색은 키보드 전체 화면 입력 모드�
   assert.equal(focused, true);
   assert.equal(f.find('TextInput')!.props.disableFullscreenUI, true);
   assert.equal(f.find('TextInput')!.props.returnKeyType, 'search');
+});
+
+test('길안내 검색 결과를 누르면 경유지와 도착지 선택을 기다린다', async () => {
+  const selected = { placeName: '확인할 장소', latitude: 37.5, longitude: 127,
+    address: '서울', roadAddress: '', phone: '' };
+  for (const via of [true, false]) {
+    const f = setup();
+    f.props.guideShortcut = 'search';
+    f.props.guideLandscape = false;
+    f.props.guideCanAddVia = true;
+    f.type('확인할 장소');
+    await f.flush();
+    f.requests[0].resolve({ places: [], kakaoOnly: [selected], failedSources: [] });
+    await f.flush();
+    const list = f.find('FlatList')!;
+    await list.props.renderItem({ item: list.props.data[0], index: 0 }).props.onPress();
+    f.render();
+    assert.equal(f.selections.length, 0);
+    const { dialog, onPress } = f.find('DialogCard')!.props;
+    assert.deepEqual(Array.from(dialog.buttons, (button: { text: string }) => button.text), ['경유지로', '도착지로', '취소']);
+    onPress(dialog.buttons[via ? 0 : 1]);
+    assert.equal(f.selections[0].via, via);
+    assert.equal(f.selections[0].point.name, selected.placeName);
+  }
 });
 
 test('iOS 지점 검색은 44pt Glass X로 닫고 검색어 지우기와 구분한다', () => {

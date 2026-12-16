@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Text } from '@/components/ui/AppText';
@@ -18,13 +18,16 @@ import { useMyBike } from '@/lib/bike';
 
 type Fuel = keyof typeof FUEL_LABELS;
 type Station = GasStation & { provider: 'opinet' | 'kakao' };
+const filterKeys = ['scope', 'sort', 'fuel'] as const;
+type Filter = typeof filterKeys[number];
 
-export default function GuideFuelPanel({ visible, landscape, leadingInset, context, canAddVia, onClose, onDismiss, onContextRetry, onSelect }: {
+export default function GuideFuelPanel({ visible, landscape, leadingInset, context, canAddVia, actionColor, onClose, onDismiss, onContextRetry, onSelect }: {
   visible: boolean;
   landscape: boolean;
   leadingInset?: number;
   context: GuideLookupContext | null | undefined;
   canAddVia: boolean;
+  actionColor: string;
   onClose: () => void;
   onDismiss: () => void;
   onContextRetry: () => void;
@@ -36,6 +39,7 @@ export default function GuideFuelPanel({ visible, landscape, leadingInset, conte
   const fuel = chosenFuel ?? (spec?.fuelGrade === 'premium' ? 'B034' : 'B027');
   const [scope, setScope] = useState<'route' | 'nearby'>('route');
   const [priceFirst, setPriceFirst] = useState(false);
+  const [openFilter, setOpenFilter] = useState<Filter | null>(null);
   const [response, setResponse] = useState<{ key: string; stations: Station[]; issue?: string } | null>(null);
   const [selectedId, select] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -103,14 +107,24 @@ export default function GuideFuelPanel({ visible, landscape, leadingInset, conte
   const stations = [...(result?.stations ?? [])].sort((a, b) =>
     (opinet && priceFirst ? a.price - b.price : 0) || a.distance - b.distance);
   const lowest = Math.min(...stations.filter(station => station.price > 0).map(station => station.price));
-  const chip = (label: string, selected: boolean, action: () => void) =>
-    <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={action}
-      style={[styles.chip, { borderColor: colors.border, backgroundColor: selected ? colors.surfaceMuted : colors.background }]}>
-      <Text style={{ color: colors.text, fontWeight: selected ? '700' : '500' }}>{label}</Text>
-    </Pressable>;
-  const action = (label: string, onPress: () => void): ReactNode =>
-    <Pressable accessibilityRole="button" onPress={onPress} style={[styles.action, { backgroundColor: colors.surfaceMuted }]}>
-      <Text style={{ color: colors.text, fontWeight: '700' }}>{label}</Text>
+  const menus = {
+    scope: { title: '조회 범위', current: route ? '경로 주변' : '내 주변', options: [
+      ...(corridor ? [{ label: '경로 주변', apply: () => setScope('route') }] : []),
+      { label: '내 주변', apply: () => setScope('nearby') },
+    ] },
+    sort: { title: '정렬', current: priceFirst ? '가격순' : '거리순', options: [
+      { label: '거리순', apply: () => setPriceFirst(false) },
+      { label: '가격순', apply: () => setPriceFirst(true) },
+    ] },
+    fuel: { title: '유종', current: FUEL_LABELS[fuel], options: [
+      { label: FUEL_LABELS.B027, apply: () => setFuel('B027') },
+      { label: FUEL_LABELS.B034, apply: () => setFuel('B034') },
+    ] },
+  };
+  const action = (label: string, onPress: () => void, disabled = false, highlighted = false): ReactNode =>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+      style={[styles.action, { backgroundColor: highlighted ? actionColor : colors.surfaceMuted }, disabled && styles.disabled]}>
+      <Text style={{ color: highlighted ? '#FFFFFF' : colors.text, fontWeight: '700' }}>{label}</Text>
     </Pressable>;
 
   return (
@@ -128,14 +142,34 @@ export default function GuideFuelPanel({ visible, landscape, leadingInset, conte
         data={stations} keyExtractor={station => station.id}
         contentContainerStyle={styles.results}
         ListHeaderComponent={<>
-          {opinet && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-            {corridor && chip('경로 주변', scope === 'route', () => setScope('route'))}
-            {chip('내 주변', !route, () => setScope('nearby'))}
-            {chip('거리순', !priceFirst, () => setPriceFirst(false))}
-            {chip('가격순', priceFirst, () => setPriceFirst(true))}
-            {chip('휘발유', fuel === 'B027', () => setFuel('B027'))}
-            {chip('고급휘발유', fuel === 'B034', () => setFuel('B034'))}
-          </ScrollView>}
+          {opinet && <View style={styles.filters}>
+            <View style={styles.filterRow}>
+              {filterKeys.map(key => {
+                const menu = menus[key];
+                const expanded = openFilter === key;
+                return <Pressable key={key} accessibilityRole="button" accessibilityLabel={menu.title}
+                  accessibilityValue={{ text: menu.current }} accessibilityState={{ expanded }}
+                  onPress={() => setOpenFilter(expanded ? null : key)}
+                  style={[styles.filter, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
+                  <Text style={[styles.filterTitle, { color: colors.textSecondary }]}>{menu.title}</Text>
+                  <View style={styles.filterValue}>
+                    <Text numberOfLines={1} style={[styles.filterLabel, { color: colors.text }]}>{menu.current}</Text>
+                    <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={15} color={colors.textSecondary} />
+                  </View>
+                </Pressable>;
+              })}
+            </View>
+            {openFilter && <View style={[styles.options, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
+              {menus[openFilter].options.map(({ label, apply }) => {
+                const selected = label === menus[openFilter].current;
+                return <Pressable key={label} accessibilityRole="menuitem" accessibilityState={{ selected }}
+                  onPress={() => { setOpenFilter(null); apply(); }} style={styles.option}>
+                  <Text style={{ color: colors.text }}>{label}</Text>
+                  {selected && <Ionicons name="checkmark" size={18} color={colors.text} />}
+                </Pressable>;
+              })}
+            </View>}
+          </View>}
           {location && <Text style={[styles.hint, { color: colors.textSecondary }]}>
             {opinet ? route ? '전방 경로 주변 · 예상 거리 · 오피넷' : '내 주변 5km · 직선거리 · 오피넷' : '내 주변 5km · 직선거리 · 카카오 장소 검색'}
           </Text>}
@@ -175,8 +209,8 @@ export default function GuideFuelPanel({ visible, landscape, leadingInset, conte
               {!!detail?.address && <Text style={{ color: colors.textSecondary }}>{detail.address}</Text>}
               {detail?.carWash && <Text style={{ color: colors.textSecondary }}>세차장</Text>}
               <View style={styles.actions}>
-                {canAddVia && action('경유지 추가', () => onSelect(item, true))}
-                {action('목적지로 변경', () => onSelect(item, false))}
+                {action('경유지로', () => onSelect(item, true), !canAddVia, true)}
+                {action('도착지로', () => onSelect(item, false), false, true)}
               </View>
             </>}
           </View>;
@@ -191,8 +225,15 @@ const styles = StyleSheet.create({
   title: { flex: 1, fontSize: 19, fontWeight: '700' },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   results: { paddingBottom: 12 },
-  filters: { paddingHorizontal: 16, paddingVertical: 6, gap: 8 },
-  chip: { borderWidth: 1, borderRadius: 16, minHeight: 40, justifyContent: 'center', paddingHorizontal: 12 },
+  filters: { paddingHorizontal: 16, paddingVertical: 6, gap: 6 },
+  filterRow: { flexDirection: 'row', gap: 6 },
+  filter: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: 12, minHeight: 48, justifyContent: 'center', paddingHorizontal: 9 },
+  filterTitle: { fontSize: 11 },
+  filterValue: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3 },
+  filterLabel: { flexShrink: 1, fontWeight: '700' },
+  options: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, paddingHorizontal: 12 },
+  option: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  disabled: { opacity: 0.45 },
   hint: { paddingHorizontal: 18, paddingVertical: 8, fontSize: 12 },
   station: { paddingHorizontal: 18, paddingVertical: 12, gap: 9, borderBottomWidth: StyleSheet.hairlineWidth },
   stationHeading: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 },

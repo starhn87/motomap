@@ -33,10 +33,11 @@ export default function DialogHost() {
 }
 
 // 이미 열린 검색 모달 안에서도 같은 카드를 사용한다. 네이티브 Modal을 중첩하지 않는다.
-export function DialogCard({ dialog, onPress, onDismiss }: {
+export function DialogCard({ dialog, onPress, onDismiss, actionColor }: {
   dialog: AppDialog;
   onPress: (button: DialogButton | undefined) => void;
   onDismiss: () => void;
+  actionColor?: string;
 }) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -46,7 +47,7 @@ export function DialogCard({ dialog, onPress, onDismiss }: {
     ...dialog.buttons.filter((b) => b.style !== 'cancel'),
     ...dialog.buttons.filter((b) => b.style === 'cancel'),
   ];
-  const primaryIndex = sorted.findIndex((b) => !b.style || b.style === 'default');
+  const primaryIndex = sorted.findIndex((b) => !b.disabled && (!b.style || b.style === 'default'));
 
   const MessageWrap = dialog.maskMessage ? PostHogMaskView : View;
 
@@ -68,6 +69,7 @@ export function DialogCard({ dialog, onPress, onDismiss }: {
           <View style={styles.buttons}>
             {sorted.map((b, i) => {
               const isPrimary = i === primaryIndex;
+              const emphasis = b.style !== 'cancel' ? actionColor : undefined;
               const labelColor =
                 b.style === 'destructive'
                   ? semantic.danger
@@ -79,17 +81,19 @@ export function DialogCard({ dialog, onPress, onDismiss }: {
                   key={`${b.text}-${i}`}
                   onPress={() => onPress(b)}
                   accessibilityRole="button"
+                  accessibilityState={{ disabled: b.disabled }}
+                  disabled={b.disabled}
                   style={({ pressed }) => [
                     styles.button,
-                    isPrimary
+                    emphasis ? { backgroundColor: emphasis } : isPrimary
                       ? { backgroundColor: colors.tint }
                       : { borderWidth: 1, borderColor: colors.border },
-                    pressed && { opacity: 0.75 },
+                    (b.disabled || pressed) && { opacity: b.disabled ? 0.45 : 0.75 },
                   ]}>
                   <Text
                     style={[
                       styles.buttonText,
-                      { color: isPrimary ? colors.background : labelColor },
+                      { color: emphasis ? '#FFFFFF' : isPrimary ? colors.background : labelColor },
                       b.style === 'cancel' && styles.cancelText,
                     ]}>
                     {b.text}

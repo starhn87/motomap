@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { GuideLookupShortcut } from '@/components/navigation/GuideShortcuts';
 import { loadModule } from './helpers/loadModule';
+import { guideControlColor } from '@/components/navigation/guideControlColor';
 
 type Element = { type: string | ((props: Record<string, unknown>) => Element); props: Record<string, any> };
 const jsx = (type: Element['type'], props: Element['props']): Element => ({ type, props });
@@ -31,6 +32,7 @@ function fixture(bridgeVersion = 100) {
       },
       '@expo/vector-icons/Ionicons': 'Ionicons',
       '@expo/vector-icons/MaterialIcons': 'MaterialIcons',
+      './guideControlColor': { guideControlColor },
       '@/modules/kakao-navi': {
         getKakaoNaviCapabilities: () => ({ bridgeVersion }),
       },
@@ -56,15 +58,15 @@ test('Android 세로 단축 버튼의 시작과 끝은 네이티브 터치 좌�
   assert.deepEqual(f.motion.map(frame => frame.target), [36, 90, 36]);
 });
 
-test('가로와 세로에서 독립 음성 버튼 없이 검색·주유소의 색을 구분한다', () => {
+test('가로와 세로에서 검색·주유소 버튼을 다음 회전 카드와 같은 색으로 표시한다', () => {
   for (const horizontal of [true, false]) {
     const f = fixture();
-    const row = f.render({ horizontal, browsing: true });
+    const row = f.render({ horizontal, browsing: true, nextTurnNight: horizontal });
     const buttons: Element[] = row.props.children;
     assert.deepEqual(Array.from(buttons, button => button.props.accessibilityLabel),
       ['길안내 장소 검색', '주변 주유소']);
-    const colors = buttons.map(button => Object.assign({}, ...button.props.style({ pressed: false })).backgroundColor);
-    assert.notEqual(colors[0], colors[1]);
+    const colors = Array.from(buttons, button => Object.assign({}, ...button.props.style({ pressed: false })).backgroundColor);
+    assert.deepEqual(colors, horizontal ? ['#33333B', '#33333B'] : ['#3B3B43', '#3B3B43']);
     if (horizontal) {
       const layout = Object.assign({}, ...row.props.style);
       assert.equal(layout.flexDirection, 'row');
