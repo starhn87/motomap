@@ -483,6 +483,8 @@ internal class KakaoGuideController(
   private val expireLane = Runnable { if (routeLaneGuide?.lane != null) updatePanel() }
   private var nativeControls = emptyList<View>()
   private var speedLabel: TextView? = null
+  private var speedSigns = emptyList<View>()
+  private var speedDocked = false
   private var lastSpeedAt = 0L
   private var speedText = "—"
   private val expireSpeed = Runnable {
@@ -526,6 +528,7 @@ internal class KakaoGuideController(
       turnCardShadow?.stopMotion()
     }
     updateSpeedLabel()
+    naviView?.let(::layoutLandscapeSpeed)
     turnCardShadow?.update(turn?.takeIf { showTurn },
       naviView?.nextDirComponent?.takeIf { showTurn && !isBrowsingMap() },
       currentTurnBackground.color, nextTurnBackground.color)
@@ -787,6 +790,32 @@ internal class KakaoGuideController(
     if (label.currentTextColor != color) label.setTextColor(color)
   }
 
+  private fun layoutLandscapeSpeed(naviView: KNNaviView) {
+    val speed = naviView.speedComponent
+    val parent = speed.parent as? View ?: return
+    val landscape = naviView.width > naviView.height && !isSafetyScreen()
+    if (!landscape && !speedDocked) return
+
+    // SDK가 배치한 속도·표지 사이 세로 간격을 유지하고 전체를 경로 막대 왼쪽에 둔다.
+    val right = parent.width - parent.paddingRight - dp(44)
+    val y = ((directionStatusInset ?: naviView.statusbarHeight) + dp(24) - speed.top).toFloat()
+    val primarySign = speedSigns.firstOrNull()
+    fun move(view: View, extraGap: Int = 0) {
+      if (view.parent !== parent) return
+      val x = if (landscape) (right - view.right - extraGap).toFloat() else 0f
+      val offsetY = if (landscape) y else 0f
+      if (view.translationX != x) view.translationX = x
+      if (view.translationY != offsetY) view.translationY = offsetY
+    }
+    move(speed)
+    primarySign?.let { move(it) }
+    speedSigns.getOrNull(1)?.let { secondary ->
+      val besidePrimary = primarySign != null && primarySign.visibility == View.VISIBLE && secondary.top == primarySign.top
+      move(secondary, if (besidePrimary) primarySign.width + dp(8) else 0)
+    }
+    speedDocked = landscape
+  }
+
   private fun fitTurnDistance(content: View, cardWidth: Int) {
     val distance = content.findViewById<TextView>(NaviResources.id.cur_direction_distance)
     val unit = content.findViewById<TextView>(NaviResources.id.cur_direction_unit)
@@ -950,6 +979,10 @@ internal class KakaoGuideController(
     viewState = KNNaviViewState.NONE
     directionStatusInset = null
     speedLabel = naviView.speedComponent.findViewById(NaviResources.id.speed_meter)
+    speedSigns = listOfNotNull(
+      naviView.findViewById<View>(NaviResources.id.component_sign_first),
+      naviView.findViewById<View>(NaviResources.id.component_sign_second),
+    )
     naviView.curDirComponent.setBackgroundColor(R.color.moto_guide_current_turn_day, R.color.moto_guide_current_turn_night)
     naviView.nextDirComponent.setBackgroundColor(R.color.moto_guide_next_turn_day, R.color.moto_guide_next_turn_night)
     val turn = naviView.curDirComponent
@@ -1725,6 +1758,8 @@ internal class KakaoGuideController(
     turnCardShadow?.stopMotion()
     turnCardShadow = null
     speedLabel = null
+    speedSigns = emptyList()
+    speedDocked = false
     handler.removeCallbacks(expireSpeed)
     lastSpeedAt = 0
     speedText = "—"

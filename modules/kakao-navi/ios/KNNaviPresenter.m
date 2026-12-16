@@ -843,6 +843,11 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   CGRect trafficFrame = KNNaviTrafficBarFrame(safe, trafficTop, trafficBottom, landscape);
   self.trafficBar.bounds = (CGRect){CGPointZero, trafficFrame.size};
   self.trafficBar.center = CGPointMake(CGRectGetMidX(trafficFrame), CGRectGetMidY(trafficFrame));
+  if ([self.naviView isKindOfClass:KNNaviRouteView.class]) {
+    KNNaviRouteView *routeView = (KNNaviRouteView *)self.naviView;
+    routeView.landscapeSpeedAnchor = landscape && !self.preview && !CGRectIsEmpty(trafficFrame)
+      ? CGPointMake(CGRectGetMinX(trafficFrame) - 8, CGRectGetMinY(safe) + 36) : CGPointZero;
+  }
   [self refreshTrafficBar];
 }
 

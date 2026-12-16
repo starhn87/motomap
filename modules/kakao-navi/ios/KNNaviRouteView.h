@@ -11,6 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^onBottomNotice)(NSString *message);
 @property(nonatomic) BOOL compactDrivingDirection;
 @property(nonatomic) CGFloat compactLaneFooterTop;
+@property(nonatomic) CGPoint landscapeSpeedAnchor;
 - (void)refreshBottomNotice;
 - (void)setLaneSuppressed:(BOOL)suppressed;
 + (BOOL)isSDKMapStateBoundaryCompatible;

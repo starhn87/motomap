@@ -30,6 +30,9 @@
 @property(nonatomic, strong) UILabel *browsingDistance;
 @property(nonatomic, strong) UILabel *browsingRoad;
 @property(nonatomic, strong) NSDate *lastSpeedAt;
+@property(nonatomic, weak) UIView *speedMeter;
+@property(nonatomic, weak) UIView *speedLimitSign;
+@property(nonatomic) CGPoint speedDockOffset;
 @property(nonatomic) BOOL directionTransitionPending;
 @property(nonatomic, copy) NSString *lastBottomNotice;
 @end
@@ -557,19 +560,55 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 
 - (void)didAddSubview:(UIView *)subview {
   [super didAddSubview:subview];
+  if ([subview isKindOfClass:NSClassFromString(@"KNCurSpeedView")]) self.speedMeter = subview;
+  if ([subview isKindOfClass:NSClassFromString(@"KNSafetyView")]) self.speedLimitSign = subview;
   if (![subview isKindOfClass:NSClassFromString(@"KNCompassView")]) return;
   if (!self.compassLock) self.compassLock = [KNNaviHiddenViews new];
   [self.compassLock hideView:subview];
 }
 
 - (void)layoutSubviews {
+  [self restoreSpeedLayout];
   [super layoutSubviews];
   [self layoutDrivingDirection];
+  [self layoutLandscapeSpeed];
   [self refreshBottomNotice];
   if (gLaneContainer && self.compactLaneFooterTop > 0) {
     UIView *lane = object_getIvar(self, gLaneContainer);
     if ([lane isKindOfClass:UIView.class]) [lane setNeedsLayout];
   }
+}
+
+- (void)setLandscapeSpeedAnchor:(CGPoint)anchor {
+  if (CGPointEqualToPoint(_landscapeSpeedAnchor, anchor)) return;
+  _landscapeSpeedAnchor = anchor;
+  [self setNeedsLayout];
+}
+
+- (void)restoreSpeedLayout {
+  CGPoint offset = self.speedDockOffset;
+  if (CGPointEqualToPoint(offset, CGPointZero)) return;
+  CGAffineTransform dock = CGAffineTransformMakeTranslation(offset.x, offset.y);
+  UIView *meter = self.speedMeter;
+  UIView *limit = self.speedLimitSign;
+  if (meter && CGAffineTransformEqualToTransform(meter.transform, dock)) meter.transform = CGAffineTransformIdentity;
+  if (limit && CGAffineTransformEqualToTransform(limit.transform, dock)) limit.transform = CGAffineTransformIdentity;
+  self.speedDockOffset = CGPointZero;
+}
+
+- (void)layoutLandscapeSpeed {
+  CGPoint anchor = self.landscapeSpeedAnchor;
+  UIView *meter = self.speedMeter;
+  UIView *limit = self.speedLimitSign;
+  if (CGPointEqualToPoint(anchor, CGPointZero) || CGRectGetWidth(self.bounds) <= CGRectGetHeight(self.bounds) ||
+      !meter || meter.superview != self || CGRectIsEmpty(meter.frame) || !CGAffineTransformIsIdentity(meter.transform)) return;
+  BOOL includesLimit = limit && limit.superview == self && !CGRectIsEmpty(limit.frame) && CGAffineTransformIsIdentity(limit.transform);
+  CGRect group = includesLimit ? CGRectUnion(meter.frame, limit.frame) : meter.frame;
+  CGPoint offset = CGPointMake(anchor.x - CGRectGetMaxX(group), anchor.y - CGRectGetMinY(group));
+  CGAffineTransform dock = CGAffineTransformMakeTranslation(offset.x, offset.y);
+  meter.transform = dock;
+  if (includesLimit) limit.transform = dock;
+  self.speedDockOffset = offset;
 }
 
 - (void)setCompactLaneFooterTop:(CGFloat)compactLaneFooterTop {
