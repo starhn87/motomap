@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, PanResponder, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Keyboard, KeyboardAvoidingView, PanResponder, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -20,6 +20,15 @@ export default function GuideLookupSheet(props: Props) {
 function SheetContent({ landscape, leadingInset, onClose, children }: Props) {
   const colors = Colors[useColorScheme() ?? 'light'];
   const insets = useSafeAreaInsets();
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const compact = Platform.OS === 'android' && landscape && keyboardVisible;
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !landscape) return;
+    setKeyboardVisible(Keyboard.isVisible());
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => { show.remove(); hide.remove(); };
+  }, [landscape]);
   const [drag] = useState(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, gesture) => gesture.dy > 8 && Math.abs(gesture.dx) < gesture.dy,
     onPanResponderRelease: (_, gesture) => { if (gesture.dy > 40) onClose(); },
@@ -31,13 +40,13 @@ function SheetContent({ landscape, leadingInset, onClose, children }: Props) {
       <View accessibilityViewIsModal style={[
         styles.sheet,
         landscape && styles.landscape,
-        { backgroundColor: colors.background, marginTop: landscape ? 98 : insets.top + 100,
+        { backgroundColor: colors.background, marginTop: landscape ? (compact ? 64 : 98) : insets.top + 100,
           marginLeft: landscape ? (leadingInset === undefined ? Math.max(insets.left, 12) : leadingInset + 12) : 0,
           paddingBottom: insets.bottom },
       ]}>
-        <View {...drag.panHandlers} style={styles.handleTarget}>
+        {!compact && <View {...drag.panHandlers} style={styles.handleTarget}>
           <View style={[styles.handle, { backgroundColor: colors.textSecondary }]} />
-        </View>
+        </View>}
         {children}
       </View>
     </KeyboardAvoidingView>
