@@ -697,20 +697,36 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
   if (actions.count) { NSLog(@"FAIL legacy lane replacement action was accepted"); failures++; }
   [KNNaviBottomPanel surfaceRendered:token menu:YES];
   if (!panel.ready) { NSLog(@"FAIL RN panel not ready"); completion(failures + 1); return; }
+  if (height != KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight) {
+    NSLog(@"FAIL legacy RN panel height"); failures++;
+  }
+  [KNNaviBottomPanel surfaceAction:token action:@"shortcutsSurface" value:nil];
     [controller.view layoutIfNeeded];
     CGRect beforePan = panel.frame;
-    if ([panel pointInside:CGPointMake(panel.bounds.size.width/2,10) withEvent:nil]) {
+    CGFloat recenterY = CGRectGetHeight(panel.bounds) - KNNaviBottomCollapsedHeight - KNNaviBottomRecenterHeight + 10;
+    CGPoint shortcutPoint = CGPointMake(CGRectGetWidth(panel.bounds) - 52, CGRectGetHeight(panel.bounds) - 256);
+    if ([panel pointInside:CGPointMake(panel.bounds.size.width/2,recenterY) withEvent:nil]) {
       NSLog(@"FAIL empty recenter area intercepted map"); failures++;
     }
+    if (![panel pointInside:shortcutPoint withEvent:nil] ||
+        [panel pointInside:CGPointMake(shortcutPoint.x - 26, shortcutPoint.y) withEvent:nil] ||
+        [panel pointInside:CGPointMake(shortcutPoint.x, shortcutPoint.y + 27) withEvent:nil]) {
+      NSLog(@"FAIL guide shortcut touch bounds"); failures++;
+    }
+    for (NSString *action in @[@"fuel", @"search", @"voice"]) [KNNaviBottomPanel surfaceAction:token action:action value:nil];
+    if (![actions isEqual:@[@"ready", @"fuel", @"search", @"voice"]]) {
+      NSLog(@"FAIL guide shortcut actions %@", actions); failures++;
+    }
+    [actions setArray:@[@"ready"]];
     [sdkView naviMapView:(id)map mapState:MapState_Panning];
     [controller.view layoutIfNeeded];
     CGFloat barTouchY = CGRectGetHeight(panel.bounds) - KNNaviBottomCollapsedHeight / 2;
     if (!CGRectEqualToRect(beforePan, panel.frame) ||
-        height != KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight ||
-        [panel pointInside:CGPointMake(0,10) withEvent:nil] ||
-        [panel pointInside:CGPointMake(panel.bounds.size.width/2+70,10) withEvent:nil] ||
-        [panel pointInside:CGPointMake(panel.bounds.size.width/2,50) withEvent:nil] ||
-        ![panel pointInside:CGPointMake(panel.bounds.size.width/2,10) withEvent:nil] ||
+        height != 280 ||
+        [panel pointInside:CGPointMake(0,recenterY) withEvent:nil] ||
+        [panel pointInside:CGPointMake(panel.bounds.size.width/2+70,recenterY) withEvent:nil] ||
+        [panel pointInside:CGPointMake(panel.bounds.size.width/2,recenterY+40) withEvent:nil] ||
+        ![panel pointInside:CGPointMake(panel.bounds.size.width/2,recenterY) withEvent:nil] ||
         ![panel pointInside:CGPointMake(24,barTouchY) withEvent:nil] ||
         ![panel pointInside:CGPointMake(CGRectGetWidth(panel.bounds)-24,barTouchY) withEvent:nil]) {
       NSLog(@"FAIL map pan did not expose recenter and footer controls"); failures++;
@@ -774,7 +790,7 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
         return NSDate.timeIntervalSinceReferenceDate - openedAt >= 0.3 && panel.expanded && !panel.menuView.hidden &&
           CGAffineTransformIsIdentity(panel.menuView.transform);
       }, NSDate.timeIntervalSinceReferenceDate + 2, ^(BOOL expanded) {
-        if (!expanded || !panel.menuView.accessibilityViewIsModal || height != KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight ||
+        if (!expanded || !panel.menuView.accessibilityViewIsModal || height != 280 ||
             !CGRectEqualToRect(footerFrame, panel.frame) ||
             fabs(CGRectGetMaxY(panel.menuView.frame) - controller.view.bounds.size.height) > 0.5 ||
             CGRectGetMinX(panel.menuView.frame) != 0 || panel.menuView.bounds.size.width != controller.view.bounds.size.width) {
@@ -782,6 +798,7 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
         }
         [panel showToast:@"메뉴 안내"];
         if (![surfaceEvents.lastObject[@"menu"] boolValue] || ![surfaceEvents.lastObject[@"toast"] isEqual:@"메뉴 안내"]) failures++;
+        [KNNaviBottomPanel surfaceAction:token action:@"voice" value:nil];
         [KNNaviBottomPanel surfaceAction:token action:@"volume" value:@0.35];
         [KNNaviBottomPanel surfaceAction:token action:@"volume" value:@0];
         [KNNaviBottomPanel surfaceAction:token action:@"volume" value:@1.5];

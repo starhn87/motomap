@@ -57,6 +57,23 @@ for (const id of [104,105,107]) {
     assert.equal(f.clears, 0); f.finishAudit();
   });
 }
+
+for (const [id, shortcut] of [[112, 'fuel'], [113, 'search'], [114, 'voice']] as const) {
+  test(`길안내 바로가기 ${shortcut}는 원래 경로를 보존하고 해당 검색을 한 번만 연다`, async () => {
+    const f = setup(false, false, true);
+    const original = f.store.goal;
+    f.callbacks.onGuideMenu({ id });
+    f.callbacks.onGuideMenu({ id });
+    await f.flush();
+    f.callbacks.onGuideMenu({ id });
+    assert.equal(f.pushed.length, 1);
+    assert.equal(f.store.preview.edit, 'goal');
+    assert.equal(f.store.preview.shortcut, shortcut);
+    assert.equal(f.store.goal, original);
+    assert.equal(f.clears, 0);
+    f.finishAudit();
+  });
+}
 test('편집 진입 오류는 native 안내 위 알림으로 보여 무반응으로 보이지 않게 한다', async () => {
   const f = setup(true); f.callbacks.onGuideMenu({ id: 103 }); await f.flush();
   assert.equal(f.pushed.length, 0);

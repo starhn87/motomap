@@ -29,13 +29,17 @@ import type { AppDialog } from '@/lib/dialog';
 import { createMyPlaceConfirmation } from '@/lib/myPlaceConfirmation';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useFavoritePlaces } from '@/hooks/useFavorites';
-import type { KakaoLocalResult } from '@/lib/api/kakaoLocal';
+import { searchKakaoLocal, type KakaoLocalResult } from '@/lib/api/kakaoLocal';
+import { haversine } from '@/lib/distance';
+import { formatMeters } from '@/lib/api/directions';
+import type { GuideShortcut } from '@/lib/guideSession';
 import { externalPlaceAttribution, externalPlaceCounts, externalPlaceSource } from '@/lib/api/externalPlaces';
 import { getSearchAnchor } from '@/hooks/useSearchAnchor';
 import { searchUnifiedPlaces } from '@/lib/api/search';
 import type { NavTarget } from '@/lib/navigation';
 import type { Place } from '@/types';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
+import { providerLocationAllowed } from '@/stores/useLocationPrivacyStore';
 import { PostHogMaskView } from 'posthog-react-native';
 
 import { createAnalyticsId, track } from '@/lib/analytics';
@@ -68,6 +72,8 @@ export default function PointSearchModal({
   onSelect,
   confirmSlot,
   draftKey,
+  guideShortcut,
+  guideSearchCenter,
 }: {
   visible: boolean;
   allowCurrent: boolean;
@@ -81,10 +87,15 @@ export default function PointSearchModal({
   confirmSlot?: MyPlaceSlot | null;
   /** 지정한 길찾기 행의 입력만 이 모달 인스턴스 안에 보관한다. 영구 저장하지 않는다. */
   draftKey?: string;
+  guideShortcut?: GuideShortcut;
+  guideSearchCenter?: { latitude: number; longitude: number } | null;
 }) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const isAndroid = Platform.OS === 'android';
+  const fuel = guideShortcut === 'fuel';
+  const fuelLatitude = fuel ? guideSearchCenter?.latitude : undefined;
+  const fuelLongitude = fuel ? guideSearchCenter?.longitude : undefined;
   const { top } = useSafeAreaInsets();
   const inputRef = useRef<TextInput>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -172,7 +183,7 @@ export default function PointSearchModal({
   const isFavorite = favoriteMatcher(favorites);
   const candidates = mergeFavoriteCandidates({ places: results.flatMap(item => item.kind === 'place' ? [item.place] : []),
     kakaoOnly: results.flatMap(item => item.kind === 'kakao' ? [item.k] : []) }, favorites, query);
-  const rankedResults = favoritesFirst<ResultItem>([...candidates.places.map(place => ({ kind: 'place' as const, place })),
+  const rankedResults = fuel ? results : favoritesFirst<ResultItem>([...candidates.places.map(place => ({ kind: 'place' as const, place })),
     ...candidates.kakaoOnly.map(k => ({ kind: 'kakao' as const, k }))], isFavorite, item => item.kind === 'place');
 
   const handleChange = (text: string) => {
@@ -181,22 +192,46 @@ export default function PointSearchModal({
     setSearchIssue(null);
     const sequence = ++requestSequence.current;
     requestAbort.current?.abort();
-    if (text.trim()) setShowFavList(false); // 검색을 시작하면 즐겨찾기 목록은 접는다
+    const keyword = text.trim() || (fuel ? '주유소' : '');
+    if (keyword) setShowFavList(false); // 검색을 시작하면 즐겨찾기 목록은 접는다
     if (debounce.current) clearTimeout(debounce.current);
-    if (!text.trim()) {
+    if (!keyword) {
       setResults([]);
       setSearching(false);
       activeSearch.current = null;
       return;
     }
+    if (fuel) {
+      setResults([]);
+      activeSearch.current = null;
+      if (!guideSearchCenter || !providerLocationAllowed('kakao')) {
+        setSearching(false);
+        setSearchIssue(guideSearchCenter ? '위치정보 이용 상태를 확인해 주세요.' : '현재 위치를 확인하고 있어요.');
+        return;
+      }
+      setSearching(true);
+    }
     debounce.current = setTimeout(async () => {
-      const session = getSearchSession(text);
       setSearching(true);
       const controller = new AbortController();
       requestAbort.current = controller;
       try {
+        if (fuel && guideSearchCenter) {
+          if (!providerLocationAllowed('kakao')) {
+            setSearchIssue('위치정보 이용 상태를 확인해 주세요.');
+            return;
+          }
+          const stations = await searchKakaoLocal(keyword, guideSearchCenter, {
+            signal: controller.signal, categoryGroupCode: 'OL7', radius: 5000, sort: 'distance',
+          });
+          if (sequence !== requestSequence.current || !providerLocationAllowed('kakao')) return;
+          setResults(stations.filter(station => !(/충전소|LPG/i.test(station.placeName) && !/주유소/.test(station.placeName)) &&
+            haversine(guideSearchCenter, station) <= 5000).map(k => ({ kind: 'kakao', k })));
+          return;
+        }
+        const session = getSearchSession(text);
         // 지금 보는 지도(없으면 내 위치) 주변 우선 — 통합 검색과 같은 기준
-        const { near } = getSearchAnchor();
+        const near = guideShortcut ? guideSearchCenter ?? undefined : getSearchAnchor().near;
         const unified = await searchUnifiedPlaces(text, near, {
           signal: controller.signal,
         });
@@ -264,7 +299,7 @@ export default function PointSearchModal({
       );
     } else {
       let generalPlaceId = item.k.generalPlaceId;
-      if (!generalPlaceId && user && allowSaved) {
+      if (!generalPlaceId && user && allowSaved && !fuel) {
         try {
           generalPlaceId = (
             await ensureGeneralPlace({
@@ -311,7 +346,7 @@ export default function PointSearchModal({
         query: isMyPlaceSetup ? undefined : text.trim(),
       });
     }
-  });
+  }, guideShortcut === 'voice' ? setSearchIssue : undefined);
 
   useEffect(() => {
     if (debounce.current) clearTimeout(debounce.current);
@@ -329,7 +364,7 @@ export default function PointSearchModal({
     const draft = visible && allowSaved && !confirmSlot && draftKey
       ? draftQueries.current.get(draftKey) ?? ''
       : '';
-    handleChange(draft);
+    if (visible || !fuel) handleChange(fuel ? '' : draft);
     return () => {
       if (debounce.current) clearTimeout(debounce.current);
       requestAbort.current?.abort();
@@ -337,7 +372,7 @@ export default function PointSearchModal({
     };
     // 입력마다 effect를 재실행하면 타이핑을 지우므로 열림·대상 변경에만 복원한다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, draftKey, allowSaved, confirmSlot]);
+  }, [visible, draftKey, allowSaved, confirmSlot, guideShortcut, fuelLatitude, fuelLongitude]);
 
   useEffect(() => () => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
@@ -351,6 +386,17 @@ export default function PointSearchModal({
     }, 240);
   };
 
+  const handleShow = () => {
+    if (guideShortcut === 'voice') {
+      void toggleVoice().catch(() => {
+        stopVoice();
+        setSearchIssue('음성 검색을 시작할 수 없어요. 다시 시도해 주세요.');
+      });
+    } else if (isAndroid && !fuel) {
+      focusAndroidInput();
+    }
+  };
+
   const searchLabel = title ? `${title}: 장소, 주소 검색` : '장소, 주소 검색';
   const input = (
     <TextInput
@@ -360,7 +406,7 @@ export default function PointSearchModal({
       placeholder={listening ? '듣고 있어요…' : searchLabel}
       placeholderTextColor={listening ? colors.tint : colors.textSecondary}
       accessibilityLabel={searchLabel}
-      autoFocus={!isAndroid}
+      autoFocus={!isAndroid && !fuel && guideShortcut !== 'voice'}
       style={[isAndroid ? androidSearchInputStyle : styles.searchInput, { color: colors.text }]}
     />
   );
@@ -376,7 +422,7 @@ export default function PointSearchModal({
       visible={visible}
       animationType="slide"
       statusBarTranslucent={isAndroid}
-      onShow={isAndroid ? focusAndroidInput : undefined}
+      onShow={handleShow}
       onRequestClose={selectionConfirmation ? closeConfirmation : onClose}>
       <View style={[styles.modal, { backgroundColor: colors.background, paddingTop: isAndroid ? top : 60 }]}>
         <View style={{ flex: 1 }} accessibilityElementsHidden={!!selectionConfirmation}
@@ -430,7 +476,7 @@ export default function PointSearchModal({
 
         {/* 집·회사를 정하는 중이면 결과 목록에 사는 곳 주소가 그대로 뜬다.
             리플레이는 화면을 통째로 찍으므로 목록째 가린다. */}
-        {allowSaved && (
+        {allowSaved && !fuel && (
           <Pressable accessibilityRole="button" onPress={() => { Keyboard.dismiss(); stopVoice(); if (debounce.current) clearTimeout(debounce.current); requestAbort.current?.abort(); requestSequence.current += 1; setSearching(false); setMapPicking(true); }}
             style={[styles.resultRow, { borderBottomColor: colors.border }]}>
             <Ionicons name="map-outline" size={20} color={colors.tint} />
@@ -458,15 +504,30 @@ export default function PointSearchModal({
           // 키보드에 가린 아래 결과도 스크롤로 닿게 하고(iOS 인셋), 끌면 키보드를 내린다.
           automaticallyAdjustKeyboardInsets
           keyboardDismissMode="on-drag"
+          ListEmptyComponent={fuel && !searching && !searchIssue ? (
+            <Text style={[styles.searchIssue, { color: colors.textSecondary }]}>5km 안에서 주유소를 찾지 못했어요.</Text>
+          ) : null}
           ListHeaderComponent={
-            query.trim() ? (searchIssue ? (
+            fuel ? (
+              <View style={styles.searchIssue}>
+                <Text style={{ color: colors.text, fontWeight: '700' }}>{title}</Text>
+                <Text style={{ color: colors.textSecondary }}>{searchIssue ?? '현재 위치에서 가까운 순서 · 직선거리'}</Text>
+                {searchIssue && guideSearchCenter && (
+                  <Pressable accessibilityRole="button" onPress={() => handleChange(query)} style={styles.searchRetry}>
+                    <Text style={{ color: colors.tint, fontWeight: '700' }}>다시 시도</Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : searchIssue ? (
               <View style={styles.searchIssue}>
                 <Text style={{ color: colors.textSecondary }}>{searchIssue}</Text>
-                <Pressable accessibilityRole="button" onPress={() => handleChange(query)} style={styles.searchRetry}>
-                  <Text style={{ color: colors.tint, fontWeight: '700' }}>다시 시도</Text>
-                </Pressable>
+                {!!query.trim() && (
+                  <Pressable accessibilityRole="button" onPress={() => handleChange(query)} style={styles.searchRetry}>
+                    <Text style={{ color: colors.tint, fontWeight: '700' }}>다시 시도</Text>
+                  </Pressable>
+                )}
               </View>
-            ) : null) : (
+            ) : query.trim() ? null : (
               <>
                 {/* 바로가기 한 줄 — 현재 위치·집·회사·즐겨찾기.
                     앞의 셋은 누르면 바로 선택되고, 즐겨찾기만 목록을 편다. */}
@@ -615,7 +676,9 @@ export default function PointSearchModal({
                     {item.k.roadAddress || item.k.address}
                   </Text>
                 </View>
-                <Text style={[styles.resultBadge, { color: colors.textSecondary }]}>{isFavorite(item) ? '즐겨찾기' : '일반'}</Text>
+                <Text style={[styles.resultBadge, { color: colors.textSecondary }]}>
+                  {fuel && guideSearchCenter ? formatMeters(haversine(guideSearchCenter, item.k)) : isFavorite(item) ? '즐겨찾기' : '일반'}
+                </Text>
               </Pressable>
             )
           )}

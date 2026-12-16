@@ -13,7 +13,7 @@ import KakaoNavi, {
   supportsKakaoNaviFeature,
 } from '@/modules/kakao-navi';
 import { proposeGuidePoiPreview } from '@/lib/guidePreview';
-import { useGuideSession } from '@/lib/guideSession';
+import { useGuideSession, type GuideShortcut } from '@/lib/guideSession';
 import { HAZARD_LIST } from '@/constants/hazards';
 import { submitHazard } from '@/lib/api/hazards';
 import { fetchNearbyPlaces } from '@/lib/api/places';
@@ -25,6 +25,8 @@ import { toast } from '@/lib/toast';
 import { createAnalyticsId, track } from '@/lib/analytics';
 import { coordToAddress, findKakaoGasStationAt } from '@/lib/api/kakaoLocal';
 import { fetchGasPricesAt, gasPriceSummary, looksLikeGasStation } from '@/lib/api/gasStations';
+
+const guideShortcuts: Partial<Record<number, GuideShortcut>> = { 112: 'fuel', 113: 'search', 114: 'voice' };
 
 // 길안내 전역 이벤트 — 안내가 시작되면 /navi 화면은 지도로 빠져 언마운트되므로
 // 종료·메뉴 처리는 화면이 아니라 여기(루트에서 1회 등록)가 맡는다.
@@ -409,24 +411,38 @@ export function registerGuideEvents(): () => void {
     ? KakaoNavi.addListener('onGuidePoiTap', point => { void openGuidePoi(point); })
     : { remove: () => {} };
 
-  // 커스텀 슬롯이 하나뿐이라 버튼 하나에서 1차 시트로 가른다
+  let openingPreview: object | null = null;
   const menu = KakaoNavi.addListener('onGuideMenu', ({ id }) => {
     // native37(TestFlight 63)의 가격 말풍선(109)·자체 POI(110·111) 계층은 JS 응답 없이도 계속 요청을 보낸다.
     // 응답하지 않고 버려야 아래 '메뉴 사용 불가' 토스트로 새지 않는다(NAV-060).
     if (id === 109 || id === 110 || id === 111) return;
-    if (GUIDE_ROUTE_EDITING_ENABLED && [103, 104, 105, 107].includes(id) && supportsKakaoNaviFeature('guide_route_editing')) {
+    const shortcut = guideShortcuts[id];
+    if (GUIDE_ROUTE_EDITING_ENABLED && (shortcut || [103, 104, 105, 107].includes(id)) && supportsKakaoNaviFeature('guide_route_editing')) {
+      const { goal, preview } = useGuideSession.getState();
+      const revision = useLocationPrivacyStore.getState().revision;
+      if (!goal || preview || openingPreview) return;
+      const current = () => goal === useGuideSession.getState().goal &&
+        revision === useLocationPrivacyStore.getState().revision && providerLocationAllowed('kakao');
+      const request = {};
+      openingPreview = request;
       void (async () => {
         try {
           await withLocationUse('navigation', 'kakao', async () => {
+            if (!current()) return;
             const snapshot = await KakaoNavi.openGuidePreview();
             const session = useGuideSession.getState();
-            if (!session.goal) { await KakaoNavi.returnToGuide(snapshot.token); return; }
-            session.setPreview({ snapshot, edit: null, returnPending: false });
-            try { router.push({ pathname: '/navi', params: { resume: String(snapshot.token) } }); }
+            if (!current()) { await KakaoNavi.returnToGuide(snapshot.token); return; }
+            session.setPreview({ snapshot, edit: shortcut ? 'goal' : null, returnPending: false, shortcut });
+            try {
+              router.push({ pathname: '/navi', params: { resume: String(snapshot.token) } });
+              openingPreview = null;
+            }
             catch (error) { session.setPreview(null); await KakaoNavi.returnToGuide(snapshot.token); throw error; }
           });
         } catch (error) {
-          void KakaoNavi.showGuideNotice(`경로 미리보기를 열 수 없어요. ${friendlyRouteError(error)}`);
+          if (current()) void KakaoNavi.showGuideNotice(`경로 미리보기를 열 수 없어요. ${friendlyRouteError(error)}`);
+        } finally {
+          if (openingPreview === request) openingPreview = null;
         }
       })();
       return;

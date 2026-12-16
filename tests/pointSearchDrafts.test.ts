@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as favoriteMatching from '../lib/favoriteMatching';
+import * as distance from '../lib/distance';
+import type { KakaoLocalResult } from '../lib/api/kakaoLocal';
 import { loadModule } from './helpers/loadModule';
 
 type Node = { type: unknown; props: Record<string, any> };
 
 // 실제 모달의 입력·effect·요청 취소를 실행한다. 네이티브 UI와 검색 API만 대역이다.
-function setup(platform = 'ios') {
+function setup(platform = 'ios', fuelStations: KakaoLocalResult[] = []) {
   const values: any[] = [];
   const effects: { deps: unknown[]; cleanup?: () => void }[] = [];
   const scheduled: (() => void)[] = [];
   const timers = new Map<number, () => void>();
   const requests: { query: string; signal: AbortSignal; resolve: (value: unknown) => void; reject: (error: Error) => void }[] = [];
+  const fuelRequests: { query: string; center: unknown }[] = [];
   let stateIndex = 0, effectIndex = 0, timerId = 0, dirty = false;
   let listening = false;
   let closeCount = 0;
@@ -62,11 +65,18 @@ function setup(platform = 'ios') {
     '@/hooks/useFavorites': { useFavoritePlaces: () => ({}) },
     '@/lib/api/externalPlaces': { externalPlaceAttribution: () => '', externalPlaceCounts: () => ({}), externalPlaceSource: () => 'kakao' },
     '@/hooks/useSearchAnchor': { getSearchAnchor: () => ({ near: { latitude: 37, longitude: 127 } }) },
+    '@/lib/api/kakaoLocal': { searchKakaoLocal: async (query: string, center: unknown) => {
+      fuelRequests.push({ query, center });
+      return fuelStations;
+    } },
+    '@/lib/distance': distance,
+    '@/lib/api/directions': { formatMeters: (meters: number) => `${Math.round(meters)}m` },
+    '@/stores/useLocationPrivacyStore': { providerLocationAllowed: () => true },
     '@/lib/api/search': { searchUnifiedPlaces: (query: string, _near: unknown, options: { signal: AbortSignal }) =>
       new Promise((resolve, reject) => requests.push({ query, signal: options.signal, resolve, reject })) },
     '@/hooks/useVoiceSearch': { useVoiceSearch: () => ({
       listening,
-      toggle() { listening = !listening; },
+      async toggle() { listening = !listening; },
       stop() { listening = false; },
     }) },
     'posthog-react-native': { PostHogMaskView: 'PostHogMaskView' },
@@ -106,8 +116,34 @@ function setup(platform = 'ios') {
     render();
   };
   render();
-  return { props, render, find, type, flush, requests, selections, getCloseCount: () => closeCount };
+  return { props, render, find, type, flush, requests, fuelRequests, selections, getCloseCount: () => closeCount };
 }
+
+test('길안내 주유소는 위치를 기다린 뒤 가까운 주유소만 보여준다', async () => {
+  const station = { placeName: '모토 주유소', latitude: 37.01, longitude: 127, address: '', roadAddress: '', phone: '' };
+  const f = setup('ios', [station, { ...station, placeName: 'LPG 충전소' }, { ...station, latitude: 38 }]);
+  f.props.guideShortcut = 'fuel';
+  f.props.guideSearchCenter = null;
+  f.render(); await f.flush();
+  assert.equal(f.fuelRequests.length, 0);
+  const center = { latitude: 37, longitude: 127 };
+  f.props.guideSearchCenter = center;
+  f.render(); await f.flush();
+  assert.deepEqual(f.fuelRequests, [{ query: '주유소', center }]);
+  assert.equal(f.requests.length, 0);
+  assert.deepEqual(f.find('FlatList')!.props.data.map((item: any) => item.k), [station]);
+  assert.equal(f.find('TextInput')!.props.autoFocus, false);
+});
+
+test('길안내 음성 바로가기는 모달이 열린 뒤 키보드 없이 음성 인식을 시작한다', () => {
+  const f = setup('android');
+  f.props.guideShortcut = 'voice'; f.render();
+  assert.equal(f.find('AndroidSearchBar')!.props.listening, false);
+  f.find('Modal')!.props.onShow(); f.render();
+  assert.equal(f.find('AndroidSearchBar')!.props.listening, true);
+  f.props.visible = false; f.render();
+  assert.equal(f.find('AndroidSearchBar')!.props.listening, false);
+});
 
 test('iOS 지점 검색은 44pt Glass X로 닫고 검색어 지우기와 구분한다', () => {
   const f = setup();

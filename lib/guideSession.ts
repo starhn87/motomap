@@ -24,10 +24,13 @@ export interface GuideViaPlace {
   placeId: string;
 }
 
+export type GuideShortcut = 'fuel' | 'search' | 'voice';
+
 export interface GuidePreviewContext {
   snapshot: GuidePreviewSnapshot;
   edit: 'goal' | 'vias' | null;
   returnPending: boolean;
+  shortcut?: GuideShortcut;
 }
 
 interface GuideSessionStore {

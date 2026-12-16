@@ -48,7 +48,11 @@ internal class MotoGuideRnPanel(
         val inRecenter = state["showRecenter"] == true && state["fullWidthStatus"] == null &&
           event.y in (height - dp(128))..(height - dp(82)) &&
           kotlin.math.abs(event.x - width / 2f) <= dp(68)
-        if (!inBar && !inRecenter) return false
+        val shortcutY = event.y - (height - dp(280))
+        val inShortcuts = shortcutsAvailable() &&
+          event.x in (width - dp(88))..(width - dp(40)) &&
+          shortcutY >= 0 && shortcutY < dp(156) && shortcutY % dp(54) < dp(48)
+        if (!inBar && !inRecenter && !inShortcuts) return false
       }
       return super.dispatchTouchEvent(event)
     }
@@ -84,6 +88,7 @@ internal class MotoGuideRnPanel(
         setExpanded(false)
         onAction(action, null)
       }
+      "fuel", "search", "voice" -> if (shortcutsAvailable()) onAction(action, null)
       "refresh", "recenter", "end" -> {
         setExpanded(false)
         onAction(action, null)
@@ -92,6 +97,9 @@ internal class MotoGuideRnPanel(
   }
 
   private fun accepts(key: String) = !closed && token == key
+
+  private fun shortcutsAvailable() =
+    ready && !expanded && state["canRouteEdit"] == true && state["busy"] != true && state["status"] == null
 
   override fun update(values: Map<String, Any?>) {
     if (state == values) return

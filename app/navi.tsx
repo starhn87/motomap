@@ -129,6 +129,9 @@ function NaviContent({ initial, continuation, previewDestination }: {
   );
   const [editing, setEditing] = useState<EditingField | null>(continuation?.edit === 'goal' ? 'goal' : null);
   const initialGoalEditPending = useRef(continuation?.edit === 'goal');
+  const shortcut = initialGoalEditPending.current ? continuation?.shortcut : undefined;
+  const canStopForFuel = shortcut === 'fuel' && !courseId && userVias.length < MAX_USER_VIAS;
+  const searchCenter = start ? { latitude: start[1], longitude: start[0] } : null;
   // 검색 초안은 행의 위치가 아니라 행 자체를 따른다. 순서 변경·삭제 때 같이 옮긴다.
   const [fieldDraftKeys, setFieldDraftKeys] = useState<string[]>([
     'start', ...initial.userVias.map((_, index) => `via-${index}`), 'goal',
@@ -233,7 +236,19 @@ function NaviContent({ initial, continuation, previewDestination }: {
     } else if (point === 'current') {
       return; // 도착지·경유지에 '현재 위치'는 모달에서 막지만 한 번 더 거른다
     } else if (field === 'goal') {
+      if (shortcut && !initialGoalEditPending.current) return;
       initialGoalEditPending.current = false;
+      if (canStopForFuel) {
+        const key = `via-${nextDraftId.current++}`;
+        setUserVias((prev) => [point, ...prev]);
+        setFieldDraftKeys(([first, ...rest]) => [first, key, ...rest]);
+        resetRoutes();
+        return;
+      }
+      if (shortcut && courseId) {
+        setUserVias([]);
+        setFieldDraftKeys(['start', 'goal']);
+      }
       // 등록 장소면 placeId 가 실려 와 도착 후 리뷰 연결이 이어진다
       setGoal({
         name: point.name,
@@ -861,6 +876,8 @@ function NaviContent({ initial, continuation, previewDestination }: {
 
       <PointSearchModal
         visible={editing !== null}
+        guideShortcut={shortcut}
+        guideSearchCenter={shortcut ? searchCenter : undefined}
         draftKey={editing === null ? undefined : fieldDraftKeys[
           editing === 'start' ? 0 : editing === 'goal' ? fieldDraftKeys.length - 1 : editing + 1
         ]}
@@ -868,7 +885,9 @@ function NaviContent({ initial, continuation, previewDestination }: {
         allowSaved
         recents={recents}
         title={
-          editing === 'start'
+          shortcut === 'fuel'
+            ? canStopForFuel ? '경유할 주유소 선택' : '주유소를 목적지로 선택'
+            : editing === 'start'
             ? '출발지 변경'
             : editing === 'goal'
               ? '도착지 변경'

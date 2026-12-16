@@ -1,6 +1,8 @@
 import GuideLaneStrip from './GuideLaneStrip';
 import type { GuideLanes } from '@/lib/guide-lanes';
 import GuideSummaryMetrics from './GuideSummaryMetrics';
+import GuideShortcuts from './GuideShortcuts';
+import type { GuideShortcut } from '@/lib/guideSession';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useGuidePlaceLabel } from './useGuidePlaceLabel';
 import { requireOptionalNativeModule } from 'expo-modules-core';
@@ -11,7 +13,7 @@ import {
 } from 'react-native';
 
 type Props = { token: string; menu: boolean };
-type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume';
+type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | GuideShortcut;
 type GuideState = {
   goalName?: string;
   currentLocationName?: string;
@@ -30,12 +32,13 @@ type GuideBridge = {
   bridgeVersion?: number;
   connectIOSGuidePanel(token: string, menu: boolean): Promise<Snapshot | null>;
   iosGuidePanelRendered(token: string, menu: boolean): Promise<void>;
-  iosGuidePanelAction(token: string, action: Action | 'laneSurface', value: number | null): Promise<void>;
+  iosGuidePanelAction(token: string, action: Action | 'laneSurface' | 'shortcutsSurface', value: number | null): Promise<void>;
   addListener(event: 'onIOSGuidePanel', listener: (payload: PanelEvent) => void): { remove(): void };
 };
 const bridge = requireOptionalNativeModule<GuideBridge>('KakaoNavi');
 const compactLanes = bridge?.bridgeVersion === 74;
 const legacyLanePanel = (bridge?.bridgeVersion ?? 74) < 76;
+const supportsShortcuts = (bridge?.bridgeVersion ?? 0) >= 89;
 
 const LIGHT = { ink: '#18181B', bar: '#FAFAFA', sheet: '#FFFFFF', floating: '#FFFFFFCC', line: '#E4E4E7',
   muted: '#71717A', volume: '#1268FA', track: '#E4E4E7', action: '#18181B', onAction: '#FFFFFF', toast: '#18181B' };
@@ -167,12 +170,15 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   const showMetrics = time !== undefined && meters !== undefined && Number.isFinite(time) && Number.isFinite(meters) && time >= 0 && meters >= 0;
   const editDisabled = !state.canRouteEdit || state.busy;
 
-  return <View style={styles.root} onLayout={event => {
+  return <View pointerEvents={menu ? 'auto' : 'box-none'} style={styles.root} onLayout={event => {
     if (ready.current || event.nativeEvent.layout.width <= 0 || event.nativeEvent.layout.height <= 0) return;
     ready.current = true;
-    void bridge?.iosGuidePanelRendered(token, menu).then(() => {
-      if (!menu && legacyLanePanel) return bridge.iosGuidePanelAction(token, 'laneSurface', null);
-    }).catch(() => {});
+    if (!bridge) return;
+    void (async () => {
+      if (!menu && supportsShortcuts) await bridge.iosGuidePanelAction(token, 'shortcutsSurface', null);
+      await bridge.iosGuidePanelRendered(token, menu);
+      if (!menu && legacyLanePanel) await bridge.iosGuidePanelAction(token, 'laneSurface', null);
+    })().catch(() => {});
   }}>
     {menu ? <View style={[styles.sheet, { backgroundColor: tone.sheet, borderColor: tone.line, paddingBottom: bottomInset + 14 }]}>
       <View {...drag.panHandlers} style={styles.handleTarget}><View style={styles.handle} /></View>
@@ -188,6 +194,9 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         <Ionicons name="navigate-outline" size={18} color={tone.onAction} /><Text style={[styles.label, { color: tone.onAction }]}>길안내 종료</Text>
       </Pressable>
     </View> : <>
+      {supportsShortcuts && !expanded && state.canRouteEdit && (
+        <GuideShortcuts right={28} dark={tone === DARK} disabled={!!state.busy || state.status !== undefined} onPress={act} />
+      )}
       {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
         bottom={compactLanes ? 76 : 88} dark={tone === DARK} compact={compactLanes} />}
       {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
@@ -232,7 +241,7 @@ const styles = StyleSheet.create({
   inline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   place: { fontFamily: 'Pretendard-SemiBold', fontSize: 16, lineHeight: 23, flexShrink: 1 },
   metrics: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 6 },
-  recenter: { alignSelf: 'center', width: 132, height: 44, borderRadius: 22, borderWidth: 1, gap: 6,
+  recenter: { position: 'absolute', left: '50%', marginLeft: -66, bottom: 78, width: 132, height: 44, borderRadius: 22, borderWidth: 1, gap: 6,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   sheet: { flex: 1, borderWidth: 1, borderBottomWidth: 0, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingHorizontal: 20 },
   sheetBody: { flex: 1 },

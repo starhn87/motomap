@@ -75,6 +75,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
     };
     if (name === './GuideLaneStrip') return guideLaneStrip;
     if (name === './GuideSummaryMetrics') return guideSummaryMetrics;
+    if (name === './GuideShortcuts') return { __esModule: true, default: 'GuideShortcuts' };
     if (name === '@/components/ui/AppText') return { Text: 'Text' };
     if (name === '@/lib/typography') return { APP_FONT_FAMILY: 'Pretendard' };
     if (name.endsWith('.png')) return 0;

@@ -1155,8 +1155,14 @@ internal class KakaoGuideController(
         updatePanel()
       }
       "recenter" -> recenterGuide()
-      "routeEdit" -> if (previewToken == null && remainingVias().size <= 3) {
-        request?.emit?.invoke("onGuideMenu", Bundle().apply { putInt("id", 107) })
+      "routeEdit", "fuel", "search", "voice" -> if (previewToken == null && remainingVias().size <= 3) {
+        val id = when (action) {
+          "fuel" -> 112
+          "search" -> 113
+          "voice" -> 114
+          else -> 107
+        }
+        request?.emit?.invoke("onGuideMenu", Bundle().apply { putInt("id", id) })
       }
       "refresh" -> if (!refreshing) {
         panel?.toast("경로 새로고침을 요청했어요")

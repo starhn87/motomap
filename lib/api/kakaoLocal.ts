@@ -61,7 +61,7 @@ export function findKakaoLocalMatch(
   return veryClose.length === 1 ? veryClose[0].result : undefined;
 }
 
-type KakaoSearchOptions = { throwOnError?: boolean; signal?: AbortSignal; categoryGroupCode?: string; radius?: number };
+type KakaoSearchOptions = { throwOnError?: boolean; signal?: AbortSignal; categoryGroupCode?: string; radius?: number; sort?: 'distance' };
 
 // 카카오 로컬 키워드 검색 — 상호·주소로 장소를 찾아 좌표까지 반환한다.
 // 네이버 지오코딩(정확한 주소만)과 달리 상호로도 검색되어 제보 UX에 적합.
@@ -90,7 +90,8 @@ export async function searchKakaoLocalPage(
   const bias = near ? `&x=${near.longitude}&y=${near.latitude}` : '';
   const category = options.categoryGroupCode ? `&category_group_code=${encodeURIComponent(options.categoryGroupCode)}` : '';
   const radius = near && options.radius ? `&radius=${options.radius}` : '';
-  const url = `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(q)}&size=15${bias}${category}${radius}`;
+  const sort = near && options.sort === 'distance' ? '&sort=distance' : '';
+  const url = `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(q)}&size=15${bias}${category}${radius}${sort}`;
   const controller = new AbortController();
   let timedOut = false;
   const abort = () => controller.abort();

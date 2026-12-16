@@ -2,6 +2,8 @@ import { useGuidePlaceLabel } from './useGuidePlaceLabel';
 import GuideLaneStrip from './GuideLaneStrip';
 import type { GuideLanes } from '@/lib/guide-lanes';
 import GuideSummaryMetrics from './GuideSummaryMetrics';
+import GuideShortcuts from './GuideShortcuts';
+import type { GuideShortcut } from '@/lib/guideSession';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { requireOptionalNativeModule } from 'expo-modules-core';
@@ -47,7 +49,7 @@ type Summary = {
 
 type Snapshot = { token: string; state: Summary; expanded: boolean; traffic?: Traffic };
 type PanelEvent = Snapshot | { token: string; toast: string };
-type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume';
+type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | GuideShortcut;
 type GuideBridge = {
   bridgeVersion?: number;
   connectAndroidGuidePanel(token: string): Promise<Snapshot | null>;
@@ -57,6 +59,7 @@ type GuideBridge = {
 };
 const bridge = requireOptionalNativeModule<GuideBridge>('KakaoNavi');
 const legacyLanePanel = (bridge?.bridgeVersion ?? 74) < 76;
+const supportsShortcuts = (bridge?.bridgeVersion ?? 0) >= 89;
 
 const INK = '#18181B';
 const PAPER = '#FAFAFA';
@@ -338,6 +341,9 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     }).catch(() => {});
   }}>
     {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion} />}
+    {supportsShortcuts && !expanded && state.canRouteEdit && (
+      <GuideShortcuts right={40} dark={tone === DARK} disabled={!!state.busy || state.status !== undefined} onPress={act} />
+    )}
     {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
       bottom={BAR_HEIGHT + BAR_INSET + 4} dark={tone === DARK} />}
     {!expanded && browsing && !state.fullWidthStatus && <Pressable

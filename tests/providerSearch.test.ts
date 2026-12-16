@@ -11,7 +11,7 @@ import { allowedLocationPrivacy } from './helpers/allowedLocationPrivacy';
 
 type KakaoModule = {
   searchKakaoLocalPage: (query: string, near?: { latitude: number; longitude: number },
-    options?: { signal?: AbortSignal; throwOnError?: boolean }) => Promise<{ results: unknown[]; isEnd: boolean }>;
+    options?: { signal?: AbortSignal; throwOnError?: boolean; categoryGroupCode?: string; radius?: number; sort?: 'distance' }) => Promise<{ results: unknown[]; isEnd: boolean }>;
   findKakaoGasStationAt: (point: { latitude: number; longitude: number }) => Promise<{ name: string; latitude: number; longitude: number } | null>;
 };
 const validBody = {
@@ -22,6 +22,7 @@ const validBody = {
 function kakaoFixture(options: { status?: number; body?: unknown; key?: string; hangs?: boolean; jsonError?: boolean } = {}) {
   const errors = loadModule<typeof providerErrors>('lib/providerErrors.ts', {});
   let requests = 0;
+  let lastUrl = '';
   const api = loadModule<KakaoModule>('lib/api/kakaoLocal.ts', {
     '@/lib/distance': distance, '@/lib/region': region, '@/lib/providerErrors': errors,
     '@/stores/useLocationPrivacyStore': allowedLocationPrivacy,
@@ -29,8 +30,9 @@ function kakaoFixture(options: { status?: number; body?: unknown; key?: string; 
     AbortController, process: { env: { EXPO_PUBLIC_KAKAO_REST_API_KEY: options.key ?? 'test-only-key' } },
     // 제한 시간의 실제 분기는 유지하되 공급자 호출 없이 빠르게 재현한다.
     setTimeout: (fn: () => void) => setTimeout(fn, 20),
-    fetch: async (_url: string, { signal }: { signal: AbortSignal }) => {
+    fetch: async (url: string, { signal }: { signal: AbortSignal }) => {
       requests++;
+      lastUrl = url;
       if (options.hangs) {
         return new Promise((_resolve, reject) => {
           signal.addEventListener('abort', () => reject(new Error('network abort')), { once: true });
@@ -45,8 +47,20 @@ function kakaoFixture(options: { status?: number; body?: unknown; key?: string; 
       };
     },
   });
-  return { api, errors, requests: () => requests };
+  return { api, errors, requests: () => requests, url: () => new URL(lastUrl) };
 }
+
+test('주변 주유소 검색은 현재 좌표, 주유소 분류, 반경, 거리순을 카카오에 전달한다', async () => {
+  const f = kakaoFixture();
+  await f.api.searchKakaoLocalPage('주유소', { latitude: 37.5, longitude: 127.1 }, {
+    categoryGroupCode: 'OL7', radius: 5000, sort: 'distance',
+  });
+  const params = f.url().searchParams;
+  assert.deepEqual(
+    [params.get('x'), params.get('y'), params.get('category_group_code'), params.get('radius'), params.get('sort')],
+    ['127.1', '37.5', 'OL7', '5000', 'distance'],
+  );
+});
 
 test('카카오의 정상 0건과 응답 오류를 구분한다', async () => {
   const empty = kakaoFixture({ body: { documents: [], meta: { total_count: 0, pageable_count: 0, is_end: true } } });

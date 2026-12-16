@@ -5,12 +5,18 @@
 
 const CGFloat KNNaviBottomCollapsedHeight = 68;
 const CGFloat KNNaviBottomRecenterHeight = 54;
+static const CGFloat kShortcutHeight = 156;
+static const CGFloat kShortcutBottom = 124;
+static const CGFloat kShortcutRight = 28;
+static const CGFloat kShortcutSize = 48;
+static const CGFloat kShortcutStep = 54;
 
 static KNNaviGuideSurfaceFactory surfaceFactory;
 static KNNaviGuideSurfaceEvent surfaceEvent;
 static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 
 @interface KNNaviBottomPanel ()
+@property(nonatomic) BOOL shortcutsReady;
 @property(nonatomic, strong, nullable) UIView *footer;
 @property(nonatomic, strong) UIView *menuView;
 @property(nonatomic, strong, nullable) UIView *menu;
@@ -58,6 +64,10 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 + (void)surfaceAction:(NSString *)token action:(NSString *)action value:(NSNumber *)value {
   KNNaviBottomPanel *panel = [panels objectForKey:token];
   if (!panel || panel.failed) return;
+  if ([action isEqualToString:@"shortcutsSurface"]) {
+    if (!panel.shortcutsReady) { panel.shortcutsReady = YES; [panel publishHeight]; }
+    return;
+  }
   if (!panel.ready) return;
   if ([action isEqualToString:@"menu"]) { [panel setMenuOpen:!panel.expanded]; return; }
   if ([action isEqualToString:@"volume"]) {
@@ -67,6 +77,9 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
   }
   if ([action isEqualToString:@"routeEdit"]) {
     if (!panel.expanded || ![panel.state[@"canRouteEdit"] boolValue] || [panel.state[@"busy"] boolValue]) return;
+  } else if ([action isEqualToString:@"fuel"] || [action isEqualToString:@"search"] || [action isEqualToString:@"voice"]) {
+    if (!panel.shortcutsReady || panel.expanded || ![panel.state[@"canRouteEdit"] boolValue] ||
+        [panel.state[@"busy"] boolValue] || panel.state[@"status"]) return;
   } else if ([action isEqualToString:@"end"]) {
     if (!panel.expanded) return;
   } else if ([action isEqualToString:@"recenter"]) {
@@ -333,7 +346,8 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
 - (void)publishHeight {
   self.accessibilityElementsHidden = self.expanded;
   self.menuView.accessibilityViewIsModal = self.expanded && self.ready;
-  if (self.onHeight) self.onHeight(KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight + self.bottomInset);
+  if (self.onHeight) self.onHeight(self.ready && !self.failed && self.shortcutsReady ? kShortcutBottom + kShortcutHeight
+      : KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight + self.bottomInset);
 }
 - (void)updateState:(NSDictionary *)state {
   if ([self.state isEqualToDictionary:state]) return;
@@ -343,8 +357,17 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
 }
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
   CGFloat barTop = MAX(0, self.bounds.size.height - KNNaviBottomCollapsedHeight - self.bottomInset);
-  if (point.y < barTop && (self.failed || ![self.state[@"showRecenter"] boolValue] ||
-      point.y >= 44 || fabs(point.x - self.bounds.size.width / 2) > 66)) return NO;
+  if (point.y < barTop) {
+    CGFloat recenterTop = barTop - KNNaviBottomRecenterHeight;
+    BOOL recenter = !self.failed && [self.state[@"showRecenter"] boolValue] && point.y >= recenterTop &&
+        point.y < recenterTop + 44 && fabs(point.x - self.bounds.size.width / 2) <= 66;
+    CGRect shortcuts = CGRectMake(self.bounds.size.width - kShortcutRight - kShortcutSize,
+        self.bounds.size.height - kShortcutBottom - kShortcutHeight, kShortcutSize, kShortcutHeight);
+    BOOL shortcut = self.ready && !self.failed && self.shortcutsReady && !self.expanded && [self.state[@"canRouteEdit"] boolValue] &&
+        ![self.state[@"busy"] boolValue] && !self.state[@"status"] && CGRectContainsPoint(shortcuts, point) &&
+        fmod(point.y - CGRectGetMinY(shortcuts), kShortcutStep) < kShortcutSize;
+    if (!recenter && !shortcut) return NO;
+  }
   return [super pointInside:point withEvent:event];
 }
 - (NSDictionary *)snapshotForMenu:(BOOL)menu {
@@ -355,7 +378,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
                @"canRouteEdit":self.state[@"canRouteEdit"] ?: @NO,
                @"busy":self.state[@"busy"] ?: @NO} mutableCopy];
   } else {
-    [state removeObjectsForKeys:@[@"volume", @"canRouteEdit"]];
+    [state removeObjectForKey:@"volume"];
   }
   return @{@"token":self.token, @"menu":@(menu), @"expanded":@(self.expanded),
            @"bottomInset":@(menu ? self.menuBottomInset : self.bottomInset), @"state":state};
