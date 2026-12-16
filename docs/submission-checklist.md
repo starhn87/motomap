@@ -1,3 +1,8 @@
+## iOS 1.3.8 TestFlight·Android 1.0.0 내부 테스트 — native87
+
+Android 둘러보기 카드의 위아래 여백과 나침반 간격을 확인한다. iOS의 둘러보기, 현재
+위치 복귀 및 나침반 간격을 TestFlight 빌드에서 확인한다.
+
 ## iOS 1.3.8·Android 1.0.0 둘러보기 나침반과 카드 전환 — native86
 
 지도를 밀었을 때 길안내 카드와 나침반 사이에 간격이 있는지 확인한다. Android에서 반복 드래그와

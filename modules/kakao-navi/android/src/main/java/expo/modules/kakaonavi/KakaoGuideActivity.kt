@@ -604,7 +604,7 @@ internal class KakaoGuideController(
     val road = banner.findViewById<View>(NaviResources.id.cur_direction_name)
     val roadParams = road?.layoutParams as? ConstraintLayout.LayoutParams ?: return false
     if (roadParams.startToEnd != NaviResources.id.cur_direction_unit) return false
-    val margin = dp(2)
+    val margin = dp(3)
     fun trim(id: Int): Boolean {
       val child = banner.findViewById<View>(id) ?: return false
       val params = child.layoutParams as? ViewGroup.MarginLayoutParams ?: return false
