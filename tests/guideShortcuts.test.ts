@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { loadModule } from './helpers/loadModule';
+
+type Element = { type: string | ((props: Record<string, unknown>) => Element); props: Record<string, any> };
+const jsx = (type: Element['type'], props: Element['props']): Element => ({ type, props });
+
+function fixture() {
+  const motion: { target: number; duration: number; reduceMotion: string }[] = [];
+  let shared: { value: number } | undefined;
+  let lastTop: unknown;
+  const { default: Shortcuts } = loadModule<{ default: (props: Record<string, unknown>) => Element }>(
+    'components/navigation/GuideShortcuts.tsx',
+    {
+      'react/jsx-runtime': { jsx, jsxs: jsx },
+      react: { useEffect: (apply: () => void, [, top]: unknown[]) => {
+        if (lastTop !== top) apply();
+        lastTop = top;
+      } },
+      'react-native': { Pressable: 'Pressable', View: 'View', StyleSheet: { create: (style: unknown) => style } },
+      'react-native-reanimated': {
+        __esModule: true, default: { View: 'Animated.View' },
+        Easing: { bezier: () => 'ease-in-out' }, ReduceMotion: { System: 'system' },
+        useSharedValue: (value: number) => shared ??= { value },
+        useAnimatedStyle: (read: () => unknown) => read(),
+        withTiming: (target: number, options: { duration: number; reduceMotion: string }) => {
+          motion.push({ target, duration: options.duration, reduceMotion: options.reduceMotion });
+          return target;
+        },
+      },
+      '@expo/vector-icons/Ionicons': 'Ionicons',
+      '@expo/vector-icons/MaterialIcons': 'MaterialIcons',
+      '@/modules/kakao-navi': { supportsKakaoNaviFeature: () => true },
+    },
+  );
+  const layout = (props: Record<string, unknown>) => Shortcuts({ docked: true, onPress() {}, ...props });
+  const render = (props: Record<string, unknown>) => {
+    const tree = layout(props);
+    return typeof tree.type === 'function' ? tree.type(tree.props) : tree;
+  };
+  return { layout, render, motion };
+}
+
+test('세로 단축 버튼은 iOS 둘러보기와 복귀에서 같은 타이밍으로 움직인다', () => {
+  const f = fixture();
+  for (const browsing of [false, true, false]) f.render({ browsing });
+  assert.deepEqual(f.motion, [12, 80, 12].map(target => ({ target, duration: 270, reduceMotion: 'system' })));
+});
+
+test('Android 세로 단축 버튼의 시작과 끝은 네이티브 터치 좌표를 사용한다', () => {
+  const f = fixture();
+  for (const portraitTop of [36, 90, 36]) f.render({ portraitTop });
+  assert.deepEqual(f.motion.map(frame => frame.target), [36, 90, 36]);
+});
+
+test('가로에서 검색 버튼은 음성·주유소와 한 행에 표시된다', () => {
+  const f = fixture();
+  const row = f.render({ horizontal: true, browsing: true });
+  assert.ok(row.props.style.some((style: { flexDirection?: string }) => style.flexDirection === 'row'));
+  assert.deepEqual(Array.from(row.props.children, (button: Element) => button.props.accessibilityLabel),
+    ['길안내 음성 검색', '길안내 장소 검색', '주변 주유소']);
+  assert.equal(f.motion.length, 0);
+});

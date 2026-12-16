@@ -357,7 +357,8 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
       bottom={BAR_HEIGHT + BAR_INSET + 4} dark={tone === DARK} />}
     {!expanded && browsing && !state.fullWidthStatus && <Pressable
-      accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
+      accessibilityRole="button" accessibilityLabel="현재 위치로"
+      onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
       style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter,
         { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
       <Ionicons name="navigate" size={19} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>

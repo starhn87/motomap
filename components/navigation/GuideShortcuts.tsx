@@ -1,6 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { useEffect, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import type { GuideShortcut } from '@/lib/guideSession';
 import { supportsKakaoNaviFeature } from '@/modules/kakao-navi';
 
@@ -9,6 +11,23 @@ const buttons = [
   { action: 'search', accessibilityLabel: '길안내 장소 검색' },
   { action: 'voice', accessibilityLabel: '길안내 음성 검색' },
 ] as const;
+
+const portraitMotion = {
+  duration: 270,
+  easing: Easing.bezier(0.42, 0, 0.58, 1),
+  reduceMotion: ReduceMotion.System,
+};
+
+function PortraitShortcuts({ right, top, children }: { right: number; top: number; children: ReactNode }) {
+  const position = useSharedValue(top);
+  useEffect(() => {
+    position.value = withTiming(top, portraitMotion);
+  }, [position, top]);
+  const offset = useAnimatedStyle(() => ({ transform: [{ translateY: position.value }] }));
+  return <Animated.View pointerEvents="box-none" style={[styles.docked, { right, top: 0 }, offset]}>
+    {children}
+  </Animated.View>;
+}
 
 export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal = false, docked = false,
   browsing = false, bottomInset = 0, portraitTop, onPress }: {
@@ -51,9 +70,9 @@ export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal =
     </View>;
   }
   if (docked) {
-    return <View pointerEvents="box-none" style={[styles.docked, { right: edgeInset, top: portraitTop ?? (browsing ? 80 : 12) }]}>
+    return <PortraitShortcuts right={edgeInset} top={portraitTop ?? (browsing ? 80 : 12)}>
       {button(voice)}{button(search, true)}{button(fuel)}
-    </View>;
+    </PortraitShortcuts>;
   }
   return (
     <View pointerEvents="box-none" style={[styles.stack, horizontal && styles.row, { right: edgeInset }]}>

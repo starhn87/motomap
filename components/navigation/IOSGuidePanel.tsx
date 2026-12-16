@@ -206,7 +206,8 @@ export default function IOSGuidePanel({ token, menu }: Props) {
       )}
       {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
         bottom={compactLanes ? 76 : 88} dark={tone === DARK} compact={compactLanes} />}
-      {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
+      {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로"
+        onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
         style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter,
           { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
         <Glyph name="position" size={20} color={tone.ink} />
