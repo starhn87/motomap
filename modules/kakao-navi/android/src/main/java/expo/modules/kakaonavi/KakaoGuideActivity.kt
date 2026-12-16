@@ -190,7 +190,6 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
   private var incoming: Frame? = null
   private var progress = 0f
   private var motion: ValueAnimator? = null
-  val cardBottom get() = main.bottom
 
   init {
     id = View.generateViewId()
@@ -480,7 +479,6 @@ internal class KakaoGuideController(
   private val expireTraffic = Runnable { updateTraffic() }
   private val expireLane = Runnable { if (routeLaneGuide?.lane != null) updatePanel() }
   private var nativeControls = emptyList<View>()
-  private var compass: View? = null
   private var speedLabel: TextView? = null
   private var lastSpeedAt = 0L
   private var speedText = "—"
@@ -516,12 +514,6 @@ internal class KakaoGuideController(
     turnCardShadow?.update(turn?.takeIf { showTurn },
       naviView?.nextDirComponent?.takeIf { showTurn && !isBrowsingMap() },
       currentTurnBackground.color, nextTurnBackground.color)
-    compass?.let { compass ->
-      val offset = if (showTurn && turn?.isShown == true && isBrowsingMap()) {
-        ((turnCardShadow?.cardBottom ?: turn.bottom) + dp(12) - compass.top).toFloat()
-      } else 0f
-      if (compass.translationY != offset) compass.translationY = offset
-    }
     // 투명도만 바꿔 SDK가 차로 뷰의 자체 갱신과 레이아웃을 계속 수행하게 한다.
     applyLaneVisibility()
     val lane = laneGuide?.takeIf { it.visibility == View.VISIBLE && it.alpha > 0f }
@@ -915,10 +907,10 @@ internal class KakaoGuideController(
       root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTraffic() }
     }
     root.viewTreeObserver.addOnPreDrawListener(keepNativeControlsHidden)
-    compass = naviView.findViewById(NaviResources.id.component_compass)
     nativeControls = listOfNotNull(
       naviView.bottomComponent,
       naviView.bottomMenuComponent,
+      naviView.findViewById<View>(NaviResources.id.component_compass),
       naviView.findViewById<View>(NaviResources.id.component_cur_position),
       naviView.findViewById<View>(NaviResources.id.component_around_menu),
       naviView.findViewById<View>(NaviResources.id.component_zoom),
@@ -1635,7 +1627,6 @@ internal class KakaoGuideController(
     view?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
     view = null
     guideRoot = null
-    compass = null
     nativeControls = emptyList()
   }
 

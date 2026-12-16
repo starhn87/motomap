@@ -1,3 +1,7 @@
+## iOS 1.3.9·Android 1.0.0 길안내 나침반 숨김 — native88
+
+다음 테스트 빌드에서 길안내 지도를 둘러볼 때 나침반이 보이지 않는지, 현재 위치로 복귀할 수 있는지 확인한다.
+
 ## iOS 1.3.9 내부 TestFlight — native87
 
 배포 서명과 런타임 1.3.9, `internal-testflight` 채널을 확인한다. Apple 처리가 완료되면

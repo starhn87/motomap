@@ -254,12 +254,9 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
         break;
       }
     }
-    // 정지된 시뮬레이터에서도 SDK가 나침반을 표시하는 둘러보기 배치를 검사한다.
+    // SDK가 나침반 표시를 다시 요청해도 둘러보기에서 숨겨지는지 확인한다.
     compass.hidden = NO;
-    CGFloat cardBottom = CGRectGetMaxY([banner convertRect:mask.frame toView:routeView]);
-    CGFloat compassGap = CGRectGetMinY(compass.frame) - cardBottom;
-    BOOL compassVisible = compass && !compass.hidden;
-    BOOL compassSpaced = compassVisible && fabs(compassGap - 12) < 1;
+    BOOL compassHidden = compass && compass.hidden;
     CaptureGuide(routeView, @"traffic-browsing.png");
     [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
     [routeView layoutIfNeeded];
@@ -271,9 +268,8 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       NSDictionary *checks = @{@"expanded": @(expanded), @"followed": @(followed),
         @"expandMotion": @(expandMotion), @"returnMotion": @(returnMotion), @"typography": @(typography),
-        @"compassVisible": @(compassVisible), @"compassGap": @(compassGap),
-        @"compassSpaced": @(compassSpaced)};
-      complete(expanded && followed && expandMotion && returnMotion && typography && compassSpaced, checks);
+        @"compassHidden": @(compassHidden)};
+      complete(expanded && followed && expandMotion && returnMotion && typography && compassHidden, checks);
     });
   });
 }
