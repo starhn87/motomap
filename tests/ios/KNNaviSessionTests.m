@@ -704,13 +704,13 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
     [controller.view layoutIfNeeded];
     CGRect beforePan = panel.frame;
     CGFloat recenterY = CGRectGetHeight(panel.bounds) - KNNaviBottomCollapsedHeight - KNNaviBottomRecenterHeight + 10;
-    CGPoint shortcutPoint = CGPointMake(CGRectGetWidth(panel.bounds) - 52, CGRectGetHeight(panel.bounds) - 256);
+    CGPoint shortcutPoint = CGPointMake(CGRectGetWidth(panel.bounds) - 24, 36);
     if ([panel pointInside:CGPointMake(panel.bounds.size.width/2,recenterY) withEvent:nil]) {
       NSLog(@"FAIL empty recenter area intercepted map"); failures++;
     }
     if (![panel pointInside:shortcutPoint withEvent:nil] ||
         [panel pointInside:CGPointMake(shortcutPoint.x - 26, shortcutPoint.y) withEvent:nil] ||
-        [panel pointInside:CGPointMake(shortcutPoint.x, shortcutPoint.y + 27) withEvent:nil]) {
+        [panel pointInside:CGPointMake(shortcutPoint.x, 69) withEvent:nil]) {
       NSLog(@"FAIL guide shortcut touch bounds"); failures++;
     }
     for (NSString *action in @[@"fuel", @"search", @"voice"]) [KNNaviBottomPanel surfaceAction:token action:action value:nil];
@@ -720,16 +720,16 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
     [actions setArray:@[@"ready"]];
     CGRect portraitPanel = panel.frame;
     panel.landscape = YES;
-    panel.frame = CGRectMake(12, 140, 640, 180);
-    CGFloat shortcutLeft = CGRectGetWidth(panel.bounds) - 28 - 156;
-    CGFloat landscapeBarY = CGRectGetHeight(panel.bounds) - KNNaviBottomCollapsedHeight / 2;
+    panel.frame = CGRectMake(12, 140, 640, 166);
+    CGFloat landscapeBarY = CGRectGetHeight(panel.bounds) - panel.collapsedHeight / 2;
     NSDictionary *wide = [KNNaviBottomPanel connectSurface:token menu:NO];
-    if (height != 180 || ![wide[@"landscape"] boolValue] ||
-        ![panel pointInside:CGPointMake(KNNaviLandscapePanelWidth - 1, landscapeBarY) withEvent:nil] ||
-        [panel pointInside:CGPointMake(KNNaviLandscapePanelWidth + 1, landscapeBarY) withEvent:nil] ||
-        ![panel pointInside:CGPointMake(shortcutLeft + 24, 24) withEvent:nil] ||
-        [panel pointInside:CGPointMake(shortcutLeft + 51, 24) withEvent:nil] ||
-        [panel pointInside:CGPointMake(shortcutLeft + 24, 62) withEvent:nil]) {
+    if (height != 166 || panel.collapsedHeight != 56 || ![wide[@"landscape"] boolValue] ||
+        ![panel pointInside:CGPointMake(615, landscapeBarY) withEvent:nil] ||
+        ![panel pointInside:CGPointMake(24, 24) withEvent:nil] ||
+        ![panel pointInside:CGPointMake(24, 78) withEvent:nil] ||
+        ![panel pointInside:CGPointMake(78, 78) withEvent:nil] ||
+        [panel pointInside:CGPointMake(51, 78) withEvent:nil] ||
+        [panel pointInside:CGPointMake(24, 51) withEvent:nil]) {
       NSLog(@"FAIL landscape shortcuts touch row"); failures++;
     }
     panel.landscape = NO;
@@ -739,6 +739,8 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
     CGFloat barTouchY = CGRectGetHeight(panel.bounds) - KNNaviBottomCollapsedHeight / 2;
     if (!CGRectEqualToRect(beforePan, panel.frame) ||
         height != 280 ||
+        [panel pointInside:shortcutPoint withEvent:nil] ||
+        ![panel pointInside:CGPointMake(shortcutPoint.x, 104) withEvent:nil] ||
         [panel pointInside:CGPointMake(0,recenterY) withEvent:nil] ||
         [panel pointInside:CGPointMake(panel.bounds.size.width/2+70,recenterY) withEvent:nil] ||
         [panel pointInside:CGPointMake(panel.bounds.size.width/2,recenterY+40) withEvent:nil] ||
@@ -811,7 +813,7 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
         CGFloat sheetWidth = panel.landscape
           ? MIN(KNNaviLandscapePanelWidth, CGRectGetWidth(safe) - 24 - KNNaviLandscapePanelRightGap)
           : CGRectGetWidth(controller.view.bounds);
-        if (!expanded || !panel.menuView.accessibilityViewIsModal || height != (panel.landscape ? 180 : 280) ||
+        if (!expanded || !panel.menuView.accessibilityViewIsModal || height != (panel.landscape ? 166 : 280) ||
             !CGRectEqualToRect(footerFrame, panel.frame) ||
             fabs(CGRectGetMaxY(panel.menuView.frame) - controller.view.bounds.size.height) > 0.5 ||
             fabs(CGRectGetMinX(panel.menuView.frame) - sheetX) > 0.5 ||

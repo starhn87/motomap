@@ -15,7 +15,11 @@ type PanelMeasurements = {
   landscape?: boolean;
   bridgeVersion?: number;
   shortcutRow?: boolean;
+  dockedShortcuts?: boolean;
+  shortcutBrowsing?: boolean;
+  shortcutTop?: number;
   barMaxWidth?: number;
+  barHeight?: number;
   menuMaxWidth?: number;
   menuAlignment?: string;
 };
@@ -59,7 +63,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       useState: (initial: unknown) => {
         const index = hook++;
         const value = index === 0 ? { state, expanded: trafficFixture?.expanded ?? false, bottomInset: 0,
-          landscape: measurements?.landscape, traffic: trafficFixture?.traffic }
+          landscape: measurements?.landscape, portraitShortcutTop: platform === 'Android' ? 81 : undefined, traffic: trafficFixture?.traffic }
           : typeof initial === 'function' ? initial() : initial;
         return [value, () => {}];
       },
@@ -75,7 +79,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       PanResponder: { create: () => ({ panHandlers: {} }) },
     };
     if (name === 'expo-modules-core') return { requireOptionalNativeModule: () => measurements?.landscape === undefined
-      ? null : { bridgeVersion: measurements.bridgeVersion ?? 93 } };
+      ? null : { bridgeVersion: measurements.bridgeVersion ?? 94 } };
     if (name.startsWith('@expo/vector-icons/')) return () => null;
     if (name === 'react-native-reanimated') return {
       __esModule: true, default: { View: 'View' },
@@ -105,9 +109,16 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       trafficFixture.visible = node.props.accessible;
       trafficFixture.bottom = tint?.bottom;
     }
-    if (measurements && node.type === 'GuideShortcuts') measurements.shortcutRow = node.props.horizontal;
+    if (measurements && node.type === 'GuideShortcuts') {
+      measurements.shortcutRow = node.props.horizontal;
+      measurements.dockedShortcuts = node.props.docked;
+      measurements.shortcutBrowsing = node.props.browsing;
+      measurements.shortcutTop = node.props.portraitTop;
+    }
     if (measurements && (node.props.testID === 'android-guide-bar' || node.props.testID === 'ios-guide-bar')) {
-      measurements.barMaxWidth = Object.assign({}, ...[node.props.style].flat().filter(Boolean)).maxWidth;
+      const bar = Object.assign({}, ...[node.props.style].flat().filter(Boolean));
+      measurements.barMaxWidth = bar.maxWidth;
+      measurements.barHeight = bar.height;
     }
     if (measurements && node.props.testID === 'android-guide-menu') {
       measurements.menuMaxWidth = Object.assign({}, ...[node.props.style].flat().filter(Boolean)).maxWidth;
@@ -145,13 +156,17 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
 
 const summary = { goalName: '도착 카페', currentLocationName: '테헤란로', remainingTime: 45, remainingDistance: 120 };
 
-test('가로 길안내는 오른쪽 버튼을 한 줄에 놓고 하단 안내와 메뉴를 왼쪽에 모은다', () => {
+test('길안내 버튼은 방향과 둘러보기에 맞춰 이동하고 가로 안내 바는 얇게 펼쳐진다', () => {
   for (const platform of ['IOS', 'Android'] as const) {
     for (const landscape of [false, true]) {
       const measurements: PanelMeasurements = { landscape };
-      renderPanel(platform, { ...summary, canRouteEdit: true }, false, undefined, measurements);
+      renderPanel(platform, { ...summary, canRouteEdit: true, showRecenter: true }, false, undefined, measurements);
       assert.equal(measurements.shortcutRow, landscape);
-      assert.equal(measurements.barMaxWidth, landscape ? 328 : undefined);
+      assert.equal(measurements.dockedShortcuts, true);
+      assert.equal(measurements.shortcutBrowsing, true);
+      assert.equal(measurements.shortcutTop, platform === 'Android' ? 81 : undefined);
+      assert.equal(measurements.barMaxWidth, undefined);
+      assert.equal(measurements.barHeight, landscape ? 56 : 68);
       if (platform === 'Android') {
         assert.equal(measurements.menuMaxWidth, landscape ? 328 : undefined);
         assert.equal(measurements.menuAlignment, landscape ? 'flex-start' : 'center');
@@ -160,15 +175,16 @@ test('가로 길안내는 오른쪽 버튼을 한 줄에 놓고 하단 안내와
   }
 });
 
-test('Android 가로 경로 막대는 메뉴를 열어도 오른쪽 하단에 있고 이전 바이너리는 기존 배치를 유지한다', () => {
-  for (const bridgeVersion of [92, 93]) {
+test('Android 가로 경로 막대는 메뉴와 별개로 안내 바 위에 고정되고 이전 바이너리는 기존 배치를 사용한다', () => {
+  for (const [bridgeVersion, bottom] of [[92, 84], [93, 8], [94, 72]] as const) {
     for (const expanded of [false, true]) {
       const fixture = { traffic: { colors: [], visible: true, height: 220, fraction: 1 }, marker: [],
         expanded, bottom: undefined as number | undefined };
       const measurements: PanelMeasurements = { landscape: true, bridgeVersion };
       renderPanel('Android', summary, false, fixture, measurements);
-      assert.equal(fixture.bottom, bridgeVersion === 93 ? 8 : 84);
-      assert.equal(measurements.menuMaxWidth, bridgeVersion === 93 ? 328 : 480);
+      assert.equal(fixture.bottom, bottom);
+      assert.equal(measurements.barMaxWidth, bridgeVersion === 93 ? 328 : undefined);
+      assert.equal(measurements.menuMaxWidth, bridgeVersion >= 93 ? 328 : 480);
     }
   }
 });

@@ -47,7 +47,7 @@ type Summary = {
   lane?: GuideLanes;
 };
 
-type Snapshot = { token: string; state: Summary; expanded: boolean; landscape?: boolean; traffic?: Traffic };
+type Snapshot = { token: string; state: Summary; expanded: boolean; landscape?: boolean; portraitShortcutTop?: number; traffic?: Traffic };
 type PanelEvent = Snapshot | { token: string; toast: string };
 type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | GuideShortcut;
 type GuideBridge = {
@@ -61,6 +61,7 @@ const bridge = requireOptionalNativeModule<GuideBridge>('KakaoNavi');
 const legacyLanePanel = (bridge?.bridgeVersion ?? 74) < 76;
 const supportsShortcuts = (bridge?.bridgeVersion ?? 0) >= 89;
 const supportsCompactLandscape = (bridge?.bridgeVersion ?? 0) >= 93;
+const dockedShortcuts = (bridge?.bridgeVersion ?? 0) >= 94;
 
 const INK = '#18181B';
 const PAPER = '#FAFAFA';
@@ -99,8 +100,8 @@ function colorString(color: number) {
   return `#${(color & 0xFFFFFF).toString(16).padStart(6, '0')}`;
 }
 
-function TrafficRail({ traffic, expanded, reducedMotion, compactLandscape }: {
-  traffic: Traffic; expanded: boolean; reducedMotion: boolean; compactLandscape: boolean;
+function TrafficRail({ traffic, expanded, reducedMotion, bottom }: {
+  traffic: Traffic; expanded: boolean; reducedMotion: boolean; bottom: number;
 }) {
   const { visible } = traffic;
   const progress = useSharedValue(traffic.fraction);
@@ -168,7 +169,7 @@ function TrafficRail({ traffic, expanded, reducedMotion, compactLandscape }: {
     importantForAccessibility={visible && !expanded ? 'yes' : 'no-hide-descendants'}
     accessibilityLabel={!gpsAvailable ? '경로 교통 흐름, GPS 수신 대기' :
       traffic.positioned ? '남은 경로 교통 흐름' : '경로 교통 흐름'}
-    style={[styles.rail, { height: traffic.height, bottom: compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8 }, visibility]}>
+    style={[styles.rail, { height: traffic.height, bottom }, visibility]}>
     <View style={[styles.track, { height: contentHeight }]}>
       <Animated.View style={[styles.liveTrack, { backgroundColor: unknownColor }, clip]}>
         {previous && segments(previous)}
@@ -280,6 +281,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const expanded = snapshot?.expanded === true;
   const landscape = snapshot?.landscape === true;
   const compactLandscape = landscape && supportsCompactLandscape;
+  const wideFooter = landscape && dockedShortcuts;
   const state = snapshot?.state;
   const browsing = state?.showRecenter === true;
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
@@ -345,25 +347,28 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     }).catch(() => {});
   }}>
     {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion}
-      compactLandscape={compactLandscape} />}
+      bottom={wideFooter ? 72 : compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8} />}
     {supportsShortcuts && !expanded && state.canRouteEdit && (
-      <GuideShortcuts right={40} horizontal={landscape} dark={tone === DARK}
+      <GuideShortcuts edgeInset={dockedShortcuts ? 12 : 40} horizontal={landscape} dark={tone === DARK}
+        docked={dockedShortcuts} browsing={browsing} bottomInset={BAR_INSET} portraitTop={snapshot.portraitShortcutTop}
         disabled={!!state.busy || state.status !== undefined} onPress={act} />
     )}
     {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
       bottom={BAR_HEIGHT + BAR_INSET + 4} dark={tone === DARK} />}
     {!expanded && browsing && !state.fullWidthStatus && <Pressable
       accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
-      style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
+      style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter,
+        { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
       <Ionicons name="navigate" size={19} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
     </Pressable>}
     <View pointerEvents={expanded ? 'none' : 'auto'}
       importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
-      style={[styles.bar, compactLandscape && styles.compactBar, expanded && styles.hidden]} testID="android-guide-bar">
+      style={[styles.bar, wideFooter ? styles.wideBar : compactLandscape && styles.compactBar,
+        expanded && styles.hidden]} testID="android-guide-bar">
       {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={styles.wideStatus}>{state.fullWidthStatus}</Text> : <>
         <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
-        <View style={styles.summary} {...sheetDrag.panHandlers}>
-          <View style={[styles.inline, styles.placeRow]}>
+        <View style={[styles.summary, wideFooter && styles.wideSummary]} {...sheetDrag.panHandlers}>
+          <View style={[styles.inline, styles.placeRow, wideFooter && styles.widePlace]}>
             <Ionicons name={destination ? 'location-outline' : 'navigate'} size={21} color={PAPER} />
             <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
               style={styles.place}>{place}</Text>
@@ -417,8 +422,11 @@ const styles = StyleSheet.create({
     backgroundColor: INK, borderColor: DARK.line, borderRadius: 16, borderWidth: 1, elevation: 4,
     flexDirection: 'row', alignItems: 'center' },
   compactBar: { right: 44, maxWidth: LANDSCAPE_PANEL_WIDTH },
+  wideBar: { height: 56 },
   summary: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
+  wideSummary: { flexDirection: 'row-reverse', justifyContent: 'space-between', gap: 16 },
   placeRow: { gap: 6 },
+  widePlace: { flexShrink: 1, minWidth: 0, justifyContent: 'flex-end' },
   place: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontWeight: '600', fontSize: 16, lineHeight: 23, includeFontPadding: false, flexShrink: 1 },
   label: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600', flexShrink: 1 },
   barLabel: { color: PAPER },
@@ -426,6 +434,7 @@ const styles = StyleSheet.create({
   recenter: { position: 'absolute', bottom: 84, width: 132, alignSelf: 'center', height: 44, borderRadius: 22, borderWidth: 1,
     backgroundColor: PAPER, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 5, paddingHorizontal: 12, elevation: 3 },
+  wideRecenter: { bottom: 74 },
   menuLayer: { ...StyleSheet.absoluteFill, overflow: 'hidden', alignItems: 'center', justifyContent: 'flex-end' },
   compactMenuLayer: { alignItems: 'flex-start', paddingLeft: 12, paddingRight: 44 },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#000000' },

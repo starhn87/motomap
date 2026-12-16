@@ -204,7 +204,7 @@ internal class MotoGuidePanel(
       else -> dp(120)
     }
     val landscape = root.width > root.height
-    val width = if (landscape && viewportWidth > dp(56)) minOf(dp(GUIDE_LANDSCAPE_PANEL_WIDTH_DP), viewportWidth - dp(56)) else -1
+    val width = if (expanded && landscape && viewportWidth > dp(56)) minOf(dp(GUIDE_LANDSCAPE_PANEL_WIDTH_DP), viewportWidth - dp(56)) else -1
     val params = web.layoutParams as? FrameLayout.LayoutParams
     val inset = if (expanded && !landscape) 0 else dp(12)
     val bottom = if (expanded) 0 else dp(8)

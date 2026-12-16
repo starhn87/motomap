@@ -40,6 +40,7 @@ const compactLanes = bridge?.bridgeVersion === 74;
 const legacyLanePanel = (bridge?.bridgeVersion ?? 74) < 76;
 const supportsShortcuts = (bridge?.bridgeVersion ?? 0) >= 89;
 const supportsCompactLandscape = (bridge?.bridgeVersion ?? 0) >= 93;
+const dockedShortcuts = (bridge?.bridgeVersion ?? 0) >= 94;
 
 const LIGHT = { ink: '#18181B', bar: '#FAFAFA', sheet: '#FFFFFF', floating: '#FFFFFFCC', line: '#E4E4E7',
   muted: '#71717A', volume: '#1268FA', track: '#E4E4E7', action: '#18181B', onAction: '#FFFFFF', toast: '#18181B' };
@@ -152,6 +153,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   const state = snapshot?.state;
   const bottomInset = snapshot?.bottomInset ?? 0;
   const compactLandscape = supportsCompactLandscape && snapshot?.landscape === true;
+  const wideFooter = dockedShortcuts && snapshot?.landscape === true;
   const browsing = !menu && Boolean(state?.showRecenter);
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
     !!state && !menu && !expanded && state.status === undefined);
@@ -197,23 +199,25 @@ export default function IOSGuidePanel({ token, menu }: Props) {
       </Pressable>
     </View> : <>
       {supportsShortcuts && !expanded && state.canRouteEdit && (
-        <GuideShortcuts right={28} horizontal={snapshot.landscape} dark={tone === DARK}
+        <GuideShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={snapshot.landscape} dark={tone === DARK}
+          docked={dockedShortcuts} browsing={browsing}
           disabled={!!state.busy || state.status !== undefined} onPress={act} />
       )}
       {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
         bottom={compactLanes ? 76 : 88} dark={tone === DARK} compact={compactLanes} />}
       {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로" onPress={() => act('recenter')}
-        style={({ pressed }) => [styles.recenter, { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
+        style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter,
+          { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
         <Glyph name="position" size={20} color={tone.ink} />
         <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
       </Pressable>}
-      <View style={[styles.bar, compactLandscape && styles.compactBar,
+      <View style={[styles.bar, wideFooter ? styles.wideBar : compactLandscape && styles.compactBar,
         { backgroundColor: tone.bar, borderColor: tone.line, paddingBottom: bottomInset }]} testID="ios-guide-bar">
         <Control label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy}>
           <Glyph name="refresh" size={23} color={tone.ink} />
         </Control>
-        <View style={styles.summary} {...drag.panHandlers}>
-          <View style={styles.inline}>
+        <View style={[styles.summary, wideFooter && styles.wideSummary]} {...drag.panHandlers}>
+          <View style={[styles.inline, wideFooter && styles.widePlace]}>
             <Glyph name={destination ? 'goal' : 'position'} size={21} color={tone.ink} />
             <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
               style={[styles.place, { color: tone.ink }]}>{place}</Text>
@@ -243,12 +247,16 @@ const styles = StyleSheet.create({
   bar: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 68, borderRadius: 16, borderWidth: 1,
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
   compactBar: { right: 32, maxWidth: 328 },
+  wideBar: { height: 56 },
   summary: { flex: 1, minWidth: 0, justifyContent: 'center' },
+  wideSummary: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
   inline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  widePlace: { flexShrink: 1, minWidth: 0, justifyContent: 'flex-end' },
   place: { fontFamily: 'Pretendard-SemiBold', fontSize: 16, lineHeight: 23, flexShrink: 1 },
   metrics: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 6 },
   recenter: { position: 'absolute', left: '50%', marginLeft: -66, bottom: 78, width: 132, height: 44, borderRadius: 22, borderWidth: 1, gap: 6,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
+  wideRecenter: { bottom: 66 },
   sheet: { flex: 1, borderWidth: 1, borderBottomWidth: 0, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingHorizontal: 20 },
   sheetBody: { flex: 1 },
   handleTarget: { height: 30, alignItems: 'center', paddingTop: 8 },

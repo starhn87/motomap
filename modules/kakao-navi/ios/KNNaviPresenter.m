@@ -807,14 +807,16 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (self.bottomPanel) {
     self.bottomPanel.landscape = landscape;
     [self.bottomPanel setBottomInset:0];
-    CGFloat height = MIN(self.panelHeight ?: (KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight), self.view.bounds.size.height - self.view.safeAreaInsets.top - gap);
+    CGFloat available = CGRectGetHeight(self.view.bounds) - CGRectGetMinY(safe) - gap;
+    CGFloat preferred = self.panelHeight ?: (self.bottomPanel.collapsedHeight + KNNaviBottomRecenterHeight);
+    CGFloat height = landscape ? MIN(preferred, available) : available;
     self.bottomPanel.frame = CGRectMake(CGRectGetMinX(safe) + 12, self.view.bounds.size.height - gap - height, MAX(0, CGRectGetWidth(safe) - 24), MAX(0, height));
     [self updateBottomPanelVisibility];
   }
   if ([self.naviView isKindOfClass:KNNaviRouteView.class]) {
     KNNaviRouteView *routeView = (KNNaviRouteView *)self.naviView;
     routeView.compactLaneFooterTop = self.preview || !self.bottomPanel
-        ? 0 : CGRectGetMaxY(self.bottomPanel.frame) - KNNaviBottomCollapsedHeight;
+        ? 0 : CGRectGetMaxY(self.bottomPanel.frame) - self.bottomPanel.collapsedHeight;
   }
   self.menuBackdrop.frame = self.view.bounds;
   UIView *sheet = self.bottomPanel.menuView;
@@ -836,7 +838,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (!panelReady) { sheet.hidden = YES; self.menuBackdrop.hidden = YES; }
   [self refreshHiddenViews];
   CGRect banner = [self.naviView.curDirView convertRect:self.naviView.curDirView.bounds toView:self.view];
-  CGFloat trafficBottom = landscape ? CGRectGetMaxY(safe) : CGRectGetMaxY(self.bottomPanel.frame) - KNNaviBottomCollapsedHeight;
+  CGFloat trafficBottom = CGRectGetMaxY(self.bottomPanel.frame) - self.bottomPanel.collapsedHeight;
   CGFloat trafficTop = landscape ? CGRectGetMinY(safe) : CGRectGetMaxY(banner);
   CGRect trafficFrame = KNNaviTrafficBarFrame(safe, trafficTop, trafficBottom, landscape);
   self.trafficBar.bounds = (CGRect){CGPointZero, trafficFrame.size};

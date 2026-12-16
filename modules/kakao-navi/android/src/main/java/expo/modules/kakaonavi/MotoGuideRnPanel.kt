@@ -6,6 +6,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.widget.FrameLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.facebook.react.ReactApplication
 import com.facebook.react.interfaces.fabric.ReactSurface
 import java.util.UUID
@@ -44,18 +46,24 @@ internal class MotoGuideRnPanel(
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
       if (!expanded && event.actionMasked == MotionEvent.ACTION_DOWN) {
         val landscape = width > height
-        val barRight = if (landscape) minOf(dp(12 + GUIDE_LANDSCAPE_PANEL_WIDTH_DP), width - dp(44)) else width - dp(12)
-        val inBar = event.y >= height - dp(GUIDE_FOOTER_OCCLUSION_DP) &&
-          event.y < height - dp(8) && event.x in dp(12)..barRight
-        val inRecenter = state["showRecenter"] == true && state["fullWidthStatus"] == null &&
-          event.y in (height - dp(128))..(height - dp(82)) &&
+        val footer = if (landscape) GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP else GUIDE_FOOTER_OCCLUSION_DP
+        val inBar = event.y >= height - dp(footer) && event.y < height - dp(8) &&
+          event.x in dp(12)..(width - dp(12))
+        val browsing = state["showRecenter"] == true
+        val recenterBottom = if (landscape) 74 else 84
+        val inRecenter = browsing && state["fullWidthStatus"] == null &&
+          event.y in (height - dp(recenterBottom + 44))..(height - dp(recenterBottom)) &&
           kotlin.math.abs(event.x - width / 2f) <= dp(68)
-        val shortcutX = event.x - (width - dp(if (landscape) 196 else 88))
-        val shortcutY = event.y - (height - dp(if (landscape) 180 else 280))
-        val across = if (landscape) shortcutY else shortcutX
-        val along = if (landscape) shortcutX else shortcutY
-        val inShortcuts = shortcutsAvailable() && across >= 0 && across < dp(48) &&
-          along >= 0 && along < dp(156) && along % dp(54) < dp(48)
+        fun inButton(left: Float, top: Float) = event.x >= left && event.x < left + dp(48) &&
+          event.y >= top && event.y < top + dp(48)
+        val inShortcuts = shortcutsAvailable() && if (landscape) {
+          val rowTop = height - dp(120)
+          inButton(dp(12), rowTop - dp(54)) || inButton(dp(12), rowTop) || inButton(dp(66), rowTop)
+        } else {
+          val rightColumn = width - dp(60)
+          val top = portraitShortcutTop(browsing)
+          inButton(rightColumn, top) || inButton(rightColumn, top + dp(66)) || inButton(rightColumn, top + dp(120))
+        }
         if (!inBar && !inRecenter && !inShortcuts) return false
       }
       return super.dispatchTouchEvent(event)
@@ -70,7 +78,7 @@ internal class MotoGuideRnPanel(
     view.setBackgroundColor(Color.TRANSPARENT)
     overlay.addView(view, FrameLayout.LayoutParams(-1, -1))
     overlay.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-      if ((right - left > bottom - top) != (oldRight - oldLeft > oldBottom - oldTop)) publish()
+      if (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) publish()
     }
     root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
     handler.postDelayed(timeout, 3_000)
@@ -138,10 +146,19 @@ internal class MotoGuideRnPanel(
     if (!closed) emit(snapshot())
   }
 
+  private fun portraitShortcutTop(browsing: Boolean): Float {
+    val insets = ViewCompat.getRootWindowInsets(root)?.getInsetsIgnoringVisibility(
+      WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout(),
+    )
+    val statusBelowRoot = ((insets?.top ?: root.paddingTop) - root.paddingTop).coerceAtLeast(0)
+    return statusBelowRoot + dp(if (browsing) 62 else 8)
+  }
+
   private fun snapshot() = Bundle().apply {
     putString("token", token)
     putBoolean("expanded", expanded)
     putBoolean("landscape", overlay.width > overlay.height)
+    putDouble("portraitShortcutTop", (portraitShortcutTop(state["showRecenter"] == true) / dp(1)).toDouble())
     putBundle("state", Bundle().apply {
       for ((key, value) in state) when (value) {
         is String -> putString(key, value)

@@ -9,10 +9,11 @@ const CGFloat KNNaviLandscapePanelWidth = 328;
 const CGFloat KNNaviLandscapePanelRightGap = 32;
 static const CGFloat kShortcutHeight = 156;
 static const CGFloat kShortcutBottom = 124;
-static const CGFloat kShortcutRight = 28;
 static const CGFloat kShortcutSize = 48;
 static const CGFloat kShortcutStep = 54;
-static const CGFloat kLandscapeShortcutBottom = 132;
+static const CGFloat kLandscapeShortcutBottom = 64;
+static const CGFloat kVoiceToShortcutRow = 54;
+static const CGFloat kLandscapeFooterHeight = 56;
 
 static KNNaviGuideSurfaceFactory surfaceFactory;
 static KNNaviGuideSurfaceEvent surfaceEvent;
@@ -36,8 +37,6 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 @property(nonatomic) CGFloat bottomInset;
 @property(nonatomic) CGFloat menuBottomInset;
 @property(nonatomic, strong) UIView *fallbackBar;
-@property(nonatomic, strong) NSLayoutConstraint *fallbackTrailing;
-@property(nonatomic, strong) NSLayoutConstraint *fallbackMaxWidth;
 @property(nonatomic, strong) UILabel *fallbackPlace;
 @property(nonatomic, copy, nullable) NSString *fallbackShownLocation;
 @property(nonatomic, strong, nullable) NSTimer *fallbackPlaceTimer;
@@ -223,14 +222,9 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   row.spacing = 2;
   [bar addSubview:row];
   [self addSubview:bar];
-  self.fallbackTrailing = [bar.trailingAnchor constraintEqualToAnchor:self.trailingAnchor];
-  self.fallbackTrailing.priority = UILayoutPriorityDefaultHigh;
-  self.fallbackMaxWidth = [bar.widthAnchor constraintLessThanOrEqualToConstant:KNNaviLandscapePanelWidth];
-  self.fallbackMaxWidth.active = self.landscape;
-  self.fallbackTrailing.constant = self.landscape ? -KNNaviLandscapePanelRightGap : 0;
   [NSLayoutConstraint activateConstraints:@[
     [bar.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-    self.fallbackTrailing,
+    [bar.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
     [bar.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
     [bar.heightAnchor constraintEqualToConstant:KNNaviBottomCollapsedHeight],
     [row.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor constant:4],
@@ -356,16 +350,17 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
 - (void)setLandscape:(BOOL)landscape {
   if (_landscape == landscape) return;
   _landscape = landscape;
-  self.fallbackMaxWidth.active = landscape;
-  self.fallbackTrailing.constant = landscape ? -KNNaviLandscapePanelRightGap : 0;
   [self publishHeight]; [self publish];
+}
+- (CGFloat)collapsedHeight {
+  return self.landscape && !self.failed ? kLandscapeFooterHeight : KNNaviBottomCollapsedHeight;
 }
 - (void)publishHeight {
   self.accessibilityElementsHidden = self.expanded;
   self.menuView.accessibilityViewIsModal = self.expanded && self.ready;
-  CGFloat height = KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight + self.bottomInset;
+  CGFloat height = self.collapsedHeight + KNNaviBottomRecenterHeight + self.bottomInset;
   if (self.ready && !self.failed && self.shortcutsReady) {
-    height = self.landscape ? kLandscapeShortcutBottom + kShortcutSize : kShortcutBottom + kShortcutHeight;
+    height = self.landscape ? kLandscapeShortcutBottom + kShortcutSize + kVoiceToShortcutRow : kShortcutBottom + kShortcutHeight;
   }
   if (self.onHeight) self.onHeight(height);
 }
@@ -376,23 +371,25 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   [self publish];
 }
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
-  CGFloat barTop = MAX(0, self.bounds.size.height - KNNaviBottomCollapsedHeight - self.bottomInset);
+  CGFloat barTop = MAX(0, self.bounds.size.height - self.collapsedHeight - self.bottomInset);
   if (point.y < barTop) {
     CGFloat recenterTop = barTop - KNNaviBottomRecenterHeight;
-    BOOL recenter = !self.failed && [self.state[@"showRecenter"] boolValue] && point.y >= recenterTop &&
+    BOOL browsing = [self.state[@"showRecenter"] boolValue];
+    BOOL recenter = !self.failed && browsing && point.y >= recenterTop &&
         point.y < recenterTop + 44 && fabs(point.x - self.bounds.size.width / 2) <= 66;
-    CGRect shortcuts = self.landscape
-      ? CGRectMake(self.bounds.size.width - kShortcutRight - kShortcutHeight,
-          self.bounds.size.height - kLandscapeShortcutBottom - kShortcutSize, kShortcutHeight, kShortcutSize)
-      : CGRectMake(self.bounds.size.width - kShortcutRight - kShortcutSize,
-          self.bounds.size.height - kShortcutBottom - kShortcutHeight, kShortcutSize, kShortcutHeight);
-    CGFloat along = self.landscape ? point.x - CGRectGetMinX(shortcuts) : point.y - CGRectGetMinY(shortcuts);
+    CGFloat column = CGRectGetWidth(self.bounds) - kShortcutSize;
+    CGFloat top = browsing ? 80 : 12;
+    CGFloat rowTop = CGRectGetHeight(self.bounds) - kLandscapeShortcutBottom - kShortcutSize;
+    CGRect first = self.landscape ? CGRectMake(0, rowTop - kVoiceToShortcutRow, kShortcutSize, kShortcutSize)
+                                  : CGRectMake(column, top, kShortcutSize, kShortcutSize);
+    CGRect second = self.landscape ? CGRectMake(0, rowTop, kShortcutSize, kShortcutSize)
+                                   : CGRectMake(column, top + 66, kShortcutSize, kShortcutSize);
+    CGRect third = self.landscape ? CGRectMake(kShortcutStep, rowTop, kShortcutSize, kShortcutSize)
+                                  : CGRectMake(column, top + 120, kShortcutSize, kShortcutSize);
     BOOL shortcut = self.ready && !self.failed && self.shortcutsReady && !self.expanded && [self.state[@"canRouteEdit"] boolValue] &&
-        ![self.state[@"busy"] boolValue] && !self.state[@"status"] && CGRectContainsPoint(shortcuts, point) &&
-        fmod(along, kShortcutStep) < kShortcutSize;
+        ![self.state[@"busy"] boolValue] && !self.state[@"status"] &&
+        (CGRectContainsPoint(first, point) || CGRectContainsPoint(second, point) || CGRectContainsPoint(third, point));
     if (!recenter && !shortcut) return NO;
-  } else if (self.landscape && point.x > MIN(KNNaviLandscapePanelWidth, CGRectGetWidth(self.bounds) - KNNaviLandscapePanelRightGap)) {
-    return NO;
   }
   return [super pointInside:point withEvent:event];
 }
