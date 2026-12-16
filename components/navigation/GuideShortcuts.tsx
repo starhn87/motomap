@@ -4,7 +4,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import type { GuideShortcut } from '@/lib/guideSession';
-import { supportsKakaoNaviFeature } from '@/modules/kakao-navi';
+import { getKakaoNaviCapabilities, supportsKakaoNaviFeature } from '@/modules/kakao-navi';
 
 const buttons = [
   { action: 'fuel', accessibilityLabel: '주변 주유소' },
@@ -65,7 +65,8 @@ export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal =
         <View pointerEvents="box-none" style={styles.legacyRow}>{button(search)}{button(fuel)}</View>
       </View>;
     }
-    return <View pointerEvents="box-none" style={[styles.docked, styles.dockedRow, { left: edgeInset, bottom: 64 + bottomInset }]}>
+    return <View pointerEvents="box-none" style={[styles.docked, styles.dockedRow,
+      getKakaoNaviCapabilities().bridgeVersion >= 99 && styles.spacedRow, { left: edgeInset, bottom: 64 + bottomInset }]}>
       {button(voice)}{button(search)}{button(fuel)}
     </View>;
   }
@@ -86,6 +87,7 @@ const styles = StyleSheet.create({
   row: { bottom: 132, flexDirection: 'row' },
   docked: { position: 'absolute', alignItems: 'flex-start', gap: 6 },
   dockedRow: { flexDirection: 'row' },
+  spacedRow: { gap: 14 },
   legacyRow: { flexDirection: 'row', gap: 6 },
   separate: { marginTop: 12 },
   button: { width: 48, height: 48, borderWidth: 1, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },

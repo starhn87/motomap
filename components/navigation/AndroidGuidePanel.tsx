@@ -343,7 +343,8 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     if (ready.current) return;
     ready.current = true;
     void bridge?.androidGuidePanelRendered(token).then(() => {
-      if ((bridge.bridgeVersion ?? 0) >= 98) return bridge.androidGuidePanelAction(token, 'shortcutsSurface', 1);
+      const version = bridge.bridgeVersion ?? 0;
+      if (version >= 98) return bridge.androidGuidePanelAction(token, 'shortcutsSurface', version >= 99 ? 2 : 1);
       if (legacyLanePanel) return bridge.androidGuidePanelAction(token, 'laneSurface', null);
     }).catch(() => {});
   }}>
@@ -370,12 +371,12 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={styles.wideStatus}>{state.fullWidthStatus}</Text> : <>
         <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
         <View style={[styles.summary, wideFooter && styles.wideSummary]} {...sheetDrag.panHandlers}>
-          <View style={[styles.inline, styles.placeRow, wideFooter && styles.widePlace]}>
+          <View style={[styles.inline, styles.placeRow, wideFooter && styles.wideColumn]}>
             <Ionicons name={destination ? 'location-outline' : 'navigate'} size={21} color={PAPER} />
             <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
               style={styles.place}>{place}</Text>
           </View>
-          <View style={[styles.inline, styles.metrics]}>
+          <View style={[styles.inline, styles.metrics, wideFooter && styles.wideColumn]}>
             {valid ? <GuideSummaryMetrics seconds={time} meters={meters} color={PAPER} />
               : <Text numberOfLines={1} style={[styles.label, styles.barLabel]}>{state.status ?? '안내 준비 중'}</Text>}
           </View>
@@ -426,9 +427,9 @@ const styles = StyleSheet.create({
   compactBar: { right: 44, maxWidth: LANDSCAPE_PANEL_WIDTH },
   wideBar: { height: 56 },
   summary: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
-  wideSummary: { flexDirection: 'row-reverse', justifyContent: 'space-between', gap: 16 },
+  wideSummary: { flexDirection: 'row-reverse', gap: 16 },
   placeRow: { gap: 6 },
-  widePlace: { flexShrink: 1, minWidth: 0, justifyContent: 'flex-end' },
+  wideColumn: { flex: 1, minWidth: 0, justifyContent: 'center' },
   place: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontWeight: '600', fontSize: 16, lineHeight: 23, includeFontPadding: false, flexShrink: 1 },
   label: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600', flexShrink: 1 },
   barLabel: { color: PAPER },

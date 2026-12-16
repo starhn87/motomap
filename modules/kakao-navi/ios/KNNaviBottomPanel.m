@@ -20,7 +20,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 
 @interface KNNaviBottomPanel ()
 @property(nonatomic) BOOL shortcutsReady;
-@property(nonatomic) BOOL landscapeShortcutRow;
+@property(nonatomic) CGFloat landscapeShortcutStep;
 @property(nonatomic, strong, nullable) UIView *footer;
 @property(nonatomic, strong) UIView *menuView;
 @property(nonatomic, strong, nullable) UIView *menu;
@@ -69,10 +69,10 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
   KNNaviBottomPanel *panel = [panels objectForKey:token];
   if (!panel || panel.failed) return;
   if ([action isEqualToString:@"shortcutsSurface"]) {
-    BOOL row = [value isEqualToNumber:@1];
-    if (!panel.shortcutsReady || panel.landscapeShortcutRow != row) {
+    CGFloat step = [value isEqualToNumber:@2] ? 62 : ([value isEqualToNumber:@1] ? kShortcutStep : 0);
+    if (!panel.shortcutsReady || panel.landscapeShortcutStep != step) {
       panel.shortcutsReady = YES;
-      panel.landscapeShortcutRow = row;
+      panel.landscapeShortcutStep = step;
       [panel publishHeight];
     }
     return;
@@ -370,7 +370,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   self.menuView.accessibilityViewIsModal = self.expanded && self.ready;
   CGFloat height = self.collapsedHeight + KNNaviBottomRecenterHeight + self.bottomInset;
   if (self.ready && !self.failed && self.shortcutsReady) {
-    CGFloat shortcutHeight = kLandscapeShortcutBottom + kShortcutSize + (self.landscapeShortcutRow ? 0 : kShortcutStep);
+    CGFloat shortcutHeight = kLandscapeShortcutBottom + kShortcutSize + (self.landscapeShortcutStep > 0 ? 0 : kShortcutStep);
     height = self.landscape ? MAX(height, shortcutHeight) : kShortcutBottom + kShortcutHeight;
   }
   if (self.onHeight) self.onHeight(height);
@@ -391,11 +391,12 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
     CGFloat column = CGRectGetWidth(self.bounds) - kShortcutSize;
     CGFloat top = browsing ? 80 : 12;
     CGFloat rowTop = CGRectGetHeight(self.bounds) - kLandscapeShortcutBottom - kShortcutSize;
-    CGRect first = self.landscape ? CGRectMake(0, rowTop - (self.landscapeShortcutRow ? 0 : kShortcutStep), kShortcutSize, kShortcutSize)
+    CGFloat step = self.landscapeShortcutStep;
+    CGRect first = self.landscape ? CGRectMake(0, rowTop - (step > 0 ? 0 : kShortcutStep), kShortcutSize, kShortcutSize)
                                   : CGRectMake(column, top, kShortcutSize, kShortcutSize);
-    CGRect second = self.landscape ? CGRectMake(self.landscapeShortcutRow ? kShortcutStep : 0, rowTop, kShortcutSize, kShortcutSize)
+    CGRect second = self.landscape ? CGRectMake(step, rowTop, kShortcutSize, kShortcutSize)
                                    : CGRectMake(column, top + 66, kShortcutSize, kShortcutSize);
-    CGRect third = self.landscape ? CGRectMake((self.landscapeShortcutRow ? 2 : 1) * kShortcutStep, rowTop, kShortcutSize, kShortcutSize)
+    CGRect third = self.landscape ? CGRectMake(step > 0 ? 2 * step : kShortcutStep, rowTop, kShortcutSize, kShortcutSize)
                                   : CGRectMake(column, top + 120, kShortcutSize, kShortcutSize);
     BOOL shortcut = self.ready && !self.failed && self.shortcutsReady && !self.expanded && [self.state[@"canRouteEdit"] boolValue] &&
         ![self.state[@"busy"] boolValue] && !self.state[@"status"] &&

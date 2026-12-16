@@ -179,8 +179,9 @@ export default function IOSGuidePanel({ token, menu }: Props) {
     ready.current = true;
     if (!bridge) return;
     void (async () => {
+      const version = bridge.bridgeVersion ?? 0;
       if (!menu && supportsShortcuts) await bridge.iosGuidePanelAction(token, 'shortcutsSurface',
-        (bridge.bridgeVersion ?? 0) >= 98 ? 1 : null);
+        version >= 99 ? 2 : version >= 98 ? 1 : null);
       await bridge.iosGuidePanelRendered(token, menu);
       if (!menu && legacyLanePanel) await bridge.iosGuidePanelAction(token, 'laneSurface', null);
     })().catch(() => {});
@@ -219,12 +220,12 @@ export default function IOSGuidePanel({ token, menu }: Props) {
           <Glyph name="refresh" size={23} color={tone.ink} />
         </Control>
         <View style={[styles.summary, wideFooter && styles.wideSummary]} {...drag.panHandlers}>
-          <View style={[styles.inline, wideFooter && styles.widePlace]}>
+          <View style={[styles.inline, wideFooter && styles.wideColumn]}>
             <Glyph name={destination ? 'goal' : 'position'} size={21} color={tone.ink} />
             <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
               style={[styles.place, { color: tone.ink }]}>{place}</Text>
           </View>
-          <View style={styles.metrics}>
+          <View style={[styles.metrics, wideFooter && styles.wideColumn]}>
             {showMetrics ? <GuideSummaryMetrics seconds={time} meters={meters} color={tone.ink} /> : <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[styles.label, { color: tone.ink }]}>{state.status ?? '안내 준비 중'}</Text>}
           </View>
         </View>
@@ -251,9 +252,9 @@ const styles = StyleSheet.create({
   compactBar: { right: 32, maxWidth: 328 },
   wideBar: { height: 56 },
   summary: { flex: 1, minWidth: 0, justifyContent: 'center' },
-  wideSummary: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
+  wideSummary: { flexDirection: 'row-reverse', alignItems: 'center', gap: 16 },
   inline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  widePlace: { flexShrink: 1, minWidth: 0, justifyContent: 'flex-end' },
+  wideColumn: { flex: 1, minWidth: 0, justifyContent: 'center' },
   place: { fontFamily: 'Pretendard-SemiBold', fontSize: 16, lineHeight: 23, flexShrink: 1 },
   metrics: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 6 },
   recenter: { position: 'absolute', left: '50%', marginLeft: -66, bottom: 78, width: 132, height: 44, borderRadius: 22, borderWidth: 1, gap: 6,
