@@ -162,11 +162,11 @@ function TrafficRail({ traffic, expanded, reducedMotion }: {
     </View>;
   };
 
-  return <Animated.View pointerEvents="none" accessible={visible}
-    importantForAccessibility={visible ? 'yes' : 'no-hide-descendants'}
+  return <Animated.View pointerEvents="none" accessible={visible && !expanded}
+    importantForAccessibility={visible && !expanded ? 'yes' : 'no-hide-descendants'}
     accessibilityLabel={!gpsAvailable ? '경로 교통 흐름, GPS 수신 대기' :
       traffic.positioned ? '남은 경로 교통 흐름' : '경로 교통 흐름'}
-    style={[styles.rail, { height: traffic.height, bottom: (expanded ? MENU_HEIGHT : BAR_HEIGHT + BAR_INSET) + 8 }, visibility]}>
+    style={[styles.rail, { height: traffic.height, bottom: BAR_HEIGHT + BAR_INSET + 8 }, visibility]}>
     <View style={[styles.track, { height: contentHeight }]}>
       <Animated.View style={[styles.liveTrack, { backgroundColor: unknownColor }, clip]}>
         {previous && segments(previous)}

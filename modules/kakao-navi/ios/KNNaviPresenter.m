@@ -819,9 +819,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self refreshHiddenViews];
   CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
   CGRect banner = [self.naviView.curDirView convertRect:self.naviView.curDirView.bounds toView:self.view];
-  CGFloat trafficBottom = self.bottomPanel.expanded
-      ? self.view.bounds.size.height - sheetHeight
-      : CGRectGetMaxY(self.bottomPanel.frame) - KNNaviBottomCollapsedHeight;
+  CGFloat trafficBottom = CGRectGetMaxY(self.bottomPanel.frame) - KNNaviBottomCollapsedHeight;
   CGRect trafficFrame = KNNaviTrafficBarFrame(safe, CGRectGetMaxY(banner), trafficBottom);
   self.trafficBar.bounds = (CGRect){CGPointZero, trafficFrame.size};
   self.trafficBar.center = CGPointMake(CGRectGetMidX(trafficFrame), CGRectGetMidY(trafficFrame));

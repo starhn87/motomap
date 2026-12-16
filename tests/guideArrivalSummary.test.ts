@@ -142,14 +142,16 @@ test('Android 교통 막대는 저장된 진행 위치에서 지도 자차의 GP
   }
 });
 
-test('Android 교통 막대는 메뉴와 재탐색 중에도 마지막 확인된 위치를 표시한다', () => {
+test('Android 교통 막대는 메뉴와 재탐색 중에도 지도에서 위치를 유지한다', () => {
   const traffic = { colors: [0xffb8bbc0], fraction: 0.5, sampledFraction: 0.5, height: 222,
     positioned: false, hasVerifiedPosition: true, gpsAvailable: false, visible: true };
-  const fixture = { traffic, marker: [], expanded: true, visible: false, bottom: 0 };
-  renderPanel('Android', { ...summary, status: '경로를 다시 찾고 있어요' }, false, fixture);
-  assert.equal(fixture.visible, true);
-  assert.equal(fixture.bottom, 246);
-  assert.deepEqual(fixture.marker, [{ color: '#A1A1AA', position: 100 }]);
+  for (const expanded of [false, true]) {
+    const fixture = { traffic, marker: [], expanded, visible: false, bottom: 0 };
+    renderPanel('Android', { ...summary, status: '경로를 다시 찾고 있어요' }, false, fixture);
+    assert.equal(fixture.visible, !expanded);
+    assert.equal(fixture.bottom, 84);
+    assert.deepEqual(fixture.marker, [{ color: '#A1A1AA', position: 100 }]);
+  }
 });
 
 test('Android 교통 막대는 첫 경로 매칭을 기다릴 때 출발점에 화살표를 표시한다', () => {

@@ -1106,7 +1106,7 @@ internal class KakaoGuideController(
     val rail = traffic ?: return
     try {
       guideRoot?.let { root ->
-        val bottom = dp((if (panel?.expanded == true) 238 else GUIDE_FOOTER_OCCLUSION_DP) + 8)
+        val bottom = dp(GUIDE_FOOTER_OCCLUSION_DP + 8)
         val height = (root.height - root.paddingTop - root.paddingBottom - dp(148) - bottom).coerceIn(0, dp(TRAFFIC_RAIL_MAX_HEIGHT_DP))
         val layout = rail.layoutParams as FrameLayout.LayoutParams
         if (layout.height != height || layout.bottomMargin != bottom) {
