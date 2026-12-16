@@ -99,6 +99,7 @@ private const val LANE_GPS_MAX_AGE_MS = 3_000L
 private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
 internal const val GUIDE_FOOTER_OCCLUSION_DP = 76
+internal const val GUIDE_LANDSCAPE_PANEL_WIDTH_DP = 328
 private const val SPEED_FRESH_MS = 2_000L
 
 private class TurnCardBackground {
@@ -1208,9 +1209,11 @@ internal class KakaoGuideController(
     val rail = traffic ?: return
     try {
       guideRoot?.let { root ->
-        val bottom = dp(GUIDE_FOOTER_OCCLUSION_DP + 8)
-        val top = dp(if (root.width > root.height) 64 else 148)
-        val height = (root.height - root.paddingTop - root.paddingBottom - top - bottom).coerceIn(0, dp(TRAFFIC_RAIL_MAX_HEIGHT_DP))
+        val landscape = root.width > root.height
+        val bottom = dp(if (landscape) 8 else GUIDE_FOOTER_OCCLUSION_DP + 8)
+        val top = dp(if (landscape) 16 else 148)
+        val available = (root.height - root.paddingTop - root.paddingBottom - top - bottom).coerceAtLeast(0)
+        val height = if (landscape) available else minOf(available, dp(TRAFFIC_RAIL_MAX_HEIGHT_DP))
         val layout = rail.layoutParams as FrameLayout.LayoutParams
         if (layout.height != height || layout.bottomMargin != bottom) {
           layout.height = height

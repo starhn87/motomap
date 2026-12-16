@@ -2,6 +2,8 @@
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT const CGFloat KNNaviBottomCollapsedHeight;
 FOUNDATION_EXPORT const CGFloat KNNaviBottomRecenterHeight;
+FOUNDATION_EXPORT const CGFloat KNNaviLandscapePanelWidth;
+FOUNDATION_EXPORT const CGFloat KNNaviLandscapePanelRightGap;
 typedef UIView * _Nullable (^KNNaviGuideSurfaceFactory)(NSDictionary *props);
 typedef void (^KNNaviGuideSurfaceEvent)(NSDictionary<NSString *, id> *payload);
 @interface KNNaviBottomPanel : UIView

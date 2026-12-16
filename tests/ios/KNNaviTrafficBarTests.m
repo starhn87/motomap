@@ -242,10 +242,12 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [bar setValue:@0 forKey:@"remainingFraction"];
   check([bar positionY] == 11 && TrafficMarkerRGB(bar) == 0xA1A1AA, @"destination marker fits above the traffic track");
 
-  CGRect frame = KNNaviTrafficBarFrame(CGRectMake(0, 59, 393, 759), 200, 700);
+  CGRect frame = KNNaviTrafficBarFrame(CGRectMake(0, 59, 393, 759), 200, 700, NO);
   check(frame.size.width == 24 && frame.size.height == 248 && CGRectGetMinY(frame) >= 216 && CGRectGetMaxY(frame) == 692 &&
         CGRectGetMaxX(frame) <= 381, @"bar stays between maneuver and footer with right inset");
-  check(CGRectIsEmpty(KNNaviTrafficBarFrame(CGRectMake(0, 0, 600, 250), 100, 200)), @"hide in cramped layout");
+  check(CGRectIsEmpty(KNNaviTrafficBarFrame(CGRectMake(0, 0, 600, 250), 100, 200, NO)), @"hide in cramped layout");
+  CGRect wide = KNNaviTrafficBarFrame(CGRectMake(59, 0, 730, 372), 0, 372, YES);
+  check(CGRectEqualToRect(wide, CGRectMake(753, 16, 24, 348)), @"landscape rail reaches the safe bottom");
 
   // 실제 presenter의 표시 경계를 실행한다. SDK 생성/위치 수신/네트워크는 대역한다.
   BOOL allowed = [KNSDKBridge isLocationUseAllowed];

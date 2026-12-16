@@ -5,6 +5,8 @@
 
 const CGFloat KNNaviBottomCollapsedHeight = 68;
 const CGFloat KNNaviBottomRecenterHeight = 54;
+const CGFloat KNNaviLandscapePanelWidth = 328;
+const CGFloat KNNaviLandscapePanelRightGap = 32;
 static const CGFloat kShortcutHeight = 156;
 static const CGFloat kShortcutBottom = 124;
 static const CGFloat kShortcutRight = 28;
@@ -34,6 +36,8 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 @property(nonatomic) CGFloat bottomInset;
 @property(nonatomic) CGFloat menuBottomInset;
 @property(nonatomic, strong) UIView *fallbackBar;
+@property(nonatomic, strong) NSLayoutConstraint *fallbackTrailing;
+@property(nonatomic, strong) NSLayoutConstraint *fallbackMaxWidth;
 @property(nonatomic, strong) UILabel *fallbackPlace;
 @property(nonatomic, copy, nullable) NSString *fallbackShownLocation;
 @property(nonatomic, strong, nullable) NSTimer *fallbackPlaceTimer;
@@ -219,9 +223,14 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   row.spacing = 2;
   [bar addSubview:row];
   [self addSubview:bar];
+  self.fallbackTrailing = [bar.trailingAnchor constraintEqualToAnchor:self.trailingAnchor];
+  self.fallbackTrailing.priority = UILayoutPriorityDefaultHigh;
+  self.fallbackMaxWidth = [bar.widthAnchor constraintLessThanOrEqualToConstant:KNNaviLandscapePanelWidth];
+  self.fallbackMaxWidth.active = self.landscape;
+  self.fallbackTrailing.constant = self.landscape ? -KNNaviLandscapePanelRightGap : 0;
   [NSLayoutConstraint activateConstraints:@[
     [bar.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-    [bar.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+    self.fallbackTrailing,
     [bar.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
     [bar.heightAnchor constraintEqualToConstant:KNNaviBottomCollapsedHeight],
     [row.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor constant:4],
@@ -347,6 +356,8 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
 - (void)setLandscape:(BOOL)landscape {
   if (_landscape == landscape) return;
   _landscape = landscape;
+  self.fallbackMaxWidth.active = landscape;
+  self.fallbackTrailing.constant = landscape ? -KNNaviLandscapePanelRightGap : 0;
   [self publishHeight]; [self publish];
 }
 - (void)publishHeight {
@@ -380,6 +391,8 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
         ![self.state[@"busy"] boolValue] && !self.state[@"status"] && CGRectContainsPoint(shortcuts, point) &&
         fmod(along, kShortcutStep) < kShortcutSize;
     if (!recenter && !shortcut) return NO;
+  } else if (self.landscape && point.x > MIN(KNNaviLandscapePanelWidth, CGRectGetWidth(self.bounds) - KNNaviLandscapePanelRightGap)) {
+    return NO;
   }
   return [super pointInside:point withEvent:event];
 }

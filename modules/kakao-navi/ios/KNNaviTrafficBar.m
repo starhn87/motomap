@@ -24,13 +24,13 @@ NSArray<NSNumber *> *KNNaviTrafficStates(KNLocation *location, SInt32 remainingD
   return states;
 }
 
-CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
+CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom, BOOL landscape) {
   if (CGRectIsEmpty(safeBounds) || !isfinite(top) || !isfinite(bottom)) return CGRectZero;
   top = MAX(CGRectGetMinY(safeBounds), top) + 16;
   bottom = MIN(CGRectGetMaxY(safeBounds), bottom) - 8;
   CGFloat available = bottom - top;
   if (available < 112 || safeBounds.size.width < 48) return CGRectZero;
-  CGFloat height = MIN(248, available);
+  CGFloat height = landscape ? available : MIN(248, available);
   return CGRectMake(CGRectGetMaxX(safeBounds) - 36, bottom - height, 24, height);
 }
 

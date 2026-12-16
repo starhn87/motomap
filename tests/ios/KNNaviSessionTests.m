@@ -722,8 +722,11 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
     panel.landscape = YES;
     panel.frame = CGRectMake(12, 140, 640, 180);
     CGFloat shortcutLeft = CGRectGetWidth(panel.bounds) - 28 - 156;
+    CGFloat landscapeBarY = CGRectGetHeight(panel.bounds) - KNNaviBottomCollapsedHeight / 2;
     NSDictionary *wide = [KNNaviBottomPanel connectSurface:token menu:NO];
     if (height != 180 || ![wide[@"landscape"] boolValue] ||
+        ![panel pointInside:CGPointMake(KNNaviLandscapePanelWidth - 1, landscapeBarY) withEvent:nil] ||
+        [panel pointInside:CGPointMake(KNNaviLandscapePanelWidth + 1, landscapeBarY) withEvent:nil] ||
         ![panel pointInside:CGPointMake(shortcutLeft + 24, 24) withEvent:nil] ||
         [panel pointInside:CGPointMake(shortcutLeft + 51, 24) withEvent:nil] ||
         [panel pointInside:CGPointMake(shortcutLeft + 24, 62) withEvent:nil]) {
@@ -803,11 +806,19 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
         return NSDate.timeIntervalSinceReferenceDate - openedAt >= 0.3 && panel.expanded && !panel.menuView.hidden &&
           CGAffineTransformIsIdentity(panel.menuView.transform);
       }, NSDate.timeIntervalSinceReferenceDate + 2, ^(BOOL expanded) {
-        if (!expanded || !panel.menuView.accessibilityViewIsModal || height != 280 ||
+        CGRect safe = UIEdgeInsetsInsetRect(controller.view.bounds, controller.view.safeAreaInsets);
+        CGFloat sheetX = panel.landscape ? CGRectGetMinX(safe) + 12 : CGRectGetMidX(safe) - CGRectGetWidth(controller.view.bounds) / 2;
+        CGFloat sheetWidth = panel.landscape
+          ? MIN(KNNaviLandscapePanelWidth, CGRectGetWidth(safe) - 24 - KNNaviLandscapePanelRightGap)
+          : CGRectGetWidth(controller.view.bounds);
+        if (!expanded || !panel.menuView.accessibilityViewIsModal || height != (panel.landscape ? 180 : 280) ||
             !CGRectEqualToRect(footerFrame, panel.frame) ||
             fabs(CGRectGetMaxY(panel.menuView.frame) - controller.view.bounds.size.height) > 0.5 ||
-            CGRectGetMinX(panel.menuView.frame) != 0 || panel.menuView.bounds.size.width != controller.view.bounds.size.width) {
-          NSLog(@"FAIL separate native sheet"); failures++;
+            fabs(CGRectGetMinX(panel.menuView.frame) - sheetX) > 0.5 ||
+            fabs(CGRectGetWidth(panel.menuView.bounds) - sheetWidth) > 0.5) {
+          NSLog(@"FAIL separate native sheet expanded=%d landscape=%d height=%g footer=%@ -> %@ sheet=%@",
+            expanded, panel.landscape, height, NSStringFromCGRect(footerFrame),
+            NSStringFromCGRect(panel.frame), NSStringFromCGRect(panel.menuView.frame)); failures++;
         }
         [panel showToast:@"메뉴 안내"];
         if (![surfaceEvents.lastObject[@"menu"] boolValue] || ![surfaceEvents.lastObject[@"toast"] isEqual:@"메뉴 안내"]) failures++;

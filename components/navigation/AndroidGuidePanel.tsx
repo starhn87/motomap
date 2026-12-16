@@ -60,6 +60,7 @@ type GuideBridge = {
 const bridge = requireOptionalNativeModule<GuideBridge>('KakaoNavi');
 const legacyLanePanel = (bridge?.bridgeVersion ?? 74) < 76;
 const supportsShortcuts = (bridge?.bridgeVersion ?? 0) >= 89;
+const supportsCompactLandscape = (bridge?.bridgeVersion ?? 0) >= 93;
 
 const INK = '#18181B';
 const PAPER = '#FAFAFA';
@@ -72,6 +73,7 @@ const LEGACY_UNKNOWN = '#B8BBC0';
 const MENU_HEIGHT = 238;
 const BAR_HEIGHT = 68;
 const BAR_INSET = 8;
+const LANDSCAPE_PANEL_WIDTH = 328;
 const RAIL_WIDTH = 24;
 const RAIL_TRACK_WIDTH = 10;
 const RAIL_RIGHT_INSET = 12;
@@ -97,8 +99,8 @@ function colorString(color: number) {
   return `#${(color & 0xFFFFFF).toString(16).padStart(6, '0')}`;
 }
 
-function TrafficRail({ traffic, expanded, reducedMotion }: {
-  traffic: Traffic; expanded: boolean; reducedMotion: boolean;
+function TrafficRail({ traffic, expanded, reducedMotion, compactLandscape }: {
+  traffic: Traffic; expanded: boolean; reducedMotion: boolean; compactLandscape: boolean;
 }) {
   const { visible } = traffic;
   const progress = useSharedValue(traffic.fraction);
@@ -166,7 +168,7 @@ function TrafficRail({ traffic, expanded, reducedMotion }: {
     importantForAccessibility={visible && !expanded ? 'yes' : 'no-hide-descendants'}
     accessibilityLabel={!gpsAvailable ? '경로 교통 흐름, GPS 수신 대기' :
       traffic.positioned ? '남은 경로 교통 흐름' : '경로 교통 흐름'}
-    style={[styles.rail, { height: traffic.height, bottom: BAR_HEIGHT + BAR_INSET + 8 }, visibility]}>
+    style={[styles.rail, { height: traffic.height, bottom: compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8 }, visibility]}>
     <View style={[styles.track, { height: contentHeight }]}>
       <Animated.View style={[styles.liveTrack, { backgroundColor: unknownColor }, clip]}>
         {previous && segments(previous)}
@@ -277,6 +279,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const motion = useSharedValue(0);
   const expanded = snapshot?.expanded === true;
   const landscape = snapshot?.landscape === true;
+  const compactLandscape = landscape && supportsCompactLandscape;
   const state = snapshot?.state;
   const browsing = state?.showRecenter === true;
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
@@ -341,7 +344,8 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       if (legacyLanePanel) return bridge.androidGuidePanelAction(token, 'laneSurface', null);
     }).catch(() => {});
   }}>
-    {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion} />}
+    {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion}
+      compactLandscape={compactLandscape} />}
     {supportsShortcuts && !expanded && state.canRouteEdit && (
       <GuideShortcuts right={40} horizontal={landscape} dark={tone === DARK}
         disabled={!!state.busy || state.status !== undefined} onPress={act} />
@@ -355,7 +359,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     </Pressable>}
     <View pointerEvents={expanded ? 'none' : 'auto'}
       importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
-      style={[styles.bar, expanded && styles.hidden]}>
+      style={[styles.bar, compactLandscape && styles.compactBar, expanded && styles.hidden]} testID="android-guide-bar">
       {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={styles.wideStatus}>{state.fullWidthStatus}</Text> : <>
         <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
         <View style={styles.summary} {...sheetDrag.panHandlers}>
@@ -375,13 +379,14 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     {/* 시트와 하단 바를 유지해 전환 프레임에서 뷰를 다시 만들지 않는다. */}
     <View pointerEvents={expanded ? 'box-none' : 'none'}
       importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
-      style={styles.menuLayer}>
+      style={[styles.menuLayer, compactLandscape && styles.compactMenuLayer]}>
       <Animated.View style={[styles.backdrop, backdrop]}>
         <Pressable accessibilityRole="button" accessibilityLabel="길안내 메뉴 닫기"
           style={StyleSheet.absoluteFill} onPress={() => act('menu')} />
       </Animated.View>
       <Animated.View accessibilityViewIsModal testID="android-guide-menu"
-        style={[styles.sheet, landscape && styles.landscapeSheet, { backgroundColor: tone.sheet, borderColor: tone.line }, sheet]}>
+        style={[styles.sheet, landscape && styles.landscapeSheet, compactLandscape && styles.compactSheet,
+          { backgroundColor: tone.sheet, borderColor: tone.line }, sheet]}>
         <View {...sheetDrag.panHandlers} style={styles.handleTarget}><View style={styles.handle} /></View>
         <Volume tone={tone} value={state.volume ?? 1} onChange={value => bridge?.androidGuidePanelAction(token, 'volume', value)} />
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: !state.canRouteEdit || state.busy }}
@@ -394,7 +399,8 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
         </Pressable>
       </Animated.View>
     </View>
-    {!!toast && <View pointerEvents="none" style={[styles.toast, { bottom: expanded ? 0 : 8, left: expanded ? 0 : 12, right: expanded ? 0 : 12 }]}>
+    {!!toast && <View pointerEvents="none" style={[styles.toast, { bottom: expanded ? 0 : BAR_INSET,
+      left: expanded && !compactLandscape ? 0 : 12, right: expanded ? 0 : 12 }, compactLandscape && styles.compactBar]}>
       <Text accessibilityLiveRegion="polite" style={styles.endLabel}>{toast}</Text>
     </View>}
   </View>;
@@ -410,6 +416,7 @@ const styles = StyleSheet.create({
   bar: { position: 'absolute', bottom: BAR_INSET, left: 12, right: 12, height: BAR_HEIGHT,
     backgroundColor: INK, borderColor: DARK.line, borderRadius: 16, borderWidth: 1, elevation: 4,
     flexDirection: 'row', alignItems: 'center' },
+  compactBar: { right: 44, maxWidth: LANDSCAPE_PANEL_WIDTH },
   summary: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
   placeRow: { gap: 6 },
   place: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontWeight: '600', fontSize: 16, lineHeight: 23, includeFontPadding: false, flexShrink: 1 },
@@ -420,10 +427,12 @@ const styles = StyleSheet.create({
     backgroundColor: PAPER, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 5, paddingHorizontal: 12, elevation: 3 },
   menuLayer: { ...StyleSheet.absoluteFill, overflow: 'hidden', alignItems: 'center', justifyContent: 'flex-end' },
+  compactMenuLayer: { alignItems: 'flex-start', paddingLeft: 12, paddingRight: 44 },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#000000' },
   sheet: { width: '100%', height: MENU_HEIGHT,
     borderWidth: 1, borderBottomWidth: 0, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingHorizontal: 20, paddingBottom: 14 },
   landscapeSheet: { maxWidth: 480, maxHeight: '100%' },
+  compactSheet: { maxWidth: LANDSCAPE_PANEL_WIDTH },
   handleTarget: { height: 30, alignItems: 'center', justifyContent: 'center' },
   handle: { width: 34, height: 4, borderRadius: 2, backgroundColor: '#D4D4D8' },
   volumeLabel: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 6 },

@@ -39,6 +39,7 @@ const bridge = requireOptionalNativeModule<GuideBridge>('KakaoNavi');
 const compactLanes = bridge?.bridgeVersion === 74;
 const legacyLanePanel = (bridge?.bridgeVersion ?? 74) < 76;
 const supportsShortcuts = (bridge?.bridgeVersion ?? 0) >= 89;
+const supportsCompactLandscape = (bridge?.bridgeVersion ?? 0) >= 93;
 
 const LIGHT = { ink: '#18181B', bar: '#FAFAFA', sheet: '#FFFFFF', floating: '#FFFFFFCC', line: '#E4E4E7',
   muted: '#71717A', volume: '#1268FA', track: '#E4E4E7', action: '#18181B', onAction: '#FFFFFF', toast: '#18181B' };
@@ -150,6 +151,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   const expanded = snapshot?.expanded === true;
   const state = snapshot?.state;
   const bottomInset = snapshot?.bottomInset ?? 0;
+  const compactLandscape = supportsCompactLandscape && snapshot?.landscape === true;
   const browsing = !menu && Boolean(state?.showRecenter);
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
     !!state && !menu && !expanded && state.status === undefined);
@@ -205,7 +207,8 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         <Glyph name="position" size={20} color={tone.ink} />
         <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
       </Pressable>}
-      <View style={[styles.bar, { backgroundColor: tone.bar, borderColor: tone.line, paddingBottom: bottomInset }]}>
+      <View style={[styles.bar, compactLandscape && styles.compactBar,
+        { backgroundColor: tone.bar, borderColor: tone.line, paddingBottom: bottomInset }]} testID="ios-guide-bar">
         <Control label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy}>
           <Glyph name="refresh" size={23} color={tone.ink} />
         </Control>
@@ -224,7 +227,8 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         </Control>
       </View>
     </>}
-    {!!toast && <View pointerEvents="none" style={[styles.toast, { backgroundColor: tone.toast }]}>
+    {!!toast && <View pointerEvents="none" style={[styles.toast, !menu && compactLandscape && styles.compactBar,
+      { backgroundColor: tone.toast }]}>
       <Text style={[styles.label, styles.toastText]}>{toast}</Text>
     </View>}
   </View>;
@@ -238,6 +242,7 @@ const styles = StyleSheet.create({
   dimmed: { opacity: 0.45 },
   bar: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 68, borderRadius: 16, borderWidth: 1,
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
+  compactBar: { right: 32, maxWidth: 328 },
   summary: { flex: 1, minWidth: 0, justifyContent: 'center' },
   inline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   place: { fontFamily: 'Pretendard-SemiBold', fontSize: 16, lineHeight: 23, flexShrink: 1 },

@@ -13,9 +13,11 @@ type PanelMeasurements = {
   buttonSizes?: Map<string, { width: number; height: number }>;
   footerInsets?: { padding: number; gap: number };
   landscape?: boolean;
+  bridgeVersion?: number;
   shortcutRow?: boolean;
+  barMaxWidth?: number;
   menuMaxWidth?: number;
-  menuBottomCentered?: boolean;
+  menuAlignment?: string;
 };
 
 // 네이티브 Surface 입력으로 실제 패널 JSX를 실행하고 화면에 남는 글자를 확인한다.
@@ -72,7 +74,8 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       StyleSheet: { create: (value: unknown) => value }, useColorScheme: () => 'light',
       PanResponder: { create: () => ({ panHandlers: {} }) },
     };
-    if (name === 'expo-modules-core') return { requireOptionalNativeModule: () => measurements?.landscape === undefined ? null : { bridgeVersion: 91 } };
+    if (name === 'expo-modules-core') return { requireOptionalNativeModule: () => measurements?.landscape === undefined
+      ? null : { bridgeVersion: measurements.bridgeVersion ?? 93 } };
     if (name.startsWith('@expo/vector-icons/')) return () => null;
     if (name === 'react-native-reanimated') return {
       __esModule: true, default: { View: 'View' },
@@ -103,6 +106,9 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       trafficFixture.bottom = tint?.bottom;
     }
     if (measurements && node.type === 'GuideShortcuts') measurements.shortcutRow = node.props.horizontal;
+    if (measurements && (node.props.testID === 'android-guide-bar' || node.props.testID === 'ios-guide-bar')) {
+      measurements.barMaxWidth = Object.assign({}, ...[node.props.style].flat().filter(Boolean)).maxWidth;
+    }
     if (measurements && node.props.testID === 'android-guide-menu') {
       measurements.menuMaxWidth = Object.assign({}, ...[node.props.style].flat().filter(Boolean)).maxWidth;
     }
@@ -110,8 +116,10 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       const menu = node.props.children.find((child: any) => child?.props?.testID === 'android-guide-menu');
       if (menu) {
         const menuStyle = Object.assign({}, ...[menu.props.style].flat().filter(Boolean));
-        measurements.menuBottomCentered = menuStyle.position !== 'absolute' &&
-          node.props.style.alignItems === 'center' && node.props.style.justifyContent === 'flex-end';
+        const layer = Object.assign({}, ...[node.props.style].flat().filter(Boolean));
+        if (menuStyle.position !== 'absolute' && layer.justifyContent === 'flex-end') {
+          measurements.menuAlignment = layer.alignItems;
+        }
       }
     }
     const children = text(node.props.children);
@@ -137,16 +145,30 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
 
 const summary = { goalName: '도착 카페', currentLocationName: '테헤란로', remainingTime: 45, remainingDistance: 120 };
 
-test('가로 길안내는 오른쪽 버튼을 한 줄에 놓고 Android 메뉴를 가운데로 좁힌다', () => {
+test('가로 길안내는 오른쪽 버튼을 한 줄에 놓고 하단 안내와 메뉴를 왼쪽에 모은다', () => {
   for (const platform of ['IOS', 'Android'] as const) {
     for (const landscape of [false, true]) {
       const measurements: PanelMeasurements = { landscape };
       renderPanel(platform, { ...summary, canRouteEdit: true }, false, undefined, measurements);
       assert.equal(measurements.shortcutRow, landscape);
+      assert.equal(measurements.barMaxWidth, landscape ? 328 : undefined);
       if (platform === 'Android') {
-        assert.equal(measurements.menuMaxWidth, landscape ? 480 : undefined);
-        assert.equal(measurements.menuBottomCentered, true);
+        assert.equal(measurements.menuMaxWidth, landscape ? 328 : undefined);
+        assert.equal(measurements.menuAlignment, landscape ? 'flex-start' : 'center');
       }
+    }
+  }
+});
+
+test('Android 가로 경로 막대는 메뉴를 열어도 오른쪽 하단에 있고 이전 바이너리는 기존 배치를 유지한다', () => {
+  for (const bridgeVersion of [92, 93]) {
+    for (const expanded of [false, true]) {
+      const fixture = { traffic: { colors: [], visible: true, height: 220, fraction: 1 }, marker: [],
+        expanded, bottom: undefined as number | undefined };
+      const measurements: PanelMeasurements = { landscape: true, bridgeVersion };
+      renderPanel('Android', summary, false, fixture, measurements);
+      assert.equal(fixture.bottom, bridgeVersion === 93 ? 8 : 84);
+      assert.equal(measurements.menuMaxWidth, bridgeVersion === 93 ? 328 : 480);
     }
   }
 });

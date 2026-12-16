@@ -823,9 +823,11 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self.bottomPanel setMenuBottomInset:menuInset];
   // 238 = 메뉴(핸들·음량·목적지 변경·종료) 내용 높이. 남는 높이는 목적지 변경과 종료 사이 간격으로 벌어진다.
   CGFloat sheetHeight = MIN(238 + menuInset, self.view.bounds.size.height - self.view.safeAreaInsets.top);
-  CGFloat sheetWidth = landscape ? MIN(480, CGRectGetWidth(safe)) : CGRectGetWidth(self.view.bounds);
+  CGFloat sheetWidth = landscape ? MAX(0, MIN(KNNaviLandscapePanelWidth, CGRectGetWidth(safe) - 24 - KNNaviLandscapePanelRightGap))
+                                  : CGRectGetWidth(self.view.bounds);
+  CGFloat sheetCenterX = landscape ? CGRectGetMinX(safe) + 12 + sheetWidth / 2 : CGRectGetMidX(safe);
   sheet.bounds = CGRectMake(0, 0, sheetWidth, MAX(0, sheetHeight));
-  sheet.center = CGPointMake(CGRectGetMidX(safe), self.view.bounds.size.height - sheetHeight / 2);
+  sheet.center = CGPointMake(sheetCenterX, self.view.bounds.size.height - sheetHeight / 2);
   if (self.endButton && self.landscapeEndButtonTop.active != landscape) {
     self.portraitEndButtonTop.active = NO;
     self.landscapeEndButtonTop.active = landscape;
@@ -834,9 +836,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (!panelReady) { sheet.hidden = YES; self.menuBackdrop.hidden = YES; }
   [self refreshHiddenViews];
   CGRect banner = [self.naviView.curDirView convertRect:self.naviView.curDirView.bounds toView:self.view];
-  CGFloat trafficBottom = CGRectGetMaxY(self.bottomPanel.frame) - KNNaviBottomCollapsedHeight;
-  CGFloat trafficTop = landscape ? CGRectGetMinY(safe) + 44 : CGRectGetMaxY(banner);
-  CGRect trafficFrame = KNNaviTrafficBarFrame(safe, trafficTop, trafficBottom);
+  CGFloat trafficBottom = landscape ? CGRectGetMaxY(safe) : CGRectGetMaxY(self.bottomPanel.frame) - KNNaviBottomCollapsedHeight;
+  CGFloat trafficTop = landscape ? CGRectGetMinY(safe) : CGRectGetMaxY(banner);
+  CGRect trafficFrame = KNNaviTrafficBarFrame(safe, trafficTop, trafficBottom, landscape);
   self.trafficBar.bounds = (CGRect){CGPointZero, trafficFrame.size};
   self.trafficBar.center = CGPointMake(CGRectGetMidX(trafficFrame), CGRectGetMidY(trafficFrame));
   [self refreshTrafficBar];
