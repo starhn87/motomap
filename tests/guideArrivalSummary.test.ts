@@ -15,6 +15,7 @@ type PanelMeasurements = {
   landscape?: boolean;
   shortcutRow?: boolean;
   menuMaxWidth?: number;
+  menuBottomCentered?: boolean;
 };
 
 // 네이티브 Surface 입력으로 실제 패널 JSX를 실행하고 화면에 남는 글자를 확인한다.
@@ -105,6 +106,14 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
     if (measurements && node.props.testID === 'android-guide-menu') {
       measurements.menuMaxWidth = Object.assign({}, ...[node.props.style].flat().filter(Boolean)).maxWidth;
     }
+    if (measurements && Array.isArray(node.props.children)) {
+      const menu = node.props.children.find((child: any) => child?.props?.testID === 'android-guide-menu');
+      if (menu) {
+        const menuStyle = Object.assign({}, ...[menu.props.style].flat().filter(Boolean));
+        measurements.menuBottomCentered = menuStyle.position !== 'absolute' &&
+          node.props.style.alignItems === 'center' && node.props.style.justifyContent === 'flex-end';
+      }
+    }
     const children = text(node.props.children);
     if (measurements?.textStyles && node.type === 'Text') {
       const styles = [node.props.style].flat();
@@ -134,7 +143,10 @@ test('가로 길안내는 오른쪽 버튼을 한 줄에 놓고 Android 메뉴�
       const measurements: PanelMeasurements = { landscape };
       renderPanel(platform, { ...summary, canRouteEdit: true }, false, undefined, measurements);
       assert.equal(measurements.shortcutRow, landscape);
-      if (platform === 'Android') assert.equal(measurements.menuMaxWidth, landscape ? 480 : undefined);
+      if (platform === 'Android') {
+        assert.equal(measurements.menuMaxWidth, landscape ? 480 : undefined);
+        assert.equal(measurements.menuBottomCentered, true);
+      }
     }
   }
 });

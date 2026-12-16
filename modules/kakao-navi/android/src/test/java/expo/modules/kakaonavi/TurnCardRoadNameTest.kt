@@ -8,6 +8,8 @@ class TurnCardRoadNameTest {
   fun displaysParentRoadForNumberedBranches() {
     assertEquals("서초대로", "서초대로74길".turnCardRoadName())
     assertEquals("강남대로", "강남대로55길 방면".turnCardRoadName())
+    assertEquals("강남대로", "강남대로55길\u00a0방면".turnCardRoadName())
+    assertEquals("강남대로", "강남대로방면".turnCardRoadName())
     assertEquals("경인로", "경인로 20가길".turnCardRoadName())
     assertEquals("공항대로", "공항대로61번길".turnCardRoadName())
   }

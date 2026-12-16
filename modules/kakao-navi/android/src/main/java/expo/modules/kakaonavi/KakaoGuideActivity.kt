@@ -346,7 +346,8 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
 private val numberedTurnRoad = Regex("""^(.+(?:대로|로))\s*[0-9]+(?:번|[가나다라마바사아자차카타파하])?길$""")
 
 internal fun String.turnCardRoadName(): String {
-  val name = trim().removeSuffix(" 방면").trimEnd()
+  val name = trim().removeSuffix("방면").trimEnd()
+  if (!name.endsWith("길")) return name
   return numberedTurnRoad.matchEntire(name)?.groupValues?.get(1) ?: name
 }
 
@@ -499,21 +500,25 @@ internal class KakaoGuideController(
       val inset = dp(12)
       val top = (directionStatusInset ?: naviView.statusbarHeight) + dp(8)
       val landscape = naviView.width > naviView.height
+      val browsing = isBrowsingMap()
       val next = naviView.nextDirComponent.layoutParams as? ConstraintLayout.LayoutParams
       val needsLandscapeAnchors = landscape && (
         (params != null && (params.height != ViewGroup.LayoutParams.WRAP_CONTENT ||
-          params.bottomToTop != ConstraintLayout.LayoutParams.UNSET)) ||
-        (next != null && (next.topToBottom != turn.id || next.bottomToTop != ConstraintLayout.LayoutParams.UNSET))
+          params.bottomToTop != ConstraintLayout.LayoutParams.UNSET || params.bottomToBottom != ConstraintLayout.LayoutParams.UNSET)) ||
+        (next != null && (next.height != dp(44) || next.topToBottom != turn.id ||
+          next.bottomToTop != ConstraintLayout.LayoutParams.UNSET || next.bottomToBottom != ConstraintLayout.LayoutParams.UNSET))
       )
+      val changedContent = landscape && content != null && layoutLandscapeTurnContent(content, browsing)
+      val changedRoad = landscape && content != null && updateTurnRoadLabels(content)
       if (params != null && (params.width != directionBannerWidth(turn) ||
           params.marginStart != inset || params.marginEnd != inset || params.topMargin != top ||
-          needsLandscapeAnchors ||
+          needsLandscapeAnchors || changedContent ||
           (content != null && (content.paddingTop != 0 || content.paddingLeft != dp(10))))) {
         // SDK 복귀 콜백 뒤에 기본 배치를 다시 쓰더라도 그 프레임은 표시하지 않는다.
         updateDirectionBanner()
         return@OnPreDrawListener false
       }
-      if (isBrowsingMap() && trimBrowsingDirectionPadding(turn)) return@OnPreDrawListener false
+      if (changedRoad || (browsing && trimBrowsingDirectionPadding(turn))) return@OnPreDrawListener false
       turnCardShadow?.animateTo(turn)
     } else {
       turnCardShadow?.stopMotion()
@@ -622,6 +627,73 @@ internal class KakaoGuideController(
     return iconChanged || dividerChanged
   }
 
+  private fun updateTurnRoadLabels(content: View): Boolean {
+    val marquee = content.findViewById<KNMarqueeTextView>(NaviResources.id.cur_direction_marquee_name)
+    val label = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
+    val marqueeRoad = marquee.text.orEmpty()
+    val road = label.text.toString()
+    val shorterMarquee = marqueeRoad.turnCardRoadName()
+    val shorterRoad = road.turnCardRoadName()
+    if (shorterMarquee != marqueeRoad) marquee.text = shorterMarquee
+    if (shorterRoad != road) label.text = shorterRoad
+    return shorterMarquee != marqueeRoad || shorterRoad != road
+  }
+
+  private fun layoutLandscapeTurnContent(content: View, browsing: Boolean): Boolean {
+    val image = content.findViewById<View>(NaviResources.id.cur_direction_img)
+    val distance = content.findViewById<View>(NaviResources.id.cur_direction_distance)
+    val unit = content.findViewById<View>(NaviResources.id.cur_direction_unit)
+    val road = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
+    val distanceParams = distance.layoutParams as ConstraintLayout.LayoutParams
+    val roadParams = road.layoutParams as ConstraintLayout.LayoutParams
+    val roadAnchor = if (browsing) unit.id else image.id
+    if (content.layoutParams.width == ViewGroup.LayoutParams.MATCH_PARENT &&
+      distanceParams.startToEnd == image.id && roadParams.startToEnd == roadAnchor) return false
+
+    // SDK는 가로에서 아이콘과 거리·도로명을 세로로 배치한다. 글자와 아이콘은 그대로 두고 카드 안의 위치를 맞춘다.
+    val parent = ConstraintLayout.LayoutParams.PARENT_ID
+    val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+    content.layoutParams = content.layoutParams.apply {
+      width = ViewGroup.LayoutParams.MATCH_PARENT
+      height = wrap
+    }
+    image.layoutParams = ConstraintLayout.LayoutParams(image.layoutParams.width, image.layoutParams.height).apply {
+      startToStart = parent
+      topToTop = parent
+      if (browsing) bottomToBottom = parent
+      marginStart = dp(8)
+      topMargin = dp(if (browsing) 3 else 7)
+      bottomMargin = dp(if (browsing) 3 else 7)
+    }
+    distance.layoutParams = ConstraintLayout.LayoutParams(wrap, wrap).apply {
+      startToEnd = image.id
+      topToTop = parent
+      if (browsing) bottomToBottom = parent
+      marginStart = dp(8)
+      topMargin = dp(if (browsing) 0 else 5)
+    }
+    unit.layoutParams = ConstraintLayout.LayoutParams(wrap, wrap).apply {
+      startToEnd = distance.id
+      baselineToBaseline = distance.id
+      marginStart = dp(2)
+    }
+    for (label in listOf(road, content.findViewById<View>(NaviResources.id.cur_direction_marquee_name))) {
+      label.layoutParams = ConstraintLayout.LayoutParams(0, wrap).apply {
+        startToEnd = roadAnchor
+        endToEnd = parent
+        if (browsing) topToTop = parent else topToBottom = distance.id
+        bottomToBottom = parent
+        marginStart = dp(8)
+        marginEnd = dp(18)
+        bottomMargin = dp(if (browsing) 0 else 10)
+        verticalBias = if (browsing) .5f else 0f
+      }
+    }
+    road.maxLines = 1
+    road.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+    return true
+  }
+
   private fun updateDirectionBanner() {
     val naviView = view ?: return
     val banner = naviView.curDirComponent
@@ -632,14 +704,8 @@ internal class KakaoGuideController(
     val params = banner.layoutParams as? ConstraintLayout.LayoutParams ?: return
     val next = naviView.nextDirComponent
     val nextParams = next.layoutParams as? ConstraintLayout.LayoutParams ?: return
-    val marquee = content.findViewById<KNMarqueeTextView>(NaviResources.id.cur_direction_marquee_name)
-    val road = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
-    val marqueeRoad = marquee.text.orEmpty()
-    val shorterMarquee = marqueeRoad.turnCardRoadName()
-    if (shorterMarquee != marqueeRoad) marquee.text = shorterMarquee
-    val roadName = road.text.toString()
-    val shorterRoad = roadName.turnCardRoadName()
-    if (shorterRoad != roadName) road.text = shorterRoad
+    updateTurnRoadLabels(content)
+    if (landscape) layoutLandscapeTurnContent(content, !compact)
     val start = if (floating) dp(12) else 0
     val statusHeight = directionStatusInset ?: naviView.statusbarHeight
     val top = if (floating) statusHeight + dp(8) else 0
@@ -650,7 +716,8 @@ internal class KakaoGuideController(
     }
     val width = directionBannerWidth(banner)
     if (floating) {
-      for (label in listOf(marquee, road)) {
+      for (id in listOf(NaviResources.id.cur_direction_marquee_name, NaviResources.id.cur_direction_name)) {
+        val label = content.findViewById<View>(id)
         val labelParams = label.layoutParams as ViewGroup.MarginLayoutParams
         if (labelParams.marginEnd != dp(18)) {
           labelParams.marginEnd = dp(18)
@@ -660,7 +727,8 @@ internal class KakaoGuideController(
     }
     fitTurnDistance(content, width)
     if (params.width != width || params.marginStart != start || params.marginEnd != start || params.topMargin != top ||
-      (landscape && (params.height != ViewGroup.LayoutParams.WRAP_CONTENT || params.bottomToTop != ConstraintLayout.LayoutParams.UNSET))) {
+      (landscape && (params.height != ViewGroup.LayoutParams.WRAP_CONTENT || params.bottomToTop != ConstraintLayout.LayoutParams.UNSET ||
+        params.bottomToBottom != ConstraintLayout.LayoutParams.UNSET))) {
       params.width = width
       params.marginStart = start
       params.marginEnd = start
@@ -670,16 +738,20 @@ internal class KakaoGuideController(
         // SDK 가로 제약은 회전 카드를 화면 아래까지 늘리므로 왼쪽 상단에 고정한다.
         params.height = ViewGroup.LayoutParams.WRAP_CONTENT
         params.bottomToTop = ConstraintLayout.LayoutParams.UNSET
+        params.bottomToBottom = ConstraintLayout.LayoutParams.UNSET
       }
       banner.layoutParams = params
     }
     if (nextParams.marginStart != start || nextParams.topMargin != 0 ||
-      (landscape && (nextParams.topToBottom != banner.id || nextParams.bottomToTop != ConstraintLayout.LayoutParams.UNSET))) {
+      (landscape && (nextParams.height != dp(44) || nextParams.topToBottom != banner.id ||
+        nextParams.bottomToTop != ConstraintLayout.LayoutParams.UNSET || nextParams.bottomToBottom != ConstraintLayout.LayoutParams.UNSET))) {
       nextParams.marginStart = start
       nextParams.topMargin = 0
       if (landscape) {
+        nextParams.topToTop = ConstraintLayout.LayoutParams.UNSET
         nextParams.topToBottom = banner.id
         nextParams.bottomToTop = ConstraintLayout.LayoutParams.UNSET
+        nextParams.bottomToBottom = ConstraintLayout.LayoutParams.UNSET
         nextParams.height = dp(44)
       }
       next.layoutParams = nextParams
