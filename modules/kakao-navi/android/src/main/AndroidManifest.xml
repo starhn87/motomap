@@ -4,6 +4,7 @@
       android:name=".KakaoGuideActivity"
       android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
       android:exported="false"
+      android:screenOrientation="user"
       android:theme="@style/Theme.MotoMap.Guide" />
   </application>
 </manifest>

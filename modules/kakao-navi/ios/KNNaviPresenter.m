@@ -394,6 +394,8 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
 @property(nonatomic, strong, nullable) UIView *observedBottomView;
 @property(nonatomic, strong, nullable) KNNaviAudioFocus *audioFocus;
 @property(nonatomic, strong, nullable) UIButton *endButton;
+@property(nonatomic, strong) NSLayoutConstraint *portraitEndButtonTop;
+@property(nonatomic, strong) NSLayoutConstraint *landscapeEndButtonTop;
 @property(nonatomic, strong, nullable) UIButton *hazardButton;
 @property(nonatomic, assign) KNNaviViewState naviScreenState;
 @property(nonatomic, assign) BOOL hasNaviScreenState;
@@ -443,6 +445,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 @implementation KNNaviViewController
+
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+  return self.preview ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskAllButUpsideDown;
+}
 
 - (void)viewDidLoad {
   [super viewDidLoad];
@@ -549,14 +555,15 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     [endButton addTarget:self action:@selector(finish) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:endButton];
     self.endButton = endButton;
+    self.portraitEndButtonTop = [endButton.topAnchor constraintEqualToAnchor:naviView.curDirView.bottomAnchor constant:8];
+    self.landscapeEndButtonTop = [endButton.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8];
     [NSLayoutConstraint activateConstraints:@[
       [endButton.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor
                                                constant:-12],
       // 배너 바닥에 직접 매단다 — 고정 여백은 배너 높이가 상태에 따라 달라지면
       // 어긋난다. curDirView 는 SDK 가 frame 으로 배치하지만 그 프레임에서
       // 자동 제약이 생성되므로, 배너가 다시 그려져도 따라 내려온다.
-      [endButton.topAnchor constraintEqualToAnchor:naviView.curDirView.bottomAnchor
-                                          constant:8],
+      self.portraitEndButtonTop,
       [endButton.widthAnchor constraintEqualToConstant:64],
       [endButton.heightAnchor constraintEqualToConstant:36],
     ]];
@@ -792,13 +799,16 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (void)viewDidLayoutSubviews {
   [super viewDidLayoutSubviews];
   BOOL panelReady = self.bottomPanel.ready;
+  CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
+  BOOL landscape = CGRectGetWidth(self.view.bounds) > CGRectGetHeight(self.view.bounds);
   CGFloat gap = MAX(self.view.safeAreaInsets.bottom, 12) + 8;
   // 지도는 바닥까지 채우고 앱 카드를 홈 인디케이터 위에 띄운다.
   self.naviView.frame = self.view.bounds;
   if (self.bottomPanel) {
+    self.bottomPanel.landscape = landscape;
     [self.bottomPanel setBottomInset:0];
     CGFloat height = MIN(self.panelHeight ?: (KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight), self.view.bounds.size.height - self.view.safeAreaInsets.top - gap);
-    self.bottomPanel.frame = CGRectMake(12, self.view.bounds.size.height - gap - height, MAX(0, self.view.bounds.size.width - 24), height);
+    self.bottomPanel.frame = CGRectMake(CGRectGetMinX(safe) + 12, self.view.bounds.size.height - gap - height, MAX(0, CGRectGetWidth(safe) - 24), MAX(0, height));
     [self updateBottomPanelVisibility];
   }
   if ([self.naviView isKindOfClass:KNNaviRouteView.class]) {
@@ -813,14 +823,20 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self.bottomPanel setMenuBottomInset:menuInset];
   // 238 = 메뉴(핸들·음량·목적지 변경·종료) 내용 높이. 남는 높이는 목적지 변경과 종료 사이 간격으로 벌어진다.
   CGFloat sheetHeight = MIN(238 + menuInset, self.view.bounds.size.height - self.view.safeAreaInsets.top);
-  sheet.bounds = CGRectMake(0, 0, self.view.bounds.size.width, MAX(0, sheetHeight));
-  sheet.center = CGPointMake(self.view.bounds.size.width / 2, self.view.bounds.size.height - sheetHeight / 2);
+  CGFloat sheetWidth = landscape ? MIN(480, CGRectGetWidth(safe)) : CGRectGetWidth(self.view.bounds);
+  sheet.bounds = CGRectMake(0, 0, sheetWidth, MAX(0, sheetHeight));
+  sheet.center = CGPointMake(CGRectGetMidX(safe), self.view.bounds.size.height - sheetHeight / 2);
+  if (self.endButton && self.landscapeEndButtonTop.active != landscape) {
+    self.portraitEndButtonTop.active = NO;
+    self.landscapeEndButtonTop.active = landscape;
+    self.portraitEndButtonTop.active = !landscape;
+  }
   if (!panelReady) { sheet.hidden = YES; self.menuBackdrop.hidden = YES; }
   [self refreshHiddenViews];
-  CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
   CGRect banner = [self.naviView.curDirView convertRect:self.naviView.curDirView.bounds toView:self.view];
   CGFloat trafficBottom = CGRectGetMaxY(self.bottomPanel.frame) - KNNaviBottomCollapsedHeight;
-  CGRect trafficFrame = KNNaviTrafficBarFrame(safe, CGRectGetMaxY(banner), trafficBottom);
+  CGFloat trafficTop = landscape ? CGRectGetMinY(safe) + 44 : CGRectGetMaxY(banner);
+  CGRect trafficFrame = KNNaviTrafficBarFrame(safe, trafficTop, trafficBottom);
   self.trafficBar.bounds = (CGRect){CGPointZero, trafficFrame.size};
   self.trafficBar.center = CGPointMake(CGRectGetMidX(trafficFrame), CGRectGetMidY(trafficFrame));
   [self refreshTrafficBar];
@@ -1159,6 +1175,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)viewDidAppear:(BOOL)animated {
   [super viewDidAppear:animated];
+  if (@available(iOS 16.0, *)) [self setNeedsUpdateOfSupportedInterfaceOrientations];
+  else [UIViewController attemptRotationToDeviceOrientation];
   [self refreshFooterPosition];
   if (!self.footerPositionTimer && !self.preview) {
     __weak KNNaviViewController *weakSelf = self;
@@ -1895,7 +1913,23 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (child) {
     [child dismissViewControllerAnimated:NO completion:^{ [self dismissGuideWithCompletion:completion]; }];
   } else {
-    [self dismissViewControllerAnimated:YES completion:completion];
+    UIWindowScene *scene = self.viewIfLoaded.window.windowScene;
+    UIViewController *presenter = self.presentingViewController;
+    CGSize guideSize = self.viewIfLoaded.bounds.size;
+    BOOL returnToPortrait = !self.preview && guideSize.width > guideSize.height;
+    [self dismissViewControllerAnimated:YES completion:^{
+      if (@available(iOS 16.0, *)) {
+        [presenter setNeedsUpdateOfSupportedInterfaceOrientations];
+        if (returnToPortrait && scene) {
+          UIWindowSceneGeometryPreferencesIOS *portrait = [[UIWindowSceneGeometryPreferencesIOS alloc]
+              initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
+          [scene requestGeometryUpdateWithPreferences:portrait errorHandler:nil];
+        }
+      } else {
+        [UIViewController attemptRotationToDeviceOrientation];
+      }
+      if (completion) completion();
+    }];
   }
 }
 
@@ -1964,6 +1998,18 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     }
   }
   return nil;
+}
+
++ (BOOL)allowsLandscapeInWindow:(UIWindow *)window {
+  UIViewController *controller = (window ?: [self keyWindow]).rootViewController;
+  while (controller) {
+    if ([controller isKindOfClass:KNNaviViewController.class]) {
+      KNNaviViewController *guide = (KNNaviViewController *)controller;
+      return !guide.preview && !guide.finished && !guide.suspended && !guide.isBeingDismissed;
+    }
+    controller = controller.presentedViewController;
+  }
+  return NO;
 }
 
 + (void)presentFromLng:(double)startLng

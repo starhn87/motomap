@@ -1,11 +1,15 @@
 #import <Foundation/Foundation.h>
 
+@class UIWindow;
+
 NS_ASSUME_NONNULL_BEGIN
 
 // 길안내를 네이티브 전체화면으로 띄운다.
 // KNNaviView 를 RN 뷰 계층(ExpoView) 안에 넣으면 지도가 그려지지 않아
 // 자체 UIViewController 로 present 한다 — 공식 예제도 이 형태다.
 @interface KNNaviPresenter : NSObject
+
++ (BOOL)allowsLandscapeInWindow:(UIWindow *_Nullable)window NS_SWIFT_NAME(allowsLandscape(in:));
 
 + (void)stopLocationUseWithCompletion:(void (^)(void))completion NS_SWIFT_NAME(stopLocationUse(completion:));
 

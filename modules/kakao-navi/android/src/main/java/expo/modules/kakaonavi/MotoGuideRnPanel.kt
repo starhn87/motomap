@@ -48,10 +48,13 @@ internal class MotoGuideRnPanel(
         val inRecenter = state["showRecenter"] == true && state["fullWidthStatus"] == null &&
           event.y in (height - dp(128))..(height - dp(82)) &&
           kotlin.math.abs(event.x - width / 2f) <= dp(68)
-        val shortcutY = event.y - (height - dp(280))
-        val inShortcuts = shortcutsAvailable() &&
-          event.x in (width - dp(88))..(width - dp(40)) &&
-          shortcutY >= 0 && shortcutY < dp(156) && shortcutY % dp(54) < dp(48)
+        val landscape = width > height
+        val shortcutX = event.x - (width - dp(if (landscape) 196 else 88))
+        val shortcutY = event.y - (height - dp(if (landscape) 180 else 280))
+        val across = if (landscape) shortcutY else shortcutX
+        val along = if (landscape) shortcutX else shortcutY
+        val inShortcuts = shortcutsAvailable() && across >= 0 && across < dp(48) &&
+          along >= 0 && along < dp(156) && along % dp(54) < dp(48)
         if (!inBar && !inRecenter && !inShortcuts) return false
       }
       return super.dispatchTouchEvent(event)
@@ -65,6 +68,9 @@ internal class MotoGuideRnPanel(
     val view = requireNotNull(next.view)
     view.setBackgroundColor(Color.TRANSPARENT)
     overlay.addView(view, FrameLayout.LayoutParams(-1, -1))
+    overlay.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+      if ((right - left > bottom - top) != (oldRight - oldLeft > oldBottom - oldTop)) publish()
+    }
     root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
     handler.postDelayed(timeout, 3_000)
     next.start()
@@ -134,6 +140,7 @@ internal class MotoGuideRnPanel(
   private fun snapshot() = Bundle().apply {
     putString("token", token)
     putBoolean("expanded", expanded)
+    putBoolean("landscape", overlay.width > overlay.height)
     putBundle("state", Bundle().apply {
       for ((key, value) in state) when (value) {
         is String -> putString(key, value)

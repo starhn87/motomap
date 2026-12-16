@@ -12,6 +12,9 @@ type PanelMeasurements = {
   textStyles?: Map<string, TextAppearance>;
   buttonSizes?: Map<string, { width: number; height: number }>;
   footerInsets?: { padding: number; gap: number };
+  landscape?: boolean;
+  shortcutRow?: boolean;
+  menuMaxWidth?: number;
 };
 
 // 네이티브 Surface 입력으로 실제 패널 JSX를 실행하고 화면에 남는 글자를 확인한다.
@@ -52,7 +55,8 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       useMemo: (create: () => unknown) => create(), useCallback: (callback: unknown) => callback,
       useState: (initial: unknown) => {
         const index = hook++;
-        const value = index === 0 ? { state, expanded: trafficFixture?.expanded ?? false, bottomInset: 0, traffic: trafficFixture?.traffic }
+        const value = index === 0 ? { state, expanded: trafficFixture?.expanded ?? false, bottomInset: 0,
+          landscape: measurements?.landscape, traffic: trafficFixture?.traffic }
           : typeof initial === 'function' ? initial() : initial;
         return [value, () => {}];
       },
@@ -67,7 +71,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       StyleSheet: { create: (value: unknown) => value }, useColorScheme: () => 'light',
       PanResponder: { create: () => ({ panHandlers: {} }) },
     };
-    if (name === 'expo-modules-core') return { requireOptionalNativeModule: () => null };
+    if (name === 'expo-modules-core') return { requireOptionalNativeModule: () => measurements?.landscape === undefined ? null : { bridgeVersion: 91 } };
     if (name.startsWith('@expo/vector-icons/')) return () => null;
     if (name === 'react-native-reanimated') return {
       __esModule: true, default: { View: 'View' },
@@ -97,6 +101,10 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       trafficFixture.visible = node.props.accessible;
       trafficFixture.bottom = tint?.bottom;
     }
+    if (measurements && node.type === 'GuideShortcuts') measurements.shortcutRow = node.props.horizontal;
+    if (measurements && node.props.testID === 'android-guide-menu') {
+      measurements.menuMaxWidth = Object.assign({}, ...[node.props.style].flat().filter(Boolean)).maxWidth;
+    }
     const children = text(node.props.children);
     if (measurements?.textStyles && node.type === 'Text') {
       const styles = [node.props.style].flat();
@@ -119,6 +127,17 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
 }
 
 const summary = { goalName: '도착 카페', currentLocationName: '테헤란로', remainingTime: 45, remainingDistance: 120 };
+
+test('가로 길안내는 오른쪽 버튼을 한 줄에 놓고 Android 메뉴를 가운데로 좁힌다', () => {
+  for (const platform of ['IOS', 'Android'] as const) {
+    for (const landscape of [false, true]) {
+      const measurements: PanelMeasurements = { landscape };
+      renderPanel(platform, { ...summary, canRouteEdit: true }, false, undefined, measurements);
+      assert.equal(measurements.shortcutRow, landscape);
+      if (platform === 'Android') assert.equal(measurements.menuMaxWidth, landscape ? 480 : undefined);
+    }
+  }
+});
 
 test('iOS 지도 탐색 상태가 숫자여도 현재 위치로 버튼을 구분한다', () => {
   assert.match(renderPanel('IOS', { ...summary, showRecenter: 1 }), /현재 위치로테헤란로1분120m/);

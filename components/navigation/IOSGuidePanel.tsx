@@ -26,7 +26,7 @@ type GuideState = {
   volume?: number;
   lane?: GuideLanes;
 };
-type Snapshot = Props & { state: GuideState; expanded: boolean; bottomInset: number };
+type Snapshot = Props & { state: GuideState; expanded: boolean; bottomInset: number; landscape?: boolean };
 type PanelEvent = Snapshot | (Props & { toast: string });
 type GuideBridge = {
   bridgeVersion?: number;
@@ -195,7 +195,8 @@ export default function IOSGuidePanel({ token, menu }: Props) {
       </Pressable>
     </View> : <>
       {supportsShortcuts && !expanded && state.canRouteEdit && (
-        <GuideShortcuts right={28} dark={tone === DARK} disabled={!!state.busy || state.status !== undefined} onPress={act} />
+        <GuideShortcuts right={28} horizontal={snapshot.landscape} dark={tone === DARK}
+          disabled={!!state.busy || state.status !== undefined} onPress={act} />
       )}
       {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
         bottom={compactLanes ? 76 : 88} dark={tone === DARK} compact={compactLanes} />}

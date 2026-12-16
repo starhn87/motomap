@@ -10,6 +10,7 @@ static const CGFloat kShortcutBottom = 124;
 static const CGFloat kShortcutRight = 28;
 static const CGFloat kShortcutSize = 48;
 static const CGFloat kShortcutStep = 54;
+static const CGFloat kLandscapeShortcutBottom = 132;
 
 static KNNaviGuideSurfaceFactory surfaceFactory;
 static KNNaviGuideSurfaceEvent surfaceEvent;
@@ -343,11 +344,19 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   _menuBottomInset = MAX(0, inset);
   [self publish];
 }
+- (void)setLandscape:(BOOL)landscape {
+  if (_landscape == landscape) return;
+  _landscape = landscape;
+  [self publishHeight]; [self publish];
+}
 - (void)publishHeight {
   self.accessibilityElementsHidden = self.expanded;
   self.menuView.accessibilityViewIsModal = self.expanded && self.ready;
-  if (self.onHeight) self.onHeight(self.ready && !self.failed && self.shortcutsReady ? kShortcutBottom + kShortcutHeight
-      : KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight + self.bottomInset);
+  CGFloat height = KNNaviBottomCollapsedHeight + KNNaviBottomRecenterHeight + self.bottomInset;
+  if (self.ready && !self.failed && self.shortcutsReady) {
+    height = self.landscape ? kLandscapeShortcutBottom + kShortcutSize : kShortcutBottom + kShortcutHeight;
+  }
+  if (self.onHeight) self.onHeight(height);
 }
 - (void)updateState:(NSDictionary *)state {
   if ([self.state isEqualToDictionary:state]) return;
@@ -361,11 +370,15 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
     CGFloat recenterTop = barTop - KNNaviBottomRecenterHeight;
     BOOL recenter = !self.failed && [self.state[@"showRecenter"] boolValue] && point.y >= recenterTop &&
         point.y < recenterTop + 44 && fabs(point.x - self.bounds.size.width / 2) <= 66;
-    CGRect shortcuts = CGRectMake(self.bounds.size.width - kShortcutRight - kShortcutSize,
-        self.bounds.size.height - kShortcutBottom - kShortcutHeight, kShortcutSize, kShortcutHeight);
+    CGRect shortcuts = self.landscape
+      ? CGRectMake(self.bounds.size.width - kShortcutRight - kShortcutHeight,
+          self.bounds.size.height - kLandscapeShortcutBottom - kShortcutSize, kShortcutHeight, kShortcutSize)
+      : CGRectMake(self.bounds.size.width - kShortcutRight - kShortcutSize,
+          self.bounds.size.height - kShortcutBottom - kShortcutHeight, kShortcutSize, kShortcutHeight);
+    CGFloat along = self.landscape ? point.x - CGRectGetMinX(shortcuts) : point.y - CGRectGetMinY(shortcuts);
     BOOL shortcut = self.ready && !self.failed && self.shortcutsReady && !self.expanded && [self.state[@"canRouteEdit"] boolValue] &&
         ![self.state[@"busy"] boolValue] && !self.state[@"status"] && CGRectContainsPoint(shortcuts, point) &&
-        fmod(point.y - CGRectGetMinY(shortcuts), kShortcutStep) < kShortcutSize;
+        fmod(along, kShortcutStep) < kShortcutSize;
     if (!recenter && !shortcut) return NO;
   }
   return [super pointInside:point withEvent:event];
@@ -380,7 +393,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   } else {
     [state removeObjectForKey:@"volume"];
   }
-  return @{@"token":self.token, @"menu":@(menu), @"expanded":@(self.expanded),
+  return @{@"token":self.token, @"menu":@(menu), @"expanded":@(self.expanded), @"landscape":@(self.landscape),
            @"bottomInset":@(menu ? self.menuBottomInset : self.bottomInset), @"state":state};
 }
 - (void)publish {

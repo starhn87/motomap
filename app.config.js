@@ -60,6 +60,13 @@ export default {
       usesAppleSignIn: true,
       associatedDomains: ['applinks:motomap.kr'],
       infoPlist: {
+        // 일반 화면의 세로 제한은 Expo AppDelegate 구독자가 유지한다.
+        UISupportedInterfaceOrientations: [
+          'UIInterfaceOrientationPortrait',
+          'UIInterfaceOrientationPortraitUpsideDown',
+          'UIInterfaceOrientationLandscapeLeft',
+          'UIInterfaceOrientationLandscapeRight',
+        ],
         CFBundleDevelopmentRegion: 'ko',
         CFBundleLocalizations: ['ko'],
         NSLocationWhenInUseUsageDescription:

@@ -718,6 +718,19 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
       NSLog(@"FAIL guide shortcut actions %@", actions); failures++;
     }
     [actions setArray:@[@"ready"]];
+    CGRect portraitPanel = panel.frame;
+    panel.landscape = YES;
+    panel.frame = CGRectMake(12, 140, 640, 180);
+    CGFloat shortcutLeft = CGRectGetWidth(panel.bounds) - 28 - 156;
+    NSDictionary *wide = [KNNaviBottomPanel connectSurface:token menu:NO];
+    if (height != 180 || ![wide[@"landscape"] boolValue] ||
+        ![panel pointInside:CGPointMake(shortcutLeft + 24, 24) withEvent:nil] ||
+        [panel pointInside:CGPointMake(shortcutLeft + 51, 24) withEvent:nil] ||
+        [panel pointInside:CGPointMake(shortcutLeft + 24, 62) withEvent:nil]) {
+      NSLog(@"FAIL landscape shortcuts touch row"); failures++;
+    }
+    panel.landscape = NO;
+    panel.frame = portraitPanel;
     [sdkView naviMapView:(id)map mapState:MapState_Panning];
     [controller.view layoutIfNeeded];
     CGFloat barTouchY = CGRectGetHeight(panel.bounds) - KNNaviBottomCollapsedHeight / 2;

@@ -10,15 +10,16 @@ const buttons = [
   { action: 'voice', label: '음성', accessibilityLabel: '길안내 음성 검색' },
 ] as const;
 
-export default function GuideShortcuts({ right, dark, disabled, onPress }: {
+export default function GuideShortcuts({ right, dark, disabled, horizontal = false, onPress }: {
   right: number;
   dark: boolean;
   disabled: boolean;
+  horizontal?: boolean;
   onPress: (action: GuideShortcut) => void;
 }) {
   const color = dark ? '#FAFAFA' : '#18181B';
   return (
-    <View pointerEvents="box-none" style={[styles.stack, { right }]}>
+    <View pointerEvents="box-none" style={[styles.stack, horizontal && styles.row, { right }]}>
       {buttons.map(({ action, label, accessibilityLabel }) => (
         <Pressable key={action} accessibilityRole="button" accessibilityLabel={accessibilityLabel}
           accessibilityState={{ disabled }} disabled={disabled} onPress={() => onPress(action)}
@@ -38,6 +39,7 @@ export default function GuideShortcuts({ right, dark, disabled, onPress }: {
 
 const styles = StyleSheet.create({
   stack: { position: 'absolute', bottom: 124, gap: 6 },
+  row: { bottom: 132, flexDirection: 'row' },
   button: { width: 48, height: 48, borderWidth: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 1 },
   label: { fontSize: 10, fontWeight: '600' },
 });

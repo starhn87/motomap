@@ -47,7 +47,7 @@ type Summary = {
   lane?: GuideLanes;
 };
 
-type Snapshot = { token: string; state: Summary; expanded: boolean; traffic?: Traffic };
+type Snapshot = { token: string; state: Summary; expanded: boolean; landscape?: boolean; traffic?: Traffic };
 type PanelEvent = Snapshot | { token: string; toast: string };
 type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | GuideShortcut;
 type GuideBridge = {
@@ -276,6 +276,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const ready = useRef(false);
   const motion = useSharedValue(0);
   const expanded = snapshot?.expanded === true;
+  const landscape = snapshot?.landscape === true;
   const state = snapshot?.state;
   const browsing = state?.showRecenter === true;
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
@@ -342,7 +343,8 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   }}>
     {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion} />}
     {supportsShortcuts && !expanded && state.canRouteEdit && (
-      <GuideShortcuts right={40} dark={tone === DARK} disabled={!!state.busy || state.status !== undefined} onPress={act} />
+      <GuideShortcuts right={40} horizontal={landscape} dark={tone === DARK}
+        disabled={!!state.busy || state.status !== undefined} onPress={act} />
     )}
     {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
       bottom={BAR_HEIGHT + BAR_INSET + 4} dark={tone === DARK} />}
@@ -378,7 +380,8 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
         <Pressable accessibilityRole="button" accessibilityLabel="길안내 메뉴 닫기"
           style={StyleSheet.absoluteFill} onPress={() => act('menu')} />
       </Animated.View>
-      <Animated.View accessibilityViewIsModal style={[styles.sheet, { backgroundColor: tone.sheet, borderColor: tone.line }, sheet]} testID="android-guide-menu">
+      <Animated.View accessibilityViewIsModal testID="android-guide-menu"
+        style={[styles.sheet, landscape && styles.landscapeSheet, { backgroundColor: tone.sheet, borderColor: tone.line }, sheet]}>
         <View {...sheetDrag.panHandlers} style={styles.handleTarget}><View style={styles.handle} /></View>
         <Volume tone={tone} value={state.volume ?? 1} onChange={value => bridge?.androidGuidePanelAction(token, 'volume', value)} />
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: !state.canRouteEdit || state.busy }}
@@ -420,6 +423,7 @@ const styles = StyleSheet.create({
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#000000' },
   sheet: { position: 'absolute', bottom: 0, left: 0, right: 0, height: MENU_HEIGHT,
     borderWidth: 1, borderBottomWidth: 0, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingHorizontal: 20, paddingBottom: 14 },
+  landscapeSheet: { left: undefined, right: undefined, width: '100%', maxWidth: 480, maxHeight: '100%', alignSelf: 'center' },
   handleTarget: { height: 30, alignItems: 'center', justifyContent: 'center' },
   handle: { width: 34, height: 4, borderRadius: 2, backgroundColor: '#D4D4D8' },
   volumeLabel: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 6 },

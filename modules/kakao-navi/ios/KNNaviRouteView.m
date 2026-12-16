@@ -167,14 +167,16 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   view.directionTransitionPending = NO;
 
   // 지도 둘러보기와 복귀에서 같은 윗선과 왼쪽 기준점을 사용한다.
-  const CGFloat inset = 12;
+  const CGFloat inset = 12 + MAX(0, view.safeAreaInsets.left - CGRectGetMinX(banner.frame));
   const CGFloat padding = 18;
   const CGFloat radius = 14;
   const CGFloat topInset = 8;
   const CGFloat top = view.safeAreaInsets.top + topInset;
   BOOL browsing = view.mapDetached;
   const CGFloat fullWidth = CGRectGetWidth(banner.bounds);
-  const CGFloat width = browsing ? fullWidth - 2 * inset : MIN(212, fullWidth - 44);
+  BOOL landscape = CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds);
+  CGFloat available = MAX(0, fullWidth - inset - view.safeAreaInsets.right - 12);
+  const CGFloat width = browsing ? (landscape ? MIN(340, available / 2) : available) : MIN(212, MAX(0, available - 20));
   const CGFloat right = inset + width - padding;
   UIView *icon = content[1];
   UILabel *distance = (UILabel *)content[2];

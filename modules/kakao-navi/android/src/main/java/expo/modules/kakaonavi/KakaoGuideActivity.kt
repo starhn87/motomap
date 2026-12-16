@@ -498,8 +498,16 @@ internal class KakaoGuideController(
       val content = turn.findViewById<View>(NaviResources.id.cur_direction_layout)
       val inset = dp(12)
       val top = (directionStatusInset ?: naviView.statusbarHeight) + dp(8)
+      val landscape = naviView.width > naviView.height
+      val next = naviView.nextDirComponent.layoutParams as? ConstraintLayout.LayoutParams
+      val needsLandscapeAnchors = landscape && (
+        (params != null && (params.height != ViewGroup.LayoutParams.WRAP_CONTENT ||
+          params.bottomToTop != ConstraintLayout.LayoutParams.UNSET)) ||
+        (next != null && (next.topToBottom != turn.id || next.bottomToTop != ConstraintLayout.LayoutParams.UNSET))
+      )
       if (params != null && (params.width != directionBannerWidth(turn) ||
           params.marginStart != inset || params.marginEnd != inset || params.topMargin != top ||
+          needsLandscapeAnchors ||
           (content != null && (content.paddingTop != 0 || content.paddingLeft != dp(10))))) {
         // SDK 복귀 콜백 뒤에 기본 배치를 다시 쓰더라도 그 프레임은 표시하지 않는다.
         updateDirectionBanner()
@@ -587,8 +595,12 @@ internal class KakaoGuideController(
   }
 
   private fun directionBannerWidth(banner: View): Int {
-    if (isBrowsingMap() || isSafetyScreen()) return 0
-    val available = ((banner.parent as? View)?.width ?: 0) - dp(44)
+    if (isSafetyScreen()) return 0
+    val parent = banner.parent as? View
+    val available = (parent?.width ?: 0) - dp(44)
+    if (isBrowsingMap()) {
+      return if (parent != null && parent.width > parent.height && available > 0) minOf(dp(340), available / 2) else 0
+    }
     return if (available > 0) minOf(dp(TURN_CARD_WIDTH_DP), available) else dp(TURN_CARD_WIDTH_DP)
   }
 
@@ -616,6 +628,7 @@ internal class KakaoGuideController(
     val content = banner.findViewById<View>(NaviResources.id.cur_direction_layout) ?: return
     val floating = !isSafetyScreen()
     val compact = floating && !isBrowsingMap()
+    val landscape = floating && naviView.width > naviView.height
     val params = banner.layoutParams as? ConstraintLayout.LayoutParams ?: return
     val next = naviView.nextDirComponent
     val nextParams = next.layoutParams as? ConstraintLayout.LayoutParams ?: return
@@ -646,17 +659,29 @@ internal class KakaoGuideController(
       }
     }
     fitTurnDistance(content, width)
-    if (params.width != width || params.marginStart != start || params.marginEnd != start || params.topMargin != top) {
+    if (params.width != width || params.marginStart != start || params.marginEnd != start || params.topMargin != top ||
+      (landscape && (params.height != ViewGroup.LayoutParams.WRAP_CONTENT || params.bottomToTop != ConstraintLayout.LayoutParams.UNSET))) {
       params.width = width
       params.marginStart = start
       params.marginEnd = start
       params.topMargin = top
       params.horizontalBias = 0f
+      if (landscape) {
+        // SDK 가로 제약은 회전 카드를 화면 아래까지 늘리므로 왼쪽 상단에 고정한다.
+        params.height = ViewGroup.LayoutParams.WRAP_CONTENT
+        params.bottomToTop = ConstraintLayout.LayoutParams.UNSET
+      }
       banner.layoutParams = params
     }
-    if (nextParams.marginStart != start || nextParams.topMargin != 0) {
+    if (nextParams.marginStart != start || nextParams.topMargin != 0 ||
+      (landscape && (nextParams.topToBottom != banner.id || nextParams.bottomToTop != ConstraintLayout.LayoutParams.UNSET))) {
       nextParams.marginStart = start
       nextParams.topMargin = 0
+      if (landscape) {
+        nextParams.topToBottom = banner.id
+        nextParams.bottomToTop = ConstraintLayout.LayoutParams.UNSET
+        nextParams.height = dp(44)
+      }
       next.layoutParams = nextParams
     }
     if (floating && !compact) trimBrowsingDirectionPadding(banner)
@@ -904,7 +929,12 @@ internal class KakaoGuideController(
         marginEnd = dp(12)
         bottomMargin = dp(GUIDE_FOOTER_OCCLUSION_DP + 8)
       })
-      root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTraffic() }
+      root.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+        if ((right - left > bottom - top) != (oldRight - oldLeft > oldBottom - oldTop)) {
+          ViewCompat.requestApplyInsets(root)
+        }
+        updateTraffic()
+      }
     }
     root.viewTreeObserver.addOnPreDrawListener(keepNativeControlsHidden)
     nativeControls = listOfNotNull(
@@ -1107,7 +1137,8 @@ internal class KakaoGuideController(
     try {
       guideRoot?.let { root ->
         val bottom = dp(GUIDE_FOOTER_OCCLUSION_DP + 8)
-        val height = (root.height - root.paddingTop - root.paddingBottom - dp(148) - bottom).coerceIn(0, dp(TRAFFIC_RAIL_MAX_HEIGHT_DP))
+        val top = dp(if (root.width > root.height) 64 else 148)
+        val height = (root.height - root.paddingTop - root.paddingBottom - top - bottom).coerceIn(0, dp(TRAFFIC_RAIL_MAX_HEIGHT_DP))
         val layout = rail.layoutParams as FrameLayout.LayoutParams
         if (layout.height != height || layout.bottomMargin != bottom) {
           layout.height = height

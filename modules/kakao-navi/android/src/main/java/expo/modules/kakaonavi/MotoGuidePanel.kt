@@ -42,6 +42,9 @@ internal class MotoGuidePanel(
   private var ready = false
   private var closed = false
   private var collapsing = false
+  private val relayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+    if (ready && !closed) layout()
+  }
   override var expanded = false
     private set
 
@@ -72,6 +75,7 @@ internal class MotoGuidePanel(
     }
     root.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
     root.addView(web)
+    root.addOnLayoutChangeListener(relayout)
     web.visibility = View.INVISIBLE
     web.setBackgroundColor(Color.TRANSPARENT)
     web.overScrollMode = View.OVER_SCROLL_NEVER
@@ -193,15 +197,18 @@ internal class MotoGuidePanel(
   }
 
   private fun layout() {
+    val viewportWidth = root.width - root.paddingLeft - root.paddingRight
+    val viewportHeight = root.height - root.paddingTop - root.paddingBottom
     val height = when {
-      expanded -> minOf(dp(238), (root.height - dp(44)).takeIf { it > 0 } ?: dp(238))
+      expanded -> minOf(dp(238), (viewportHeight - dp(24)).takeIf { it > 0 } ?: dp(238))
       else -> dp(120)
     }
+    val width = if (expanded && root.width > root.height && viewportWidth > 0) minOf(dp(480), viewportWidth) else -1
     val params = web.layoutParams as? FrameLayout.LayoutParams
     val inset = if (expanded) 0 else dp(12)
     val bottom = if (expanded) 0 else dp(8)
-    if (params?.height == height && params.marginStart == inset && params.bottomMargin == bottom) return
-    web.layoutParams = FrameLayout.LayoutParams(-1, height, Gravity.BOTTOM).apply {
+    if (params?.height == height && params.width == width && params.marginStart == inset && params.bottomMargin == bottom) return
+    web.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
       marginStart = inset
       marginEnd = inset
       bottomMargin = bottom
@@ -214,6 +221,7 @@ internal class MotoGuidePanel(
     ready = false
     expanded = false
     handler.removeCallbacks(timeout)
+    root.removeOnLayoutChangeListener(relayout)
     web.animate().cancel()
     backdrop.animate().cancel()
     root.removeView(web)
