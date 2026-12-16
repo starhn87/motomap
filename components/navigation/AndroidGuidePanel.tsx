@@ -2,7 +2,7 @@ import { useGuidePlaceLabel } from './useGuidePlaceLabel';
 import GuideLaneStrip from './GuideLaneStrip';
 import type { GuideLanes } from '@/lib/guide-lanes';
 import GuideSummaryMetrics from './GuideSummaryMetrics';
-import GuideShortcuts from './GuideShortcuts';
+import GuideLookupShortcuts from './GuideLookupShortcuts';
 import type { GuideShortcut } from '@/lib/guideSession';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
@@ -54,7 +54,7 @@ type GuideBridge = {
   bridgeVersion?: number;
   connectAndroidGuidePanel(token: string): Promise<Snapshot | null>;
   androidGuidePanelRendered(token: string): Promise<void>;
-  androidGuidePanelAction(token: string, action: Action | 'laneSurface', value: number | null): Promise<void>;
+  androidGuidePanelAction(token: string, action: Action | 'laneSurface' | 'shortcutsSurface', value: number | null): Promise<void>;
   addListener(event: 'onAndroidGuidePanel', listener: (payload: PanelEvent) => void): { remove(): void };
 };
 const bridge = requireOptionalNativeModule<GuideBridge>('KakaoNavi');
@@ -343,13 +343,14 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     if (ready.current) return;
     ready.current = true;
     void bridge?.androidGuidePanelRendered(token).then(() => {
+      if ((bridge.bridgeVersion ?? 0) >= 98) return bridge.androidGuidePanelAction(token, 'shortcutsSurface', 1);
       if (legacyLanePanel) return bridge.androidGuidePanelAction(token, 'laneSurface', null);
     }).catch(() => {});
   }}>
     {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion}
       bottom={wideFooter ? 72 : compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8} />}
     {supportsShortcuts && !expanded && state.canRouteEdit && (
-      <GuideShortcuts edgeInset={dockedShortcuts ? 12 : 40} horizontal={landscape} dark={tone === DARK}
+      <GuideLookupShortcuts edgeInset={dockedShortcuts ? 12 : 40} horizontal={landscape} dark={tone === DARK}
         docked={dockedShortcuts} browsing={browsing} bottomInset={BAR_INSET} portraitTop={snapshot.portraitShortcutTop}
         disabled={!!state.busy || state.status !== undefined} onPress={act} />
     )}

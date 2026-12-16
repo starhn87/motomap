@@ -21,6 +21,7 @@ import { useColorScheme } from '@/components/useColorScheme';
 import AndroidSearchBar, { androidSearchInputStyle } from '@/components/search/AndroidSearchBar';
 import SearchPlaceIcon from '@/components/search/SearchPlaceIcon';
 import MapPickerModal from '@/components/map/MapPickerModal';
+import GuideLookupSheet, { GUIDE_LOOKUP_ORIENTATIONS } from '@/components/navigation/GuideLookupSheet';
 import { favoriteMatcher, favoritesFirst, mergeFavoriteCandidates, isFavoritePoint } from '@/lib/favoriteMatching';
 import { CATEGORIES } from '@/constants/categories';
 import { useMyPlacesStore, type MyPlaceSlot } from '@/stores/useMyPlacesStore';
@@ -44,6 +45,7 @@ import { PostHogMaskView } from 'posthog-react-native';
 
 import { createAnalyticsId, track } from '@/lib/analytics';
 import { ensureGeneralPlace } from '@/lib/api/generalPlaces';
+import { addRecentSearch } from '@/lib/recentSearches';
 
 /** 길찾기 지점 — 좌표 있는 목적지 또는 '현재 위치' */
 export type Point = NavTarget | 'current';
@@ -74,6 +76,10 @@ export default function PointSearchModal({
   draftKey,
   guideShortcut,
   guideSearchCenter,
+  guideLandscape,
+  guideLeadingInset,
+  onDismiss,
+  onRemoveRecent,
 }: {
   visible: boolean;
   allowCurrent: boolean;
@@ -89,10 +95,15 @@ export default function PointSearchModal({
   draftKey?: string;
   guideShortcut?: GuideShortcut;
   guideSearchCenter?: { latitude: number; longitude: number } | null;
+  guideLandscape?: boolean;
+  guideLeadingInset?: number;
+  onDismiss?: () => void;
+  onRemoveRecent?: (point: NavTarget) => void;
 }) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const isAndroid = Platform.OS === 'android';
+  const overlay = guideLandscape !== undefined;
   const fuel = guideShortcut === 'fuel';
   const fuelLatitude = fuel ? guideSearchCenter?.latitude : undefined;
   const fuelLongitude = fuel ? guideSearchCenter?.longitude : undefined;
@@ -288,6 +299,7 @@ export default function PointSearchModal({
       });
     }
     if (item.kind === 'place') {
+      if (overlay) void addRecentSearch({ type: 'place', place: item.place });
       selectPoint(
         {
           name: item.place.name,
@@ -318,6 +330,11 @@ export default function PointSearchModal({
       }
       // 저장용 장소 연결을 기다리는 동안 다른 필드를 열었다면 이전 선택을 적용하지 않는다.
       if (selectionSequence !== requestSequence.current) return;
+      if (overlay) void addRecentSearch({
+        type: 'kakao', name: item.k.placeName, address: item.k.roadAddress || item.k.address,
+        latitude: item.k.latitude, longitude: item.k.longitude, generalPlaceId,
+        providerId: item.k.providerId, placeUrl: item.k.placeUrl, source: item.k.source,
+      });
       selectPoint(
         {
           name: item.k.placeName,
@@ -397,7 +414,7 @@ export default function PointSearchModal({
     }
   };
 
-  const searchLabel = title ? `${title}: 장소, 주소 검색` : '장소, 주소 검색';
+  const searchLabel = overlay ? '도착지 입력' : title ? `${title}: 장소, 주소 검색` : '장소, 주소 검색';
   const input = (
     <TextInput
       ref={inputRef}
@@ -407,6 +424,8 @@ export default function PointSearchModal({
       placeholderTextColor={listening ? colors.tint : colors.textSecondary}
       accessibilityLabel={searchLabel}
       autoFocus={!isAndroid && !fuel && guideShortcut !== 'voice'}
+      disableFullscreenUI={isAndroid && overlay}
+      returnKeyType={overlay ? 'search' : undefined}
       style={[isAndroid ? androidSearchInputStyle : styles.searchInput, { color: colors.text }]}
     />
   );
@@ -417,14 +436,8 @@ export default function PointSearchModal({
   const canClearQuery = query.length > 0 && !listening;
   const clearQuery = () => handleChange('');
 
-  return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      statusBarTranslucent={isAndroid}
-      onShow={handleShow}
-      onRequestClose={selectionConfirmation ? closeConfirmation : onClose}>
-      <View style={[styles.modal, { backgroundColor: colors.background, paddingTop: isAndroid ? top : 60 }]}>
+  const content = (
+      <View style={[styles.modal, { backgroundColor: colors.background, paddingTop: overlay ? 0 : isAndroid ? top : 60 }]}>
         <View style={{ flex: 1 }} accessibilityElementsHidden={!!selectionConfirmation}
           importantForAccessibility={selectionConfirmation ? 'no-hide-descendants' : 'auto'}>
         {isAndroid ? (
@@ -465,6 +478,7 @@ export default function PointSearchModal({
               accessibilityRole="button"
               accessibilityLabel="지점 검색 닫기"
               onPress={onClose}
+              onAccessibilityTap={overlay ? onClose : undefined}
               hitSlop={Platform.OS === 'ios' ? undefined : { top: 13, bottom: 13, left: 8, right: 8 }}
               style={Platform.OS === 'ios' ? styles.modalCloseButton : styles.modalCancelButton}>
               {Platform.OS === 'ios'
@@ -484,7 +498,8 @@ export default function PointSearchModal({
           </Pressable>
         )}
         <MapPickerModal visible={visible && mapPicking} allowPlaces confirmLabel={title}
-          initial={getSearchAnchor().near}
+          initial={guideSearchCenter ?? getSearchAnchor().near}
+          supportedOrientations={overlay ? [...GUIDE_LOOKUP_ORIENTATIONS] : undefined}
           onClose={() => setMapPicking(false)}
           onDismiss={finishMapPick}
           onPick={point => {
@@ -596,19 +611,15 @@ export default function PointSearchModal({
                     </Pressable>
                   )}
                 </View>}
+                {overlay && !showFavList && recents.length > 0 && (
+                  <Text style={[styles.searchIssue, { color: colors.textSecondary }]}>최근 검색</Text>
+                )}
                 {allowSaved &&
                   !showFavList &&
                   recents.map((r) => (
-                    <Pressable
-                      key={`${r.name}-${r.longitude}-${r.latitude}`}
-                      accessibilityRole="button"
-                      onPress={() =>
-                        selectPoint(
-                          r,
-                          r.address,
-                        )
-                      }
-                      style={[styles.resultRow, { borderBottomColor: colors.border }]}>
+                    <View key={`${r.name}-${r.longitude}-${r.latitude}`} style={[styles.recentRow, { borderBottomColor: colors.border }]}>
+                    <Pressable accessibilityRole="button" onPress={() => selectPoint(r, r.address)}
+                      style={[styles.resultRow, styles.recentTarget]}>
                       <SearchPlaceIcon point={r} favorite={isFavoritePoint(r, favorites)} size={16}
                         fallback={<Ionicons name="time-outline" size={16} color={colors.textSecondary} />} />
                       <View style={styles.resultTexts}>
@@ -626,6 +637,11 @@ export default function PointSearchModal({
                         )}
                       </View>
                     </Pressable>
+                    {onRemoveRecent && <Pressable accessibilityRole="button" accessibilityLabel={`${r.name} 최근 검색 삭제`}
+                      style={styles.iconButton} onPress={() => onRemoveRecent(r)}>
+                      <Ionicons name="close" size={18} color={colors.textSecondary} />
+                    </Pressable>}
+                    </View>
                   ))}
               </>
             )
@@ -692,6 +708,20 @@ export default function PointSearchModal({
           </View>
         )}
       </View>
+  );
+  return (
+    <Modal
+      visible={visible}
+      animationType={overlay ? 'fade' : 'slide'}
+      transparent={overlay}
+      presentationStyle={overlay ? 'overFullScreen' : undefined}
+      supportedOrientations={overlay ? [...GUIDE_LOOKUP_ORIENTATIONS] : undefined}
+      statusBarTranslucent={isAndroid}
+      onShow={handleShow}
+      onDismiss={onDismiss}
+      onRequestClose={selectionConfirmation ? closeConfirmation : onClose}>
+      {overlay ? <GuideLookupSheet landscape={guideLandscape} leadingInset={guideLeadingInset}
+        onClose={onClose}>{content}</GuideLookupSheet> : content}
     </Modal>
   );
 }
@@ -709,6 +739,8 @@ const styles = StyleSheet.create({
   },
   searchIssue: { paddingHorizontal: 20, paddingTop: 16 },
   searchRetry: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  recentRow: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth },
+  recentTarget: { flex: 1, borderBottomWidth: 0 },
   searchBox: {
     flex: 1,
     flexDirection: 'row',

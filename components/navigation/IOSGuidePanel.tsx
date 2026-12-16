@@ -1,7 +1,7 @@
 import GuideLaneStrip from './GuideLaneStrip';
 import type { GuideLanes } from '@/lib/guide-lanes';
 import GuideSummaryMetrics from './GuideSummaryMetrics';
-import GuideShortcuts from './GuideShortcuts';
+import GuideLookupShortcuts from './GuideLookupShortcuts';
 import type { GuideShortcut } from '@/lib/guideSession';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useGuidePlaceLabel } from './useGuidePlaceLabel';
@@ -26,7 +26,7 @@ type GuideState = {
   volume?: number;
   lane?: GuideLanes;
 };
-type Snapshot = Props & { state: GuideState; expanded: boolean; bottomInset: number; landscape?: boolean };
+type Snapshot = Props & { state: GuideState; expanded: boolean; bottomInset: number; landscape?: boolean; landscapeLeadingInset?: number };
 type PanelEvent = Snapshot | (Props & { toast: string });
 type GuideBridge = {
   bridgeVersion?: number;
@@ -179,7 +179,8 @@ export default function IOSGuidePanel({ token, menu }: Props) {
     ready.current = true;
     if (!bridge) return;
     void (async () => {
-      if (!menu && supportsShortcuts) await bridge.iosGuidePanelAction(token, 'shortcutsSurface', null);
+      if (!menu && supportsShortcuts) await bridge.iosGuidePanelAction(token, 'shortcutsSurface',
+        (bridge.bridgeVersion ?? 0) >= 98 ? 1 : null);
       await bridge.iosGuidePanelRendered(token, menu);
       if (!menu && legacyLanePanel) await bridge.iosGuidePanelAction(token, 'laneSurface', null);
     })().catch(() => {});
@@ -199,8 +200,8 @@ export default function IOSGuidePanel({ token, menu }: Props) {
       </Pressable>
     </View> : <>
       {supportsShortcuts && !expanded && state.canRouteEdit && (
-        <GuideShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={snapshot.landscape} dark={tone === DARK}
-          docked={dockedShortcuts} browsing={browsing}
+        <GuideLookupShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={snapshot.landscape} dark={tone === DARK}
+          docked={dockedShortcuts} browsing={browsing} lookupLeadingInset={snapshot.landscapeLeadingInset}
           disabled={!!state.busy || state.status !== undefined} onPress={act} />
       )}
       {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}

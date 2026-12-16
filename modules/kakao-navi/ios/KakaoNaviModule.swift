@@ -19,7 +19,7 @@ public class KakaoNaviModule: Module {
     // JS가 앱 버전 문자열을 추측하지 않고 실제 바이너리 기능을 확인한다.
     // 기능을 추가·삭제하거나 wire 계약이 바뀌면 bridgeVersion을 올린다.
     Constants([
-      "bridgeVersion": 97,
+      "bridgeVersion": 98,
       "features": [
         "bike_route_preview",
         "guide_options",
@@ -29,6 +29,7 @@ public class KakaoNaviModule: Module {
         "location_privacy_stop",
         "guide_rn_bottom",
         "guide_route_editing",
+        "guide_lookup_overlay",
         "guide_poi_tap",
         "guide_poi_sheet_update",
         "guide_arrival_record",
@@ -97,6 +98,10 @@ public class KakaoNaviModule: Module {
       MainActor.assumeIsolated {
         KNNaviBottomPanel.handle(token: token, action: action, value: value.map { NSNumber(value: $0) })
       }
+    }.runOnQueue(.main)
+
+    AsyncFunction("getGuideLookupContext") { (includeRoute: Bool) -> [AnyHashable: Any]? in
+      KNNaviPresenter.guideLookupContext(includeRoute: includeRoute)
     }.runOnQueue(.main)
 
     // 등록된 JS 패널이 없는 구 번들은 SDK UI를 사용한다.

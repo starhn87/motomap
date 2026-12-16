@@ -54,6 +54,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)updatePoiOptionsTitle:(nullable NSString *)title detail:(nullable NSString *)detail NS_SWIFT_NAME(updatePoiOptions(title:detail:));
 + (void)showToast:(NSString *)message;
 + (NSDictionary *_Nullable)guideGasContext;
++ (NSDictionary *_Nullable)guideLookupContextWithRoute:(BOOL)includeRoute NS_SWIFT_NAME(guideLookupContext(includeRoute:));
 + (NSDictionary *_Nullable)takeGuideGasSelection;
 + (void)updateGuideGasStations:(NSString *)json;
 

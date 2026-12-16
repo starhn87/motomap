@@ -817,6 +817,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   self.naviView.frame = self.view.bounds;
   if (self.bottomPanel) {
     self.bottomPanel.landscape = landscape;
+    self.bottomPanel.landscapeLeadingInset = landscape ? safeInsets.left : 0;
     [self.bottomPanel setBottomInset:0];
     CGFloat available = CGRectGetHeight(self.view.bounds) - CGRectGetMinY(safe) - gap;
     CGFloat preferred = self.panelHeight ?: (self.bottomPanel.collapsedHeight + KNNaviBottomRecenterHeight);
@@ -2367,6 +2368,30 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     return [text isKindOfClass:NSString.class] && text.length ? [text substringToIndex:MIN(text.length,200)] : nil;
   };
   [sheet updateTitle:clip(title) detail:clip(detail)];
+}
+
++ (NSDictionary *)guideLookupContextWithRoute:(BOOL)includeRoute {
+  KNNaviViewController *vc = gActiveNavi;
+  if (!vc || vc.preview || vc.suspended || vc.finished || vc.changingDestination ||
+      !vc.viewIfLoaded.window || ![KNSDKBridge isLocationUseAllowed]) return nil;
+  KNTrip *trip = vc.guidance.trip ?: vc.trip;
+  NSMutableDictionary *context = [@{@"location":NSNull.null,
+      @"viaCount":@(MAX(0, (NSInteger)trip.vias.count - (NSInteger)trip.passedVias.count))} mutableCopy];
+  KNGPSData *gps = [vc latestManualRerouteGPS];
+  if (!gps) return context;
+  DoublePoint wgs = [[KNSDK sharedInstance] convertKATECToWGS84WithX:(SInt32)gps.pos.x y:(SInt32)gps.pos.y];
+  context[@"location"] = @{@"longitude":@(wgs.x), @"latitude":@(wgs.y)};
+  KNRoute *route = vc.guidance.routesOnGuide.firstObject;
+  if (includeRoute && route && vc.guidance.guideState == KNGuideState_OnRouteGuide &&
+      route != vc.trafficReplacedRoute) {
+    NSString *error = nil;
+    NSArray *points = [KNSDKBridge flattenPolyline:route.routePolylineWGS84 error:&error];
+    if (points.count >= 4) {
+      context[@"polyline"] = points;
+      context[@"remaining"] = @(trip.remainDist);
+    }
+  }
+  return context;
 }
 
 + (NSDictionary *)guideGasContext {

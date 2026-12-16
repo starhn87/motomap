@@ -12,7 +12,6 @@ static const CGFloat kShortcutBottom = 124;
 static const CGFloat kShortcutSize = 48;
 static const CGFloat kShortcutStep = 54;
 static const CGFloat kLandscapeShortcutBottom = 64;
-static const CGFloat kVoiceToShortcutRow = 54;
 static const CGFloat kLandscapeFooterHeight = 56;
 
 static KNNaviGuideSurfaceFactory surfaceFactory;
@@ -21,6 +20,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 
 @interface KNNaviBottomPanel ()
 @property(nonatomic) BOOL shortcutsReady;
+@property(nonatomic) BOOL landscapeShortcutRow;
 @property(nonatomic, strong, nullable) UIView *footer;
 @property(nonatomic, strong) UIView *menuView;
 @property(nonatomic, strong, nullable) UIView *menu;
@@ -69,7 +69,12 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
   KNNaviBottomPanel *panel = [panels objectForKey:token];
   if (!panel || panel.failed) return;
   if ([action isEqualToString:@"shortcutsSurface"]) {
-    if (!panel.shortcutsReady) { panel.shortcutsReady = YES; [panel publishHeight]; }
+    BOOL row = [value isEqualToNumber:@1];
+    if (!panel.shortcutsReady || panel.landscapeShortcutRow != row) {
+      panel.shortcutsReady = YES;
+      panel.landscapeShortcutRow = row;
+      [panel publishHeight];
+    }
     return;
   }
   if (!panel.ready) return;
@@ -352,6 +357,11 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   _landscape = landscape;
   [self publishHeight]; [self publish];
 }
+- (void)setLandscapeLeadingInset:(CGFloat)inset {
+  if (_landscapeLeadingInset == inset) return;
+  _landscapeLeadingInset = inset;
+  [self publish];
+}
 - (CGFloat)collapsedHeight {
   return self.landscape && !self.failed ? kLandscapeFooterHeight : KNNaviBottomCollapsedHeight;
 }
@@ -360,7 +370,8 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   self.menuView.accessibilityViewIsModal = self.expanded && self.ready;
   CGFloat height = self.collapsedHeight + KNNaviBottomRecenterHeight + self.bottomInset;
   if (self.ready && !self.failed && self.shortcutsReady) {
-    height = self.landscape ? kLandscapeShortcutBottom + kShortcutSize + kVoiceToShortcutRow : kShortcutBottom + kShortcutHeight;
+    CGFloat shortcutHeight = kLandscapeShortcutBottom + kShortcutSize + (self.landscapeShortcutRow ? 0 : kShortcutStep);
+    height = self.landscape ? MAX(height, shortcutHeight) : kShortcutBottom + kShortcutHeight;
   }
   if (self.onHeight) self.onHeight(height);
 }
@@ -380,11 +391,11 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
     CGFloat column = CGRectGetWidth(self.bounds) - kShortcutSize;
     CGFloat top = browsing ? 80 : 12;
     CGFloat rowTop = CGRectGetHeight(self.bounds) - kLandscapeShortcutBottom - kShortcutSize;
-    CGRect first = self.landscape ? CGRectMake(0, rowTop - kVoiceToShortcutRow, kShortcutSize, kShortcutSize)
+    CGRect first = self.landscape ? CGRectMake(0, rowTop - (self.landscapeShortcutRow ? 0 : kShortcutStep), kShortcutSize, kShortcutSize)
                                   : CGRectMake(column, top, kShortcutSize, kShortcutSize);
-    CGRect second = self.landscape ? CGRectMake(0, rowTop, kShortcutSize, kShortcutSize)
+    CGRect second = self.landscape ? CGRectMake(self.landscapeShortcutRow ? kShortcutStep : 0, rowTop, kShortcutSize, kShortcutSize)
                                    : CGRectMake(column, top + 66, kShortcutSize, kShortcutSize);
-    CGRect third = self.landscape ? CGRectMake(kShortcutStep, rowTop, kShortcutSize, kShortcutSize)
+    CGRect third = self.landscape ? CGRectMake((self.landscapeShortcutRow ? 2 : 1) * kShortcutStep, rowTop, kShortcutSize, kShortcutSize)
                                   : CGRectMake(column, top + 120, kShortcutSize, kShortcutSize);
     BOOL shortcut = self.ready && !self.failed && self.shortcutsReady && !self.expanded && [self.state[@"canRouteEdit"] boolValue] &&
         ![self.state[@"busy"] boolValue] && !self.state[@"status"] &&
@@ -404,6 +415,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
     [state removeObjectForKey:@"volume"];
   }
   return @{@"token":self.token, @"menu":@(menu), @"expanded":@(self.expanded), @"landscape":@(self.landscape),
+           @"landscapeLeadingInset":@(self.landscapeLeadingInset),
            @"bottomInset":@(menu ? self.menuBottomInset : self.bottomInset), @"state":state};
 }
 - (void)publish {

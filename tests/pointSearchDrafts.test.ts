@@ -55,6 +55,8 @@ function setup(platform = 'ios', fuelStations: KakaoLocalResult[] = []) {
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/components/map/MapPickerModal': { __esModule: true, default: 'MapPickerModal' },
+    '@/components/navigation/GuideLookupSheet': { __esModule: true, default: 'GuideLookupSheet', GUIDE_LOOKUP_ORIENTATIONS: ['portrait', 'landscape-left', 'landscape-right'] },
+    '@/lib/recentSearches': { addRecentSearch: async () => [] },
     '@/lib/favoriteMatching': favoriteMatching,
     '@/components/ui/CategoryIcon': { __esModule: true, default: 'CategoryIcon' },
     '@/constants/categories': { CATEGORIES: {} },
@@ -143,6 +145,16 @@ test('길안내 음성 바로가기는 모달이 열린 뒤 키보드 없이 음
   assert.equal(f.find('AndroidSearchBar')!.props.listening, true);
   f.props.visible = false; f.render();
   assert.equal(f.find('AndroidSearchBar')!.props.listening, false);
+});
+
+test('Android 가로 길안내 검색은 키보드 전체 화면 입력 모드로 전환하지 않는다', () => {
+  const f = setup('android');
+  f.props.guideShortcut = 'search';
+  f.props.guideLandscape = true;
+  f.render();
+  assert.equal(f.find('Modal')!.props.transparent, true);
+  assert.equal(f.find('TextInput')!.props.disableFullscreenUI, true);
+  assert.equal(f.find('TextInput')!.props.returnKeyType, 'search');
 });
 
 test('iOS 지점 검색은 44pt Glass X로 닫고 검색어 지우기와 구분한다', () => {

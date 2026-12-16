@@ -63,6 +63,7 @@ export const KAKAO_NAVI_FEATURES = [
   'guide_gas_search_expansion',
   'guide_gas_cache_expiry',
   'guide_poi_sheet_update',
+  'guide_lookup_overlay',
 ] as const;
 
 export type KakaoNaviFeature = (typeof KAKAO_NAVI_FEATURES)[number];
@@ -86,10 +87,17 @@ export interface GuidePreviewSnapshot {
   gasViaAdded?: boolean;
   unregisteredViaAdded?: boolean;
   start: { latitude: number; longitude: number } | null;
-  goal: { latitude: number; longitude: number; name: string };
+  goal: { latitude: number; longitude: number; name: string; placeId?: string; generalPlaceId?: string };
   vias: { latitude: number; longitude: number; name: string }[];
   passedVias: { latitude: number; longitude: number; name: string }[];
   priority: RoutePriority;
+}
+
+export interface GuideLookupContext {
+  location: { latitude: number; longitude: number } | null;
+  polyline?: number[];
+  remaining?: number;
+  viaCount: number;
 }
 
 type GuideEventPayload = {
@@ -102,6 +110,7 @@ type GuideEventPayload = {
 };
 
 interface KakaoNaviModule {
+  getGuideLookupContext?(includeRoute: boolean): Promise<GuideLookupContext | null>;
   openGuidePreview(): Promise<GuidePreviewSnapshot>;
   returnToGuide(token: number): Promise<boolean>;
   resumeGuide(token: number, lng: number, lat: number, name: string, vias: number[], priority: RoutePriority): Promise<{ vias: number[]; passedVias: GuidePreviewSnapshot['passedVias'] }>;

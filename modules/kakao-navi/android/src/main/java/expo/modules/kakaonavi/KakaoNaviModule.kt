@@ -24,9 +24,9 @@ class KakaoNaviModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("KakaoNavi")
-    Constant("bridgeVersion") { 97 }
+    Constant("bridgeVersion") { 98 }
     Constant("features") {
-      listOf("android_live_guidance", "location_privacy_stop", "guide_web_bottom", "guide_arrival_record", "guide_route_editing")
+      listOf("android_live_guidance", "location_privacy_stop", "guide_web_bottom", "guide_arrival_record", "guide_route_editing", "guide_lookup_overlay")
     }
     Events("onGuideStarted", "onGuideEnd", "onGuideFailed", "onGuideMenu", "onGuideArrival", "onAndroidGuidePanel")
 
@@ -40,6 +40,10 @@ class KakaoNaviModule : Module() {
 
     AsyncFunction("androidGuidePanelAction") { token: String, action: String, value: Float? ->
       if (locationAllowed) KakaoGuideActivity.session?.controller?.reactPanelAction(token, action, value)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("getGuideLookupContext") { includeRoute: Boolean ->
+      if (locationAllowed) KakaoGuideActivity.session?.controller?.guideLookupContext(includeRoute) else null
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("setLocationUseAllowed") { allowed: Boolean ->

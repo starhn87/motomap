@@ -721,14 +721,19 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
     CGRect portraitPanel = panel.frame;
     panel.landscape = YES;
     panel.frame = CGRectMake(12, 140, 640, 166);
+    if (height != 166 || ![panel pointInside:CGPointMake(24, 24) withEvent:nil]) {
+      NSLog(@"FAIL legacy landscape shortcut position"); failures++;
+    }
+    [KNNaviBottomPanel surfaceAction:token action:@"shortcutsSurface" value:@1];
+    panel.frame = CGRectMake(12, 194, 640, 112);
     CGFloat landscapeBarY = CGRectGetHeight(panel.bounds) - panel.collapsedHeight / 2;
     NSDictionary *wide = [KNNaviBottomPanel connectSurface:token menu:NO];
-    if (height != 166 || panel.collapsedHeight != 56 || ![wide[@"landscape"] boolValue] ||
+    if (height != 112 || panel.collapsedHeight != 56 || ![wide[@"landscape"] boolValue] ||
         ![panel pointInside:CGPointMake(615, landscapeBarY) withEvent:nil] ||
         ![panel pointInside:CGPointMake(24, 24) withEvent:nil] ||
-        ![panel pointInside:CGPointMake(24, 78) withEvent:nil] ||
-        ![panel pointInside:CGPointMake(78, 78) withEvent:nil] ||
-        [panel pointInside:CGPointMake(51, 78) withEvent:nil] ||
+        ![panel pointInside:CGPointMake(78, 24) withEvent:nil] ||
+        ![panel pointInside:CGPointMake(132, 24) withEvent:nil] ||
+        [panel pointInside:CGPointMake(51, 24) withEvent:nil] ||
         [panel pointInside:CGPointMake(24, 51) withEvent:nil]) {
       NSLog(@"FAIL landscape shortcuts touch row"); failures++;
     }

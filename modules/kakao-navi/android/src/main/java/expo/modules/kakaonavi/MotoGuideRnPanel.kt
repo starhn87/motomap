@@ -36,6 +36,7 @@ internal class MotoGuideRnPanel(
     ?: error("ReactHost is unavailable")
   private var surface: ReactSurface? = null
   private var ready = false
+  private var landscapeShortcutRow = false
   private var closed = false
   private var state: Map<String, Any?> = emptyMap()
   private var traffic: MotoTrafficSnapshot? = null
@@ -58,7 +59,8 @@ internal class MotoGuideRnPanel(
           event.y >= top && event.y < top + dp(48)
         val inShortcuts = shortcutsAvailable() && if (landscape) {
           val rowTop = height - dp(120)
-          inButton(dp(12), rowTop - dp(54)) || inButton(dp(12), rowTop) || inButton(dp(66), rowTop)
+          inButton(dp(12), rowTop) || inButton(dp(66), rowTop) ||
+            if (landscapeShortcutRow) inButton(dp(120), rowTop) else inButton(dp(12), rowTop - dp(54))
         } else {
           val rightColumn = width - dp(60)
           val top = portraitShortcutTop(browsing)
@@ -97,6 +99,7 @@ internal class MotoGuideRnPanel(
   fun action(key: String, action: String, value: Float?) {
     if (!accepts(key) || !ready) return
     when (action) {
+      "shortcutsSurface" -> { landscapeShortcutRow = value == 1f }
       "menu" -> setExpanded(!expanded)
       "volume" -> value?.takeIf { it.isFinite() }?.let { onAction(action, it.coerceIn(0f, 1f)) }
       "routeEdit" -> if (state["canRouteEdit"] == true && state["busy"] != true) {

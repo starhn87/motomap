@@ -1521,6 +1521,31 @@ internal class KakaoGuideController(
     return mapOf("name" to poi.name, "longitude" to wgs.x, "latitude" to wgs.y)
   }
 
+  fun guideLookupContext(includeRoute: Boolean): Map<String, Any?>? {
+    if (ended || !started || parked || previewToken != null || pendingEdit != null || host == null) return null
+    val position = latestManualGps()?.let {
+      val wgs = KNSDK.convertKATECToWGS84(it.pos.x.roundToInt(), it.pos.y.roundToInt())
+      mapOf("longitude" to wgs.x, "latitude" to wgs.y)
+    }
+    val result = mutableMapOf<String, Any?>("location" to position, "viaCount" to remainingVias().size)
+    val engine = guidance
+    val route = engine?.routesOnGuide?.firstOrNull()
+    if (includeRoute && position != null && route != null &&
+      engine.guideState == KNGuideState.KNGuideState_OnRouteGuide && route !== trafficReplacedRoute?.get()
+    ) {
+      val points = route.routePolylineWGS84().orEmpty().flatMap { point ->
+        val longitude = point["x"] ?: point["lng"] ?: point["longitude"]
+        val latitude = point["y"] ?: point["lat"] ?: point["latitude"]
+        if (longitude == null || latitude == null) emptyList() else listOf(longitude.toDouble(), latitude.toDouble())
+      }
+      if (points.size >= 4) {
+        result["polyline"] = points
+        result["remaining"] = engine.trip?.remainDist()
+      }
+    }
+    return result
+  }
+
   fun openPreview(token: Int): Map<String, Any?> {
     val trip = guideTrip
     val screen = host

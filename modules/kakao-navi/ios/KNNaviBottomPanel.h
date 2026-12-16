@@ -19,6 +19,7 @@ typedef void (^KNNaviGuideSurfaceEvent)(NSDictionary<NSString *, id> *payload);
 @property(nonatomic, readonly) BOOL expanded;
 @property(nonatomic, readonly) CGFloat collapsedHeight;
 @property(nonatomic) BOOL landscape;
+@property(nonatomic) CGFloat landscapeLeadingInset;
 @property(nonatomic, strong, readonly) UIView *menuView;
 @property(nonatomic, copy, nullable) void (^onMenuVisibility)(BOOL visible);
 - (void)updateState:(NSDictionary *)state;

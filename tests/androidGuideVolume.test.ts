@@ -71,7 +71,7 @@ async function volumeFixture(initial = 0.4) {
       '@/components/ui/AppText': { Text: 'Text' },
       './GuideSummaryMetrics': { __esModule: true, default: 'GuideSummaryMetrics' },
       './GuideLaneStrip': { __esModule: true, default: 'GuideLaneStrip' },
-      './GuideShortcuts': { __esModule: true, default: 'GuideShortcuts' },
+      './GuideLookupShortcuts': { __esModule: true, default: 'GuideShortcuts' },
     }, {
       setInterval: () => 0, clearInterval: () => {}, Date: { now: () => now },
       setTimeout: (run: () => void, delay: number) => {

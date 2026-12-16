@@ -36,6 +36,7 @@ import type { GeneralFavorite } from '@/lib/api/favorites';
 
 interface Props {
   visible: boolean;
+  supportedOrientations?: React.ComponentProps<typeof Modal>['supportedOrientations'];
   initial?: { latitude: number; longitude: number } | null;
   /** 즐겨찾기와 등록(바이크 특화) 장소 마커를 메인 지도처럼 보여 주고 선택하게 한다. */
   allowPlaces?: boolean;
@@ -58,7 +59,7 @@ const isAndroid = Platform.OS === 'android';
 // 장소를 탭하면 메인 지도와 같은 상세 시트를 띄우고, 그 안의 확인 버튼으로 고른다.
 type PlaceDetail = { kind: 'registered'; place: Place } | { kind: 'general'; place: TempPlace };
 
-export default function MapPickerModal({ visible, initial, allowPlaces = false, confirmLabel = '이 위치로 선택', onClose, onDismiss, onPick }: Props) {
+export default function MapPickerModal({ visible, supportedOrientations, initial, allowPlaces = false, confirmLabel = '이 위치로 선택', onClose, onDismiss, onPick }: Props) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const insets = useSafeAreaInsets();
@@ -205,7 +206,8 @@ export default function MapPickerModal({ visible, initial, allowPlaces = false, 
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose} onDismiss={onDismiss}>
+    <Modal visible={visible} animationType="slide" supportedOrientations={supportedOrientations}
+      onRequestClose={onClose} onDismiss={onDismiss}>
       {/* 모달 안은 앱 루트의 제스처 영역 밖이라 상세 시트 드래그를 위해 따로 감싼다. */}
       <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.background }]}>
         <MarkerMotionContext.Provider value={markerMotion.controller}>

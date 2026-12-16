@@ -45,6 +45,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // [lng, lat, ...] 평면 배열을 KNPOI 경유지 목록으로 바꾼다. 비면 nil.
 + (NSArray *_Nullable)viasFromFlat:(NSArray<NSNumber *> *_Nullable)flatVias;
++ (NSArray<NSNumber *> *_Nullable)flattenPolyline:(NSArray *)raw error:(NSString *_Nullable *_Nonnull)error;
 
 // KNError 의 코드를 문자열로. 코드가 없으면 nil.
 + (NSString *_Nullable)errorCodeOf:(id _Nullable)knError;

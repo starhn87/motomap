@@ -1,0 +1,49 @@
+import { router } from 'expo-router';
+import KakaoNavi from '@/modules/kakao-navi';
+import { proposeGuidePoiPreview } from '@/lib/guidePreview';
+import { useGuideSession, type GuideGoal } from '@/lib/guideSession';
+import type { NavTarget } from '@/lib/navigation';
+import { providerLocationAllowed, useLocationPrivacyStore, withLocationUse } from '@/stores/useLocationPrivacyStore';
+
+let handingOff: object | null = null;
+
+export async function previewGuideLookup(target: NavTarget, via: boolean, goal: GuideGoal | null, revision: number) {
+  const current = () => goal && goal === useGuideSession.getState().goal
+    && revision === useLocationPrivacyStore.getState().revision && providerLocationAllowed('kakao');
+  if (handingOff || !current() || useGuideSession.getState().preview) return;
+  const request = {};
+  handingOff = request;
+  let token: number | undefined;
+  try {
+    await withLocationUse('navigation', 'kakao', async () => {
+      if (!current() || useGuideSession.getState().preview) return;
+      const snapshot = await KakaoNavi.openGuidePreview();
+      token = snapshot.token;
+      if (!current()) {
+        await KakaoNavi.returnToGuide(token);
+        token = undefined;
+        return;
+      }
+      const proposed = proposeGuidePoiPreview(snapshot, target, via, !!goal?.courseId);
+      useGuideSession.getState().setPreview({
+        snapshot: via ? proposed : {
+          ...proposed,
+          goal: { ...proposed.goal, placeId: target.placeId, generalPlaceId: target.generalPlaceId },
+        },
+        edit: null, returnPending: false,
+      });
+      router.push({ pathname: '/navi', params: { resume: String(snapshot.token) } });
+      token = undefined;
+      if (handingOff === request) handingOff = null;
+    });
+  } catch (error) {
+    if (token !== undefined) {
+      useGuideSession.getState().setPreview(null);
+      await KakaoNavi.returnToGuide(token).catch(() => false);
+    }
+    if (current()) await KakaoNavi.showGuideToast(error instanceof Error && error.message === 'via_limit'
+      ? '경유지를 더 추가할 수 없어요.' : '경로 미리보기를 열지 못했어요. 다시 시도해 주세요.').catch(() => {});
+  } finally {
+    if (handingOff === request) handingOff = null;
+  }
+}
