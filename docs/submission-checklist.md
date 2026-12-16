@@ -1,3 +1,8 @@
+## iOS 1.3.9 내부 TestFlight — native87
+
+배포 서명과 런타임 1.3.9, `internal-testflight` 채널을 확인한다. Apple 처리가 완료되면
+`internal` 그룹에서 빌드를 설치할 수 있는지 확인한다.
+
 ## iOS 1.3.8 TestFlight·Android 1.0.0 내부 테스트 — native87
 
 Android 둘러보기 카드의 위아래 여백과 나침반 간격을 확인한다. iOS의 둘러보기, 현재
