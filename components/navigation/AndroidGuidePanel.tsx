@@ -3,6 +3,7 @@ import GuideLaneStrip from './GuideLaneStrip';
 import type { GuideLanes } from '@/lib/guide-lanes';
 import GuideSummaryMetrics from './GuideSummaryMetrics';
 import GuideLookupShortcuts from './GuideLookupShortcuts';
+import GuideZoomControls, { type GuideZoomAction } from './GuideZoomControls';
 import type { GuideShortcut } from '@/lib/guideSession';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
@@ -41,6 +42,8 @@ type Summary = {
   status?: string;
   fullWidthStatus?: string;
   showRecenter?: boolean;
+  showZoom?: boolean;
+  nextTurnNight?: boolean;
   canRouteEdit?: boolean;
   busy?: boolean;
   volume?: number;
@@ -49,7 +52,7 @@ type Summary = {
 
 type Snapshot = { token: string; state: Summary; expanded: boolean; landscape?: boolean; portraitShortcutTop?: number; traffic?: Traffic };
 type PanelEvent = Snapshot | { token: string; toast: string };
-type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | GuideShortcut;
+type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | GuideShortcut | GuideZoomAction;
 type GuideBridge = {
   bridgeVersion?: number;
   connectAndroidGuidePanel(token: string): Promise<Snapshot | null>;
@@ -62,6 +65,7 @@ const legacyLanePanel = (bridge?.bridgeVersion ?? 74) < 76;
 const supportsShortcuts = (bridge?.bridgeVersion ?? 0) >= 89;
 const supportsCompactLandscape = (bridge?.bridgeVersion ?? 0) >= 93;
 const dockedShortcuts = (bridge?.bridgeVersion ?? 0) >= 94;
+const supportsBrowseZoom = (bridge?.bridgeVersion ?? 0) >= 101;
 
 const INK = '#18181B';
 const PAPER = '#FAFAFA';
@@ -282,6 +286,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const landscape = snapshot?.landscape === true;
   const compactLandscape = landscape && supportsCompactLandscape;
   const wideFooter = landscape && dockedShortcuts;
+  const railBottom = wideFooter ? 72 : compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8;
   const state = snapshot?.state;
   const browsing = state?.showRecenter === true;
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
@@ -344,15 +349,18 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     ready.current = true;
     void bridge?.androidGuidePanelRendered(token).then(() => {
       const version = bridge.bridgeVersion ?? 0;
-      if (version >= 98) return bridge.androidGuidePanelAction(token, 'shortcutsSurface', version >= 100 ? 3 : version >= 99 ? 2 : 1);
+      if (version >= 98) return bridge.androidGuidePanelAction(token, 'shortcutsSurface', version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : 1);
       if (legacyLanePanel) return bridge.androidGuidePanelAction(token, 'laneSurface', null);
     }).catch(() => {});
   }}>
     {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion}
-      bottom={wideFooter ? 72 : compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8} />}
+      bottom={railBottom} />}
+    {supportsBrowseZoom && <GuideZoomControls visible={!expanded && state.showZoom === true}
+      night={state.nextTurnNight ?? (tone === DARK)} right={RAIL_RIGHT_INSET} bottom={railBottom} onPress={act} />}
     {supportsShortcuts && !expanded && state.canRouteEdit && (
       <GuideLookupShortcuts edgeInset={dockedShortcuts ? 12 : 40} horizontal={landscape} dark={tone === DARK}
         docked={dockedShortcuts} browsing={browsing} bottomInset={BAR_INSET} portraitTop={snapshot.portraitShortcutTop}
+        nextTurnNight={state.nextTurnNight}
         disabled={!!state.busy || state.status !== undefined} onPress={act} />
     )}
     {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}

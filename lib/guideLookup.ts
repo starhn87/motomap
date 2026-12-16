@@ -7,12 +7,16 @@ import { providerLocationAllowed, useLocationPrivacyStore, withLocationUse } fro
 
 let handingOff: object | null = null;
 
+async function showLookupNotice(message: string) {
+  await (KakaoNavi.showGuideToast?.(message) ?? KakaoNavi.showGuideNotice(message)).catch(() => {});
+}
+
 export async function previewGuideLookup(target: NavTarget, via: boolean, goal: GuideGoal | null, revision: number) {
   const current = () => goal && goal === useGuideSession.getState().goal
     && revision === useLocationPrivacyStore.getState().revision && providerLocationAllowed('kakao');
   if (handingOff || useGuideSession.getState().preview) return;
   if (!current()) {
-    await KakaoNavi.showGuideToast('현재 안내와 위치정보 이용 상태를 확인해 주세요.').catch(() => {});
+    await showLookupNotice('현재 안내와 위치정보 이용 상태를 확인해 주세요.');
     return;
   }
   const request = {};
@@ -44,8 +48,8 @@ export async function previewGuideLookup(target: NavTarget, via: boolean, goal: 
       useGuideSession.getState().setPreview(null);
       await KakaoNavi.returnToGuide(token).catch(() => false);
     }
-    if (current()) await KakaoNavi.showGuideToast(error instanceof Error && error.message === 'via_limit'
-      ? '경유지를 더 추가할 수 없어요.' : '경로 미리보기를 열지 못했어요. 다시 시도해 주세요.').catch(() => {});
+    if (current()) await showLookupNotice(error instanceof Error && error.message === 'via_limit'
+      ? '경유지를 더 추가할 수 없어요.' : '경로 미리보기를 열지 못했어요. 다시 시도해 주세요.');
   } finally {
     if (handingOff === request) handingOff = null;
   }

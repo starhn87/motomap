@@ -2,6 +2,7 @@ import GuideLaneStrip from './GuideLaneStrip';
 import type { GuideLanes } from '@/lib/guide-lanes';
 import GuideSummaryMetrics from './GuideSummaryMetrics';
 import GuideLookupShortcuts from './GuideLookupShortcuts';
+import GuideZoomControls, { type GuideZoomAction } from './GuideZoomControls';
 import type { GuideShortcut } from '@/lib/guideSession';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useGuidePlaceLabel } from './useGuidePlaceLabel';
@@ -13,7 +14,7 @@ import {
 } from 'react-native';
 
 type Props = { token: string; menu: boolean };
-type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | GuideShortcut;
+type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | GuideShortcut | GuideZoomAction;
 type GuideState = {
   goalName?: string;
   currentLocationName?: string;
@@ -21,6 +22,8 @@ type GuideState = {
   remainingDistance?: number;
   status?: string;
   showRecenter?: boolean | 0 | 1;
+  showZoom?: boolean | 0 | 1;
+  nextTurnNight?: boolean | 0 | 1;
   canRouteEdit?: boolean;
   busy?: boolean;
   volume?: number;
@@ -41,6 +44,7 @@ const legacyLanePanel = (bridge?.bridgeVersion ?? 74) < 76;
 const supportsShortcuts = (bridge?.bridgeVersion ?? 0) >= 89;
 const supportsCompactLandscape = (bridge?.bridgeVersion ?? 0) >= 93;
 const dockedShortcuts = (bridge?.bridgeVersion ?? 0) >= 94;
+const supportsBrowseZoom = (bridge?.bridgeVersion ?? 0) >= 101;
 
 const LIGHT = { ink: '#18181B', bar: '#FAFAFA', sheet: '#FFFFFF', floating: '#FFFFFFCC', line: '#E4E4E7',
   muted: '#71717A', volume: '#1268FA', track: '#E4E4E7', action: '#18181B', onAction: '#FFFFFF', toast: '#18181B' };
@@ -155,6 +159,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   const compactLandscape = supportsCompactLandscape && snapshot?.landscape === true;
   const wideFooter = dockedShortcuts && snapshot?.landscape === true;
   const browsing = !menu && Boolean(state?.showRecenter);
+  const nextTurnNight = Boolean(state?.nextTurnNight ?? (tone === DARK));
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
     !!state && !menu && !expanded && state.status === undefined);
 
@@ -181,7 +186,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
     void (async () => {
       const version = bridge.bridgeVersion ?? 0;
       if (!menu && supportsShortcuts) await bridge.iosGuidePanelAction(token, 'shortcutsSurface',
-        version >= 100 ? 3 : version >= 99 ? 2 : version >= 98 ? 1 : null);
+        version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : version >= 98 ? 1 : null);
       await bridge.iosGuidePanelRendered(token, menu);
       if (!menu && legacyLanePanel) await bridge.iosGuidePanelAction(token, 'laneSurface', null);
     })().catch(() => {});
@@ -203,8 +208,11 @@ export default function IOSGuidePanel({ token, menu }: Props) {
       {supportsShortcuts && !expanded && state.canRouteEdit && (
         <GuideLookupShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={snapshot.landscape} dark={tone === DARK}
           docked={dockedShortcuts} browsing={browsing} lookupLeadingInset={snapshot.landscapeLeadingInset}
+          nextTurnNight={nextTurnNight}
           disabled={!!state.busy || state.status !== undefined} onPress={act} />
       )}
+      {supportsBrowseZoom && <GuideZoomControls visible={Boolean(state.showZoom) && !expanded}
+        night={nextTurnNight} right={0} bottom={(wideFooter ? 64 : 76) + bottomInset} onPress={act} />}
       {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
         bottom={compactLanes ? 76 : 88} dark={tone === DARK} compact={compactLanes} />}
       {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로"

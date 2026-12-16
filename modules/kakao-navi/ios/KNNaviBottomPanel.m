@@ -22,6 +22,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 @property(nonatomic) BOOL shortcutsReady;
 @property(nonatomic) CGFloat landscapeShortcutStep;
 @property(nonatomic) BOOL twoShortcuts;
+@property(nonatomic) BOOL zoomSurfaceReady;
 @property(nonatomic, strong, nullable) UIView *footer;
 @property(nonatomic, strong) UIView *menuView;
 @property(nonatomic, strong, nullable) UIView *menu;
@@ -70,12 +71,15 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
   KNNaviBottomPanel *panel = [panels objectForKey:token];
   if (!panel || panel.failed) return;
   if ([action isEqualToString:@"shortcutsSurface"]) {
-    BOOL two = [value isEqualToNumber:@3];
+    BOOL zoom = [value isEqualToNumber:@4];
+    BOOL two = zoom || [value isEqualToNumber:@3];
     CGFloat step = (two || [value isEqualToNumber:@2]) ? 62 : ([value isEqualToNumber:@1] ? kShortcutStep : 0);
-    if (!panel.shortcutsReady || panel.landscapeShortcutStep != step || panel.twoShortcuts != two) {
+    if (!panel.shortcutsReady || panel.landscapeShortcutStep != step || panel.twoShortcuts != two ||
+        panel.zoomSurfaceReady != zoom) {
       panel.shortcutsReady = YES;
       panel.landscapeShortcutStep = step;
       panel.twoShortcuts = two;
+      panel.zoomSurfaceReady = zoom;
       [panel publishHeight];
     }
     return;
@@ -96,6 +100,8 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
     if (!panel.expanded) return;
   } else if ([action isEqualToString:@"recenter"]) {
     if (panel.expanded || ![panel.state[@"showRecenter"] boolValue]) return;
+  } else if ([action isEqualToString:@"zoomIn"] || [action isEqualToString:@"zoomOut"]) {
+    if (panel.expanded || !panel.zoomSurfaceReady || ![panel.state[@"showZoom"] boolValue]) return;
   } else if ([action isEqualToString:@"refresh"]) {
     if (panel.expanded || [panel.state[@"busy"] boolValue]) return;
   } else return;
@@ -375,6 +381,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   if (self.ready && !self.failed && self.shortcutsReady) {
     CGFloat shortcutHeight = kLandscapeShortcutBottom + kShortcutSize + (self.landscapeShortcutStep > 0 ? 0 : kShortcutStep);
     height = self.landscape ? MAX(height, shortcutHeight) : kShortcutBottom + kShortcutHeight;
+    if (self.landscape && self.zoomSurfaceReady) height = MAX(height, self.collapsedHeight + self.bottomInset + 112);
   }
   if (self.onHeight) self.onHeight(height);
 }
@@ -405,7 +412,11 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
         ![self.state[@"busy"] boolValue] && !self.state[@"status"] &&
         (CGRectContainsPoint(first, point) || CGRectContainsPoint(second, point) ||
          (!self.twoShortcuts && CGRectContainsPoint(third, point)));
-    if (!recenter && !shortcut) return NO;
+    CGFloat zoomBottom = barTop - 8;
+    BOOL zoom = self.ready && !self.failed && self.zoomSurfaceReady && !self.expanded && [self.state[@"showZoom"] boolValue] &&
+        (CGRectContainsPoint(CGRectMake(column, zoomBottom - 104, 48, 48), point) ||
+         CGRectContainsPoint(CGRectMake(column, zoomBottom - 48, 48, 48), point));
+    if (!recenter && !shortcut && !zoom) return NO;
   }
   return [super pointInside:point withEvent:event];
 }

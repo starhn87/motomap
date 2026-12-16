@@ -14,6 +14,7 @@
 #import <KNSDK/KNSDK.h>
 #import <KNSDK/KNNaviView.h>
 #import <KNSDK/KNMapView.h>
+#import <KNSDK/KNMapCameraUpdate.h>
 #import <KNSDK/KNMapUserLocation.h>
 #import <objc/runtime.h>
 #import <float.h>
@@ -693,6 +694,15 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
       if (![KNNaviHiddenViews recenterMap:vc.naviView.mapView]) {
         [vc.mapHiddenViews restore]; vc.mapControlsHidden = NO;
       }
+    } else if ([action isEqualToString:@"zoomIn"] || [action isEqualToString:@"zoomOut"]) {
+      KNMapView *inner = [vc findInnerMapViewIn:vc.naviView.mapView depth:0];
+      if (inner && isfinite(inner.zoom) && inner.zoom > 0) {
+        BOOL zoomIn = [action isEqualToString:@"zoomIn"];
+        // 안내 SDK의 거리 배율은 값이 작아질수록 지도를 확대한다.
+        KNMapCameraUpdate *camera = [KNMapCameraUpdate zoomTo:inner.zoom * (zoomIn ? 1.0f / 1.5f : 1.5f)];
+        if (UIAccessibilityIsReduceMotionEnabled()) [inner moveCamera:camera withUserLocation:NO];
+        else [inner animateCamera:camera duration:230 withUserLocation:NO];
+      }
     } else if ([action isEqualToString:@"refresh"]) {
       [vc refreshCurrentRoute];
     } else if (KNNaviRouteEditingEnabled && [action isEqualToString:@"routeEdit"]) {
@@ -1042,6 +1052,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   state[@"currentLocationName"] = freshGPS ? (name ?: @"") : @"";
   state[@"currentLocationStatus"] = freshGPS ? (self.regionRequestInFlight ? @"주소 확인 중" : @"주소 정보 없음") : @"GPS 수신 대기";
   state[@"showRecenter"] = @(self.mapControlsHidden && self.mapDetached);
+  state[@"showZoom"] = @(self.mapControlsHidden && self.mapDetached && !self.preview && !awaitingArrivalRoute &&
+      (!self.hasNaviScreenState || (self.naviScreenState != SafetyNormal && self.naviScreenState != SafetyTouch)));
+  state[@"nextTurnNight"] = @(self.naviView.nextDirView.isNight);
   state[@"canRouteEdit"] = @(KNNaviRouteEditingEnabled && self.trip.vias.count <= 3);
   BOOL showLane = !self.preview && [self canShowLane];
   if (!self.preview && [self.naviView isKindOfClass:KNNaviRouteView.class]) {
@@ -1293,6 +1306,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)naviViewDidUpdateUseDarkMode:(BOOL)aDarkMode {
   self.trafficBar.mapDarkMode = aDarkMode;
+  [self updateBottomPanel];
 }
 
 - (void)naviViewDidUpdateMapCameraMode:(MapViewCameraMode)aMapViewCameraMode {

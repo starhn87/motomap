@@ -8,9 +8,10 @@ import { loadModule } from './helpers/loadModule';
 const goal: GuideGoal = { latitude: 37.55, longitude: 127.07, name: '기존 목적지' };
 const selected = { latitude: 37.53, longitude: 127.04, name: '다음 정차 지점', placeId: 'place-id' };
 
-function setup({ changeDuringOpen = false, failNavigation = false } = {}) {
+function setup({ changeDuringOpen = false, failNavigation = false, androidNoticeOnly = false, denied = false } = {}) {
   const restored: number[] = [];
   const pushed: string[] = [];
+  const notices: string[] = [];
   const store = {
     goal,
     preview: null as GuidePreviewContext | null,
@@ -29,17 +30,18 @@ function setup({ changeDuringOpen = false, failNavigation = false } = {}) {
         return { token: 5, start: null, goal, vias: [], passedVias: [], priority: 0 };
       },
       returnToGuide: async (token: number) => { restored.push(token); return true; },
-      showGuideToast: async () => {},
+      showGuideToast: androidNoticeOnly ? undefined : async (message: string) => { notices.push(message); },
+      showGuideNotice: async (message: string) => { notices.push(message); },
     } },
     '@/lib/guidePreview': { proposeGuidePoiPreview },
     '@/lib/guideSession': { useGuideSession: { getState: () => store } },
     '@/stores/useLocationPrivacyStore': {
-      providerLocationAllowed: () => true,
+      providerLocationAllowed: () => !denied,
       useLocationPrivacyStore: { getState: () => ({ revision: 1 }) },
       withLocationUse: async (_purpose: string, _provider: string, work: () => Promise<void>) => work(),
     },
   });
-  return { previewGuideLookup, store, pushed, restored };
+  return { previewGuideLookup, store, pushed, restored, notices };
 }
 
 test('검색에서 고른 장소의 식별자를 보존하고 확인 전에는 현재 목적지를 바꾸지 않는다', async () => {
@@ -58,6 +60,13 @@ test('주유소 경유는 기존 목적지를 유지하고 첫 경유지에서 �
   assert.equal(f.store.preview?.snapshot.vias[0].name, selected.name);
   assert.equal(f.store.preview?.snapshot.addedViaPlace?.placeId, selected.placeId);
   assert.deepEqual(f.pushed, ['5']);
+});
+
+test('Android는 선택을 적용할 수 없는 이유를 안내 화면에 표시한다', async () => {
+  const f = setup({ androidNoticeOnly: true, denied: true });
+  await f.previewGuideLookup(selected, true, goal, 1);
+  assert.deepEqual(f.pushed, []);
+  assert.match(f.notices[0], /위치정보 이용 상태/);
 });
 
 for (const failure of [{ changeDuringOpen: true }, { failNavigation: true }]) {

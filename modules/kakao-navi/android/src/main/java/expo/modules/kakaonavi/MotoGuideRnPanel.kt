@@ -38,6 +38,7 @@ internal class MotoGuideRnPanel(
   private var ready = false
   private var landscapeShortcutStep = 0
   private var twoShortcuts = false
+  private var zoomSurfaceReady = false
   private var closed = false
   private var state: Map<String, Any?> = emptyMap()
   private var traffic: MotoTrafficSnapshot? = null
@@ -73,7 +74,11 @@ internal class MotoGuideRnPanel(
           inButton(rightColumn, top) || inButton(rightColumn, top + dp(if (twoShortcuts) 54 else 66)) ||
             (!twoShortcuts && inButton(rightColumn, top + dp(120)))
         }
-        if (!inBar && !inRecenter && !inShortcuts) return false
+        val zoomBottom = height - dp(if (landscape) 72 else 84)
+        val zoomLeft = width - dp(60)
+        val inZoom = zoomAvailable() &&
+          (inButton(zoomLeft, zoomBottom - dp(104)) || inButton(zoomLeft, zoomBottom - dp(48)))
+        if (!inBar && !inRecenter && !inShortcuts && !inZoom) return false
       }
       return super.dispatchTouchEvent(event)
     }
@@ -107,9 +112,10 @@ internal class MotoGuideRnPanel(
     if (!accepts(key) || !ready) return
     when (action) {
       "shortcutsSurface" -> {
-        twoShortcuts = value == 3f
+        twoShortcuts = value == 3f || value == 4f
+        zoomSurfaceReady = value == 4f
         landscapeShortcutStep = when (value) {
-          2f, 3f -> 62
+          2f, 3f, 4f -> 62
           1f -> 54
           else -> 0
         }
@@ -121,6 +127,7 @@ internal class MotoGuideRnPanel(
         onAction(action, null)
       }
       "fuel", "search", "voice" -> if (shortcutsAvailable()) onAction(action, null)
+      "zoomIn", "zoomOut" -> if (zoomAvailable()) onAction(action, null)
       "refresh", "recenter", "end" -> {
         setExpanded(false)
         onAction(action, null)
@@ -132,6 +139,8 @@ internal class MotoGuideRnPanel(
 
   private fun shortcutsAvailable() =
     ready && !expanded && state["canRouteEdit"] == true && state["busy"] != true && state["status"] == null
+
+  private fun zoomAvailable() = ready && zoomSurfaceReady && !expanded && state["showZoom"] == true
 
   override fun update(values: Map<String, Any?>) {
     if (state == values) return

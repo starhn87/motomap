@@ -443,7 +443,7 @@ internal class KakaoGuideController(
   private var view: KNNaviView? = null
   private var recentering = false
   private val recenterTrackingTimeout = Runnable {
-    if (cancelRecenter()) updateTraffic()
+    if (cancelRecenter()) updatePanel()
   }
   private var guidance: KNGuidance? = null
   private var started = false
@@ -771,7 +771,8 @@ internal class KakaoGuideController(
     next.findViewById<View>(NaviResources.id.next_direction_layout)?.let {
       // 아래 카드는 뒤쪽 배경으로 확장하고, SDK의 다음 회전 행은 원래 높이에 둔다.
       nextTurnBackground.update(it, compact && turnCardShadow != null, dp(12).toFloat(),
-        content.context.getColor(R.color.moto_guide_next_turn_day), transparent = true)
+        content.context.getColor(if (view?.useDarkMode == true) R.color.moto_guide_next_turn_night
+          else R.color.moto_guide_next_turn_day), transparent = true)
       val distance = it.findViewById<TextView>(NaviResources.id.next_direction_distance)
       val unit = it.findViewById<TextView>(NaviResources.id.next_direction_unit)
       if (distance.currentTextColor != Color.WHITE) distance.setTextColor(Color.WHITE)
@@ -1085,7 +1086,7 @@ internal class KakaoGuideController(
     val guideMap = naviView.mapComponent.mapView
     traffic?.followMapTheme(guideMap.getNight())
     guideMap.setOnTouchListener { _, event ->
-      if (event.actionMasked == MotionEvent.ACTION_DOWN && cancelRecenter()) updateTraffic()
+      if (event.actionMasked == MotionEvent.ACTION_DOWN && cancelRecenter()) updatePanel()
       if (event.actionMasked != MotionEvent.ACTION_UP || !guideMap.usePanningGesture) {
         return@setOnTouchListener false
       }
@@ -1170,6 +1171,9 @@ internal class KakaoGuideController(
 
   private fun isBrowsingMap() = viewState == KNNaviViewState.DriveTouch ||
     viewState == KNNaviViewState.DriveFullRoute || viewState == KNNaviViewState.SafetyTouch
+
+  private fun canZoomMap() = started && !ended && !recentering && arrival == null && previewToken == null &&
+    !isSafetyScreen() && isBrowsingMap()
 
   private fun followTrafficVehicle(rail: MotoTrafficRail): Boolean {
     val map = view?.mapComponent
@@ -1296,6 +1300,8 @@ internal class KakaoGuideController(
         updatePanel()
       }
       "recenter" -> recenterGuide()
+      "zoomIn" -> if (canZoomMap()) view?.mapComponent?.zoomIn()
+      "zoomOut" -> if (canZoomMap()) view?.mapComponent?.zoomOut()
       "routeEdit", "fuel", "search", "voice" -> if (previewToken == null && remainingVias().size <= 3) {
         val id = when (action) {
           "fuel" -> 112
@@ -1328,7 +1334,7 @@ internal class KakaoGuideController(
     val naviView = view ?: return
     val delegate = naviView.findViewById<KNComponentCurPositionView>(NaviResources.id.component_cur_position)?.delegate ?: return
     recentering = true
-    updateTraffic()
+    updatePanel()
     handler.postDelayed(recenterTrackingTimeout, 500L)
     try {
       if (ValueAnimator.areAnimatorsEnabled()) {
@@ -1418,6 +1424,8 @@ internal class KakaoGuideController(
       },
       "fullWidthStatus" to if (manualRefresh && refreshing && arrival == null) "경로를 다시 찾고 있어요" else null,
       "showRecenter" to isBrowsingMap(),
+      "showZoom" to canZoomMap(),
+      "nextTurnNight" to (view?.useDarkMode == true),
       "canRouteEdit" to (started && previewToken == null && remainingVias().size <= 3),
       "busy" to refreshing,
       "volume" to volume,
@@ -1546,7 +1554,30 @@ internal class KakaoGuideController(
     return result
   }
 
-  fun openPreview(token: Int): Map<String, Any?> {
+  fun openPreviewWhenFocused(token: Int, completion: Promise) {
+    val screen = host
+    val deadline = android.os.SystemClock.uptimeMillis() + 750L
+    fun openWhenFocused() {
+      // 검색 창의 종료 애니메이션이 끝나도 창 포커스가 돌아오는 데 한 프레임 이상 걸릴 수 있다.
+      if (screen != null && host === screen && started && !ended && !parked && previewToken == null &&
+        screen.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+        !screen.hasWindowFocus() && android.os.SystemClock.uptimeMillis() < deadline
+      ) {
+        handler.postDelayed(::openWhenFocused, 16L)
+        return
+      }
+      try {
+        completion.resolve(openPreview(token))
+      } catch (error: CodedException) {
+        completion.reject(error)
+      } catch (error: RuntimeException) {
+        completion.reject("E_KNSDK_RESUME_STATE", "경로 미리보기를 열 수 없습니다.", error)
+      }
+    }
+    openWhenFocused()
+  }
+
+  private fun openPreview(token: Int): Map<String, Any?> {
     val trip = guideTrip
     val screen = host
     val activity = request?.appActivity?.get()
@@ -1850,6 +1881,7 @@ internal class KakaoGuideController(
     // SDK는 지도 테마를 적용하기 전에 새 모드를 전달한다.
     val rail = traffic ?: return@onMain
     if (rail.followMapTheme(mode)) publishTraffic(rail)
+    handler.post { if (!ended) updatePanel() }
   }
   override fun naviViewPopupOpenCheck(open: Boolean) = Unit
 

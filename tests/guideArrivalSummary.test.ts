@@ -18,11 +18,20 @@ type PanelMeasurements = {
   dockedShortcuts?: boolean;
   shortcutBrowsing?: boolean;
   shortcutTop?: number;
+  zoomVisible?: boolean;
   barMaxWidth?: number;
   barHeight?: number;
   menuMaxWidth?: number;
   menuAlignment?: string;
 };
+
+test('iOS는 숫자로 전달되는 둘러보기 상태도 확대·축소 표시로 반영한다', () => {
+  const measurements: PanelMeasurements = { landscape: false, bridgeVersion: 101 };
+  renderPanel('IOS', { showRecenter: 1, showZoom: 1 }, false, undefined, measurements);
+  assert.equal(measurements.zoomVisible, true);
+  renderPanel('IOS', { showRecenter: 0, showZoom: 0 }, false, undefined, measurements);
+  assert.equal(measurements.zoomVisible, false);
+});
 
 // 네이티브 Surface 입력으로 실제 패널 JSX를 실행하고 화면에 남는 글자를 확인한다.
 function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>, showGoal = false,
@@ -88,6 +97,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
     if (name === './GuideLaneStrip') return guideLaneStrip;
     if (name === './GuideSummaryMetrics') return guideSummaryMetrics;
     if (name === './GuideLookupShortcuts') return { __esModule: true, default: 'GuideShortcuts' };
+    if (name === './GuideZoomControls') return { __esModule: true, default: 'GuideZoomControls' };
     if (name === '@/components/ui/AppText') return { Text: 'Text' };
     if (name === '@/lib/typography') return { APP_FONT_FAMILY: 'Pretendard' };
     if (name.endsWith('.png')) return 0;
@@ -115,6 +125,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       measurements.shortcutBrowsing = node.props.browsing;
       measurements.shortcutTop = node.props.portraitTop;
     }
+    if (measurements && node.type === 'GuideZoomControls') measurements.zoomVisible = node.props.visible;
     if (measurements && (node.props.testID === 'android-guide-bar' || node.props.testID === 'ios-guide-bar')) {
       const bar = Object.assign({}, ...[node.props.style].flat().filter(Boolean));
       measurements.barMaxWidth = bar.maxWidth;

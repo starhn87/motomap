@@ -72,6 +72,7 @@ async function volumeFixture(initial = 0.4) {
       './GuideSummaryMetrics': { __esModule: true, default: 'GuideSummaryMetrics' },
       './GuideLaneStrip': { __esModule: true, default: 'GuideLaneStrip' },
       './GuideLookupShortcuts': { __esModule: true, default: 'GuideShortcuts' },
+      './GuideZoomControls': { __esModule: true, default: 'GuideZoomControls' },
     }, {
       setInterval: () => 0, clearInterval: () => {}, Date: { now: () => now },
       setTimeout: (run: () => void, delay: number) => {
