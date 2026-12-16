@@ -363,7 +363,7 @@ export default function PointSearchModal({
         query: isMyPlaceSetup ? undefined : text.trim(),
       });
     }
-  }, guideShortcut === 'voice' ? setSearchIssue : undefined);
+  }, overlay || guideShortcut === 'voice' ? setSearchIssue : undefined);
 
   useEffect(() => {
     if (debounce.current) clearTimeout(debounce.current);

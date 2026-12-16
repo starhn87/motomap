@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { GuideShortcut } from '@/lib/guideSession';
 import { loadModule } from './helpers/loadModule';
 
 type Element = { type: string | ((props: Record<string, unknown>) => Element); props: Record<string, any> };
@@ -73,4 +74,36 @@ test('기존 네이티브 브리지의 가로 단축 버튼은 기존 터치 영
   assert.equal(row.props.children.length, 3);
   const stacked = fixture(97).render(props);
   assert.equal(stacked.props.children[1].props.children.length, 2);
+});
+
+test('길안내의 음성·장소 검색과 주유소는 안내 위 패널에서 열고 취소한다', () => {
+  let mode: GuideShortcut | null = null;
+  let legacy = false;
+  const forwarded: GuideShortcut[] = [];
+  const { default: Shortcuts } = loadModule<{ default: (props: Record<string, unknown>) => Element }>(
+    'components/navigation/GuideLookupShortcuts.tsx', {
+      'react/jsx-runtime': { jsx, jsxs: jsx },
+      react: { useState: () => [mode, (value: GuideShortcut | null) => { mode = value; }] },
+      './GuideShortcuts': { __esModule: true, default: 'Shortcuts' },
+      './GuideLookupOverlay': { default: 'Overlay' },
+      '@/modules/kakao-navi': { supportsKakaoNaviFeature: () => !legacy },
+    });
+  const render = () => Shortcuts({
+    horizontal: true, lookupLeadingInset: 20, onPress: (action: GuideShortcut) => forwarded.push(action),
+  }).props.children;
+
+  for (const action of ['voice', 'search', 'fuel'] as const) {
+    render()[0].props.onPress(action);
+    const [buttons, overlay] = render();
+    assert.equal(buttons.props.disabled, true);
+    assert.equal(overlay.props.mode, action);
+    assert.equal(overlay.props.landscape, true);
+    overlay.props.onDismiss();
+    assert.equal(render()[1], null);
+  }
+  assert.deepEqual(forwarded, []);
+  legacy = true;
+  render()[0].props.onPress('voice');
+  assert.deepEqual(forwarded, ['voice']);
+  assert.equal(render()[1], null);
 });

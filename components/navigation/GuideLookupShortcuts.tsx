@@ -6,9 +6,9 @@ import type { GuideShortcut } from '@/lib/guideSession';
 export default function GuideLookupShortcuts({ lookupLeadingInset, ...props }: ComponentProps<typeof GuideShortcuts> & {
   lookupLeadingInset?: number;
 }) {
-  const [mode, setMode] = useState<'search' | 'fuel' | null>(null);
+  const [mode, setMode] = useState<GuideShortcut | null>(null);
   const press = (action: GuideShortcut) => {
-    if (action !== 'voice' && supportsKakaoNaviFeature('guide_lookup_overlay')) {
+    if (supportsKakaoNaviFeature('guide_lookup_overlay')) {
       setMode(action);
     } else props.onPress(action);
   };

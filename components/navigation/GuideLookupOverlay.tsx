@@ -6,7 +6,7 @@ import PointSearchModal from '@/components/search/PointSearchModal';
 import GuideFuelPanel from './GuideFuelPanel';
 import KakaoNavi, { type GuideLookupContext } from '@/modules/kakao-navi';
 import { previewGuideLookup } from '@/lib/guideLookup';
-import { useGuideSession } from '@/lib/guideSession';
+import { useGuideSession, type GuideShortcut } from '@/lib/guideSession';
 import { loadRecentSearches, recentKey, recentTargets, saveRecentSearches } from '@/lib/recentSearches';
 import { queryClient } from '@/lib/queryClient';
 import type { NavTarget } from '@/lib/navigation';
@@ -14,7 +14,7 @@ import { useMyPlacesStore } from '@/stores/useMyPlacesStore';
 import { useLocationPrivacyStore } from '@/stores/useLocationPrivacyStore';
 
 export default function GuideLookupOverlay({ mode, landscape, leadingInset, onDismiss }: {
-  mode: 'search' | 'fuel'; landscape: boolean; leadingInset?: number; onDismiss: () => void;
+  mode: GuideShortcut; landscape: boolean; leadingInset?: number; onDismiss: () => void;
 }) {
   const [context, setContext] = useState<GuideLookupContext | null>();
   const [recents, setRecents] = useState<NavTarget[]>([]);
@@ -40,7 +40,7 @@ export default function GuideLookupOverlay({ mode, landscape, leadingInset, onDi
   }, [mode, attempt, visible]);
 
   useEffect(() => {
-    if (mode !== 'search') return;
+    if (mode === 'fuel') return;
     let disposed = false;
     void useMyPlacesStore.getState().load();
     void loadRecentSearches().then(entries => {
@@ -82,8 +82,8 @@ export default function GuideLookupOverlay({ mode, landscape, leadingInset, onDi
 
   return <QueryClientProvider client={queryClient}>
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      {mode === 'search' ? <PointSearchModal visible={visible} allowCurrent={false} allowSaved recents={recents}
-        guideShortcut="search" guideSearchCenter={context?.location} guideLandscape={landscape} guideLeadingInset={leadingInset}
+      {mode !== 'fuel' ? <PointSearchModal visible={visible} allowCurrent={false} allowSaved recents={recents}
+        guideShortcut={mode} guideSearchCenter={context?.location} guideLandscape={landscape} guideLeadingInset={leadingInset}
         onClose={() => close()} onDismiss={finish} onRemoveRecent={point => { void removeRecent(point); }}
         onSelect={point => { if (point !== 'current') close(point); }} />
         : <GuideFuelPanel visible={visible} landscape={landscape} leadingInset={leadingInset} context={context}

@@ -114,7 +114,7 @@ export default function GuideFuelPanel({ visible, landscape, leadingInset, conte
     </Pressable>;
 
   return (
-    <Modal visible={visible} transparent presentationStyle="overFullScreen" animationType="fade"
+    <Modal visible={visible} transparent presentationStyle="overFullScreen" animationType="slide"
       supportedOrientations={[...GUIDE_LOOKUP_ORIENTATIONS]} statusBarTranslucent
       onDismiss={onDismiss} onRequestClose={onClose}>
       <GuideLookupSheet landscape={landscape} leadingInset={leadingInset} onClose={onClose}>
