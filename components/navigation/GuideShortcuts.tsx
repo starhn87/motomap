@@ -1,14 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Text } from '@/components/ui/AppText';
 import type { GuideShortcut } from '@/lib/guideSession';
 import { supportsKakaoNaviFeature } from '@/modules/kakao-navi';
 
 const buttons = [
-  { action: 'fuel', label: '주유소', accessibilityLabel: '주변 주유소' },
-  { action: 'search', label: '검색', accessibilityLabel: '길안내 장소 검색' },
-  { action: 'voice', label: '음성', accessibilityLabel: '길안내 음성 검색' },
+  { action: 'fuel', accessibilityLabel: '주변 주유소' },
+  { action: 'search', accessibilityLabel: '길안내 장소 검색' },
+  { action: 'voice', accessibilityLabel: '길안내 음성 검색' },
 ] as const;
 
 export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal = false, docked = false,
@@ -24,7 +23,7 @@ export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal =
   onPress: (action: GuideShortcut) => void;
 }) {
   const color = dark ? '#FAFAFA' : '#18181B';
-  function button({ action, label, accessibilityLabel }: (typeof buttons)[number], separate = false) {
+  function button({ action, accessibilityLabel }: (typeof buttons)[number], separate = false) {
     return (
       <Pressable key={action} accessibilityRole="button" accessibilityLabel={accessibilityLabel}
         accessibilityState={{ disabled }} disabled={disabled}
@@ -34,9 +33,8 @@ export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal =
           borderColor: dark ? '#3F3F46' : '#E4E4E7',
           opacity: disabled ? 0.5 : pressed ? 0.76 : 1,
         }]}>
-        {action === 'fuel' ? <MaterialIcons name="local-gas-station" size={21} color={color} />
-          : <Ionicons name={action === 'search' ? 'search-outline' : 'mic-outline'} size={21} color={color} />}
-        <Text maxFontSizeMultiplier={1.2} style={[styles.label, { color }]}>{label}</Text>
+        {action === 'fuel' ? <MaterialIcons name="local-gas-station" size={28} color={color} />
+          : <Ionicons name={action === 'search' ? 'search-outline' : 'mic-outline'} size={28} color={color} />}
       </Pressable>
     );
   }
@@ -71,6 +69,5 @@ const styles = StyleSheet.create({
   dockedRow: { flexDirection: 'row' },
   legacyRow: { flexDirection: 'row', gap: 6 },
   separate: { marginTop: 12 },
-  button: { width: 48, height: 48, borderWidth: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 1 },
-  label: { fontSize: 10, fontWeight: '600' },
+  button: { width: 48, height: 48, borderWidth: 1, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
 });
