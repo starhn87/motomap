@@ -33,8 +33,11 @@
 @property(nonatomic, weak) UIView *speedMeter;
 @property(nonatomic, weak) UIView *speedLimitSign;
 @property(nonatomic) CGPoint speedDockOffset;
+@property(nonatomic, weak) UIView *landscapeMap;
+@property(nonatomic) CGAffineTransform landscapeMapTransform;
 @property(nonatomic) BOOL directionTransitionPending;
 @property(nonatomic, copy) NSString *lastBottomNotice;
+- (void)restoreLandscapeMapTransform;
 @end
 
 static char kBottomNoticeContext;
@@ -176,8 +179,8 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   const CGFloat topInset = 8;
   const CGFloat top = view.safeAreaInsets.top + topInset;
   BOOL browsing = view.mapDetached;
-  const CGFloat fullWidth = CGRectGetWidth(banner.bounds);
   BOOL landscape = CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds);
+  const CGFloat fullWidth = CGRectGetWidth(landscape ? view.bounds : banner.bounds);
   CGFloat available = MAX(0, fullWidth - inset - view.safeAreaInsets.right - 12);
   const CGFloat width = browsing ? (landscape ? MIN(340, available / 2) : available) : MIN(212, MAX(0, available - 20));
   const CGFloat right = inset + width - padding;
@@ -187,6 +190,13 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   CGRect iconFrame = CGRectOffset(icon.frame, contentOffset, topInset);
   CGRect distanceFrame = CGRectOffset(distance.frame, contentOffset, topInset);
   CGRect roadFrame = CGRectOffset(road.frame, contentOffset, topInset);
+  if (landscape && !browsing) {
+    // SDK 가로 카드의 아이콘·거리·도로명 세로 배열을 모토맵 카드 안에서 다시 배치한다.
+    iconFrame.origin.y = top + 7;
+    distanceFrame.origin = CGPointMake(CGRectGetMaxX(iconFrame) + 8, top + 10);
+    roadFrame.origin = CGPointMake(CGRectGetMinX(distanceFrame), CGRectGetMaxY(distanceFrame) + 4);
+    if (roadLabel) roadFrame.size.height = MIN(roadFrame.size.height, ceil(roadLabel.font.lineHeight + 6));
+  }
   NSString *roadName = roadLabel.attributedText.string ?: roadLabel.text;
   BOOL hasRoad = !road.hidden && roadName.length > 0;
   CGFloat bottom;
@@ -226,7 +236,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   view.directionMask.path = [UIBezierPath bezierPathWithRoundedRect:view.directionMask.bounds cornerRadius:radius].CGPath;
   if (!browsing) {
     next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card));
-    nextView.frame = next;
+    if (!CGRectEqualToRect(nextView.frame, next)) nextView.frame = next;
   }
   nextView.alpha = browsing ? 0 : 1;
 
@@ -253,6 +263,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
 
   CGRect background = content[0].frame;
   background.size.height = MAX(CGRectGetHeight(background), CGRectGetMaxY(card));
+  if (landscape) background.size.width = MAX(CGRectGetWidth(background), CGRectGetMaxX(card));
   content[0].frame = background;
 
   if (animate) {
@@ -268,15 +279,29 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
 }
 
 static void MotoMapDrivingMapLayout(KNNaviMapView *mapView, SEL selector) {
+  KNNaviRouteView *view = [mapView.superview isKindOfClass:KNNaviRouteView.class] ? (KNNaviRouteView *)mapView.superview : nil;
+  [view restoreLandscapeMapTransform];
   ((void (*)(id, SEL))gOriginalMapLayout)(mapView, selector);
-  if (![mapView.superview isKindOfClass:KNNaviRouteView.class]) return;
-  KNNaviRouteView *view = (KNNaviRouteView *)mapView.superview;
   UIView *map = mapView.subviews.firstObject;
-  if (mapView != view.mapView || !view.directionMask || view.curDirView.layer.mask != view.directionMask ||
+  if (!view || mapView != view.mapView || !view.directionMask || view.curDirView.layer.mask != view.directionMask ||
       ![map isKindOfClass:KNMapView.class]) return;
   // SDK 지도 프레임의 아래 경계는 그대로 사용한다.
   CGRect frame = map.frame;
   CGFloat top = view.safeAreaInsets.top;
+  if (CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds)) {
+    CGRect viewport = mapView.bounds;
+    CGFloat width = CGRectGetWidth(frame);
+    if (width > 0 && width < CGRectGetWidth(viewport) && CGAffineTransformIsIdentity(map.transform)) {
+      // SDK 렌더러의 가로 뷰포트 크기를 유지하면서 지도 전체를 같은 비율로 확대한다.
+      CGFloat scale = CGRectGetWidth(viewport) / width;
+      CGAffineTransform fill = CGAffineTransformMake(scale, 0, 0, scale,
+          CGRectGetMidX(viewport) - CGRectGetMidX(frame), CGRectGetMidY(viewport) - CGRectGetMidY(frame));
+      view.landscapeMap = map;
+      view.landscapeMapTransform = fill;
+      map.transform = fill;
+    }
+    return;
+  }
   map.frame = CGRectMake(frame.origin.x, top, CGRectGetWidth(frame), CGRectGetMaxY(frame) - top);
 }
 
@@ -569,6 +594,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 
 - (void)layoutSubviews {
   [self restoreSpeedLayout];
+  [self restoreLandscapeMapTransform];
   [super layoutSubviews];
   [self layoutDrivingDirection];
   [self layoutLandscapeSpeed];
@@ -577,6 +603,14 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     UIView *lane = object_getIvar(self, gLaneContainer);
     if ([lane isKindOfClass:UIView.class]) [lane setNeedsLayout];
   }
+}
+
+- (void)restoreLandscapeMapTransform {
+  UIView *map = self.landscapeMap;
+  if (map && CGAffineTransformEqualToTransform(map.transform, self.landscapeMapTransform)) {
+    map.transform = CGAffineTransformIdentity;
+  }
+  self.landscapeMap = nil;
 }
 
 - (void)setLandscapeSpeedAnchor:(CGPoint)anchor {
