@@ -450,6 +450,15 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   return self.preview ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskAllButUpsideDown;
 }
 
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+  [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+  [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+    // 좌우 가로 전환에서는 뷰 크기가 같아도 컷아웃 위치가 바뀐다.
+    [self.naviView setNeedsLayout];
+    [self.view setNeedsLayout];
+  }];
+}
+
 - (void)viewDidLoad {
   [super viewDidLoad];
   if (![KNSDKBridge isLocationUseAllowed]) { [self finish]; return; }
@@ -799,7 +808,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (void)viewDidLayoutSubviews {
   [super viewDidLayoutSubviews];
   BOOL panelReady = self.bottomPanel.ready;
-  CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
+  KNNaviRouteView *routeView = [self.naviView isKindOfClass:KNNaviRouteView.class] ? (KNNaviRouteView *)self.naviView : nil;
+  UIEdgeInsets safeInsets = routeView.window ? routeView.guidanceSafeAreaInsets : self.view.safeAreaInsets;
+  CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds, safeInsets);
   BOOL landscape = CGRectGetWidth(self.view.bounds) > CGRectGetHeight(self.view.bounds);
   CGFloat gap = MAX(self.view.safeAreaInsets.bottom, 12) + 8;
   // 지도는 바닥까지 채우고 앱 카드를 홈 인디케이터 위에 띄운다.
@@ -813,8 +824,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     self.bottomPanel.frame = CGRectMake(CGRectGetMinX(safe) + 12, self.view.bounds.size.height - gap - height, MAX(0, CGRectGetWidth(safe) - 24), MAX(0, height));
     [self updateBottomPanelVisibility];
   }
-  if ([self.naviView isKindOfClass:KNNaviRouteView.class]) {
-    KNNaviRouteView *routeView = (KNNaviRouteView *)self.naviView;
+  if (routeView) {
     routeView.compactLaneFooterTop = self.preview || !self.bottomPanel
         ? 0 : CGRectGetMaxY(self.bottomPanel.frame) - self.bottomPanel.collapsedHeight;
   }
@@ -843,8 +853,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   CGRect trafficFrame = KNNaviTrafficBarFrame(safe, trafficTop, trafficBottom, landscape);
   self.trafficBar.bounds = (CGRect){CGPointZero, trafficFrame.size};
   self.trafficBar.center = CGPointMake(CGRectGetMidX(trafficFrame), CGRectGetMidY(trafficFrame));
-  if ([self.naviView isKindOfClass:KNNaviRouteView.class]) {
-    KNNaviRouteView *routeView = (KNNaviRouteView *)self.naviView;
+  if (routeView) {
     routeView.landscapeSpeedAnchor = landscape && !self.preview && !CGRectIsEmpty(trafficFrame)
       ? CGPointMake(CGRectGetMinX(trafficFrame) - 8, CGRectGetMinY(safe) + 36) : CGPointZero;
   }

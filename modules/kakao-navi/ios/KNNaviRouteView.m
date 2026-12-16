@@ -110,9 +110,25 @@ static void ShortenDrivingRoadName(UIView *road, UILabel *label) {
   }
 }
 
+static CGSize LayoutPortraitSizedNextDirection(UIView *next) {
+  UIView *icon = next.subviews.firstObject;
+  UIView *distance = next.subviews.lastObject;
+  if (![icon isKindOfClass:UIImageView.class] || ![distance isKindOfClass:UILabel.class] ||
+      CGRectIsEmpty(icon.frame)) return next.bounds.size;
+
+  // SDK 세로 카드의 36pt 아이콘을 기준으로 동일한 크기와 간격을 적용한다.
+  CGFloat scale = CGRectGetWidth(icon.frame) / 36;
+  icon.frame = CGRectMake(8 * scale, 4 * scale, 36 * scale, 36 * scale);
+  distance.frame = CGRectMake(52 * scale, 11 * scale, 82 * scale, 22 * scale);
+  return CGSizeMake(134 * scale, 44 * scale);
+}
+
 static void MotoMapNextDirectionLayout(UIView *next, SEL selector) {
   ((void (*)(id, SEL))gOriginalNextDirectionLayout)(next, selector);
   if (![next.superview isKindOfClass:KNNaviRouteView.class]) return;
+  KNNaviRouteView *view = (KNNaviRouteView *)next.superview;
+  if (view.directionMask && view.curDirView.layer.mask == view.directionMask &&
+      CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds)) LayoutPortraitSizedNextDirection(next);
   for (UIView *child in next.subviews) {
     if (![child isKindOfClass:UILabel.class]) continue;
     UILabel *label = (UILabel *)child;
@@ -173,15 +189,16 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   view.directionTransitionPending = NO;
 
   // 지도 둘러보기와 복귀에서 같은 윗선과 왼쪽 기준점을 사용한다.
-  const CGFloat inset = 12 + MAX(0, view.safeAreaInsets.left - CGRectGetMinX(banner.frame));
+  UIEdgeInsets safeInsets = view.guidanceSafeAreaInsets;
+  const CGFloat inset = 12 + MAX(0, safeInsets.left - CGRectGetMinX(banner.frame));
   const CGFloat padding = 18;
   const CGFloat radius = 14;
   const CGFloat topInset = 8;
-  const CGFloat top = view.safeAreaInsets.top + topInset;
+  const CGFloat top = safeInsets.top + topInset;
   BOOL browsing = view.mapDetached;
   BOOL landscape = CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds);
   const CGFloat fullWidth = CGRectGetWidth(landscape ? view.bounds : banner.bounds);
-  CGFloat available = MAX(0, fullWidth - inset - view.safeAreaInsets.right - 12);
+  CGFloat available = MAX(0, fullWidth - inset - safeInsets.right - 12);
   const CGFloat width = browsing ? (landscape ? MIN(340, available / 2) : available) : MIN(212, MAX(0, available - 20));
   const CGFloat right = inset + width - padding;
   UIView *icon = content[1];
@@ -245,6 +262,8 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   view.nextDirectionBacking.opacity = joined ? 1 : 0;
   if (joined) {
     CGRect backing = next;
+    // SDK 뷰 크기를 바꾸면 회전 중 SDK가 다시 크기를 쓰므로 보이는 카드만 줄인다.
+    if (landscape) backing.size = LayoutPortraitSizedNextDirection(nextView);
     backing.origin.y -= radius;
     backing.size.height += radius;
     UIBezierPath *nextShape = [UIBezierPath bezierPathWithRoundedRect:backing
@@ -410,6 +429,18 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 }
 
 @implementation KNNaviRouteView
+
+- (UIEdgeInsets)guidanceSafeAreaInsets {
+  UIEdgeInsets insets = self.safeAreaInsets;
+  UIInterfaceOrientation orientation = self.window.windowScene.interfaceOrientation;
+  // iPhone은 가로 컷아웃 반대편에도 같은 여백을 준다. 실제 컷아웃 쪽은 유지한다.
+  if (self.compactDrivingDirection && UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone &&
+      UIInterfaceOrientationIsLandscape(orientation) && insets.left > 0 && insets.left == insets.right) {
+    if (orientation == UIInterfaceOrientationLandscapeLeft) insets.left = 0;
+    else insets.right = 0;
+  }
+  return insets;
+}
 
 - (void)restoreBottomNotice {
   [self.bottomNoticeView removeObserver:self forKeyPath:@"hidden" context:&kBottomNoticeContext];
@@ -578,6 +609,13 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
       (hit == banner || [hit isDescendantOfView:banner]) &&
       !CGRectContainsPoint((self.directionMask.presentationLayer ?: self.directionMask).frame,
                            [self convertPoint:point toView:banner])) {
+    return [self.mapView hitTest:[self convertPoint:point toView:self.mapView] withEvent:event];
+  }
+  UIView *next = self.nextDirView;
+  CAShapeLayer *backing = self.nextDirectionBacking.presentationLayer ?: self.nextDirectionBacking;
+  if (CGRectGetWidth(self.bounds) > CGRectGetHeight(self.bounds) &&
+      backing.path && backing.opacity > 0 && (hit == next || [hit isDescendantOfView:next]) &&
+      !CGPathContainsPoint(backing.path, NULL, point, NO)) {
     return [self.mapView hitTest:[self convertPoint:point toView:self.mapView] withEvent:event];
   }
   return hit;

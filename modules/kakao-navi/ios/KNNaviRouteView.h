@@ -12,6 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) BOOL compactDrivingDirection;
 @property(nonatomic) CGFloat compactLaneFooterTop;
 @property(nonatomic) CGPoint landscapeSpeedAnchor;
+@property(nonatomic, readonly) UIEdgeInsets guidanceSafeAreaInsets;
 - (void)refreshBottomNotice;
 - (void)setLaneSuppressed:(BOOL)suppressed;
 + (BOOL)isSDKMapStateBoundaryCompatible;
