@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 
 type Props = { token: string; menu: boolean };
-type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | GuideShortcut | GuideZoomAction;
+type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | 'lookupOverlay' | GuideShortcut | GuideZoomAction;
 type GuideState = {
   goalName?: string;
   currentLocationName?: string;
@@ -29,7 +29,7 @@ type GuideState = {
   volume?: number;
   lane?: GuideLanes;
 };
-type Snapshot = Props & { state: GuideState; expanded: boolean; bottomInset: number; landscape?: boolean; landscapeLeadingInset?: number };
+type Snapshot = Props & { state: GuideState; expanded: boolean | 0 | 1; bottomInset: number; landscape?: boolean | 0 | 1; landscapeLeadingInset?: number };
 type PanelEvent = Snapshot | (Props & { toast: string });
 type GuideBridge = {
   bridgeVersion?: number;
@@ -45,6 +45,7 @@ const supportsShortcuts = (bridge?.bridgeVersion ?? 0) >= 89;
 const supportsCompactLandscape = (bridge?.bridgeVersion ?? 0) >= 93;
 const dockedShortcuts = (bridge?.bridgeVersion ?? 0) >= 94;
 const supportsBrowseZoom = (bridge?.bridgeVersion ?? 0) >= 101;
+const supportsInlineLookup = (bridge?.bridgeVersion ?? 0) >= 102;
 
 const LIGHT = { ink: '#18181B', bar: '#FAFAFA', sheet: '#FFFFFF', floating: '#FFFFFFCC', line: '#E4E4E7',
   muted: '#71717A', volume: '#1268FA', track: '#E4E4E7', action: '#18181B', onAction: '#FFFFFF', toast: '#18181B' };
@@ -153,18 +154,19 @@ export default function IOSGuidePanel({ token, menu }: Props) {
     };
   }, [token, menu]);
 
-  const expanded = snapshot?.expanded === true;
+  const expanded = Boolean(snapshot?.expanded);
   const state = snapshot?.state;
   const bottomInset = snapshot?.bottomInset ?? 0;
-  const compactLandscape = supportsCompactLandscape && snapshot?.landscape === true;
-  const wideFooter = dockedShortcuts && snapshot?.landscape === true;
+  const landscape = Boolean(snapshot?.landscape);
+  const compactLandscape = supportsCompactLandscape && landscape;
+  const wideFooter = dockedShortcuts && landscape;
   const browsing = !menu && Boolean(state?.showRecenter);
   const nextTurnNight = Boolean(state?.nextTurnNight ?? (tone === DARK));
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
     !!state && !menu && !expanded && state.status === undefined);
 
   const act = (action: Action, value: number | null = null) => {
-    void bridge?.iosGuidePanelAction(token, action, value).catch(() => {});
+    return bridge?.iosGuidePanelAction(token, action, value).catch(() => {});
   };
   const [drag] = useState(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dy) > 12 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
@@ -205,10 +207,12 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         <Ionicons name="navigate-outline" size={18} color={tone.onAction} /><Text style={[styles.label, { color: tone.onAction }]}>길안내 종료</Text>
       </Pressable>
     </View> : <>
-      {supportsShortcuts && !expanded && state.canRouteEdit && (
-        <GuideLookupShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={snapshot.landscape} dark={tone === DARK}
+      {supportsShortcuts && (
+        <GuideLookupShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={landscape} dark={tone === DARK}
           docked={dockedShortcuts} browsing={browsing} lookupLeadingInset={snapshot.landscapeLeadingInset}
           nextTurnNight={nextTurnNight}
+          hidden={expanded || !state.canRouteEdit}
+          setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? 1 : 0) : undefined}
           disabled={!!state.busy || state.status !== undefined} onPress={act} />
       )}
       {supportsBrowseZoom && <GuideZoomControls visible={Boolean(state.showZoom) && !expanded}

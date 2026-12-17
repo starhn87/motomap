@@ -36,6 +36,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 @property(nonatomic) BOOL failed;
 @property(nonatomic) BOOL invalidated;
 @property(nonatomic) BOOL expanded;
+@property(nonatomic) BOOL lookupOpen;
 @property(nonatomic) CGFloat bottomInset;
 @property(nonatomic) CGFloat menuBottomInset;
 @property(nonatomic, strong) UIView *fallbackBar;
@@ -85,6 +86,14 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
     return;
   }
   if (!panel.ready) return;
+  if ([action isEqualToString:@"lookupOverlay"]) {
+    BOOL open = value.boolValue;
+    if (open == panel.lookupOpen || (open && panel.expanded)) return;
+    panel.lookupOpen = open;
+    [panel publishHeight];
+    return;
+  }
+  if (panel.lookupOpen) return;
   if ([action isEqualToString:@"menu"]) { [panel setMenuOpen:!panel.expanded]; return; }
   if ([action isEqualToString:@"volume"]) {
     if (!panel.expanded || !value || !isfinite(value.doubleValue)) return;
@@ -392,6 +401,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   [self publish];
 }
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+  if (self.lookupOpen) return [super pointInside:point withEvent:event];
   CGFloat barTop = MAX(0, self.bounds.size.height - self.collapsedHeight - self.bottomInset);
   if (point.y < barTop) {
     CGFloat recenterTop = barTop - KNNaviBottomRecenterHeight;

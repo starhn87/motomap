@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard } from 'react-native';
+import { Keyboard, StyleSheet } from 'react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import PointSearchModal from '@/components/search/PointSearchModal';
@@ -15,8 +15,9 @@ import { useLocationPrivacyStore } from '@/stores/useLocationPrivacyStore';
 import type { GuideLookupShortcut } from './GuideShortcuts';
 import { guideControlColor } from './guideControlColor';
 
-export default function GuideLookupOverlay({ mode, landscape, leadingInset, night, onDismiss }: {
-  mode: GuideLookupShortcut; landscape: boolean; leadingInset?: number; night: boolean; onDismiss: () => void;
+export default function GuideLookupOverlay({ mode, landscape, leadingInset, night, inline, onDismiss }: {
+  mode: GuideLookupShortcut; landscape: boolean; leadingInset?: number; night: boolean;
+  inline: boolean; onDismiss: () => Promise<void> | undefined;
 }) {
   const [context, setContext] = useState<GuideLookupContext | null>();
   const [recents, setRecents] = useState<NavTarget[]>([]);
@@ -55,8 +56,9 @@ export default function GuideLookupOverlay({ mode, landscape, leadingInset, nigh
     if (!closing.current || finished.current) return;
     finished.current = true;
     const choice = pending.current;
-    onDismiss();
-    if (choice) void previewGuideLookup(choice.target, choice.via, original.current.goal, original.current.revision);
+    const dismissed = onDismiss();
+    if (choice) void Promise.resolve(dismissed).then(() =>
+      previewGuideLookup(choice.target, choice.via, original.current.goal, original.current.revision));
   };
 
   const close = (target?: NavTarget, via = false) => {
@@ -78,17 +80,21 @@ export default function GuideLookupOverlay({ mode, landscape, leadingInset, nigh
   };
 
   return <QueryClientProvider client={queryClient}>
-    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+    <SafeAreaProvider initialMetrics={inline ? undefined : initialWindowMetrics} style={inline ? styles.inline : undefined}>
       {mode !== 'fuel' ? <PointSearchModal visible={visible} allowCurrent={false} allowSaved recents={recents}
         guideShortcut={mode} guideSearchCenter={context?.location} guideCanAddVia={canAddVia}
         guideActionColor={guideControlColor(night)}
-        guideLandscape={landscape} guideLeadingInset={leadingInset}
+        guideLandscape={landscape} guideLeadingInset={leadingInset} guideInline={inline}
         onClose={() => close()} onDismiss={finish} onRemoveRecent={point => { void removeRecent(point); }}
         onSelect={(point, _address, via) => { if (point !== 'current') close(point, via); }} />
-        : <GuideFuelPanel visible={visible} landscape={landscape} leadingInset={leadingInset} context={context}
+        : <GuideFuelPanel visible={visible} landscape={landscape} leadingInset={leadingInset} inline={inline} context={context}
           canAddVia={canAddVia} actionColor={guideControlColor(night)}
           onContextRetry={() => setAttempt(value => value + 1)} onClose={() => close()} onDismiss={finish}
           onSelect={(station, via) => close({ name: station.name, latitude: station.latitude, longitude: station.longitude }, via)} />}
     </SafeAreaProvider>
   </QueryClientProvider>;
 }
+
+const styles = StyleSheet.create({
+  inline: { ...StyleSheet.absoluteFill, zIndex: 10, elevation: 10 },
+});

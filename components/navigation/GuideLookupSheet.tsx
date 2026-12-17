@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { Easing, ReduceMotion, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +13,7 @@ type Props = {
   visible: boolean;
   landscape: boolean;
   leadingInset?: number;
+  inline?: boolean;
   onClose: () => void;
   onShow?: () => void;
   onDismiss?: () => void;
@@ -23,11 +24,20 @@ export default function GuideLookupSheet(props: Props) {
   const [presented, setPresented] = useState(props.visible);
   const [ready, setReady] = useState(false);
   const dismiss = useCallback(() => setPresented(false), []);
-  const { visible, onDismiss } = props;
+  const { visible, inline, onClose, onDismiss } = props;
   useEffect(() => {
-    // Android Modal은 onDismiss를 보내지 않아 닫는 애니메이션이 끝나고 창을 내린 뒤 완료한다.
-    if (Platform.OS === 'android' && !presented && !visible) onDismiss?.();
-  }, [onDismiss, presented, visible]);
+    if ((inline || Platform.OS === 'android') && !presented && !visible) onDismiss?.();
+  }, [inline, onDismiss, presented, visible]);
+  useEffect(() => {
+    if (!inline || !presented || Platform.OS !== 'android') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
+    return () => back.remove();
+  }, [inline, onClose, presented]);
+  if (inline) {
+    return <GestureHandlerRootView style={styles.inline}>
+      <SheetContent {...props} ready dismiss={dismiss} />
+    </GestureHandlerRootView>;
+  }
   return (
     <Modal visible={presented} transparent presentationStyle="overFullScreen" animationType="none"
       supportedOrientations={[...GUIDE_LOOKUP_ORIENTATIONS]} statusBarTranslucent
@@ -39,7 +49,7 @@ export default function GuideLookupSheet(props: Props) {
   );
 }
 
-function SheetContent({ visible, landscape, leadingInset, onClose, onShow, children, ready, dismiss }: Props & {
+function SheetContent({ visible, landscape, leadingInset, inline, onClose, onShow, children, ready, dismiss }: Props & {
   ready: boolean; dismiss: () => void;
 }) {
   const colors = Colors[useColorScheme() ?? 'light'];
@@ -84,24 +94,24 @@ function SheetContent({ visible, landscape, leadingInset, onClose, onShow, child
   const slide = useAnimatedStyle(() => ({ transform: [{ translateY: offset.value }] }));
 
   const [keyboardVisible, setKeyboardVisible] = useState(false);
-  const compact = Platform.OS === 'android' && landscape && keyboardVisible;
+  const compact = landscape && keyboardVisible && (inline || Platform.OS === 'android');
   useEffect(() => {
-    if (Platform.OS !== 'android' || !landscape) return;
+    if (!landscape || (!inline && Platform.OS !== 'android')) return;
     setKeyboardVisible(Keyboard.isVisible());
-    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
-    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardVisible(true));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardVisible(false));
     return () => { show.remove(); hide.remove(); };
-  }, [landscape]);
+  }, [inline, landscape]);
   return (
     <KeyboardAvoidingView style={styles.root} pointerEvents={visible ? 'auto' : 'none'}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      behavior={Platform.OS === 'ios' || inline ? 'padding' : undefined}>
       <Pressable accessibilityRole="button" accessibilityLabel="패널 밖에서 닫기"
         style={StyleSheet.absoluteFill} onPress={onClose} />
-      <Animated.View accessibilityViewIsModal style={[
+      <Animated.View accessibilityViewIsModal onAccessibilityEscape={onClose} testID="guide-lookup-sheet" style={[
         styles.sheet,
         landscape && styles.landscape,
-        { backgroundColor: colors.background, marginTop: landscape ? (compact ? 64 : 98) : insets.top + 100,
-          marginLeft: landscape ? (leadingInset === undefined ? Math.max(insets.left, 12) : leadingInset + 12) : 0,
+        { backgroundColor: colors.background, marginTop: landscape ? (compact ? (inline ? 32 : 64) : 98) : insets.top + 100,
+          marginLeft: landscape && !inline ? (leadingInset === undefined ? Math.max(insets.left, 12) : leadingInset + 12) : 0,
           paddingBottom: insets.bottom },
         slide,
       ]}>
@@ -119,6 +129,7 @@ function SheetContent({ visible, landscape, leadingInset, onClose, onShow, child
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  inline: StyleSheet.absoluteFill,
   sheet: { flex: 1, overflow: 'hidden', borderTopLeftRadius: 22, borderTopRightRadius: 22, elevation: 8 },
   landscape: { width: '48%', maxWidth: 420 },
   handleTarget: { height: 32, alignItems: 'center', justifyContent: 'center' },

@@ -10,7 +10,7 @@ test('위험 제보·주유소 메뉴는 계속 닫고 경로 편집을 분리�
 test('실제 하단 메뉴는 목적지 변경·음량·종료만 제공한다',()=>{
   const panel = readFileSync(new URL('../components/navigation/IOSGuidePanel.tsx', import.meta.url), 'utf8');
   const actions = [...new Set([...panel.matchAll(/act\('([^']+)'/g)].map(match => match[1]))].sort();
-  assert.deepEqual(actions, ['end', 'menu', 'recenter', 'refresh', 'routeEdit', 'volume']);
+  assert.deepEqual(actions, ['end', 'lookupOverlay', 'menu', 'recenter', 'refresh', 'routeEdit', 'volume']);
   assert.match(panel, /accessibilityRole="adjustable" accessibilityLabel="안내 음량"/);
   assert.match(panel, /안내 음소거/);
   assert.match(panel, /목적지 변경/);

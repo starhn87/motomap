@@ -170,7 +170,7 @@ const summary = { goalName: '도착 카페', currentLocationName: '테헤란로'
 test('길안내 버튼은 방향과 둘러보기에 맞춰 이동하고 가로 안내 바는 얇게 펼쳐진다', () => {
   for (const platform of ['IOS', 'Android'] as const) {
     for (const landscape of [false, true]) {
-      const measurements: PanelMeasurements = { landscape };
+      const measurements: PanelMeasurements = { landscape, bridgeVersion: 102 };
       renderPanel(platform, { ...summary, canRouteEdit: true, showRecenter: true }, false, undefined, measurements);
       assert.equal(measurements.shortcutRow, landscape);
       assert.equal(measurements.dockedShortcuts, true);
@@ -180,7 +180,7 @@ test('길안내 버튼은 방향과 둘러보기에 맞춰 이동하고 가로 �
       assert.equal(measurements.barHeight, landscape ? 56 : 68);
       if (platform === 'Android') {
         assert.equal(measurements.menuMaxWidth, landscape ? 328 : undefined);
-        assert.equal(measurements.menuAlignment, landscape ? 'flex-start' : 'center');
+        assert.equal(measurements.menuAlignment, landscape ? 'flex-end' : 'center');
       }
     }
   }

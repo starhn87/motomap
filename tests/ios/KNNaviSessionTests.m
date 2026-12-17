@@ -58,6 +58,11 @@
 @implementation RuntimeModeProbe
 - (void)accessibilityWithType:(NSInteger)type view:(UIView *)view {}
 @end
+@interface NextTurnProbe : UIView
+@property(nonatomic, getter=isNight) BOOL night;
+@end
+@implementation NextTurnProbe
+@end
 @interface SessionViewProbe : UIView
 @property(nonatomic) NSUInteger safetyTransitions;
 @property(nonatomic, strong) UIView *curDirView;
@@ -232,7 +237,7 @@ int RunKNNaviSessionTests(void) {
   if ([[sdkView valueForKey:@"naviMode"] unsignedIntegerValue] != KNNaviMode_Drive) failures++;
   KNNaviViewController *controller = [SessionControllerProbe new];
   SessionViewProbe *view = [SessionViewProbe new];
-  view.curDirView = [UIView new]; view.nextDirView = [UIView new]; view.bottomView = [UIView new];
+  view.curDirView = [UIView new]; view.nextDirView = [NextTurnProbe new]; view.bottomView = [UIView new];
   controller.naviView = (id)view;
   VoiceProbe *voice = [VoiceProbe new]; voice.voiceCode = KNVoiceCode_StartGuide;
   NSData *replacement = nil;
@@ -806,6 +811,27 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
       if (!expired || [[panel valueForKey:@"state"][@"currentLocationName"] length]) { NSLog(@"FAIL location did not expire"); failures++; }
       [KNNaviBottomPanel surfaceAction:token action:@"recenter" value:nil];
       if (mapAction.calls != 1 || [[controller valueForKey:@"mapDetached"] boolValue]) { NSLog(@"FAIL recenter did not restore footer"); failures++; }
+      CGRect portraitBounds = controller.view.bounds;
+      controller.view.bounds = CGRectMake(0, 0, 844, 390);
+      [controller viewDidLayoutSubviews];
+      CGRect landscapeFooter = panel.frame;
+      if (!panel.landscape || CGRectGetMidX(panel.menuView.frame) <= CGRectGetMidX(controller.view.bounds) ||
+          CGRectGetMaxX(panel.menuView.frame) > CGRectGetWidth(controller.view.bounds)) {
+        NSLog(@"FAIL guide menu must occupy the right part of the landscape viewport"); failures++;
+      }
+      [KNNaviBottomPanel surfaceAction:token action:@"lookupOverlay" value:@1];
+      [controller.view layoutIfNeeded];
+      [KNNaviBottomPanel surfaceAction:token action:@"menu" value:nil];
+      if (!panel.lookupOpen || panel.expanded || ![panel pointInside:CGPointMake(CGRectGetMidX(panel.bounds), 1) withEvent:nil] ||
+          fabs(CGRectGetMaxY(panel.frame) - CGRectGetMaxY(landscapeFooter)) > 0.5 ||
+          CGRectGetHeight(panel.frame) <= CGRectGetHeight(landscapeFooter)) {
+        NSLog(@"FAIL guide lookup should occupy the existing guide surface"); failures++;
+      }
+      [KNNaviBottomPanel surfaceAction:token action:@"lookupOverlay" value:@0];
+      [controller.view layoutIfNeeded];
+      if (panel.lookupOpen || !CGRectEqualToRect(landscapeFooter, panel.frame)) { NSLog(@"FAIL guide lookup surface did not close"); failures++; }
+      controller.view.bounds = portraitBounds;
+      [controller viewDidLayoutSubviews];
       CGRect footerFrame = panel.frame;
       NSTimeInterval openedAt = NSDate.timeIntervalSinceReferenceDate;
       [KNNaviBottomPanel surfaceAction:token action:@"menu" value:nil];
@@ -814,10 +840,10 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
           CGAffineTransformIsIdentity(panel.menuView.transform);
       }, NSDate.timeIntervalSinceReferenceDate + 2, ^(BOOL expanded) {
         CGRect safe = UIEdgeInsetsInsetRect(controller.view.bounds, controller.view.safeAreaInsets);
-        CGFloat sheetX = panel.landscape ? CGRectGetMinX(safe) + 12 : CGRectGetMidX(safe) - CGRectGetWidth(controller.view.bounds) / 2;
         CGFloat sheetWidth = panel.landscape
           ? MIN(KNNaviLandscapePanelWidth, CGRectGetWidth(safe) - 24 - KNNaviLandscapePanelRightGap)
           : CGRectGetWidth(controller.view.bounds);
+        CGFloat sheetX = panel.landscape ? CGRectGetMaxX(safe) - 12 - sheetWidth : CGRectGetMidX(safe) - sheetWidth / 2;
         if (!expanded || !panel.menuView.accessibilityViewIsModal || height != (panel.landscape ? 166 : 280) ||
             !CGRectEqualToRect(footerFrame, panel.frame) ||
             fabs(CGRectGetMaxY(panel.menuView.frame) - controller.view.bounds.size.height) > 0.5 ||

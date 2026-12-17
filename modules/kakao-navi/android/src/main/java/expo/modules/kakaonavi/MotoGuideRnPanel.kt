@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
+import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -39,6 +40,7 @@ internal class MotoGuideRnPanel(
   private var landscapeShortcutStep = 0
   private var twoShortcuts = false
   private var zoomSurfaceReady = false
+  private var previousSoftInputMode: Int? = null
   private var closed = false
   private var state: Map<String, Any?> = emptyMap()
   private var traffic: MotoTrafficSnapshot? = null
@@ -47,7 +49,7 @@ internal class MotoGuideRnPanel(
 
   private val overlay = object : FrameLayout(screen) {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-      if (!expanded && event.actionMasked == MotionEvent.ACTION_DOWN) {
+      if (!expanded && previousSoftInputMode == null && event.actionMasked == MotionEvent.ACTION_DOWN) {
         val landscape = width > height
         val footer = if (landscape) GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP else GUIDE_FOOTER_OCCLUSION_DP
         val inBar = event.y >= height - dp(footer) && event.y < height - dp(8) &&
@@ -110,6 +112,14 @@ internal class MotoGuideRnPanel(
 
   fun action(key: String, action: String, value: Float?) {
     if (!accepts(key) || !ready) return
+    if (action == "lookupOverlay") {
+      if (value == 1f && previousSoftInputMode == null && shortcutsAvailable()) {
+        previousSoftInputMode = screen.window.attributes.softInputMode
+        screen.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+      } else if (value == 0f) endLookup()
+      return
+    }
+    if (previousSoftInputMode != null) return
     when (action) {
       "shortcutsSurface" -> {
         twoShortcuts = value == 3f || value == 4f
@@ -136,6 +146,18 @@ internal class MotoGuideRnPanel(
   }
 
   private fun accepts(key: String) = !closed && token == key
+
+  fun handleLookupBack(): Boolean {
+    if (previousSoftInputMode == null) return false
+    reactHost.onBackPressed()
+    return true
+  }
+
+  private fun endLookup() {
+    val softInputMode = previousSoftInputMode ?: return
+    previousSoftInputMode = null
+    screen.window.setSoftInputMode(softInputMode)
+  }
 
   private fun shortcutsAvailable() =
     ready && !expanded && state["canRouteEdit"] == true && state["busy"] != true && state["status"] == null
@@ -213,6 +235,7 @@ internal class MotoGuideRnPanel(
   override fun destroy() {
     if (closed) return
     closed = true
+    endLookup()
     ready = false
     handler.removeCallbacks(timeout)
     surface?.let {

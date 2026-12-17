@@ -92,6 +92,7 @@ test('길안내의 장소 검색과 주유소는 안내 위 패널에서 열고 
   let mode: GuideLookupShortcut | null = null;
   let legacy = false;
   const forwarded: GuideLookupShortcut[] = [];
+  const inlineLookup: boolean[] = [];
   const { default: Shortcuts } = loadModule<{ default: (props: Record<string, unknown>) => Element }>(
     'components/navigation/GuideLookupShortcuts.tsx', {
       'react/jsx-runtime': { jsx, jsxs: jsx },
@@ -102,6 +103,7 @@ test('길안내의 장소 검색과 주유소는 안내 위 패널에서 열고 
     });
   const render = () => Shortcuts({
     horizontal: true, lookupLeadingInset: 20, onPress: (action: GuideLookupShortcut) => forwarded.push(action),
+    setInlineLookup: (open: boolean) => { inlineLookup.push(open); },
   }).props.children;
 
   for (const action of ['search', 'fuel'] as const) {
@@ -110,12 +112,31 @@ test('길안내의 장소 검색과 주유소는 안내 위 패널에서 열고 
     assert.equal(buttons.props.disabled, true);
     assert.equal(overlay.props.mode, action);
     assert.equal(overlay.props.landscape, true);
+    assert.equal(overlay.props.inline, true);
     overlay.props.onDismiss();
     assert.equal(render()[1], null);
   }
   assert.deepEqual(forwarded, []);
+  assert.deepEqual(inlineLookup, [true, false, true, false]);
   legacy = true;
   render()[0].props.onPress('search');
   assert.deepEqual(forwarded, ['search']);
   assert.equal(render()[1], null);
+});
+
+test('안내 안에 붙는 검색·주유소 시트는 별도 모달을 띄우지 않는다', () => {
+  const { default: Sheet } = loadModule<{ default: (props: Record<string, unknown>) => Element }>(
+    'components/navigation/GuideLookupSheet.tsx', {
+      'react/jsx-runtime': { jsx, jsxs: jsx },
+      react: { useState: (value: unknown) => [value, () => {}], useCallback: (callback: unknown) => callback, useEffect: () => {} },
+      'react-native': { Modal: 'Modal', StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles } },
+      'react-native-gesture-handler': { GestureHandlerRootView: 'GestureRoot' },
+      'react-native-reanimated': { Easing: { out: () => null }, ReduceMotion: { System: 'system' } },
+      'react-native-safe-area-context': {}, '@/constants/Colors': {}, '@/components/useColorScheme': {},
+    });
+  const props = { visible: true, landscape: true, onClose: () => {}, children: '시트 내용' };
+  const inline = Sheet({ ...props, inline: true });
+  assert.equal(inline.type, 'GestureRoot');
+  assert.equal(inline.props.children.props.children, '시트 내용');
+  assert.equal(Sheet(props).type, 'Modal');
 });

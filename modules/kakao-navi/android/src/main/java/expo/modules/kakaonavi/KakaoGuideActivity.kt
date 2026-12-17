@@ -929,6 +929,7 @@ internal class KakaoGuideController(
   fun hasWindowFocus() = host?.hasWindowFocus() == true
 
   fun handleBack() {
+    if ((panel as? MotoGuideRnPanel)?.handleLookupBack() == true) return
     if (!started) cancelGuide()
     else if (panel?.expanded == true) panel?.setExpanded(false)
     else confirmEnd()

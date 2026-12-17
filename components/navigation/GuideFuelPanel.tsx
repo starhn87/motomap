@@ -21,10 +21,11 @@ type Station = GasStation & { provider: 'opinet' | 'kakao' };
 const filterKeys = ['scope', 'sort', 'fuel'] as const;
 type Filter = typeof filterKeys[number];
 
-export default function GuideFuelPanel({ visible, landscape, leadingInset, context, canAddVia, actionColor, onClose, onDismiss, onContextRetry, onSelect }: {
+export default function GuideFuelPanel({ visible, landscape, leadingInset, inline, context, canAddVia, actionColor, onClose, onDismiss, onContextRetry, onSelect }: {
   visible: boolean;
   landscape: boolean;
   leadingInset?: number;
+  inline: boolean;
   context: GuideLookupContext | null | undefined;
   canAddVia: boolean;
   actionColor: string;
@@ -128,7 +129,7 @@ export default function GuideFuelPanel({ visible, landscape, leadingInset, conte
     </Pressable>;
 
   return (
-    <GuideLookupSheet visible={visible} landscape={landscape} leadingInset={leadingInset}
+    <GuideLookupSheet visible={visible} landscape={landscape} leadingInset={leadingInset} inline={inline}
       onClose={onClose} onDismiss={onDismiss}>
       <View style={styles.header}>
         <MaterialIcons name="local-gas-station" size={21} color={colors.text} />

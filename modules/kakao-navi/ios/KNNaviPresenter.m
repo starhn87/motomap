@@ -738,9 +738,12 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self.view setNeedsLayout];
   [self.view layoutIfNeeded];
   UIView *sheet = self.bottomPanel.menuView;
-  CGFloat offset = self.view.bounds.size.height - sheet.center.y + sheet.bounds.size.height / 2;
+  BOOL landscape = CGRectGetWidth(self.view.bounds) > CGRectGetHeight(self.view.bounds);
+  CGFloat offset = landscape ? CGRectGetWidth(self.view.bounds) - sheet.center.x + CGRectGetWidth(sheet.bounds) / 2
+                             : CGRectGetHeight(self.view.bounds) - sheet.center.y + CGRectGetHeight(sheet.bounds) / 2;
+  CGAffineTransform hidden = CGAffineTransformMakeTranslation(landscape ? offset : 0, landscape ? 0 : offset);
   if (visible) {
-    if (sheet.hidden) sheet.transform = CGAffineTransformMakeTranslation(0, offset);
+    if (sheet.hidden) sheet.transform = hidden;
     sheet.hidden = NO; self.menuBackdrop.hidden = NO;
     [self.view bringSubviewToFront:self.menuBackdrop];
     [self.view bringSubviewToFront:sheet];
@@ -748,10 +751,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   } else if (self.isFirstResponder) {
     [self resignFirstResponder];
   }
-  [UIView animateWithDuration:0.25 delay:0
+  [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled() ? 0 : 0.25 delay:0
                      options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
                   animations:^{
-    sheet.transform = visible ? CGAffineTransformIdentity : CGAffineTransformMakeTranslation(0, offset);
+    sheet.transform = visible ? CGAffineTransformIdentity : hidden;
     self.menuBackdrop.alpha = visible ? 1 : 0;
   } completion:^(BOOL finished) {
     if (self.bottomPanel.expanded != visible) return;
@@ -831,7 +834,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     [self.bottomPanel setBottomInset:0];
     CGFloat available = CGRectGetHeight(self.view.bounds) - CGRectGetMinY(safe) - gap;
     CGFloat preferred = self.panelHeight ?: (self.bottomPanel.collapsedHeight + KNNaviBottomRecenterHeight);
-    CGFloat height = landscape ? MIN(preferred, available) : available;
+    CGFloat height = landscape && !self.bottomPanel.lookupOpen ? MIN(preferred, available) : available;
     self.bottomPanel.frame = CGRectMake(CGRectGetMinX(safe) + 12, self.view.bounds.size.height - gap - height, MAX(0, CGRectGetWidth(safe) - 24), MAX(0, height));
     [self updateBottomPanelVisibility];
   }
@@ -848,7 +851,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   CGFloat sheetHeight = MIN(238 + menuInset, self.view.bounds.size.height - self.view.safeAreaInsets.top);
   CGFloat sheetWidth = landscape ? MAX(0, MIN(KNNaviLandscapePanelWidth, CGRectGetWidth(safe) - 24 - KNNaviLandscapePanelRightGap))
                                   : CGRectGetWidth(self.view.bounds);
-  CGFloat sheetCenterX = landscape ? CGRectGetMinX(safe) + 12 + sheetWidth / 2 : CGRectGetMidX(safe);
+  CGFloat sheetCenterX = landscape ? CGRectGetMaxX(safe) - 12 - sheetWidth / 2 : CGRectGetMidX(safe);
   sheet.bounds = CGRectMake(0, 0, sheetWidth, MAX(0, sheetHeight));
   sheet.center = CGPointMake(sheetCenterX, self.view.bounds.size.height - sheetHeight / 2);
   if (self.endButton && self.landscapeEndButtonTop.active != landscape) {
