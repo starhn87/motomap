@@ -19,7 +19,7 @@ public class KakaoNaviModule: Module {
     // JS가 앱 버전 문자열을 추측하지 않고 실제 바이너리 기능을 확인한다.
     // 기능을 추가·삭제하거나 wire 계약이 바뀌면 bridgeVersion을 올린다.
     Constants([
-      "bridgeVersion": 102,
+      "bridgeVersion": 103,
       "features": [
         "bike_route_preview",
         "guide_options",
@@ -154,6 +154,17 @@ public class KakaoNaviModule: Module {
         if let error { promise.reject("E_KNSDK_PREVIEW", error) }
         else { promise.resolve(snapshot) }
       }
+    }.runOnQueue(.main)
+
+    AsyncFunction("prepareGuidePreview") { (promise: Promise) in
+      KNNaviPresenter.prepareGuidePreview { snapshot, error in
+        if let error { promise.reject("E_KNSDK_PREVIEW", error) }
+        else { promise.resolve(snapshot) }
+      }
+    }.runOnQueue(.main)
+
+    AsyncFunction("presentGuidePreview") { (token: Int, promise: Promise) in
+      KNNaviPresenter.presentGuidePreview(token) { presented in promise.resolve(presented) }
     }.runOnQueue(.main)
 
     AsyncFunction("returnToGuide") { (token: Int, promise: Promise) in

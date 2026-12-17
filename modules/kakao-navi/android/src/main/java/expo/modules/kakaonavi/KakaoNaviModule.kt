@@ -24,7 +24,7 @@ class KakaoNaviModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("KakaoNavi")
-    Constant("bridgeVersion") { 102 }
+    Constant("bridgeVersion") { 103 }
     Constant("features") {
       listOf("android_live_guidance", "location_privacy_stop", "guide_web_bottom", "guide_arrival_record", "guide_route_editing", "guide_lookup_overlay")
     }
@@ -74,7 +74,15 @@ class KakaoNaviModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("openGuidePreview") { completion: Promise ->
-      requireGuide().openPreviewWhenFocused(++nextPreviewToken, completion)
+      requireGuide().openPreviewWhenFocused(++nextPreviewToken, false, completion)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("prepareGuidePreview") { completion: Promise ->
+      requireGuide().openPreviewWhenFocused(++nextPreviewToken, true, completion)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("presentGuidePreview") { token: Int ->
+      locationAllowed && KakaoGuideActivity.session?.controller?.presentPreview(token) == true
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("returnToGuide") { token: Int ->

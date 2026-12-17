@@ -40,6 +40,7 @@ internal class MotoGuideRnPanel(
   private var landscapeShortcutStep = 0
   private var twoShortcuts = false
   private var zoomSurfaceReady = false
+  private var lookupFullWidth = false
   private var previousSoftInputMode: Int? = null
   private var closed = false
   private var state: Map<String, Any?> = emptyMap()
@@ -113,8 +114,10 @@ internal class MotoGuideRnPanel(
   fun action(key: String, action: String, value: Float?) {
     if (!accepts(key) || !ready) return
     if (action == "lookupOverlay") {
-      if (value == 1f && previousSoftInputMode == null && shortcutsAvailable()) {
+      if ((value == 1f || value == 2f) && previousSoftInputMode == null && shortcutsAvailable()) {
         previousSoftInputMode = screen.window.attributes.softInputMode
+        lookupFullWidth = value == 2f
+        updateLookupWidth()
         screen.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
       } else if (value == 0f) endLookup()
       return
@@ -156,7 +159,22 @@ internal class MotoGuideRnPanel(
   private fun endLookup() {
     val softInputMode = previousSoftInputMode ?: return
     previousSoftInputMode = null
+    lookupFullWidth = false
+    updateLookupWidth()
     screen.window.setSoftInputMode(softInputMode)
+  }
+
+  fun updateLookupWidth() {
+    val params = overlay.layoutParams as? FrameLayout.LayoutParams ?: return
+    val left = if (lookupFullWidth) -root.paddingLeft else 0
+    val right = if (lookupFullWidth) -root.paddingRight else 0
+    root.clipToPadding = !lookupFullWidth
+    if (params.leftMargin == left && params.rightMargin == right) return
+    // 조회 배경만 시스템 여백까지 넓히고 SDK 지도는 기존 안전 영역에 둔다.
+    params.leftMargin = left
+    params.rightMargin = right
+    overlay.layoutParams = params
+    publish()
   }
 
   private fun shortcutsAvailable() =
@@ -206,6 +224,7 @@ internal class MotoGuideRnPanel(
     putString("token", token)
     putBoolean("expanded", expanded)
     putBoolean("landscape", overlay.width > overlay.height)
+    if (lookupFullWidth) putDouble("lookupRightInset", (root.paddingRight / dp(1)).toDouble())
     putDouble("portraitShortcutTop", (portraitShortcutTop(state["showRecenter"] == true) / dp(1)).toDouble())
     putBundle("state", Bundle().apply {
       for ((key, value) in state) when (value) {

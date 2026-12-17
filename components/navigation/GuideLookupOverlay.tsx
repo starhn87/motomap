@@ -15,8 +15,8 @@ import { useLocationPrivacyStore } from '@/stores/useLocationPrivacyStore';
 import type { GuideLookupShortcut } from './GuideShortcuts';
 import { guideControlColor } from './guideControlColor';
 
-export default function GuideLookupOverlay({ mode, landscape, leadingInset, night, inline, onDismiss }: {
-  mode: GuideLookupShortcut; landscape: boolean; leadingInset?: number; night: boolean;
+export default function GuideLookupOverlay({ mode, landscape, night, inline, onDismiss }: {
+  mode: GuideLookupShortcut; landscape: boolean; night: boolean;
   inline: boolean; onDismiss: () => Promise<void> | undefined;
 }) {
   const [context, setContext] = useState<GuideLookupContext | null>();
@@ -84,10 +84,10 @@ export default function GuideLookupOverlay({ mode, landscape, leadingInset, nigh
       {mode !== 'fuel' ? <PointSearchModal visible={visible} allowCurrent={false} allowSaved recents={recents}
         guideShortcut={mode} guideSearchCenter={context?.location} guideCanAddVia={canAddVia}
         guideActionColor={guideControlColor(night)}
-        guideLandscape={landscape} guideLeadingInset={leadingInset} guideInline={inline}
+        guideLandscape={landscape} guideInline={inline}
         onClose={() => close()} onDismiss={finish} onRemoveRecent={point => { void removeRecent(point); }}
         onSelect={(point, _address, via) => { if (point !== 'current') close(point, via); }} />
-        : <GuideFuelPanel visible={visible} landscape={landscape} leadingInset={leadingInset} inline={inline} context={context}
+        : <GuideFuelPanel visible={visible} landscape={landscape} inline={inline} context={context}
           canAddVia={canAddVia} actionColor={guideControlColor(night)}
           onContextRetry={() => setAttempt(value => value + 1)} onClose={() => close()} onDismiss={finish}
           onSelect={(station, via) => close({ name: station.name, latitude: station.latitude, longitude: station.longitude }, via)} />}

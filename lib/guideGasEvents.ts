@@ -57,7 +57,8 @@ export async function handleGuideGasMenu(id: number) {
     if (!choice || !current() || !providerLocationAllowed('kakao') || !providerLocationAllowed('opinet')) return;
     await withLocationUse('navigation','kakao', async () => {
       if (!current() || !providerLocationAllowed('kakao') || !providerLocationAllowed('opinet')) return;
-      const snapshot = await KakaoNavi.openGuidePreview(); token = snapshot.token;
+      const snapshot = await (KakaoNavi.prepareGuidePreview?.() ?? KakaoNavi.openGuidePreview());
+      token = snapshot.token;
       const session = useGuideSession.getState();
       if (session.goal !== original || revision !== useLocationPrivacyStore.getState().revision || !providerLocationAllowed('opinet')) {
         await KakaoNavi.returnToGuide(token); token = undefined; return;

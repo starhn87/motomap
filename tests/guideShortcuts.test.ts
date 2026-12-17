@@ -102,7 +102,7 @@ test('길안내의 장소 검색과 주유소는 안내 위 패널에서 열고 
       '@/modules/kakao-navi': { supportsKakaoNaviFeature: () => !legacy },
     });
   const render = () => Shortcuts({
-    horizontal: true, lookupLeadingInset: 20, onPress: (action: GuideLookupShortcut) => forwarded.push(action),
+    horizontal: true, onPress: (action: GuideLookupShortcut) => forwarded.push(action),
     setInlineLookup: (open: boolean) => { inlineLookup.push(open); },
   }).props.children;
 
@@ -125,18 +125,34 @@ test('길안내의 장소 검색과 주유소는 안내 위 패널에서 열고 
 });
 
 test('안내 안에 붙는 검색·주유소 시트는 별도 모달을 띄우지 않는다', () => {
+  const pan = {
+    enabled: () => pan, activeOffsetY: () => pan, failOffsetX: () => pan,
+    onStart: () => pan, onUpdate: () => pan, onEnd: () => pan,
+  };
   const { default: Sheet } = loadModule<{ default: (props: Record<string, unknown>) => Element }>(
     'components/navigation/GuideLookupSheet.tsx', {
       'react/jsx-runtime': { jsx, jsxs: jsx },
-      react: { useState: (value: unknown) => [value, () => {}], useCallback: (callback: unknown) => callback, useEffect: () => {} },
-      'react-native': { Modal: 'Modal', StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles } },
-      'react-native-gesture-handler': { GestureHandlerRootView: 'GestureRoot' },
-      'react-native-reanimated': { Easing: { out: () => null }, ReduceMotion: { System: 'system' } },
-      'react-native-safe-area-context': {}, '@/constants/Colors': {}, '@/components/useColorScheme': {},
+      react: { useState: (value: unknown) => [value, () => {}], useCallback: (callback: unknown) => callback,
+        useEffect: () => {}, useRef: (current: unknown) => ({ current }) },
+      'react-native': { Modal: 'Modal', Platform: { OS: 'android' }, useWindowDimensions: () => ({ height: 400 }),
+        StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles } },
+      'react-native-gesture-handler': { GestureHandlerRootView: 'GestureRoot', Gesture: { Pan: () => pan } },
+      'react-native-reanimated': { __esModule: true, default: { View: 'Animated.View' }, Easing: { out: () => null },
+        ReduceMotion: { System: 'system' }, useSharedValue: (value: unknown) => ({ value }), useAnimatedStyle: () => ({}) },
+      'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, left: 35, right: 8, bottom: 0 }) },
+      '@/constants/Colors': { light: { background: 'white', textSecondary: 'gray' } },
+      '@/components/useColorScheme': { useColorScheme: () => 'light' },
     });
   const props = { visible: true, landscape: true, onClose: () => {}, children: '시트 내용' };
   const inline = Sheet({ ...props, inline: true });
   assert.equal(inline.type, 'GestureRoot');
   assert.equal(inline.props.children.props.children, '시트 내용');
   assert.equal(Sheet(props).type, 'Modal');
+  const content = inline.props.children.type(inline.props.children.props);
+  const sheetStyle = Object.assign({}, ...content.props.children[1].props.style);
+  assert.equal(sheetStyle.alignSelf, 'stretch');
+  assert.equal(sheetStyle.width, undefined);
+  assert.equal(sheetStyle.maxWidth, undefined);
+  assert.equal(sheetStyle.paddingLeft, 35);
+  assert.equal(sheetStyle.paddingRight, 8);
 });

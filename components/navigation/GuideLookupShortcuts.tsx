@@ -2,8 +2,7 @@ import { useState, type ComponentProps } from 'react';
 import GuideShortcuts, { type GuideLookupShortcut } from './GuideShortcuts';
 import { supportsKakaoNaviFeature } from '@/modules/kakao-navi';
 
-export default function GuideLookupShortcuts({ lookupLeadingInset, hidden, setInlineLookup, ...props }: ComponentProps<typeof GuideShortcuts> & {
-  lookupLeadingInset?: number;
+export default function GuideLookupShortcuts({ hidden, setInlineLookup, ...props }: ComponentProps<typeof GuideShortcuts> & {
   hidden?: boolean;
   setInlineLookup?: (open: boolean) => Promise<void> | undefined;
 }) {
@@ -19,7 +18,7 @@ export default function GuideLookupShortcuts({ lookupLeadingInset, hidden, setIn
   return <>
     {!hidden && <GuideShortcuts {...props} disabled={props.disabled || mode !== null} onPress={press} />}
     {Overlay && mode && <Overlay key={mode} mode={mode} landscape={!!props.horizontal}
-      leadingInset={lookupLeadingInset} night={props.nextTurnNight ?? props.dark}
+      night={props.nextTurnNight ?? props.dark}
       inline={!!setInlineLookup} onDismiss={() => {
         setMode(null);
         return setInlineLookup?.(false);

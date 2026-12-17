@@ -12,7 +12,6 @@ const motion = { easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.Sy
 type Props = {
   visible: boolean;
   landscape: boolean;
-  leadingInset?: number;
   inline?: boolean;
   onClose: () => void;
   onShow?: () => void;
@@ -49,7 +48,7 @@ export default function GuideLookupSheet(props: Props) {
   );
 }
 
-function SheetContent({ visible, landscape, leadingInset, inline, onClose, onShow, children, ready, dismiss }: Props & {
+function SheetContent({ visible, landscape, inline, onClose, onShow, children, ready, dismiss }: Props & {
   ready: boolean; dismiss: () => void;
 }) {
   const colors = Colors[useColorScheme() ?? 'light'];
@@ -109,9 +108,8 @@ function SheetContent({ visible, landscape, leadingInset, inline, onClose, onSho
         style={StyleSheet.absoluteFill} onPress={onClose} />
       <Animated.View accessibilityViewIsModal onAccessibilityEscape={onClose} testID="guide-lookup-sheet" style={[
         styles.sheet,
-        landscape && styles.landscape,
         { backgroundColor: colors.background, marginTop: landscape ? (compact ? (inline ? 32 : 64) : 98) : insets.top + 100,
-          marginLeft: landscape && !inline ? (leadingInset === undefined ? Math.max(insets.left, 12) : leadingInset + 12) : 0,
+          paddingLeft: insets.left, paddingRight: insets.right,
           paddingBottom: insets.bottom },
         slide,
       ]}>
@@ -130,8 +128,7 @@ function SheetContent({ visible, landscape, leadingInset, inline, onClose, onSho
 const styles = StyleSheet.create({
   root: { flex: 1 },
   inline: StyleSheet.absoluteFill,
-  sheet: { flex: 1, overflow: 'hidden', borderTopLeftRadius: 22, borderTopRightRadius: 22, elevation: 8 },
-  landscape: { width: '48%', maxWidth: 420 },
+  sheet: { flex: 1, alignSelf: 'stretch', overflow: 'hidden', borderTopLeftRadius: 22, borderTopRightRadius: 22, elevation: 8 },
   handleTarget: { height: 32, alignItems: 'center', justifyContent: 'center' },
   compactHandle: { height: 24 },
   handle: { borderRadius: 3, width: 36, height: 4, opacity: 0.45 },

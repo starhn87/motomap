@@ -99,6 +99,7 @@ eas build -p android --profile internal-play
 
 - 지도 둘러보기의 확대·축소 버튼과 터치 범위에는 네이티브 브리지 101이 필요하다.
 - 가로 오른쪽 메뉴와 안내 화면 안 검색·주유소 시트에는 네이티브 브리지 102가 필요하다.
+- 길안내에서 미리보기로 바로 전환하고 조회 시트 배경을 화면 끝까지 채우려면 브리지 103이 필요하다.
 - Android의 앱 버전, 최소 실행 버전과 미출시 후보 표시는
   [릴리스 정책](../config/release-policy.json)의 `android`에서 관리한다. 앱 버전에서 Expo 런타임을
   결정한다. Play 업로드의 `versionCode`는 EAS `appVersionSource: remote`와 `autoIncrement`로

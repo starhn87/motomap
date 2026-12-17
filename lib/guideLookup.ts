@@ -25,7 +25,7 @@ export async function previewGuideLookup(target: NavTarget, via: boolean, goal: 
   try {
     await withLocationUse('navigation', 'kakao', async () => {
       if (!current() || useGuideSession.getState().preview) return;
-      const snapshot = await KakaoNavi.openGuidePreview();
+      const snapshot = await (KakaoNavi.prepareGuidePreview?.() ?? KakaoNavi.openGuidePreview());
       token = snapshot.token;
       if (!current()) {
         await KakaoNavi.returnToGuide(token);

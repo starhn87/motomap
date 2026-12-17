@@ -29,7 +29,7 @@ type GuideState = {
   volume?: number;
   lane?: GuideLanes;
 };
-type Snapshot = Props & { state: GuideState; expanded: boolean | 0 | 1; bottomInset: number; landscape?: boolean | 0 | 1; landscapeLeadingInset?: number };
+type Snapshot = Props & { state: GuideState; expanded: boolean | 0 | 1; bottomInset: number; landscape?: boolean | 0 | 1 };
 type PanelEvent = Snapshot | (Props & { toast: string });
 type GuideBridge = {
   bridgeVersion?: number;
@@ -46,6 +46,7 @@ const supportsCompactLandscape = (bridge?.bridgeVersion ?? 0) >= 93;
 const dockedShortcuts = (bridge?.bridgeVersion ?? 0) >= 94;
 const supportsBrowseZoom = (bridge?.bridgeVersion ?? 0) >= 101;
 const supportsInlineLookup = (bridge?.bridgeVersion ?? 0) >= 102;
+const fullWidthLookup = (bridge?.bridgeVersion ?? 0) >= 103;
 
 const LIGHT = { ink: '#18181B', bar: '#FAFAFA', sheet: '#FFFFFF', floating: '#FFFFFFCC', line: '#E4E4E7',
   muted: '#71717A', volume: '#1268FA', track: '#E4E4E7', action: '#18181B', onAction: '#FFFFFF', toast: '#18181B' };
@@ -209,10 +210,10 @@ export default function IOSGuidePanel({ token, menu }: Props) {
     </View> : <>
       {supportsShortcuts && (
         <GuideLookupShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={landscape} dark={tone === DARK}
-          docked={dockedShortcuts} browsing={browsing} lookupLeadingInset={snapshot.landscapeLeadingInset}
+          docked={dockedShortcuts} browsing={browsing}
           nextTurnNight={nextTurnNight}
           hidden={expanded || !state.canRouteEdit}
-          setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? 1 : 0) : undefined}
+          setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? (fullWidthLookup ? 2 : 1) : 0) : undefined}
           disabled={!!state.busy || state.status !== undefined} onPress={act} />
       )}
       {supportsBrowseZoom && <GuideZoomControls visible={Boolean(state.showZoom) && !expanded}

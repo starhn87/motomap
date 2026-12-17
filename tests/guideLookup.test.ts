@@ -8,10 +8,11 @@ import { loadModule } from './helpers/loadModule';
 const goal: GuideGoal = { latitude: 37.55, longitude: 127.07, name: '기존 목적지' };
 const selected = { latitude: 37.53, longitude: 127.04, name: '다음 정차 지점', placeId: 'place-id' };
 
-function setup({ changeDuringOpen = false, failNavigation = false, androidNoticeOnly = false, denied = false } = {}) {
+function setup({ changeDuringOpen = false, failNavigation = false, androidNoticeOnly = false, denied = false, direct = false } = {}) {
   const restored: number[] = [];
   const pushed: string[] = [];
   const notices: string[] = [];
+  const handoff: string[] = [];
   const store = {
     goal,
     preview: null as GuidePreviewContext | null,
@@ -22,13 +23,19 @@ function setup({ changeDuringOpen = false, failNavigation = false, androidNotice
   }>('lib/guideLookup.ts', {
     'expo-router': { router: { push: ({ params }: { params: { resume: string } }) => {
       if (failNavigation) throw new Error('preview rejected');
+      handoff.push('push');
       pushed.push(params.resume);
     } } },
     '@/modules/kakao-navi': { __esModule: true, default: {
       openGuidePreview: async () => {
+        handoff.push('dismiss');
         if (changeDuringOpen) store.goal = { ...goal };
         return { token: 5, start: null, goal, vias: [], passedVias: [], priority: 0 };
       },
+      prepareGuidePreview: direct ? async () => {
+        handoff.push('prepare');
+        return { token: 5, start: null, goal, vias: [], passedVias: [], priority: 0, awaitingPresentation: true };
+      } : undefined,
       returnToGuide: async (token: number) => { restored.push(token); return true; },
       showGuideToast: androidNoticeOnly ? undefined : async (message: string) => { notices.push(message); },
       showGuideNotice: async (message: string) => { notices.push(message); },
@@ -41,8 +48,15 @@ function setup({ changeDuringOpen = false, failNavigation = false, androidNotice
       withLocationUse: async (_purpose: string, _provider: string, work: () => Promise<void>) => work(),
     },
   });
-  return { previewGuideLookup, store, pushed, restored, notices };
+  return { previewGuideLookup, store, pushed, restored, notices, handoff };
 }
+
+test('직접 전환 브리지는 길안내를 유지한 채 미리보기 라우트를 올린다', async () => {
+  const f = setup({ direct: true });
+  await f.previewGuideLookup(selected, true, goal, 1);
+  assert.deepEqual(f.handoff, ['prepare', 'push']);
+  assert.equal(f.store.preview?.snapshot.awaitingPresentation, true);
+});
 
 test('검색에서 고른 장소의 식별자를 보존하고 확인 전에는 현재 목적지를 바꾸지 않는다', async () => {
   const f = setup();

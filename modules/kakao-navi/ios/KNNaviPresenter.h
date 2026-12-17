@@ -32,6 +32,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // 미리보기 동안 엔진/음성은 유지하고 화면만 내려놓는다. token으로 오래된 요청을 거부한다.
 + (void)openGuidePreview:(void (^)(NSDictionary *_Nullable snapshot, NSString *_Nullable error))completion NS_SWIFT_NAME(openGuidePreview(completion:));
++ (void)prepareGuidePreview:(void (^)(NSDictionary *_Nullable snapshot, NSString *_Nullable error))completion NS_SWIFT_NAME(prepareGuidePreview(completion:));
++ (void)presentGuidePreview:(NSInteger)token completion:(void (^)(BOOL presented))completion NS_SWIFT_NAME(presentGuidePreview(_:completion:));
 + (void)returnToGuide:(NSInteger)token completion:(void (^)(BOOL restored))completion NS_SWIFT_NAME(returnToGuide(_:completion:));
 + (void)resumeGuide:(NSInteger)token
              toLng:(double)lng lat:(double)lat name:(NSString *)name

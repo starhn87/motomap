@@ -82,6 +82,7 @@ const LEGACY_KAKAO_NAVI_FEATURES = [
 
 export interface GuidePreviewSnapshot {
   token: number;
+  awaitingPresentation?: boolean;
   /** 앱 소유 주유소 선택: 근접한 기존 장소 ID를 재사용하지 않는다. */
   goalReplaced?: boolean;
   gasViaAdded?: boolean;
@@ -113,6 +114,8 @@ type GuideEventPayload = {
 interface KakaoNaviModule {
   getGuideLookupContext?(includeRoute: boolean): Promise<GuideLookupContext | null>;
   openGuidePreview(): Promise<GuidePreviewSnapshot>;
+  prepareGuidePreview?(): Promise<GuidePreviewSnapshot>;
+  presentGuidePreview?(token: number): Promise<boolean>;
   returnToGuide(token: number): Promise<boolean>;
   resumeGuide(token: number, lng: number, lat: number, name: string, vias: number[], priority: RoutePriority): Promise<{ vias: number[]; passedVias: GuidePreviewSnapshot['passedVias'] }>;
   /** 동의 철회·일시 중지: 대기 중 경로/화면까지 취소하고 SDK 위치 구독 중단. */

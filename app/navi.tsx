@@ -96,12 +96,16 @@ function NaviContent({ initial, continuation, previewDestination }: {
   useEffect(() => { void loadMyPlaces(); }, [loadMyPlaces]);
   const continuationRef = useRef(continuation);
   const resumedRef = useRef(false);
+  const returningRef = useRef(false);
   const privacyRevision = useLocationPrivacyStore((s) => s.revision);
   const locationBlocked = !providerLocationAllowed('kakao');
   const previewOnly = Platform.OS === 'android' && !supportsKakaoNaviFeature('android_live_guidance');
   const router = useRouter();
   const navigation = useNavigation();
   const isFocused = useIsFocused();
+  const pendingPresentation = continuation?.snapshot.awaitingPresentation ? continuation.snapshot.token : undefined;
+  const [previewLaidOut, setPreviewLaidOut] = useState(false);
+  const presentationRequested = useRef(false);
   const startGuideSession = useGuideSession((st) => st.start);
   const userLocation = useMapStore((st) => st.userLocation);
   const insets = useSafeAreaInsets();
@@ -156,6 +160,29 @@ function NaviContent({ initial, continuation, previewDestination }: {
   const startTrackRef = useRef<Parameters<typeof track.navigationStarted>[0] | null>(null);
 
   const isCourseMode = (!continuation && !!courseId) || courseVias.length > 0;
+
+  useEffect(() => {
+    if (pendingPresentation === undefined || !isFocused || !previewLaidOut || presentationRequested.current) return;
+    let active = true;
+    // 미리보기 레이아웃이 반영될 때까지 진행 중인 안내가 홈 화면을 덮는다.
+    const frame = requestAnimationFrame(() => {
+      const session = useGuideSession.getState();
+      if (session.preview?.snapshot.token !== pendingPresentation || session.preview.returnPending) return;
+      presentationRequested.current = true;
+      void (async () => {
+        const presented = !locationBlocked && await KakaoNavi.presentGuidePreview?.(pendingPresentation).catch(() => false);
+        if (presented || !active) return;
+        await KakaoNavi.returnToGuide(pendingPresentation).catch(() => false);
+        if (!active || useGuideSession.getState().preview?.snapshot.token !== pendingPresentation) return;
+        resumedRef.current = true;
+        useGuideSession.getState().setPreview(null);
+        router.back();
+        await (KakaoNavi.showGuideToast?.('경로 미리보기를 열지 못했어요.') ??
+          KakaoNavi.showGuideNotice('경로 미리보기를 열지 못했어요.')).catch(() => {});
+      })();
+    });
+    return () => { active = false; cancelAnimationFrame(frame); };
+  }, [isFocused, locationBlocked, pendingPresentation, previewLaidOut, router]);
 
   useEffect(() => () => {
     const context = continuationRef.current;
@@ -500,7 +527,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
       toast.error('안내 중 경로 변경은 이번 버전에서 지원하지 않습니다', GUIDE_MENU_UNAVAILABLE_MESSAGE);
       return;
     }
-    if (previewOnly || !start || !route || locationBlocked || startingRef.current || courseOnly) return;
+    if (previewOnly || !start || !route || locationBlocked || startingRef.current || returningRef.current || courseOnly) return;
     // 영업 확인창에서 늦게 누른 경우에도 현재 위치로 출발 가능 여부를 다시 확인한다.
     if (hasExplicitStart) {
       const location = useMapStore.getState().userLocation;
@@ -607,19 +634,32 @@ function NaviContent({ initial, continuation, previewDestination }: {
     return out;
   }, [isCourseMode, activeVias, effVias]);
 
-  // 오류·닫기 모두 오버레이와 장소 시트를 남기지 않고 지도 탭으로 돌아간다.
   const returnToMap = () => {
-    if (continuation && startingRef.current) return;
-    useMapStore.getState().requestMapReset();
-    if (hasMapOverlayInStack()) {
-      router.dismissAll();
-    } else {
-      router.back();
+    if (continuation && (startingRef.current || returningRef.current)) return;
+    const leavePreview = () => {
+      useMapStore.getState().requestMapReset();
+      if (hasMapOverlayInStack()) router.dismissAll();
+      else router.back();
+    };
+    if (pendingPresentation === undefined || resumedRef.current) {
+      leavePreview();
+      return;
     }
+    returningRef.current = true;
+    void KakaoNavi.returnToGuide(pendingPresentation).catch(() => false).then(restored => {
+      const session = useGuideSession.getState();
+      if (session.preview?.snapshot.token !== pendingPresentation) return;
+      if (restored) {
+        resumedRef.current = true;
+        session.setPreview(null);
+      } else session.requestGuideReturn(pendingPresentation);
+      leavePreview();
+    });
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}
+      onLayout={pendingPresentation === undefined ? undefined : () => setPreviewLaidOut(true)}>
       {!guideStarted && !releasePreviewBeforeStart && (
         <PreviewMap
           start={locationBlocked ? null : start}
@@ -641,7 +681,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
           onLayout={(e) => setTopCardH(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
           accessibilityRole="button"
           accessibilityLabel="경로 미리보기 닫기"
-          onPress={() => router.back()}
+          onPress={pendingPresentation === undefined ? () => router.back() : returnToMap}
           hitSlop={8}
           style={({ pressed }) => [
             styles.closeButton,

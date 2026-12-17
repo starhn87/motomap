@@ -160,7 +160,10 @@ function ActiveRootLayoutNav({ onReady }: { onReady?: () => void }) {
             <Stack.Screen name="legal/[type]" options={settingsDetailHeader} />
             <Stack.Screen name="course/[id]" options={{ title: '라이딩 추천' }} />
             <Stack.Screen name="riding/[id]" options={{ title: '라이딩 추천' }} />
-            <Stack.Screen name="navi" options={{ headerShown: false, animation: 'fade' }} />
+            <Stack.Screen name="navi" options={({ route }) => ({
+              headerShown: false,
+              animation: route.params && 'resume' in route.params ? 'none' : 'fade',
+            })} />
             <Stack.Screen name="place-action-login" options={{ title: '로그인' }} />
             <Stack.Screen name="place-preview" options={{ headerShown: false }} />
           </Stack>

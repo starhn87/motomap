@@ -37,6 +37,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 @property(nonatomic) BOOL invalidated;
 @property(nonatomic) BOOL expanded;
 @property(nonatomic) BOOL lookupOpen;
+@property(nonatomic) BOOL lookupFullWidth;
 @property(nonatomic) CGFloat bottomInset;
 @property(nonatomic) CGFloat menuBottomInset;
 @property(nonatomic, strong) UIView *fallbackBar;
@@ -90,6 +91,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
     BOOL open = value.boolValue;
     if (open == panel.lookupOpen || (open && panel.expanded)) return;
     panel.lookupOpen = open;
+    panel.lookupFullWidth = value.intValue == 2;
     [panel publishHeight];
     return;
   }

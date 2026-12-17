@@ -384,6 +384,7 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
 @property(nonatomic) NSUInteger regionRequestGeneration;
 @property(nonatomic, copy) NSString *arrivalMessage;
 @property(nonatomic) BOOL suspended;
+@property(nonatomic) BOOL previewPresentationPending;
 @property(nonatomic) NSInteger previewToken;
 @property(nonatomic) BOOL resumeCommitting;
 @property(nonatomic, copy) NSArray<NSDictionary *> *previewRemainingVias;
@@ -835,7 +836,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     CGFloat available = CGRectGetHeight(self.view.bounds) - CGRectGetMinY(safe) - gap;
     CGFloat preferred = self.panelHeight ?: (self.bottomPanel.collapsedHeight + KNNaviBottomRecenterHeight);
     CGFloat height = landscape && !self.bottomPanel.lookupOpen ? MIN(preferred, available) : available;
-    self.bottomPanel.frame = CGRectMake(CGRectGetMinX(safe) + 12, self.view.bounds.size.height - gap - height, MAX(0, CGRectGetWidth(safe) - 24), MAX(0, height));
+    CGFloat left = self.bottomPanel.lookupFullWidth ? 0 : CGRectGetMinX(safe) + 12;
+    CGFloat width = self.bottomPanel.lookupFullWidth ? CGRectGetWidth(self.view.bounds) : CGRectGetWidth(safe) - 24;
+    self.bottomPanel.frame = CGRectMake(left, self.view.bounds.size.height - gap - height, MAX(0, width), MAX(0, height));
     [self updateBottomPanelVisibility];
   }
   if (routeView) {
@@ -1058,7 +1061,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   state[@"showZoom"] = @(self.mapControlsHidden && self.mapDetached && !self.preview && !awaitingArrivalRoute &&
       (!self.hasNaviScreenState || (self.naviScreenState != SafetyNormal && self.naviScreenState != SafetyTouch)));
   state[@"nextTurnNight"] = @(self.naviView.nextDirView.isNight);
-  state[@"canRouteEdit"] = @(KNNaviRouteEditingEnabled && self.trip.vias.count <= 3);
+  state[@"canRouteEdit"] = @(KNNaviRouteEditingEnabled && !self.previewPresentationPending && self.trip.vias.count <= 3);
   BOOL showLane = !self.preview && [self canShowLane];
   if (!self.preview && [self.naviView isKindOfClass:KNNaviRouteView.class]) {
     [(KNNaviRouteView *)self.naviView setLaneSuppressed:!showLane && !self.laneGuide.hipassInfo];
@@ -2176,9 +2179,21 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
                           completion:completion];
 }
 
++ (void)prepareGuidePreview:(void (^)(NSDictionary *, NSString *))completion {
+  if (!KNNaviRouteEditingEnabled) { completion(nil, @"이번 버전에서는 안내 중 경로 변경을 지원하지 않아요."); return; }
+  [self openGuidePreviewForController:gActiveNavi gps:[gActiveNavi latestManualRerouteGPS]
+                        awaitPresentation:YES completion:completion];
+}
+
 + (void)openGuidePreviewForController:(KNNaviViewController *)vc gps:(KNGPSData *)gps
                           completion:(void (^)(NSDictionary *, NSString *))completion {
-  if (!vc || vc.preview || vc.finished || vc.suspended || vc.changingDestination || ![KNSDKBridge isLocationUseAllowed]) {
+  [self openGuidePreviewForController:vc gps:gps awaitPresentation:NO completion:completion];
+}
+
++ (void)openGuidePreviewForController:(KNNaviViewController *)vc gps:(KNGPSData *)gps
+                   awaitPresentation:(BOOL)awaitPresentation completion:(void (^)(NSDictionary *, NSString *))completion {
+  if (!vc || vc.preview || vc.finished || vc.suspended || vc.previewPresentationPending ||
+      vc.changingDestination || ![KNSDKBridge isLocationUseAllowed]) {
     completion(nil, @"현재 길안내에서 미리보기를 열 수 없어요."); return;
   }
   if (!vc.trip.goal) { completion(nil, @"안내 목적지를 확인할 수 없어요."); return; }
@@ -2201,19 +2216,46 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   }
   vc.previewRemainingVias = [remainingPoints copy];
   vc.previewPassedVias = passedPoints;
-  [vc detachArrivalPrompt];
-  [vc pauseFooterPosition];
-  vc.suspended = YES; vc.previewToken = ++gPreviewToken;
-  vc.routeRequestGeneration++; [vc.arrivalRecovery requestFailed];
+  vc.previewToken = ++gPreviewToken;
   gSuspendedNavi = vc;
   NSDictionary *snapshot = @{@"token":@(vc.previewToken), @"start":startPoint,
-      @"goal":[self pointSnapshot:vc.trip.goal], @"vias":remainingPoints, @"passedVias":passedPoints, @"priority":@(vc.priority)};
-  [vc dismissGuideWithCompletion:^{ completion(snapshot,nil); }];
+      @"goal":[self pointSnapshot:vc.trip.goal], @"vias":remainingPoints, @"passedVias":passedPoints,
+      @"priority":@(vc.priority), @"awaitingPresentation":@(awaitPresentation)};
+  if (awaitPresentation) {
+    vc.previewPresentationPending = YES;
+    [vc updateBottomPanel];
+    completion(snapshot,nil);
+  } else {
+    [self suspendGuideForPreview:vc completion:^{ completion(snapshot,nil); }];
+  }
+}
+
++ (void)suspendGuideForPreview:(KNNaviViewController *)vc completion:(void (^)(void))completion {
+  [vc detachArrivalPrompt];
+  [vc pauseFooterPosition];
+  vc.suspended = YES;
+  vc.routeRequestGeneration++; [vc.arrivalRecovery requestFailed];
+  [vc dismissGuideWithCompletion:completion];
+}
+
++ (void)presentGuidePreview:(NSInteger)token completion:(void (^)(BOOL))completion {
+  KNNaviViewController *vc = gSuspendedNavi;
+  if (!vc.previewPresentationPending || vc.previewToken != token || !vc.presentingViewController ||
+      vc.finished || vc.changingDestination || ![KNSDKBridge isLocationUseAllowed]) { completion(NO); return; }
+  vc.previewPresentationPending = NO;
+  [self suspendGuideForPreview:vc completion:^{ completion(YES); }];
 }
 
 + (void)returnToGuide:(NSInteger)token completion:(void (^)(BOOL))completion {
   KNNaviViewController *vc = gSuspendedNavi;
   if (!vc || vc.previewToken != token || vc.finished || vc.resumeCommitting || ![KNSDKBridge isLocationUseAllowed]) { completion(NO); return; }
+  if (vc.previewPresentationPending) {
+    vc.previewPresentationPending = NO;
+    gSuspendedNavi = nil;
+    [vc updateBottomPanel];
+    completion(YES);
+    return;
+  }
   if (!vc.suspended) { completion(vc.presentingViewController != nil); return; }
   UIViewController *top = [self keyWindow].rootViewController;
   while (top.presentedViewController) top = top.presentedViewController;

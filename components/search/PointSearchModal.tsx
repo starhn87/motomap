@@ -79,7 +79,6 @@ export default function PointSearchModal({
   guideCanAddVia,
   guideActionColor,
   guideLandscape,
-  guideLeadingInset,
   guideInline,
   onDismiss,
   onRemoveRecent,
@@ -101,7 +100,6 @@ export default function PointSearchModal({
   guideCanAddVia?: boolean;
   guideActionColor?: string;
   guideLandscape?: boolean;
-  guideLeadingInset?: number;
   guideInline?: boolean;
   onDismiss?: () => void;
   onRemoveRecent?: (point: NavTarget) => void;
@@ -739,7 +737,7 @@ export default function PointSearchModal({
   );
   const requestClose = selectionConfirmation ? closeConfirmation : onClose;
   if (overlay) {
-    return <GuideLookupSheet visible={visible} landscape={guideLandscape} leadingInset={guideLeadingInset} inline={guideInline}
+    return <GuideLookupSheet visible={visible} landscape={guideLandscape} inline={guideInline}
       onClose={requestClose} onShow={handleShow} onDismiss={onDismiss}>{content}</GuideLookupSheet>;
   }
   return (

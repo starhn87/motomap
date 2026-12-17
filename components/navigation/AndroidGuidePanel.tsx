@@ -50,7 +50,7 @@ type Summary = {
   lane?: GuideLanes;
 };
 
-type Snapshot = { token: string; state: Summary; expanded: boolean; landscape?: boolean; portraitShortcutTop?: number; traffic?: Traffic };
+type Snapshot = { token: string; state: Summary; expanded: boolean; landscape?: boolean; portraitShortcutTop?: number; traffic?: Traffic; lookupRightInset?: number };
 type PanelEvent = Snapshot | { token: string; toast: string };
 type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | 'lookupOverlay' | GuideShortcut | GuideZoomAction;
 type GuideBridge = {
@@ -67,6 +67,7 @@ const supportsCompactLandscape = (bridge?.bridgeVersion ?? 0) >= 93;
 const dockedShortcuts = (bridge?.bridgeVersion ?? 0) >= 94;
 const supportsBrowseZoom = (bridge?.bridgeVersion ?? 0) >= 101;
 const supportsInlineLookup = (bridge?.bridgeVersion ?? 0) >= 102;
+const fullWidthLookup = (bridge?.bridgeVersion ?? 0) >= 103;
 
 const INK = '#18181B';
 const PAPER = '#FAFAFA';
@@ -105,8 +106,8 @@ function colorString(color: number) {
   return `#${(color & 0xFFFFFF).toString(16).padStart(6, '0')}`;
 }
 
-function TrafficRail({ traffic, expanded, reducedMotion, bottom }: {
-  traffic: Traffic; expanded: boolean; reducedMotion: boolean; bottom: number;
+function TrafficRail({ traffic, expanded, reducedMotion, bottom, right }: {
+  traffic: Traffic; expanded: boolean; reducedMotion: boolean; bottom: number; right: number;
 }) {
   const { visible } = traffic;
   const progress = useSharedValue(traffic.fraction);
@@ -174,7 +175,7 @@ function TrafficRail({ traffic, expanded, reducedMotion, bottom }: {
     importantForAccessibility={visible && !expanded ? 'yes' : 'no-hide-descendants'}
     accessibilityLabel={!gpsAvailable ? '경로 교통 흐름, GPS 수신 대기' :
       traffic.positioned ? '남은 경로 교통 흐름' : '경로 교통 흐름'}
-    style={[styles.rail, { height: traffic.height, bottom }, visibility]}>
+    style={[styles.rail, { height: traffic.height, bottom, right }, visibility]}>
     <View style={[styles.track, { height: contentHeight }]}>
       <Animated.View style={[styles.liveTrack, { backgroundColor: unknownColor }, clip]}>
         {previous && segments(previous)}
@@ -359,7 +360,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     }).catch(() => {});
   }}>
     {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion}
-      bottom={railBottom} />}
+      bottom={railBottom} right={RAIL_RIGHT_INSET + (snapshot.lookupRightInset ?? 0)} />}
     {supportsBrowseZoom && <GuideZoomControls visible={!expanded && state.showZoom === true}
       night={state.nextTurnNight ?? (tone === DARK)} right={RAIL_RIGHT_INSET} bottom={railBottom} onPress={act} />}
     {supportsShortcuts && (
@@ -367,7 +368,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
         docked={dockedShortcuts} browsing={browsing} bottomInset={BAR_INSET} portraitTop={snapshot.portraitShortcutTop}
         nextTurnNight={state.nextTurnNight}
         hidden={expanded || !state.canRouteEdit}
-        setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? 1 : 0) : undefined}
+        setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? (fullWidthLookup ? 2 : 1) : 0) : undefined}
         disabled={!!state.busy || state.status !== undefined} onPress={act} />
     )}
     {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
@@ -475,7 +476,7 @@ const styles = StyleSheet.create({
   endLabel: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600' },
   toast: { position: 'absolute', height: BAR_HEIGHT, alignItems: 'center', justifyContent: 'center',
     borderRadius: 16, backgroundColor: '#18181B', paddingHorizontal: 16 },
-  rail: { position: 'absolute', right: RAIL_RIGHT_INSET, width: RAIL_WIDTH, alignItems: 'center' },
+  rail: { position: 'absolute', width: RAIL_WIDTH, alignItems: 'center' },
   track: { position: 'absolute', top: 11, width: RAIL_TRACK_WIDTH, borderRadius: RAIL_TRACK_WIDTH / 2, backgroundColor: TRACK,
     borderWidth: 1.5, borderColor: '#FFFFFF', overflow: 'hidden' },
   liveTrack: { overflow: 'hidden' },

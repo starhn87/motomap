@@ -365,7 +365,8 @@ async function openGuidePoi(point: { name: string; latitude: number; longitude: 
     if ((picked !== 0 && picked !== 1) || !current()) return;
     await withLocationUse('navigation','kakao',async () => {
       if (!current()) return;
-      const snapshot = await KakaoNavi.openGuidePreview(); token = snapshot.token;
+      const snapshot = await (KakaoNavi.prepareGuidePreview?.() ?? KakaoNavi.openGuidePreview());
+      token = snapshot.token;
       if (!current()) { await KakaoNavi.returnToGuide(token); token = undefined; return; }
       const proposed = proposeGuidePoiPreview(snapshot,{ ...point,name },picked === 1,!!original.courseId || snapshot.vias.length > 3);
       useGuideSession.getState().setPreview({ snapshot: proposed, edit: null, returnPending: false });
@@ -429,7 +430,7 @@ export function registerGuideEvents(): () => void {
         try {
           await withLocationUse('navigation', 'kakao', async () => {
             if (!current()) return;
-            const snapshot = await KakaoNavi.openGuidePreview();
+            const snapshot = await (KakaoNavi.prepareGuidePreview?.() ?? KakaoNavi.openGuidePreview());
             const session = useGuideSession.getState();
             if (!current()) { await KakaoNavi.returnToGuide(snapshot.token); return; }
             session.setPreview({ snapshot, edit: shortcut ? 'goal' : null, returnPending: false, shortcut });

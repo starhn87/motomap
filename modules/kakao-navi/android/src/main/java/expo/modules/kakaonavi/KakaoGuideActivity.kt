@@ -1063,6 +1063,7 @@ internal class KakaoGuideController(
       // SDK가 기본 상태 표시줄 높이를 이미 확보하므로 컷아웃 등으로 늘어난 차이만 적용한다.
       val extraTop = (statusTop - naviView.statusbarHeight).coerceAtLeast(0) + dp(8)
       target.setPadding(bars.left, extraTop, bars.right, bars.bottom)
+      (panel as? MotoGuideRnPanel)?.updateLookupWidth()
       val backgroundHeight = (statusTop - extraTop).coerceAtLeast(0)
       directionStatusInset = backgroundHeight
       if (statusBarBackground.layoutParams.height != backgroundHeight) {
@@ -1555,7 +1556,7 @@ internal class KakaoGuideController(
     return result
   }
 
-  fun openPreviewWhenFocused(token: Int, completion: Promise) {
+  fun openPreviewWhenFocused(token: Int, awaitPresentation: Boolean, completion: Promise) {
     val screen = host
     val deadline = android.os.SystemClock.uptimeMillis() + 750L
     fun openWhenFocused() {
@@ -1568,7 +1569,7 @@ internal class KakaoGuideController(
         return
       }
       try {
-        completion.resolve(openPreview(token))
+        completion.resolve(openPreview(token, awaitPresentation))
       } catch (error: CodedException) {
         completion.reject(error)
       } catch (error: RuntimeException) {
@@ -1578,7 +1579,7 @@ internal class KakaoGuideController(
     openWhenFocused()
   }
 
-  private fun openPreview(token: Int): Map<String, Any?> {
+  private fun openPreview(token: Int, awaitPresentation: Boolean): Map<String, Any?> {
     val trip = guideTrip
     val screen = host
     val activity = request?.appActivity?.get()
@@ -1594,12 +1595,25 @@ internal class KakaoGuideController(
     previewPassed = passedVias()
     previewToken = token
     updatePanel()
-    parked = true
-    screen.finish()
+    if (!awaitPresentation) {
+      parked = true
+      screen.finish()
+    }
     return mapOf(
       "token" to token, "start" to start, "goal" to point(trip.goal),
       "vias" to vias.map(::point), "passedVias" to previewPassed.map(::point), "priority" to activePriority.value,
+      "awaitingPresentation" to awaitPresentation,
     )
+  }
+
+  @Suppress("DEPRECATION")
+  fun presentPreview(token: Int): Boolean {
+    val screen = host ?: return false
+    if (ended || parked || previewToken != token || screen.isFinishing || !hasWindowFocus()) return false
+    parked = true
+    screen.finish()
+    screen.overridePendingTransition(0, 0)
+    return true
   }
 
   fun restoreFromLauncher() {
@@ -1618,7 +1632,7 @@ internal class KakaoGuideController(
     val current = request ?: return false
     val main = current.appActivity.get() ?: return false
     if (ended || previewToken != token || pendingEdit != null || main.isFinishing) return false
-    main.startActivity(current.guideIntent(main))
+    if (parked || host?.isFinishing != false) main.startActivity(current.guideIntent(main))
     previewToken = null
     previewPassed = emptyList()
     updatePanel()
@@ -1630,7 +1644,7 @@ internal class KakaoGuideController(
     priority: KNRoutePriority, completion: Promise,
   ) {
     val engine = guidance
-    if (ended || previewToken != token || pendingEdit != null || engine == null) {
+    if (ended || !parked || previewToken != token || pendingEdit != null || engine == null) {
       throw CodedException("E_KNSDK_RESUME_STATE", "안내 상태가 변경됐어요.", null)
     }
     val passed = passedVias()

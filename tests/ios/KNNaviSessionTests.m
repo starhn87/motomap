@@ -47,6 +47,8 @@
 @end
 @interface KNNaviPresenter (PreviewTest)
 + (void)openGuidePreviewForController:(KNNaviViewController *)vc gps:(KNGPSData *)gps completion:(void (^)(NSDictionary *, NSString *))completion;
++ (void)openGuidePreviewForController:(KNNaviViewController *)vc gps:(KNGPSData *)gps
+                   awaitPresentation:(BOOL)awaitPresentation completion:(void (^)(NSDictionary *, NSString *))completion;
 @end
 @interface KNNaviView (MapStateTest)
 - (void)naviMapView:(KNNaviMapView *)map mapState:(MapState)state;
@@ -154,6 +156,18 @@
 - (void)viewDidAppear:(BOOL)animated {}
 - (void)viewWillDisappear:(BOOL)animated {}
 - (void)dismissViewControllerAnimated:(BOOL)animated completion:(void (^)(void))completion { if (completion) completion(); }
+@end
+
+@interface PreviewControllerProbe : SessionControllerProbe
+@property(nonatomic, strong) UIViewController *previewPresenter;
+@property(nonatomic) NSUInteger dismissals;
+@end
+@implementation PreviewControllerProbe
+- (UIViewController *)presentingViewController { return self.previewPresenter; }
+- (void)dismissViewControllerAnimated:(BOOL)animated completion:(void (^)(void))completion {
+  self.dismissals++;
+  if (completion) completion();
+}
 @end
 
 @interface FallbackControllerProbe : SessionControllerProbe
@@ -429,6 +443,27 @@ int RunKNNaviSessionTests(void) {
   KNPOI *goal = [[KNPOI alloc] initWithName:@"목적지" x:300000 y:400000];
   // SDK Trip 생성은 네트워크를 요구하므로 읽기 전용 속성만 제공하는 대역을 쓴다.
   PreviewTripProbe *previewTrip = [PreviewTripProbe new]; previewTrip.goal = goal;
+  PreviewControllerProbe *stagedPreview = [PreviewControllerProbe new];
+  stagedPreview.previewPresenter = [UIViewController new];
+  [stagedPreview setValue:previewTrip forKey:@"trip"];
+  __block NSInteger stagedToken = 0;
+  [KNNaviPresenter openGuidePreviewForController:stagedPreview gps:nil awaitPresentation:YES completion:^(NSDictionary *snapshot, NSString *error) {
+    if (!error && [snapshot[@"awaitingPresentation"] boolValue]) stagedToken = [snapshot[@"token"] integerValue];
+  }];
+  if (!stagedToken || stagedPreview.dismissals || [[stagedPreview valueForKey:@"suspended"] boolValue]) {
+    NSLog(@"FAIL preparing the preview dismissed the current guide"); failures++;
+  }
+  __block BOOL cancelledBeforePresentation = NO;
+  [KNNaviPresenter returnToGuide:stagedToken completion:^(BOOL restored) { cancelledBeforePresentation = restored; }];
+  if (!cancelledBeforePresentation || stagedPreview.dismissals) { NSLog(@"FAIL pending preview cancellation"); failures++; }
+  [KNNaviPresenter openGuidePreviewForController:stagedPreview gps:nil awaitPresentation:YES completion:^(NSDictionary *snapshot, NSString *error) {
+    stagedToken = [snapshot[@"token"] integerValue];
+  }];
+  __block BOOL presented = NO;
+  [KNNaviPresenter presentGuidePreview:stagedToken completion:^(BOOL shown) { presented = shown; }];
+  if (!presented || stagedPreview.dismissals != 1 || ![[stagedPreview valueForKey:@"suspended"] boolValue]) {
+    NSLog(@"FAIL guide did not hand off to the laid out preview"); failures++;
+  }
   SessionControllerProbe *editor = [SessionControllerProbe new];
   [editor setValue:previewTrip forKey:@"trip"];
   __block BOOL opened = NO;
@@ -819,17 +854,19 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
           CGRectGetMaxX(panel.menuView.frame) > CGRectGetWidth(controller.view.bounds)) {
         NSLog(@"FAIL guide menu must occupy the right part of the landscape viewport"); failures++;
       }
-      [KNNaviBottomPanel surfaceAction:token action:@"lookupOverlay" value:@1];
+      [KNNaviBottomPanel surfaceAction:token action:@"lookupOverlay" value:@2];
       [controller.view layoutIfNeeded];
       [KNNaviBottomPanel surfaceAction:token action:@"menu" value:nil];
-      if (!panel.lookupOpen || panel.expanded || ![panel pointInside:CGPointMake(CGRectGetMidX(panel.bounds), 1) withEvent:nil] ||
+      if (!panel.lookupOpen || !panel.lookupFullWidth || panel.expanded ||
+          CGRectGetMinX(panel.frame) != 0 || CGRectGetWidth(panel.frame) != CGRectGetWidth(controller.view.bounds) ||
+          ![panel pointInside:CGPointMake(CGRectGetMidX(panel.bounds), 1) withEvent:nil] ||
           fabs(CGRectGetMaxY(panel.frame) - CGRectGetMaxY(landscapeFooter)) > 0.5 ||
           CGRectGetHeight(panel.frame) <= CGRectGetHeight(landscapeFooter)) {
         NSLog(@"FAIL guide lookup should occupy the existing guide surface"); failures++;
       }
       [KNNaviBottomPanel surfaceAction:token action:@"lookupOverlay" value:@0];
       [controller.view layoutIfNeeded];
-      if (panel.lookupOpen || !CGRectEqualToRect(landscapeFooter, panel.frame)) { NSLog(@"FAIL guide lookup surface did not close"); failures++; }
+      if (panel.lookupOpen || panel.lookupFullWidth || !CGRectEqualToRect(landscapeFooter, panel.frame)) { NSLog(@"FAIL guide lookup surface did not close"); failures++; }
       controller.view.bounds = portraitBounds;
       [controller viewDidLayoutSubviews];
       CGRect footerFrame = panel.frame;
