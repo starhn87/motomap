@@ -29,7 +29,8 @@ type GuideState = {
   volume?: number;
   lane?: GuideLanes;
 };
-type Snapshot = Props & { state: GuideState; expanded: boolean | 0 | 1; bottomInset: number; landscape?: boolean | 0 | 1 };
+type Snapshot = Props & { state: GuideState; expanded: boolean | 0 | 1; bottomInset: number; landscape?: boolean | 0 | 1;
+  lookupLeftInset?: number; lookupRightInset?: number };
 type PanelEvent = Snapshot | (Props & { toast: string });
 type GuideBridge = {
   bridgeVersion?: number;
@@ -211,13 +212,14 @@ export default function IOSGuidePanel({ token, menu }: Props) {
       {supportsShortcuts && (
         <GuideLookupShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={landscape} dark={tone === DARK}
           docked={dockedShortcuts} browsing={browsing}
+          lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset}
           nextTurnNight={nextTurnNight}
           hidden={expanded || !state.canRouteEdit}
           setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? (fullWidthLookup ? 2 : 1) : 0) : undefined}
           disabled={!!state.busy || state.status !== undefined} onPress={act} />
       )}
       {supportsBrowseZoom && <GuideZoomControls visible={Boolean(state.showZoom) && !expanded}
-        night={nextTurnNight} right={0} bottom={(wideFooter ? 64 : 76) + bottomInset} onPress={act} />}
+        night={nextTurnNight} right={snapshot.lookupRightInset ?? 0} bottom={(wideFooter ? 64 : 76) + bottomInset} onPress={act} />}
       {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
         bottom={compactLanes ? 76 : 88} dark={tone === DARK} compact={compactLanes} />}
       {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로"

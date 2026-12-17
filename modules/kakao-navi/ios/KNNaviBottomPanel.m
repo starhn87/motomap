@@ -382,6 +382,11 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   _landscapeLeadingInset = inset;
   [self publish];
 }
+- (void)setLookupContentInsets:(UIEdgeInsets)insets {
+  if (UIEdgeInsetsEqualToEdgeInsets(_lookupContentInsets, insets)) return;
+  _lookupContentInsets = insets;
+  [self publish];
+}
 - (CGFloat)collapsedHeight {
   return self.landscape && !self.failed ? kLandscapeFooterHeight : KNNaviBottomCollapsedHeight;
 }
@@ -444,6 +449,8 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   }
   return @{@"token":self.token, @"menu":@(menu), @"expanded":@(self.expanded), @"landscape":@(self.landscape),
            @"landscapeLeadingInset":@(self.landscapeLeadingInset),
+           @"lookupLeftInset":@(menu ? 0 : self.lookupContentInsets.left),
+           @"lookupRightInset":@(menu ? 0 : self.lookupContentInsets.right),
            @"bottomInset":@(menu ? self.menuBottomInset : self.bottomInset), @"state":state};
 }
 - (void)publish {

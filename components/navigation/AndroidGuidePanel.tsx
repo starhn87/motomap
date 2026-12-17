@@ -50,7 +50,8 @@ type Summary = {
   lane?: GuideLanes;
 };
 
-type Snapshot = { token: string; state: Summary; expanded: boolean; landscape?: boolean; portraitShortcutTop?: number; traffic?: Traffic; lookupRightInset?: number };
+type Snapshot = { token: string; state: Summary; expanded: boolean; landscape?: boolean; portraitShortcutTop?: number; traffic?: Traffic;
+  lookupLeftInset?: number; lookupRightInset?: number };
 type PanelEvent = Snapshot | { token: string; toast: string };
 type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | 'lookupOverlay' | GuideShortcut | GuideZoomAction;
 type GuideBridge = {
@@ -362,10 +363,12 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion}
       bottom={railBottom} right={RAIL_RIGHT_INSET + (snapshot.lookupRightInset ?? 0)} />}
     {supportsBrowseZoom && <GuideZoomControls visible={!expanded && state.showZoom === true}
-      night={state.nextTurnNight ?? (tone === DARK)} right={RAIL_RIGHT_INSET} bottom={railBottom} onPress={act} />}
+      night={state.nextTurnNight ?? (tone === DARK)} right={RAIL_RIGHT_INSET + (snapshot.lookupRightInset ?? 0)}
+      bottom={railBottom} onPress={act} />}
     {supportsShortcuts && (
       <GuideLookupShortcuts edgeInset={dockedShortcuts ? 12 : 40} horizontal={landscape} dark={tone === DARK}
         docked={dockedShortcuts} browsing={browsing} bottomInset={BAR_INSET} portraitTop={snapshot.portraitShortcutTop}
+        lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset}
         nextTurnNight={state.nextTurnNight}
         hidden={expanded || !state.canRouteEdit}
         setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? (fullWidthLookup ? 2 : 1) : 0) : undefined}

@@ -101,19 +101,23 @@ test('길안내의 장소 검색과 주유소는 안내 위 패널에서 열고 
       './GuideLookupOverlay': { default: 'Overlay' },
       '@/modules/kakao-navi': { supportsKakaoNaviFeature: () => !legacy },
     });
-  const render = () => Shortcuts({
-    horizontal: true, onPress: (action: GuideLookupShortcut) => forwarded.push(action),
+  const render = (horizontal = true, lookupLeftInset = 0, lookupRightInset = 0) => Shortcuts({
+    edgeInset: 12, horizontal, lookupLeftInset, lookupRightInset,
+    onPress: (action: GuideLookupShortcut) => forwarded.push(action),
     setInlineLookup: (open: boolean) => { inlineLookup.push(open); },
   }).props.children;
 
   for (const action of ['search', 'fuel'] as const) {
     render()[0].props.onPress(action);
-    const [buttons, overlay] = render();
+    const [buttons, overlay] = render(true, 47, 9);
     assert.equal(buttons.props.disabled, true);
+    assert.equal(buttons.props.edgeInset, 59);
+    assert.equal(render(false, 47, 9)[0].props.edgeInset, 21);
     assert.equal(overlay.props.mode, action);
     assert.equal(overlay.props.landscape, true);
     assert.equal(overlay.props.inline, true);
     overlay.props.onDismiss();
+    assert.equal(render()[0].props.edgeInset, 12);
     assert.equal(render()[1], null);
   }
   assert.deepEqual(forwarded, []);

@@ -224,7 +224,10 @@ internal class MotoGuideRnPanel(
     putString("token", token)
     putBoolean("expanded", expanded)
     putBoolean("landscape", overlay.width > overlay.height)
-    if (lookupFullWidth) putDouble("lookupRightInset", (root.paddingRight / dp(1)).toDouble())
+    if (lookupFullWidth) {
+      putDouble("lookupLeftInset", (root.paddingLeft / dp(1)).toDouble())
+      putDouble("lookupRightInset", (root.paddingRight / dp(1)).toDouble())
+    }
     putDouble("portraitShortcutTop", (portraitShortcutTop(state["showRecenter"] == true) / dp(1)).toDouble())
     putBundle("state", Bundle().apply {
       for ((key, value) in state) when (value) {

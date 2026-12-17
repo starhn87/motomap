@@ -836,9 +836,13 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     CGFloat available = CGRectGetHeight(self.view.bounds) - CGRectGetMinY(safe) - gap;
     CGFloat preferred = self.panelHeight ?: (self.bottomPanel.collapsedHeight + KNNaviBottomRecenterHeight);
     CGFloat height = landscape && !self.bottomPanel.lookupOpen ? MIN(preferred, available) : available;
-    CGFloat left = self.bottomPanel.lookupFullWidth ? 0 : CGRectGetMinX(safe) + 12;
-    CGFloat width = self.bottomPanel.lookupFullWidth ? CGRectGetWidth(self.view.bounds) : CGRectGetWidth(safe) - 24;
+    CGFloat leftInset = safeInsets.left + 12;
+    CGFloat rightInset = safeInsets.right + 12;
+    BOOL fullWidth = self.bottomPanel.lookupFullWidth;
+    CGFloat left = fullWidth ? 0 : leftInset;
+    CGFloat width = CGRectGetWidth(self.view.bounds) - (fullWidth ? 0 : leftInset + rightInset);
     self.bottomPanel.frame = CGRectMake(left, self.view.bounds.size.height - gap - height, MAX(0, width), MAX(0, height));
+    self.bottomPanel.lookupContentInsets = fullWidth ? UIEdgeInsetsMake(0, leftInset, 0, rightInset) : UIEdgeInsetsZero;
     [self updateBottomPanelVisibility];
   }
   if (routeView) {

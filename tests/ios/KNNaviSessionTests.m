@@ -857,6 +857,12 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
       [KNNaviBottomPanel surfaceAction:token action:@"lookupOverlay" value:@2];
       [controller.view layoutIfNeeded];
       [KNNaviBottomPanel surfaceAction:token action:@"menu" value:nil];
+      NSDictionary *lookupFooter = [KNNaviBottomPanel connectSurface:token menu:NO];
+      if (fabs([lookupFooter[@"lookupLeftInset"] doubleValue] - CGRectGetMinX(landscapeFooter)) > 0.5 ||
+          fabs([lookupFooter[@"lookupRightInset"] doubleValue] -
+               (CGRectGetWidth(controller.view.bounds) - CGRectGetMaxX(landscapeFooter))) > 0.5) {
+        NSLog(@"FAIL expanded guide lookup must report both original footer margins"); failures++;
+      }
       if (!panel.lookupOpen || !panel.lookupFullWidth || panel.expanded ||
           CGRectGetMinX(panel.frame) != 0 || CGRectGetWidth(panel.frame) != CGRectGetWidth(controller.view.bounds) ||
           ![panel pointInside:CGPointMake(CGRectGetMidX(panel.bounds), 1) withEvent:nil] ||
@@ -867,6 +873,10 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
       [KNNaviBottomPanel surfaceAction:token action:@"lookupOverlay" value:@0];
       [controller.view layoutIfNeeded];
       if (panel.lookupOpen || panel.lookupFullWidth || !CGRectEqualToRect(landscapeFooter, panel.frame)) { NSLog(@"FAIL guide lookup surface did not close"); failures++; }
+      lookupFooter = [KNNaviBottomPanel connectSurface:token menu:NO];
+      if ([lookupFooter[@"lookupLeftInset"] doubleValue] != 0 || [lookupFooter[@"lookupRightInset"] doubleValue] != 0) {
+        NSLog(@"FAIL closing guide lookup must clear both margins"); failures++;
+      }
       controller.view.bounds = portraitBounds;
       [controller viewDidLayoutSubviews];
       CGRect footerFrame = panel.frame;
