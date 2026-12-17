@@ -835,18 +835,20 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     self.bottomPanel.landscape = landscape;
     self.bottomPanel.landscapeLeadingInset = landscape ? safeInsets.left : 0;
     [self.bottomPanel setBottomInset:0];
-    CGFloat panelBottom = viewBottom - (self.bottomPanel.lookupToBottom ? 0 : gap);
+    BOOL stableHost = self.bottomPanel.stableLookupHost && self.bottomPanel.ready;
+    BOOL toBottom = stableHost || self.bottomPanel.lookupToBottom;
+    CGFloat panelBottom = viewBottom - (toBottom ? 0 : gap);
     CGFloat available = panelBottom - CGRectGetMinY(safe);
     CGFloat preferred = self.panelHeight ?: (self.bottomPanel.collapsedHeight + KNNaviBottomRecenterHeight);
-    CGFloat height = landscape && !self.bottomPanel.lookupOpen ? MIN(preferred, available) : available;
+    CGFloat height = landscape && !stableHost && !self.bottomPanel.lookupOpen ? MIN(preferred, available) : available;
     CGFloat leftInset = safeInsets.left + 12;
     CGFloat rightInset = safeInsets.right + 12;
-    BOOL fullWidth = self.bottomPanel.lookupFullWidth;
+    BOOL fullWidth = stableHost || self.bottomPanel.lookupFullWidth;
     CGFloat left = fullWidth ? 0 : leftInset;
     CGFloat width = CGRectGetWidth(self.view.bounds) - (fullWidth ? 0 : leftInset + rightInset);
     self.bottomPanel.frame = CGRectMake(left, panelBottom - height, MAX(0, width), MAX(0, height));
     self.bottomPanel.lookupContentInsets = fullWidth
-        ? UIEdgeInsetsMake(0, leftInset, self.bottomPanel.lookupToBottom ? gap : 0, rightInset) : UIEdgeInsetsZero;
+        ? UIEdgeInsetsMake(0, leftInset, toBottom ? gap : 0, rightInset) : UIEdgeInsetsZero;
     guideFooterBottom = panelBottom - self.bottomPanel.lookupContentInsets.bottom;
     [self updateBottomPanelVisibility];
   }

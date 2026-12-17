@@ -111,33 +111,40 @@ test('길안내의 장소 검색과 주유소는 안내 위 패널에서 열고 
     'components/navigation/GuideLookupShortcuts.tsx', {
       'react/jsx-runtime': { jsx, jsxs: jsx },
       react: { useState: () => [mode, (value: GuideLookupShortcut | null) => { mode = value; }] },
+      'react-native': { StyleSheet: { absoluteFill: {} }, View: 'View' },
       './GuideShortcuts': { __esModule: true, default: 'Shortcuts' },
       './GuideLookupOverlay': { default: 'Overlay' },
       '@/modules/kakao-navi': { supportsKakaoNaviFeature: () => !legacy },
     });
-  const render = (horizontal = true, lookupLeftInset = 0, lookupRightInset = 0) => Shortcuts({
-    edgeInset: 12, horizontal, lookupLeftInset, lookupRightInset,
+  const render = (horizontal = true) => Shortcuts({
+    edgeInset: 12, horizontal, lookupLeftInset: 47, lookupRightInset: 9, lookupBottomInset: 20,
+    children: '하단 안내 바',
     onPress: (action: GuideLookupShortcut) => forwarded.push(action),
     setInlineLookup: (open: boolean) => { inlineLookup.push(open); },
   }).props.children;
 
   for (const action of ['search', 'fuel'] as const) {
-    render()[0].props.onPress(action);
-    const [buttons, overlay] = render(true, 47, 9);
+    const [closed] = render();
+    closed.props.children[0].props.onPress(action);
+    const [opened, overlay] = render();
+    const [buttons, bar] = opened.props.children;
     assert.equal(buttons.props.disabled, true);
-    assert.equal(buttons.props.edgeInset, 59);
-    assert.equal(render(false, 47, 9)[0].props.edgeInset, 21);
+    assert.equal(buttons.props.edgeInset, 12);
+    assert.equal(bar, '하단 안내 바');
+    assert.deepEqual(Object.assign({}, ...opened.props.style), { left: 47, right: 9, bottom: 20 });
+    assert.deepEqual(opened.props.style, closed.props.style);
+    assert.deepEqual(render(false)[0].props.style, closed.props.style);
     assert.equal(overlay.props.mode, action);
     assert.equal(overlay.props.landscape, true);
     assert.equal(overlay.props.inline, true);
     overlay.props.onDismiss();
-    assert.equal(render()[0].props.edgeInset, 12);
+    assert.deepEqual(render()[0].props.style, closed.props.style);
     assert.equal(render()[1], null);
   }
   assert.deepEqual(forwarded, []);
   assert.deepEqual(inlineLookup, [true, false, true, false]);
   legacy = true;
-  render()[0].props.onPress('search');
+  render()[0].props.children[0].props.onPress('search');
   assert.deepEqual(forwarded, ['search']);
   assert.equal(render()[1], null);
 });
@@ -160,6 +167,7 @@ test('안내 안에 붙는 검색·주유소 시트는 별도 모달을 띄우�
       'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, left: 35, right: 8, bottom: 0 }) },
       '@/constants/Colors': { light: { background: 'white', textSecondary: 'gray' } },
       '@/components/useColorScheme': { useColorScheme: () => 'light' },
+      '@/modules/kakao-navi': { getKakaoNaviCapabilities: () => ({ bridgeVersion: 106 }) },
     });
   const props = { visible: true, landscape: true, onClose: () => {}, children: '시트 내용' };
   const inline = Sheet({ ...props, inline: true });

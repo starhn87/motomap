@@ -65,8 +65,8 @@ export default function GuideLookupOverlay({ mode, landscape, night, inline, onD
     if (closing.current) return;
     closing.current = true;
     pending.current = target ? { target, via } : null;
-    Keyboard.dismiss();
     setVisible(false);
+    Keyboard.dismiss();
   };
 
   const removeRecent = async (point: NavTarget) => {

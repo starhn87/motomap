@@ -20,6 +20,7 @@ typedef void (^KNNaviGuideSurfaceEvent)(NSDictionary<NSString *, id> *payload);
 @property(nonatomic, readonly) BOOL lookupOpen;
 @property(nonatomic, readonly) BOOL lookupFullWidth;
 @property(nonatomic, readonly) BOOL lookupToBottom;
+@property(nonatomic, readonly) BOOL stableLookupHost;
 @property(nonatomic, readonly) CGFloat collapsedHeight;
 @property(nonatomic) BOOL landscape;
 @property(nonatomic) CGFloat landscapeLeadingInset;

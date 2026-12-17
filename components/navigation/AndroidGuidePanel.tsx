@@ -290,8 +290,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const compactLandscape = landscape && supportsCompactLandscape;
   const rightMenu = landscape && supportsInlineLookup;
   const wideFooter = landscape && dockedShortcuts;
-  const lookupBottomInset = snapshot?.lookupBottomInset ?? 0;
-  const railBottom = (wideFooter ? 72 : compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8) + lookupBottomInset;
+  const railBottom = wideFooter ? 72 : compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8;
   const state = snapshot?.state;
   const browsing = state?.showRecenter === true;
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
@@ -357,80 +356,79 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     ready.current = true;
     void bridge?.androidGuidePanelRendered(token).then(() => {
       const version = bridge.bridgeVersion ?? 0;
-      if (version >= 98) return bridge.androidGuidePanelAction(token, 'shortcutsSurface', version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : 1);
+      if (version >= 98) return bridge.androidGuidePanelAction(token, 'shortcutsSurface',
+        version >= 106 ? 5 : version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : 1);
       if (legacyLanePanel) return bridge.androidGuidePanelAction(token, 'laneSurface', null);
     }).catch(() => {});
   }}>
-    {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion}
-      bottom={railBottom} right={RAIL_RIGHT_INSET + (snapshot.lookupRightInset ?? 0)} />}
-    {supportsBrowseZoom && <GuideZoomControls visible={!expanded && state.showZoom === true}
-      night={state.nextTurnNight ?? (tone === DARK)} right={RAIL_RIGHT_INSET + (snapshot.lookupRightInset ?? 0)}
-      bottom={railBottom} onPress={act} />}
-    {supportsShortcuts && (
-      <GuideLookupShortcuts edgeInset={dockedShortcuts ? 12 : 40} horizontal={landscape} dark={tone === DARK}
-        docked={dockedShortcuts} browsing={browsing} bottomInset={BAR_INSET + lookupBottomInset} portraitTop={snapshot.portraitShortcutTop}
-        lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset}
-        nextTurnNight={state.nextTurnNight}
-        hidden={!state.canRouteEdit} menuOpen={expanded}
-        setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? lookupOpenValue : 0) : undefined}
-        disabled={!!state.busy || state.status !== undefined} onPress={act} />
-    )}
-    {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
-      bottom={BAR_HEIGHT + BAR_INSET + 4} dark={tone === DARK} />}
-    {!expanded && browsing && !state.fullWidthStatus && <Pressable
-      accessibilityRole="button" accessibilityLabel="현재 위치로"
-      onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
-      style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter,
-        { backgroundColor: tone.floating, borderColor: tone.line, marginBottom: lookupBottomInset }, pressed && styles.dimmed]}>
-      <Ionicons name="navigate" size={19} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
-    </Pressable>}
-    <View pointerEvents={expanded ? 'none' : 'auto'}
-      importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
-      style={[styles.bar, wideFooter ? styles.wideBar : compactLandscape && styles.compactBar,
-        expanded && !rightMenu && styles.hidden, { bottom: BAR_INSET + lookupBottomInset }]} testID="android-guide-bar">
-      {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={styles.wideStatus}>{state.fullWidthStatus}</Text> : <>
-        <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
-        <View style={[styles.summary, wideFooter && styles.wideSummary]} {...sheetDrag.panHandlers}>
-          <View style={[styles.inline, styles.placeRow, wideFooter && styles.wideColumn]}>
-            <Ionicons name={destination ? 'location-outline' : 'navigate'} size={21} color={PAPER} />
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
-              style={styles.place}>{place}</Text>
+    <GuideLookupShortcuts edgeInset={dockedShortcuts ? 12 : 40} horizontal={landscape} dark={tone === DARK}
+      docked={dockedShortcuts} browsing={browsing} bottomInset={BAR_INSET} portraitTop={snapshot.portraitShortcutTop}
+      lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset}
+      lookupBottomInset={snapshot.lookupBottomInset} nextTurnNight={state.nextTurnNight}
+      hidden={!supportsShortcuts || !state.canRouteEdit} menuOpen={expanded}
+      setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? lookupOpenValue : 0) : undefined}
+      disabled={!!state.busy || state.status !== undefined} onPress={act}>
+      {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion}
+        bottom={railBottom} right={RAIL_RIGHT_INSET} />}
+      {supportsBrowseZoom && <GuideZoomControls visible={!expanded && state.showZoom === true}
+        night={state.nextTurnNight ?? (tone === DARK)} right={RAIL_RIGHT_INSET} bottom={railBottom} onPress={act} />}
+      {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
+        bottom={BAR_HEIGHT + BAR_INSET + 4} dark={tone === DARK} />}
+      {!expanded && browsing && !state.fullWidthStatus && <Pressable
+        accessibilityRole="button" accessibilityLabel="현재 위치로"
+        onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
+        style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter,
+          { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
+        <Ionicons name="navigate" size={19} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
+      </Pressable>}
+      <View pointerEvents={expanded ? 'none' : 'auto'}
+        importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
+        style={[styles.bar, wideFooter ? styles.wideBar : compactLandscape && styles.compactBar,
+          expanded && !rightMenu && styles.hidden]} testID="android-guide-bar">
+        {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={styles.wideStatus}>{state.fullWidthStatus}</Text> : <>
+          <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
+          <View style={[styles.summary, wideFooter && styles.wideSummary]} {...sheetDrag.panHandlers}>
+            <View style={[styles.inline, styles.placeRow, wideFooter && styles.wideColumn]}>
+              <Ionicons name={destination ? 'location-outline' : 'navigate'} size={21} color={PAPER} />
+              <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
+                style={styles.place}>{place}</Text>
+            </View>
+            <View style={[styles.inline, styles.metrics, wideFooter && styles.wideColumn]}>
+              {valid ? <GuideSummaryMetrics seconds={time} meters={meters} color={PAPER} />
+                : <Text numberOfLines={1} style={[styles.label, styles.barLabel]}>{state.status ?? '안내 준비 중'}</Text>}
+            </View>
           </View>
-          <View style={[styles.inline, styles.metrics, wideFooter && styles.wideColumn]}>
-            {valid ? <GuideSummaryMetrics seconds={time} meters={meters} color={PAPER} />
-              : <Text numberOfLines={1} style={[styles.label, styles.barLabel]}>{state.status ?? '안내 준비 중'}</Text>}
-          </View>
-        </View>
-        <Control color={PAPER} icon="menu" label="길안내 메뉴 열기" onPress={() => act('menu')} expanded={false} />
-      </>}
-    </View>
-    {/* 시트와 하단 바를 유지해 전환 프레임에서 뷰를 다시 만들지 않는다. */}
-    <View pointerEvents={expanded ? 'box-none' : 'none'}
-      importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
-      style={[styles.menuLayer, compactLandscape && styles.compactMenuLayer, rightMenu && styles.rightMenuLayer]}>
-      <Animated.View style={[styles.backdrop, backdrop]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="길안내 메뉴 닫기"
-          style={StyleSheet.absoluteFill} onPress={() => act('menu')} />
-      </Animated.View>
-      <Animated.View accessibilityViewIsModal testID="android-guide-menu"
-        style={[styles.sheet, landscape && styles.landscapeSheet, compactLandscape && styles.compactSheet,
-          { backgroundColor: tone.sheet, borderColor: tone.line }, sheet]}>
-        <View {...sheetDrag.panHandlers} style={styles.handleTarget}><View style={styles.handle} /></View>
-        <Volume tone={tone} value={state.volume ?? 1} onChange={value => bridge?.androidGuidePanelAction(token, 'volume', value)} />
-        <Pressable accessibilityRole="button" accessibilityState={{ disabled: !state.canRouteEdit || state.busy }}
-          disabled={!state.canRouteEdit || state.busy}
-          onPress={() => act('routeEdit')} style={({ pressed }) => [styles.action, { borderColor: tone.line }, (!state.canRouteEdit || state.busy || pressed) && styles.dimmed]}>
-          <Ionicons name="location-outline" size={20} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>목적지 변경</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => act('end')} style={({ pressed }) => [styles.end, { backgroundColor: tone.action }, pressed && styles.dimmed]}>
-          <Ionicons name="navigate-outline" size={18} color={tone.onAction} /><Text style={[styles.endLabel, { color: tone.onAction }]}>길안내 종료</Text>
-        </Pressable>
-      </Animated.View>
-    </View>
-    {!!toast && <View pointerEvents="none" style={[styles.toast, { bottom: expanded ? 0 : BAR_INSET,
-      left: expanded && !compactLandscape ? 0 : 12, right: expanded ? 0 : 12 }, compactLandscape && styles.compactBar]}>
-      <Text accessibilityLiveRegion="polite" style={styles.endLabel}>{toast}</Text>
-    </View>}
+          <Control color={PAPER} icon="menu" label="길안내 메뉴 열기" onPress={() => act('menu')} expanded={false} />
+        </>}
+      </View>
+      {/* 시트와 하단 바를 유지해 전환 프레임에서 뷰를 다시 만들지 않는다. */}
+      <View pointerEvents={expanded ? 'box-none' : 'none'}
+        importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
+        style={[styles.menuLayer, compactLandscape && styles.compactMenuLayer, rightMenu && styles.rightMenuLayer]}>
+        <Animated.View style={[styles.backdrop, backdrop]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="길안내 메뉴 닫기"
+            style={StyleSheet.absoluteFill} onPress={() => act('menu')} />
+        </Animated.View>
+        <Animated.View accessibilityViewIsModal testID="android-guide-menu"
+          style={[styles.sheet, landscape && styles.landscapeSheet, compactLandscape && styles.compactSheet,
+            { backgroundColor: tone.sheet, borderColor: tone.line }, sheet]}>
+          <View {...sheetDrag.panHandlers} style={styles.handleTarget}><View style={styles.handle} /></View>
+          <Volume tone={tone} value={state.volume ?? 1} onChange={value => bridge?.androidGuidePanelAction(token, 'volume', value)} />
+          <Pressable accessibilityRole="button" accessibilityState={{ disabled: !state.canRouteEdit || state.busy }}
+            disabled={!state.canRouteEdit || state.busy}
+            onPress={() => act('routeEdit')} style={({ pressed }) => [styles.action, { borderColor: tone.line }, (!state.canRouteEdit || state.busy || pressed) && styles.dimmed]}>
+            <Ionicons name="location-outline" size={20} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>목적지 변경</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => act('end')} style={({ pressed }) => [styles.end, { backgroundColor: tone.action }, pressed && styles.dimmed]}>
+            <Ionicons name="navigate-outline" size={18} color={tone.onAction} /><Text style={[styles.endLabel, { color: tone.onAction }]}>길안내 종료</Text>
+          </Pressable>
+        </Animated.View>
+      </View>
+      {!!toast && <View pointerEvents="none" style={[styles.toast, { bottom: expanded ? 0 : BAR_INSET,
+        left: expanded && !compactLandscape ? 0 : 12, right: expanded ? 0 : 12 }, compactLandscape && styles.compactBar]}>
+        <Text accessibilityLiveRegion="polite" style={styles.endLabel}>{toast}</Text>
+      </View>}
+    </GuideLookupShortcuts>
   </View>;
 }
 

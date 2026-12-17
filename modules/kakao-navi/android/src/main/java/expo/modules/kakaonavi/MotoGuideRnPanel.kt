@@ -42,6 +42,8 @@ internal class MotoGuideRnPanel(
   private var zoomSurfaceReady = false
   private var lookupFullWidth = false
   private var lookupToBottom = false
+  private var stableLookupHost = false
+  private var guideSoftInputMode: Int? = null
   private var previousSoftInputMode: Int? = null
   private var closed = false
   private var state: Map<String, Any?> = emptyMap()
@@ -52,19 +54,22 @@ internal class MotoGuideRnPanel(
   private val overlay = object : FrameLayout(screen) {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
       if (!expanded && previousSoftInputMode == null && event.actionMasked == MotionEvent.ACTION_DOWN) {
-        val landscape = width > height
+        val x = event.x - if (stableLookupHost) root.paddingLeft else 0
+        val chromeWidth = width - if (stableLookupHost) root.paddingLeft + root.paddingRight else 0
+        val chromeHeight = height - if (stableLookupHost) root.paddingBottom else 0
+        val landscape = chromeWidth > chromeHeight
         val footer = if (landscape) GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP else GUIDE_FOOTER_OCCLUSION_DP
-        val inBar = event.y >= height - dp(footer) && event.y < height - dp(8) &&
-          event.x in dp(12)..(width - dp(12))
+        val inBar = event.y >= chromeHeight - dp(footer) && event.y < chromeHeight - dp(8) &&
+          x in dp(12)..(chromeWidth - dp(12))
         val browsing = state["showRecenter"] == true
         val recenterBottom = if (landscape) 74 else 84
         val inRecenter = browsing && state["fullWidthStatus"] == null &&
-          event.y in (height - dp(recenterBottom + 44))..(height - dp(recenterBottom)) &&
-          kotlin.math.abs(event.x - width / 2f) <= dp(68)
-        fun inButton(left: Float, top: Float) = event.x >= left && event.x < left + dp(48) &&
+          event.y in (chromeHeight - dp(recenterBottom + 44))..(chromeHeight - dp(recenterBottom)) &&
+          kotlin.math.abs(x - chromeWidth / 2f) <= dp(68)
+        fun inButton(left: Float, top: Float) = x >= left && x < left + dp(48) &&
           event.y >= top && event.y < top + dp(48)
         val inShortcuts = shortcutsAvailable() && if (landscape) {
-          val rowTop = height - dp(120)
+          val rowTop = chromeHeight - dp(120)
           val step = landscapeShortcutStep
           if (step > 0) {
             inButton(dp(12), rowTop) || inButton(dp(12 + step), rowTop) ||
@@ -73,13 +78,13 @@ internal class MotoGuideRnPanel(
             inButton(dp(12), rowTop) || inButton(dp(66), rowTop) || inButton(dp(12), rowTop - dp(54))
           }
         } else {
-          val rightColumn = width - dp(60)
+          val rightColumn = chromeWidth - dp(60)
           val top = portraitShortcutTop(browsing)
           inButton(rightColumn, top) || inButton(rightColumn, top + dp(if (twoShortcuts) 54 else 66)) ||
             (!twoShortcuts && inButton(rightColumn, top + dp(120)))
         }
-        val zoomBottom = height - dp(if (landscape) 72 else 84)
-        val zoomLeft = width - dp(60)
+        val zoomBottom = chromeHeight - dp(if (landscape) 72 else 84)
+        val zoomLeft = chromeWidth - dp(60)
         val inZoom = zoomAvailable() &&
           (inButton(zoomLeft, zoomBottom - dp(104)) || inButton(zoomLeft, zoomBottom - dp(48)))
         if (!inBar && !inRecenter && !inShortcuts && !inZoom) return false
@@ -120,17 +125,23 @@ internal class MotoGuideRnPanel(
         lookupFullWidth = value == 2f || value == 3f
         lookupToBottom = value == 3f
         updateLookupBounds()
-        screen.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        if (!stableLookupHost) screen.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
       } else if (value == 0f) endLookup()
       return
     }
     if (previousSoftInputMode != null) return
     when (action) {
       "shortcutsSurface" -> {
-        twoShortcuts = value == 3f || value == 4f
-        zoomSurfaceReady = value == 4f
+        if (value == 5f && !stableLookupHost) {
+          stableLookupHost = true
+          guideSoftInputMode = screen.window.attributes.softInputMode
+          screen.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+          updateLookupBounds()
+        }
+        twoShortcuts = value == 3f || value == 4f || value == 5f
+        zoomSurfaceReady = value == 4f || value == 5f
         landscapeShortcutStep = when (value) {
-          2f, 3f, 4f -> 62
+          2f, 3f, 4f, 5f -> 62
           1f -> 54
           else -> 0
         }
@@ -164,15 +175,16 @@ internal class MotoGuideRnPanel(
     lookupFullWidth = false
     lookupToBottom = false
     updateLookupBounds()
-    screen.window.setSoftInputMode(softInputMode)
+    if (!stableLookupHost) screen.window.setSoftInputMode(softInputMode)
   }
 
   fun updateLookupBounds() {
     val params = overlay.layoutParams as? FrameLayout.LayoutParams ?: return
-    val left = if (lookupFullWidth) -root.paddingLeft else 0
-    val right = if (lookupFullWidth) -root.paddingRight else 0
-    val bottom = if (lookupToBottom) -root.paddingBottom else 0
-    root.clipToPadding = !lookupFullWidth
+    val fullWidth = stableLookupHost || lookupFullWidth
+    val left = if (fullWidth) -root.paddingLeft else 0
+    val right = if (fullWidth) -root.paddingRight else 0
+    val bottom = if (stableLookupHost || lookupToBottom) -root.paddingBottom else 0
+    root.clipToPadding = !fullWidth
     if (params.leftMargin == left && params.rightMargin == right && params.bottomMargin == bottom) return
     // 조회 배경만 시스템 여백까지 넓히고 SDK 지도는 기존 안전 영역에 둔다.
     params.leftMargin = left
@@ -229,11 +241,11 @@ internal class MotoGuideRnPanel(
     putString("token", token)
     putBoolean("expanded", expanded)
     putBoolean("landscape", overlay.width > overlay.height)
-    if (lookupFullWidth) {
+    if (stableLookupHost || lookupFullWidth) {
       putDouble("lookupLeftInset", (root.paddingLeft / dp(1)).toDouble())
       putDouble("lookupRightInset", (root.paddingRight / dp(1)).toDouble())
     }
-    if (lookupToBottom) putDouble("lookupBottomInset", (root.paddingBottom / dp(1)).toDouble())
+    if (stableLookupHost || lookupToBottom) putDouble("lookupBottomInset", (root.paddingBottom / dp(1)).toDouble())
     putDouble("portraitShortcutTop", (portraitShortcutTop(state["showRecenter"] == true) / dp(1)).toDouble())
     putBundle("state", Bundle().apply {
       for ((key, value) in state) when (value) {
@@ -264,6 +276,9 @@ internal class MotoGuideRnPanel(
     if (closed) return
     closed = true
     endLookup()
+    guideSoftInputMode?.let { screen.window.setSoftInputMode(it) }
+    stableLookupHost = false
+    root.clipToPadding = true
     ready = false
     handler.removeCallbacks(timeout)
     surface?.let {

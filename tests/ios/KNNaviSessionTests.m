@@ -888,6 +888,27 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
           [lookupFooter[@"lookupBottomInset"] doubleValue] != 0) {
         NSLog(@"FAIL closing guide lookup must clear all margins"); failures++;
       }
+      [KNNaviBottomPanel surfaceAction:token action:@"shortcutsSurface" value:@5];
+      [controller.view layoutIfNeeded];
+      CGRect stableFooter = panel.frame;
+      UIEdgeInsets stableInsets = panel.lookupContentInsets;
+      if (!panel.stableLookupHost || CGRectGetWidth(stableFooter) != CGRectGetWidth(controller.view.bounds) ||
+          CGRectGetMaxY(stableFooter) != CGRectGetHeight(controller.view.bounds)) {
+        NSLog(@"FAIL the stable lookup host should fill the screen before opening"); failures++;
+      }
+      [KNNaviBottomPanel surfaceAction:token action:@"lookupOverlay" value:@3];
+      [controller.view layoutIfNeeded];
+      if (!panel.lookupOpen || !CGRectEqualToRect(panel.frame, stableFooter) ||
+          !UIEdgeInsetsEqualToEdgeInsets(panel.lookupContentInsets, stableInsets)) {
+        NSLog(@"FAIL opening lookup should not move the guide host or its content"); failures++;
+      }
+      [KNNaviBottomPanel surfaceAction:token action:@"lookupOverlay" value:@0];
+      [controller.view layoutIfNeeded];
+      if (panel.lookupOpen || !CGRectEqualToRect(panel.frame, stableFooter) ||
+          !UIEdgeInsetsEqualToEdgeInsets(panel.lookupContentInsets, stableInsets) ||
+          [panel pointInside:CGPointMake(CGRectGetMidX(panel.bounds), 1) withEvent:nil]) {
+        NSLog(@"FAIL closing lookup should restore map touches without moving the guide host"); failures++;
+      }
       controller.view.bounds = portraitBounds;
       [controller viewDidLayoutSubviews];
       CGRect footerFrame = panel.frame;

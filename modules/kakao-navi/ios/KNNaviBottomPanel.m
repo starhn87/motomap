@@ -39,6 +39,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 @property(nonatomic) BOOL lookupOpen;
 @property(nonatomic) BOOL lookupFullWidth;
 @property(nonatomic) BOOL lookupToBottom;
+@property(nonatomic) BOOL stableLookupHost;
 @property(nonatomic) CGFloat bottomInset;
 @property(nonatomic) CGFloat menuBottomInset;
 @property(nonatomic, strong) UIView *fallbackBar;
@@ -74,15 +75,17 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
   KNNaviBottomPanel *panel = [panels objectForKey:token];
   if (!panel || panel.failed) return;
   if ([action isEqualToString:@"shortcutsSurface"]) {
-    BOOL zoom = [value isEqualToNumber:@4];
+    BOOL stable = [value isEqualToNumber:@5];
+    BOOL zoom = stable || [value isEqualToNumber:@4];
     BOOL two = zoom || [value isEqualToNumber:@3];
     CGFloat step = (two || [value isEqualToNumber:@2]) ? 62 : ([value isEqualToNumber:@1] ? kShortcutStep : 0);
     if (!panel.shortcutsReady || panel.landscapeShortcutStep != step || panel.twoShortcuts != two ||
-        panel.zoomSurfaceReady != zoom) {
+        panel.zoomSurfaceReady != zoom || panel.stableLookupHost != stable) {
       panel.shortcutsReady = YES;
       panel.landscapeShortcutStep = step;
       panel.twoShortcuts = two;
       panel.zoomSurfaceReady = zoom;
+      panel.stableLookupHost = stable;
       [panel publishHeight];
     }
     return;
@@ -153,6 +156,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
   if (self.invalidated || self.failed) return;
   [self collapse];
   self.failed = YES; self.ready = NO;
+  self.stableLookupHost = NO;
   [self detachSurfaces];
   [self installFallbackBar];
   if (self.onFailure) self.onFailure();
@@ -411,15 +415,19 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
 }
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
   if (self.lookupOpen) return [super pointInside:point withEvent:event];
-  CGFloat barTop = MAX(0, self.bounds.size.height - self.collapsedHeight - self.bottomInset);
+  CGRect chrome = UIEdgeInsetsInsetRect(self.bounds, self.lookupContentInsets);
+  if (!CGRectContainsPoint(chrome, point)) return NO;
+  point.x -= CGRectGetMinX(chrome);
+  point.y -= CGRectGetMinY(chrome);
+  CGFloat barTop = MAX(0, CGRectGetHeight(chrome) - self.collapsedHeight - self.bottomInset);
   if (point.y < barTop) {
     CGFloat recenterTop = barTop - KNNaviBottomRecenterHeight;
     BOOL browsing = [self.state[@"showRecenter"] boolValue];
     BOOL recenter = !self.failed && browsing && point.y >= recenterTop &&
-        point.y < recenterTop + 44 && fabs(point.x - self.bounds.size.width / 2) <= 66;
-    CGFloat column = CGRectGetWidth(self.bounds) - kShortcutSize;
+        point.y < recenterTop + 44 && fabs(point.x - CGRectGetWidth(chrome) / 2) <= 66;
+    CGFloat column = CGRectGetWidth(chrome) - kShortcutSize;
     CGFloat top = browsing ? 80 : 12;
-    CGFloat rowTop = CGRectGetHeight(self.bounds) - kLandscapeShortcutBottom - kShortcutSize;
+    CGFloat rowTop = CGRectGetHeight(chrome) - kLandscapeShortcutBottom - kShortcutSize;
     CGFloat step = self.landscapeShortcutStep;
     CGRect first = self.landscape ? CGRectMake(0, rowTop - (step > 0 ? 0 : kShortcutStep), kShortcutSize, kShortcutSize)
                                   : CGRectMake(column, top, kShortcutSize, kShortcutSize);
@@ -437,7 +445,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
          CGRectContainsPoint(CGRectMake(column, zoomBottom - 48, 48, 48), point));
     if (!recenter && !shortcut && !zoom) return NO;
   }
-  return [super pointInside:point withEvent:event];
+  return YES;
 }
 - (NSDictionary *)snapshotForMenu:(BOOL)menu {
   // GPS·시간 변경은 숨겨진 메뉴를 다시 그리지 않고 음량 변경은 하단 바에 보내지 않는다.

@@ -191,7 +191,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
     void (async () => {
       const version = bridge.bridgeVersion ?? 0;
       if (!menu && supportsShortcuts) await bridge.iosGuidePanelAction(token, 'shortcutsSurface',
-        version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : version >= 98 ? 1 : null);
+        version >= 106 ? 5 : version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : version >= 98 ? 1 : null);
       await bridge.iosGuidePanelRendered(token, menu);
       if (!menu && legacyLanePanel) await bridge.iosGuidePanelAction(token, 'laneSurface', null);
     })().catch(() => {});
@@ -209,30 +209,25 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         style={({ pressed }) => [styles.end, { backgroundColor: tone.action }, pressed && styles.dimmed]}>
         <Ionicons name="navigate-outline" size={18} color={tone.onAction} /><Text style={[styles.label, { color: tone.onAction }]}>길안내 종료</Text>
       </Pressable>
-    </View> : <>
-      {supportsShortcuts && (
-        <GuideLookupShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={landscape} dark={tone === DARK}
-          docked={dockedShortcuts} browsing={browsing} bottomInset={lookupBottomInset}
-          lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset}
-          nextTurnNight={nextTurnNight}
-          hidden={!state.canRouteEdit} menuOpen={expanded}
-          setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? lookupOpenValue : 0) : undefined}
-          disabled={!!state.busy || state.status !== undefined} onPress={act} />
-      )}
+    </View> : <GuideLookupShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={landscape} dark={tone === DARK}
+      docked={dockedShortcuts} browsing={browsing}
+      lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset} lookupBottomInset={lookupBottomInset}
+      nextTurnNight={nextTurnNight} hidden={!supportsShortcuts || !state.canRouteEdit} menuOpen={expanded}
+      setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? lookupOpenValue : 0) : undefined}
+      disabled={!!state.busy || state.status !== undefined} onPress={act}>
       {supportsBrowseZoom && <GuideZoomControls visible={Boolean(state.showZoom) && !expanded}
-        night={nextTurnNight} right={snapshot.lookupRightInset ?? 0}
-        bottom={(wideFooter ? 64 : 76) + bottomInset + lookupBottomInset} onPress={act} />}
+        night={nextTurnNight} right={0} bottom={(wideFooter ? 64 : 76) + bottomInset} onPress={act} />}
       {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
         bottom={compactLanes ? 76 : 88} dark={tone === DARK} compact={compactLanes} />}
       {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로"
         onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
         style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter,
-          { backgroundColor: tone.floating, borderColor: tone.line, marginBottom: lookupBottomInset }, pressed && styles.dimmed]}>
+          { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
         <Glyph name="position" size={20} color={tone.ink} />
         <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
       </Pressable>}
       <View style={[styles.bar, wideFooter ? styles.wideBar : compactLandscape && styles.compactBar,
-        { backgroundColor: tone.bar, borderColor: tone.line, paddingBottom: bottomInset, bottom: lookupBottomInset }]} testID="ios-guide-bar">
+        { backgroundColor: tone.bar, borderColor: tone.line, paddingBottom: bottomInset }]} testID="ios-guide-bar">
         <Control label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy}>
           <Glyph name="refresh" size={23} color={tone.ink} />
         </Control>
@@ -250,9 +245,10 @@ export default function IOSGuidePanel({ token, menu }: Props) {
           <Glyph name="menu" size={32} color={tone.ink} />
         </Control>
       </View>
-    </>}
+    </GuideLookupShortcuts>}
     {!!toast && <View pointerEvents="none" style={[styles.toast, !menu && compactLandscape && styles.compactBar,
-      { backgroundColor: tone.toast }]}>
+      { backgroundColor: tone.toast, left: snapshot.lookupLeftInset ?? 0,
+        right: (!menu && compactLandscape ? 32 : 0) + (snapshot.lookupRightInset ?? 0), bottom: lookupBottomInset }]}>
       <Text style={[styles.label, styles.toastText]}>{toast}</Text>
     </View>}
   </View>;

@@ -5,6 +5,7 @@ import Animated, { Easing, ReduceMotion, runOnJS, useAnimatedStyle, useSharedVal
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
+import { getKakaoNaviCapabilities } from '@/modules/kakao-navi';
 
 export const GUIDE_LOOKUP_ORIENTATIONS = ['portrait', 'landscape-left', 'landscape-right'] as const;
 const motion = { easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System };
@@ -58,6 +59,9 @@ function SheetContent({ visible, landscape, inline, onClose, onShow, children, r
   const dragOrigin = useSharedValue(0);
   const closing = useSharedValue(false);
   const started = useRef(false);
+  const viewportHeight = useRef(height);
+  const sheetHeight = useRef(0);
+  if (visible) viewportHeight.current = height;
   const showCallback = useRef(onShow);
   const [opened, setOpened] = useState(false);
   useEffect(() => { showCallback.current = onShow; }, [onShow]);
@@ -69,14 +73,14 @@ function SheetContent({ visible, landscape, inline, onClose, onShow, children, r
     if (visible) {
       if (!ready || started.current) return;
       started.current = true;
-      offset.value = height;
+      offset.value = viewportHeight.current;
     } else {
       closing.value = true;
     }
-    offset.value = withTiming(visible ? 0 : height, { ...motion, duration: visible ? 280 : 240 }, finished => {
+    offset.value = withTiming(visible ? 0 : viewportHeight.current, { ...motion, duration: visible ? 280 : 240 }, finished => {
       if (finished) runOnJS(visible ? didOpen : dismiss)();
     });
-  }, [closing, didOpen, dismiss, height, offset, ready, visible]);
+  }, [closing, didOpen, dismiss, offset, ready, visible]);
 
   const drag = Gesture.Pan().enabled(visible && opened)
     .activeOffsetY(6).failOffsetX([-16, 16])
@@ -92,25 +96,31 @@ function SheetContent({ visible, landscape, inline, onClose, onShow, children, r
     });
   const slide = useAnimatedStyle(() => ({ transform: [{ translateY: offset.value }] }));
 
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
-  const compact = landscape && keyboardVisible && (inline || Platform.OS === 'android');
+  const manualKeyboardPadding = Platform.OS === 'android' && Boolean(inline) &&
+    getKakaoNaviCapabilities().bridgeVersion >= 106;
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const compact = landscape && keyboardHeight > 0 && (inline || Platform.OS === 'android');
   useEffect(() => {
-    if (!landscape || (!inline && Platform.OS !== 'android')) return;
-    setKeyboardVisible(Keyboard.isVisible());
-    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardVisible(true));
-    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardVisible(false));
+    if (!visible || (!manualKeyboardPadding && (!landscape || (!inline && Platform.OS !== 'android')))) return;
+    setKeyboardHeight(Keyboard.metrics()?.height ?? 0);
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      event => setKeyboardHeight(event.endCoordinates.height));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardHeight(0));
     return () => { show.remove(); hide.remove(); };
-  }, [inline, landscape]);
+  }, [inline, landscape, manualKeyboardPadding, visible]);
+  const keyboardPadding = manualKeyboardPadding && keyboardHeight > 0 ? keyboardHeight + insets.bottom : 0;
   return (
-    <KeyboardAvoidingView style={styles.root} pointerEvents={visible ? 'auto' : 'none'}
-      behavior={Platform.OS === 'ios' || inline ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={[styles.root, manualKeyboardPadding && { paddingBottom: keyboardPadding }]}
+      pointerEvents={visible ? 'auto' : 'none'} behavior={!manualKeyboardPadding && (Platform.OS === 'ios' || inline) ? 'padding' : undefined}>
       <Pressable accessibilityRole="button" accessibilityLabel="패널 밖에서 닫기"
         style={StyleSheet.absoluteFill} onPress={onClose} />
-      <Animated.View accessibilityViewIsModal onAccessibilityEscape={onClose} testID="guide-lookup-sheet" style={[
+      <Animated.View accessibilityViewIsModal onAccessibilityEscape={onClose} testID="guide-lookup-sheet"
+        onLayout={event => { if (visible) sheetHeight.current = event.nativeEvent.layout.height; }} style={[
         styles.sheet,
         { backgroundColor: colors.background, marginTop: landscape ? (compact ? (inline ? 32 : 64) : 98) : insets.top + 100,
           paddingLeft: insets.left, paddingRight: insets.right,
           paddingBottom: insets.bottom },
+        !visible && sheetHeight.current > 0 && { flex: 0, height: sheetHeight.current },
         slide,
       ]}>
         <GestureDetector gesture={drag}>
