@@ -51,7 +51,7 @@ type Summary = {
 };
 
 type Snapshot = { token: string; state: Summary; expanded: boolean; landscape?: boolean; portraitShortcutTop?: number; traffic?: Traffic;
-  lookupLeftInset?: number; lookupRightInset?: number };
+  lookupLeftInset?: number; lookupRightInset?: number; lookupBottomInset?: number };
 type PanelEvent = Snapshot | { token: string; toast: string };
 type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | 'lookupOverlay' | GuideShortcut | GuideZoomAction;
 type GuideBridge = {
@@ -68,7 +68,7 @@ const supportsCompactLandscape = (bridge?.bridgeVersion ?? 0) >= 93;
 const dockedShortcuts = (bridge?.bridgeVersion ?? 0) >= 94;
 const supportsBrowseZoom = (bridge?.bridgeVersion ?? 0) >= 101;
 const supportsInlineLookup = (bridge?.bridgeVersion ?? 0) >= 102;
-const fullWidthLookup = (bridge?.bridgeVersion ?? 0) >= 103;
+const lookupOpenValue = (bridge?.bridgeVersion ?? 0) >= 105 ? 3 : (bridge?.bridgeVersion ?? 0) >= 103 ? 2 : 1;
 
 const INK = '#18181B';
 const PAPER = '#FAFAFA';
@@ -290,7 +290,8 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const compactLandscape = landscape && supportsCompactLandscape;
   const rightMenu = landscape && supportsInlineLookup;
   const wideFooter = landscape && dockedShortcuts;
-  const railBottom = wideFooter ? 72 : compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8;
+  const lookupBottomInset = snapshot?.lookupBottomInset ?? 0;
+  const railBottom = (wideFooter ? 72 : compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8) + lookupBottomInset;
   const state = snapshot?.state;
   const browsing = state?.showRecenter === true;
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
@@ -367,11 +368,11 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       bottom={railBottom} onPress={act} />}
     {supportsShortcuts && (
       <GuideLookupShortcuts edgeInset={dockedShortcuts ? 12 : 40} horizontal={landscape} dark={tone === DARK}
-        docked={dockedShortcuts} browsing={browsing} bottomInset={BAR_INSET} portraitTop={snapshot.portraitShortcutTop}
+        docked={dockedShortcuts} browsing={browsing} bottomInset={BAR_INSET + lookupBottomInset} portraitTop={snapshot.portraitShortcutTop}
         lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset}
         nextTurnNight={state.nextTurnNight}
-        hidden={expanded || !state.canRouteEdit}
-        setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? (fullWidthLookup ? 2 : 1) : 0) : undefined}
+        hidden={!state.canRouteEdit} menuOpen={expanded}
+        setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? lookupOpenValue : 0) : undefined}
         disabled={!!state.busy || state.status !== undefined} onPress={act} />
     )}
     {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
@@ -380,13 +381,13 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       accessibilityRole="button" accessibilityLabel="현재 위치로"
       onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
       style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter,
-        { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
+        { backgroundColor: tone.floating, borderColor: tone.line, marginBottom: lookupBottomInset }, pressed && styles.dimmed]}>
       <Ionicons name="navigate" size={19} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
     </Pressable>}
     <View pointerEvents={expanded ? 'none' : 'auto'}
       importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
       style={[styles.bar, wideFooter ? styles.wideBar : compactLandscape && styles.compactBar,
-        expanded && !rightMenu && styles.hidden]} testID="android-guide-bar">
+        expanded && !rightMenu && styles.hidden, { bottom: BAR_INSET + lookupBottomInset }]} testID="android-guide-bar">
       {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={styles.wideStatus}>{state.fullWidthStatus}</Text> : <>
         <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
         <View style={[styles.summary, wideFooter && styles.wideSummary]} {...sheetDrag.panHandlers}>

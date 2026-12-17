@@ -38,6 +38,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 @property(nonatomic) BOOL expanded;
 @property(nonatomic) BOOL lookupOpen;
 @property(nonatomic) BOOL lookupFullWidth;
+@property(nonatomic) BOOL lookupToBottom;
 @property(nonatomic) CGFloat bottomInset;
 @property(nonatomic) CGFloat menuBottomInset;
 @property(nonatomic, strong) UIView *fallbackBar;
@@ -91,7 +92,8 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
     BOOL open = value.boolValue;
     if (open == panel.lookupOpen || (open && panel.expanded)) return;
     panel.lookupOpen = open;
-    panel.lookupFullWidth = value.intValue == 2;
+    panel.lookupFullWidth = value.intValue >= 2;
+    panel.lookupToBottom = value.intValue == 3;
     [panel publishHeight];
     return;
   }
@@ -451,6 +453,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
            @"landscapeLeadingInset":@(self.landscapeLeadingInset),
            @"lookupLeftInset":@(menu ? 0 : self.lookupContentInsets.left),
            @"lookupRightInset":@(menu ? 0 : self.lookupContentInsets.right),
+           @"lookupBottomInset":@(menu ? 0 : self.lookupContentInsets.bottom),
            @"bottomInset":@(menu ? self.menuBottomInset : self.bottomInset), @"state":state};
 }
 - (void)publish {

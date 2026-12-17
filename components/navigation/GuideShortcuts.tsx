@@ -19,19 +19,20 @@ const portraitMotion = {
   reduceMotion: ReduceMotion.System,
 };
 
-function PortraitShortcuts({ right, top, children }: { right: number; top: number; children: ReactNode }) {
+function PortraitShortcuts({ right, top, menuOpen, children }: { right: number; top: number; menuOpen: boolean; children: ReactNode }) {
   const position = useSharedValue(top);
   useEffect(() => {
     position.value = withTiming(top, portraitMotion);
   }, [position, top]);
   const offset = useAnimatedStyle(() => ({ transform: [{ translateY: position.value }] }));
-  return <Animated.View pointerEvents="box-none" style={[styles.docked, { right, top: 0 }, offset]}>
+  return <Animated.View pointerEvents={menuOpen ? 'none' : 'box-none'} accessibilityElementsHidden={menuOpen}
+    importantForAccessibility={menuOpen ? 'no-hide-descendants' : 'auto'} style={[styles.docked, { right, top: 0 }, offset]}>
     {children}
   </Animated.View>;
 }
 
 export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal = false, docked = false,
-  browsing = false, bottomInset = 0, portraitTop, nextTurnNight = dark, onPress }: {
+  browsing = false, bottomInset = 0, portraitTop, nextTurnNight = dark, menuOpen = false, onPress }: {
   edgeInset: number;
   dark: boolean;
   disabled: boolean;
@@ -41,14 +42,16 @@ export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal =
   bottomInset?: number;
   portraitTop?: number;
   nextTurnNight?: boolean;
+  menuOpen?: boolean;
   onPress: (action: GuideLookupShortcut) => void;
 }) {
   const { bridgeVersion } = getKakaoNaviCapabilities();
+  const blocked = disabled || menuOpen;
   function button({ action, accessibilityLabel }: (typeof buttons)[number], separate = false) {
     return (
       <Pressable key={action} accessibilityRole="button" accessibilityLabel={accessibilityLabel}
-        accessibilityState={{ disabled }} disabled={disabled}
-        onAccessibilityTap={disabled ? undefined : () => onPress(action)} onPress={() => onPress(action)}
+        accessibilityState={{ disabled: blocked }} disabled={blocked}
+        onAccessibilityTap={blocked ? undefined : () => onPress(action)} onPress={blocked ? undefined : () => onPress(action)}
         style={({ pressed }) => [styles.button, separate && styles.separate, {
           backgroundColor: guideControlColor(nextTurnNight),
           borderColor: dark ? '#FFFFFF38' : '#18181B24',
@@ -60,18 +63,21 @@ export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal =
     );
   }
   if (docked && horizontal) {
-    return <View pointerEvents="box-none" style={[styles.docked, styles.dockedRow,
+    return <View pointerEvents={menuOpen ? 'none' : 'box-none'} accessibilityElementsHidden={menuOpen}
+      importantForAccessibility={menuOpen ? 'no-hide-descendants' : 'auto'} style={[styles.docked, styles.dockedRow,
       bridgeVersion >= 99 && styles.spaced, { left: edgeInset, bottom: 64 + bottomInset }]}>
       {buttons.map(item => button(item))}
     </View>;
   }
   if (docked) {
-    return <PortraitShortcuts right={edgeInset} top={portraitTop ?? (browsing ? 80 : 12)}>
+    return <PortraitShortcuts right={edgeInset} top={portraitTop ?? (browsing ? 80 : 12)} menuOpen={menuOpen}>
       {button(buttons[0])}{button(buttons[1], bridgeVersion < 100)}
     </PortraitShortcuts>;
   }
   return (
-    <View pointerEvents="box-none" style={[styles.stack, horizontal && styles.row, { right: edgeInset }]}>
+    <View pointerEvents={menuOpen ? 'none' : 'box-none'} accessibilityElementsHidden={menuOpen}
+      importantForAccessibility={menuOpen ? 'no-hide-descendants' : 'auto'}
+      style={[styles.stack, horizontal && styles.row, { right: edgeInset }]}>
       {buttons.map(item => button(item))}
     </View>
   );

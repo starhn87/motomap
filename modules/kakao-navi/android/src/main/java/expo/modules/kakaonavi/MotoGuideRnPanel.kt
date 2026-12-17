@@ -41,6 +41,7 @@ internal class MotoGuideRnPanel(
   private var twoShortcuts = false
   private var zoomSurfaceReady = false
   private var lookupFullWidth = false
+  private var lookupToBottom = false
   private var previousSoftInputMode: Int? = null
   private var closed = false
   private var state: Map<String, Any?> = emptyMap()
@@ -114,10 +115,11 @@ internal class MotoGuideRnPanel(
   fun action(key: String, action: String, value: Float?) {
     if (!accepts(key) || !ready) return
     if (action == "lookupOverlay") {
-      if ((value == 1f || value == 2f) && previousSoftInputMode == null && shortcutsAvailable()) {
+      if ((value == 1f || value == 2f || value == 3f) && previousSoftInputMode == null && shortcutsAvailable()) {
         previousSoftInputMode = screen.window.attributes.softInputMode
-        lookupFullWidth = value == 2f
-        updateLookupWidth()
+        lookupFullWidth = value == 2f || value == 3f
+        lookupToBottom = value == 3f
+        updateLookupBounds()
         screen.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
       } else if (value == 0f) endLookup()
       return
@@ -160,19 +162,22 @@ internal class MotoGuideRnPanel(
     val softInputMode = previousSoftInputMode ?: return
     previousSoftInputMode = null
     lookupFullWidth = false
-    updateLookupWidth()
+    lookupToBottom = false
+    updateLookupBounds()
     screen.window.setSoftInputMode(softInputMode)
   }
 
-  fun updateLookupWidth() {
+  fun updateLookupBounds() {
     val params = overlay.layoutParams as? FrameLayout.LayoutParams ?: return
     val left = if (lookupFullWidth) -root.paddingLeft else 0
     val right = if (lookupFullWidth) -root.paddingRight else 0
+    val bottom = if (lookupToBottom) -root.paddingBottom else 0
     root.clipToPadding = !lookupFullWidth
-    if (params.leftMargin == left && params.rightMargin == right) return
+    if (params.leftMargin == left && params.rightMargin == right && params.bottomMargin == bottom) return
     // 조회 배경만 시스템 여백까지 넓히고 SDK 지도는 기존 안전 영역에 둔다.
     params.leftMargin = left
     params.rightMargin = right
+    params.bottomMargin = bottom
     overlay.layoutParams = params
     publish()
   }
@@ -228,6 +233,7 @@ internal class MotoGuideRnPanel(
       putDouble("lookupLeftInset", (root.paddingLeft / dp(1)).toDouble())
       putDouble("lookupRightInset", (root.paddingRight / dp(1)).toDouble())
     }
+    if (lookupToBottom) putDouble("lookupBottomInset", (root.paddingBottom / dp(1)).toDouble())
     putDouble("portraitShortcutTop", (portraitShortcutTop(state["showRecenter"] == true) / dp(1)).toDouble())
     putBundle("state", Bundle().apply {
       for ((key, value) in state) when (value) {

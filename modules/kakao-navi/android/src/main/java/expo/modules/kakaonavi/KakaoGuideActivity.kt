@@ -1063,7 +1063,7 @@ internal class KakaoGuideController(
       // SDK가 기본 상태 표시줄 높이를 이미 확보하므로 컷아웃 등으로 늘어난 차이만 적용한다.
       val extraTop = (statusTop - naviView.statusbarHeight).coerceAtLeast(0) + dp(8)
       target.setPadding(bars.left, extraTop, bars.right, bars.bottom)
-      (panel as? MotoGuideRnPanel)?.updateLookupWidth()
+      (panel as? MotoGuideRnPanel)?.updateLookupBounds()
       val backgroundHeight = (statusTop - extraTop).coerceAtLeast(0)
       directionStatusInset = backgroundHeight
       if (statusBarBackground.layoutParams.height != backgroundHeight) {

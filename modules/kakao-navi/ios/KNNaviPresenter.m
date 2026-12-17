@@ -827,13 +827,16 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds, safeInsets);
   BOOL landscape = CGRectGetWidth(self.view.bounds) > CGRectGetHeight(self.view.bounds);
   CGFloat gap = MAX(self.view.safeAreaInsets.bottom, 12) + 8;
+  CGFloat viewBottom = CGRectGetMaxY(self.view.bounds);
+  CGFloat guideFooterBottom = 0;
   // 지도는 바닥까지 채우고 앱 카드를 홈 인디케이터 위에 띄운다.
   self.naviView.frame = self.view.bounds;
   if (self.bottomPanel) {
     self.bottomPanel.landscape = landscape;
     self.bottomPanel.landscapeLeadingInset = landscape ? safeInsets.left : 0;
     [self.bottomPanel setBottomInset:0];
-    CGFloat available = CGRectGetHeight(self.view.bounds) - CGRectGetMinY(safe) - gap;
+    CGFloat panelBottom = viewBottom - (self.bottomPanel.lookupToBottom ? 0 : gap);
+    CGFloat available = panelBottom - CGRectGetMinY(safe);
     CGFloat preferred = self.panelHeight ?: (self.bottomPanel.collapsedHeight + KNNaviBottomRecenterHeight);
     CGFloat height = landscape && !self.bottomPanel.lookupOpen ? MIN(preferred, available) : available;
     CGFloat leftInset = safeInsets.left + 12;
@@ -841,13 +844,15 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     BOOL fullWidth = self.bottomPanel.lookupFullWidth;
     CGFloat left = fullWidth ? 0 : leftInset;
     CGFloat width = CGRectGetWidth(self.view.bounds) - (fullWidth ? 0 : leftInset + rightInset);
-    self.bottomPanel.frame = CGRectMake(left, self.view.bounds.size.height - gap - height, MAX(0, width), MAX(0, height));
-    self.bottomPanel.lookupContentInsets = fullWidth ? UIEdgeInsetsMake(0, leftInset, 0, rightInset) : UIEdgeInsetsZero;
+    self.bottomPanel.frame = CGRectMake(left, panelBottom - height, MAX(0, width), MAX(0, height));
+    self.bottomPanel.lookupContentInsets = fullWidth
+        ? UIEdgeInsetsMake(0, leftInset, self.bottomPanel.lookupToBottom ? gap : 0, rightInset) : UIEdgeInsetsZero;
+    guideFooterBottom = panelBottom - self.bottomPanel.lookupContentInsets.bottom;
     [self updateBottomPanelVisibility];
   }
   if (routeView) {
     routeView.compactLaneFooterTop = self.preview || !self.bottomPanel
-        ? 0 : CGRectGetMaxY(self.bottomPanel.frame) - self.bottomPanel.collapsedHeight;
+        ? 0 : guideFooterBottom - self.bottomPanel.collapsedHeight;
   }
   self.menuBackdrop.frame = self.view.bounds;
   UIView *sheet = self.bottomPanel.menuView;
@@ -869,7 +874,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (!panelReady) { sheet.hidden = YES; self.menuBackdrop.hidden = YES; }
   [self refreshHiddenViews];
   CGRect banner = [self.naviView.curDirView convertRect:self.naviView.curDirView.bounds toView:self.view];
-  CGFloat trafficBottom = CGRectGetMaxY(self.bottomPanel.frame) - self.bottomPanel.collapsedHeight;
+  CGFloat trafficBottom = guideFooterBottom - self.bottomPanel.collapsedHeight;
   CGFloat trafficTop = landscape ? CGRectGetMinY(safe) : CGRectGetMaxY(banner);
   CGRect trafficFrame = KNNaviTrafficBarFrame(safe, trafficTop, trafficBottom, landscape);
   self.trafficBar.bounds = (CGRect){CGPointZero, trafficFrame.size};

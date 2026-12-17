@@ -88,6 +88,20 @@ test('기존 네이티브 브리지의 가로 단축 버튼은 기존 터치 영
   assert.equal(portraitFuelStyle(100).marginTop, undefined);
 });
 
+test('길안내 메뉴가 열려도 두 바로가기는 제자리에 표시된다', () => {
+  for (const horizontal of [false, true]) {
+    const f = fixture();
+    const closed = f.render({ horizontal, edgeInset: 12 });
+    const open = f.render({ horizontal, edgeInset: 12, menuOpen: true });
+    assert.deepEqual(open.props.style, closed.props.style);
+    assert.equal(open.props.importantForAccessibility, 'no-hide-descendants');
+    for (const button of open.props.children) {
+      assert.equal(button.props.disabled, true);
+      assert.equal(button.props.style({ pressed: false }).at(-1).opacity, 1);
+    }
+  }
+});
+
 test('길안내의 장소 검색과 주유소는 안내 위 패널에서 열고 취소한다', () => {
   let mode: GuideLookupShortcut | null = null;
   let legacy = false;

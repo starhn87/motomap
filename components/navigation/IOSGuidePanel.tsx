@@ -30,7 +30,7 @@ type GuideState = {
   lane?: GuideLanes;
 };
 type Snapshot = Props & { state: GuideState; expanded: boolean | 0 | 1; bottomInset: number; landscape?: boolean | 0 | 1;
-  lookupLeftInset?: number; lookupRightInset?: number };
+  lookupLeftInset?: number; lookupRightInset?: number; lookupBottomInset?: number };
 type PanelEvent = Snapshot | (Props & { toast: string });
 type GuideBridge = {
   bridgeVersion?: number;
@@ -47,7 +47,7 @@ const supportsCompactLandscape = (bridge?.bridgeVersion ?? 0) >= 93;
 const dockedShortcuts = (bridge?.bridgeVersion ?? 0) >= 94;
 const supportsBrowseZoom = (bridge?.bridgeVersion ?? 0) >= 101;
 const supportsInlineLookup = (bridge?.bridgeVersion ?? 0) >= 102;
-const fullWidthLookup = (bridge?.bridgeVersion ?? 0) >= 103;
+const lookupOpenValue = (bridge?.bridgeVersion ?? 0) >= 105 ? 3 : (bridge?.bridgeVersion ?? 0) >= 103 ? 2 : 1;
 
 const LIGHT = { ink: '#18181B', bar: '#FAFAFA', sheet: '#FFFFFF', floating: '#FFFFFFCC', line: '#E4E4E7',
   muted: '#71717A', volume: '#1268FA', track: '#E4E4E7', action: '#18181B', onAction: '#FFFFFF', toast: '#18181B' };
@@ -159,6 +159,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   const expanded = Boolean(snapshot?.expanded);
   const state = snapshot?.state;
   const bottomInset = snapshot?.bottomInset ?? 0;
+  const lookupBottomInset = snapshot?.lookupBottomInset ?? 0;
   const landscape = Boolean(snapshot?.landscape);
   const compactLandscape = supportsCompactLandscape && landscape;
   const wideFooter = dockedShortcuts && landscape;
@@ -211,26 +212,27 @@ export default function IOSGuidePanel({ token, menu }: Props) {
     </View> : <>
       {supportsShortcuts && (
         <GuideLookupShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={landscape} dark={tone === DARK}
-          docked={dockedShortcuts} browsing={browsing}
+          docked={dockedShortcuts} browsing={browsing} bottomInset={lookupBottomInset}
           lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset}
           nextTurnNight={nextTurnNight}
-          hidden={expanded || !state.canRouteEdit}
-          setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? (fullWidthLookup ? 2 : 1) : 0) : undefined}
+          hidden={!state.canRouteEdit} menuOpen={expanded}
+          setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? lookupOpenValue : 0) : undefined}
           disabled={!!state.busy || state.status !== undefined} onPress={act} />
       )}
       {supportsBrowseZoom && <GuideZoomControls visible={Boolean(state.showZoom) && !expanded}
-        night={nextTurnNight} right={snapshot.lookupRightInset ?? 0} bottom={(wideFooter ? 64 : 76) + bottomInset} onPress={act} />}
+        night={nextTurnNight} right={snapshot.lookupRightInset ?? 0}
+        bottom={(wideFooter ? 64 : 76) + bottomInset + lookupBottomInset} onPress={act} />}
       {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
         bottom={compactLanes ? 76 : 88} dark={tone === DARK} compact={compactLanes} />}
       {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로"
         onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
         style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter,
-          { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
+          { backgroundColor: tone.floating, borderColor: tone.line, marginBottom: lookupBottomInset }, pressed && styles.dimmed]}>
         <Glyph name="position" size={20} color={tone.ink} />
         <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
       </Pressable>}
       <View style={[styles.bar, wideFooter ? styles.wideBar : compactLandscape && styles.compactBar,
-        { backgroundColor: tone.bar, borderColor: tone.line, paddingBottom: bottomInset }]} testID="ios-guide-bar">
+        { backgroundColor: tone.bar, borderColor: tone.line, paddingBottom: bottomInset, bottom: lookupBottomInset }]} testID="ios-guide-bar">
         <Control label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy}>
           <Glyph name="refresh" size={23} color={tone.ink} />
         </Control>
