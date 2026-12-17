@@ -27,6 +27,7 @@
 @property(nonatomic, strong) CALayer *directionShadow;
 @property(nonatomic, strong) CAShapeLayer *nextDirectionBacking;
 @property(nonatomic, strong) CAShapeLayer *currentDirectionBacking;
+@property(nonatomic, strong) UILabel *drivingRoad;
 @property(nonatomic, strong) UILabel *browsingDistance;
 @property(nonatomic, strong) UILabel *browsingRoad;
 @property(nonatomic, strong) NSDate *lastSpeedAt;
@@ -167,7 +168,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   if (animate) {
     previous = [NSMutableArray new];
     layers = [@[view.directionMask, view.currentDirectionBacking, view.nextDirectionBacking, view.nextDirView.layer,
-        view.browsingDistance.layer, view.browsingRoad.layer]
+        view.drivingRoad.layer, view.browsingDistance.layer, view.browsingRoad.layer]
         arrayByAddingObjectsFromArray:[banner.subviews valueForKey:@"layer"]];
     for (CALayer *layer in layers) {
       CALayer *visible = layer.presentationLayer ?: layer;
@@ -220,7 +221,8 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
   distance.alpha = browsing ? 0 : 1;
-  road.alpha = browsing ? 0 : 1;
+  road.alpha = 0;
+  view.drivingRoad.alpha = !browsing && hasRoad ? 1 : 0;
   view.browsingDistance.alpha = browsing ? 1 : 0;
   view.browsingRoad.alpha = browsing ? 1 : 0;
   if (browsing) {
@@ -233,13 +235,17 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   } else {
     distanceFrame.size.width = MAX(0, right - CGRectGetMinX(distanceFrame));
     distance.adjustsFontSizeToFitWidth = YES;
-    distance.minimumScaleFactor = .5;
+    CGFloat distanceWidth = MAX(1, ceil(distance.attributedText.size.width));
+    distance.minimumScaleFactor = MIN(.5, MAX(.01, (CGRectGetWidth(distanceFrame) - 1) / distanceWidth));
     distance.frame = distanceFrame;
     bottom = ceil(MAX(CGRectGetMaxY(iconFrame), CGRectGetMaxY(distanceFrame)) + 8);
     if (hasRoad) {
-      CGFloat roadWidth = ceil([roadLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGRectGetHeight(roadFrame))].width);
-      roadFrame.size.width = MIN(roadWidth, MAX(0, right - CGRectGetMinX(roadFrame)));
-      road.frame = roadFrame;
+      // SDK 자동 스크롤 대신 카드 안에서 도로명 뒷부분만 생략한다.
+      roadFrame.size.width = MAX(0, right - CGRectGetMinX(roadFrame));
+      view.drivingRoad.font = roadLabel.font;
+      view.drivingRoad.textColor = roadLabel.textColor;
+      if (![view.drivingRoad.text isEqualToString:roadName]) view.drivingRoad.text = roadName;
+      view.drivingRoad.frame = [banner convertRect:roadFrame toView:view.drivingRoad.superview];
       bottom = MAX(bottom, ceil(CGRectGetMaxY(roadFrame) + 8));
     }
   }
@@ -548,6 +554,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     banner.layer.mask = nil;
     self.directionShadow.hidden = YES;
     self.directionTransitionPending = NO;
+    self.drivingRoad.alpha = 0;
     self.browsingDistance.alpha = 0;
     self.browsingRoad.alpha = 0;
     self.nextDirView.alpha = 1;
@@ -567,6 +574,11 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     self.directionStatusBackground = [UIView new];
     self.directionStatusBackground.userInteractionEnabled = NO;
     [self insertSubview:self.directionStatusBackground belowSubview:banner];
+    self.drivingRoad = [UILabel new];
+    self.drivingRoad.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.drivingRoad.isAccessibilityElement = NO;
+    self.drivingRoad.alpha = 0;
+    [content[0] addSubview:self.drivingRoad];
     self.browsingDistance = [UILabel new];
     self.browsingDistance.adjustsFontSizeToFitWidth = YES;
     self.browsingDistance.minimumScaleFactor = .6;

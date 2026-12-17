@@ -208,7 +208,7 @@ internal class MotoGuidePanel(
     val params = web.layoutParams as? FrameLayout.LayoutParams
     val inset = if (expanded && !landscape) 0 else dp(12)
     val bottom = if (expanded) 0 else dp(8)
-    val gravity = Gravity.BOTTOM or if (landscape) Gravity.START else Gravity.CENTER_HORIZONTAL
+    val gravity = Gravity.BOTTOM or if (landscape && !expanded) Gravity.START else Gravity.CENTER_HORIZONTAL
     if (params?.height == height && params.width == width && params.marginStart == inset &&
       params.bottomMargin == bottom && params.gravity == gravity) return
     web.layoutParams = FrameLayout.LayoutParams(width, height, gravity).apply {

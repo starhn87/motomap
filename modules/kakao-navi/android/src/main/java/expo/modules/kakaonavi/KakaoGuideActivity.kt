@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.Layout
+import android.text.TextUtils
 import android.text.TextPaint
 import android.view.Gravity
 import android.view.MotionEvent
@@ -513,7 +514,7 @@ internal class KakaoGuideController(
           next.bottomToTop != ConstraintLayout.LayoutParams.UNSET || next.bottomToBottom != ConstraintLayout.LayoutParams.UNSET))
       )
       val changedContent = landscape && content != null && layoutLandscapeTurnContent(content, browsing)
-      val changedRoad = landscape && content != null && updateTurnRoadLabels(content)
+      val changedRoad = content != null && updateTurnRoadLabel(content)
       if (params != null && (params.width != directionBannerWidth(turn) ||
           params.marginStart != inset || params.marginEnd != inset || params.topMargin != top ||
           needsLandscapeAnchors || changedContent ||
@@ -632,16 +633,23 @@ internal class KakaoGuideController(
     return iconChanged || dividerChanged
   }
 
-  private fun updateTurnRoadLabels(content: View): Boolean {
+  private fun updateTurnRoadLabel(content: View): Boolean {
     val marquee = content.findViewById<KNMarqueeTextView>(NaviResources.id.cur_direction_marquee_name)
     val label = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
-    val marqueeRoad = marquee.text.orEmpty()
     val road = label.text.toString()
-    val shorterMarquee = marqueeRoad.turnCardRoadName()
     val shorterRoad = road.turnCardRoadName()
-    if (shorterMarquee != marqueeRoad) marquee.text = shorterMarquee
+    val restyle = marquee.visibility != View.INVISIBLE || label.visibility != View.VISIBLE ||
+      label.maxLines != 1 || label.ellipsize != TextUtils.TruncateAt.END
+    if (restyle) {
+      // SDK가 같은 도로명을 두 뷰에 공급하므로 고정 폭 안에서는 한 줄 라벨을 사용한다.
+      marquee.visibility = View.INVISIBLE
+      label.visibility = View.VISIBLE
+      label.maxLines = 1
+      label.ellipsize = TextUtils.TruncateAt.END
+      label.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+    }
     if (shorterRoad != road) label.text = shorterRoad
-    return shorterMarquee != marqueeRoad || shorterRoad != road
+    return restyle || shorterRoad != road
   }
 
   private fun layoutLandscapeTurnContent(content: View, browsing: Boolean): Boolean {
@@ -694,8 +702,6 @@ internal class KakaoGuideController(
         verticalBias = if (browsing) .5f else 0f
       }
     }
-    road.maxLines = 1
-    road.gravity = Gravity.START or Gravity.CENTER_VERTICAL
     return true
   }
 
@@ -709,7 +715,7 @@ internal class KakaoGuideController(
     val params = banner.layoutParams as? ConstraintLayout.LayoutParams ?: return
     val next = naviView.nextDirComponent
     val nextParams = next.layoutParams as? ConstraintLayout.LayoutParams ?: return
-    updateTurnRoadLabels(content)
+    if (floating) updateTurnRoadLabel(content)
     if (landscape) layoutLandscapeTurnContent(content, !compact)
     val start = if (floating) dp(12) else 0
     val statusHeight = directionStatusInset ?: naviView.statusbarHeight

@@ -739,10 +739,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self.view setNeedsLayout];
   [self.view layoutIfNeeded];
   UIView *sheet = self.bottomPanel.menuView;
-  BOOL landscape = CGRectGetWidth(self.view.bounds) > CGRectGetHeight(self.view.bounds);
-  CGFloat offset = landscape ? CGRectGetWidth(self.view.bounds) - sheet.center.x + CGRectGetWidth(sheet.bounds) / 2
-                             : CGRectGetHeight(self.view.bounds) - sheet.center.y + CGRectGetHeight(sheet.bounds) / 2;
-  CGAffineTransform hidden = CGAffineTransformMakeTranslation(landscape ? offset : 0, landscape ? 0 : offset);
+  CGFloat offset = CGRectGetHeight(self.view.bounds) - sheet.center.y + CGRectGetHeight(sheet.bounds) / 2;
+  CGAffineTransform hidden = CGAffineTransformMakeTranslation(0, offset);
   if (visible) {
     if (sheet.hidden) sheet.transform = hidden;
     sheet.hidden = NO; self.menuBackdrop.hidden = NO;
@@ -865,9 +863,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   CGFloat sheetHeight = MIN(238 + menuInset, self.view.bounds.size.height - self.view.safeAreaInsets.top);
   CGFloat sheetWidth = landscape ? MAX(0, MIN(KNNaviLandscapePanelWidth, CGRectGetWidth(safe) - 24 - KNNaviLandscapePanelRightGap))
                                   : CGRectGetWidth(self.view.bounds);
-  CGFloat sheetCenterX = landscape ? CGRectGetMaxX(safe) - 12 - sheetWidth / 2 : CGRectGetMidX(safe);
   sheet.bounds = CGRectMake(0, 0, sheetWidth, MAX(0, sheetHeight));
-  sheet.center = CGPointMake(sheetCenterX, self.view.bounds.size.height - sheetHeight / 2);
+  sheet.center = CGPointMake(CGRectGetMidX(safe), self.view.bounds.size.height - sheetHeight / 2);
   if (self.endButton && self.landscapeEndButtonTop.active != landscape) {
     self.portraitEndButtonTop.active = NO;
     self.landscapeEndButtonTop.active = landscape;

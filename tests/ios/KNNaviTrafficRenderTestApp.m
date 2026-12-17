@@ -129,6 +129,9 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   UIView *road = content[3];
   UILabel *roadLabel = [road.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)road.subviews.firstObject : nil;
   NSString *roadName = roadLabel.attributedText.string ?: roadLabel.text;
+  UILabel *visibleRoad = [routeView respondsToSelector:NSSelectorFromString(@"drivingRoad")]
+      ? [routeView valueForKey:@"drivingRoad"] : roadLabel;
+  CGRect visibleRoadFrame = [visibleRoad.superview convertRect:visibleRoad.frame toView:banner];
   CGPoint mapPoint = CGPointMake(screenWidth - 20, statusHeight + 30);
   UIView *hit = [routeView hitTest:mapPoint withEvent:nil];
   CGFloat expectedWidth = MIN(212, screenWidth - 44);
@@ -137,8 +140,8 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
       fabs(CGRectGetMinX(content[1].frame) - CGRectGetMinX(card) - 18) < 1 &&
       fabs(CGRectGetMinY(map.frame) - statusHeight) < 1 &&
       CGRectContainsRect(card, content[1].frame) && !CGRectIsEmpty(content[1].frame) &&
-      road.alpha == 1 && roadName.length && ![roadName hasSuffix:@" 방면"] &&
-      CGRectGetMinY(road.frame) > CGRectGetMinY(label.frame) && CGRectContainsRect(card, road.frame) &&
+      visibleRoad.alpha == 1 && visibleRoad.text.length && ![visibleRoad.text hasSuffix:@" 방면"] &&
+      CGRectGetMinY(visibleRoadFrame) > CGRectGetMinY(label.frame) && CGRectContainsRect(card, visibleRoadFrame) &&
       (hit == map || [hit isDescendantOfView:map]) &&
       fabs(CGRectGetMinY(routeView.nextDirView.frame) - CGRectGetMaxY(card)) < 1 &&
       mask.path && !CGPathContainsPoint(mask.path, NULL, CGPointMake(1, CGRectGetHeight(card) - 1), NO) &&
@@ -147,13 +150,19 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   NSAttributedString *savedDistance = label.attributedText;
   NSString *savedText = label.text;
   NSDictionary *attributes = savedDistance.length ? [savedDistance attributesAtIndex:0 effectiveRange:NULL] : nil;
-  label.attributedText = [[NSAttributedString alloc] initWithString:@"999.9km" attributes:attributes];
-  [(id)road setText:@"아주긴회전안내도로명이들어오는경우로"];
+  label.attributedText = [[NSAttributedString alloc] initWithString:@"1234.5km" attributes:attributes];
+  NSString *longRoad = @"아주긴회전안내도로명이들어오는경우로";
+  [(id)road setText:longRoad];
   [banner setNeedsLayout];
   [banner layoutIfNeeded];
-  BOOL longContentFits = [label.text isEqualToString:@"999.9km"] && label.adjustsFontSizeToFitWidth &&
+  visibleRoadFrame = [visibleRoad.superview convertRect:visibleRoad.frame toView:banner];
+  BOOL longContentFits = [label.text isEqualToString:@"1234.5km"] && label.adjustsFontSizeToFitWidth &&
+      ceil(label.attributedText.size.width * label.minimumScaleFactor) <= CGRectGetWidth(label.bounds) &&
       fabs(CGRectGetWidth(mask.frame) - expectedWidth) < 1 &&
-      CGRectContainsRect(mask.frame, label.frame) && CGRectContainsRect(mask.frame, road.frame);
+      CGRectContainsRect(mask.frame, label.frame) && CGRectContainsRect(mask.frame, visibleRoadFrame) &&
+      [visibleRoad.text isEqualToString:longRoad] && road.alpha == 0 && visibleRoad.numberOfLines == 1 &&
+      visibleRoad.lineBreakMode == NSLineBreakByTruncatingTail &&
+      [longRoad sizeWithAttributes:@{NSFontAttributeName:visibleRoad.font}].width > CGRectGetWidth(visibleRoad.bounds);
   if (savedDistance) label.attributedText = savedDistance;
   else label.text = savedText;
   [(id)road setText:roadName];

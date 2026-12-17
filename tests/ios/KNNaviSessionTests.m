@@ -850,9 +850,12 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
       controller.view.bounds = CGRectMake(0, 0, 844, 390);
       [controller viewDidLayoutSubviews];
       CGRect landscapeFooter = panel.frame;
-      if (!panel.landscape || CGRectGetMidX(panel.menuView.frame) <= CGRectGetMidX(controller.view.bounds) ||
-          CGRectGetMaxX(panel.menuView.frame) > CGRectGetWidth(controller.view.bounds)) {
-        NSLog(@"FAIL guide menu must occupy the right part of the landscape viewport"); failures++;
+      CGRect safeLandscape = UIEdgeInsetsInsetRect(controller.view.bounds, controller.view.safeAreaInsets);
+      [controller setBottomMenuVisible:NO];
+      if (!panel.landscape || fabs(panel.menuView.center.x - CGRectGetMidX(safeLandscape)) > 0.5 ||
+          fabs(panel.menuView.transform.tx) > 0.5 ||
+          fabs(CGRectGetMinY(panel.menuView.frame) - CGRectGetHeight(controller.view.bounds)) > 0.5) {
+        NSLog(@"FAIL landscape guide menu must slide vertically from the center of the bottom edge"); failures++;
       }
       [KNNaviBottomPanel surfaceAction:token action:@"lookupOverlay" value:@2];
       [controller.view layoutIfNeeded];
@@ -922,7 +925,7 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
         CGFloat sheetWidth = panel.landscape
           ? MIN(KNNaviLandscapePanelWidth, CGRectGetWidth(safe) - 24 - KNNaviLandscapePanelRightGap)
           : CGRectGetWidth(controller.view.bounds);
-        CGFloat sheetX = panel.landscape ? CGRectGetMaxX(safe) - 12 - sheetWidth : CGRectGetMidX(safe) - sheetWidth / 2;
+        CGFloat sheetX = CGRectGetMidX(safe) - sheetWidth / 2;
         if (!expanded || !panel.menuView.accessibilityViewIsModal || height != (panel.landscape ? 166 : 280) ||
             !CGRectEqualToRect(footerFrame, panel.frame) ||
             fabs(CGRectGetMaxY(panel.menuView.frame) - controller.view.bounds.size.height) > 0.5 ||

@@ -23,6 +23,8 @@ type PanelMeasurements = {
   barHeight?: number;
   menuMaxWidth?: number;
   menuAlignment?: string;
+  menuOffsetX?: number;
+  menuOffsetY?: number;
 };
 
 test('iOS는 숫자로 전달되는 둘러보기 상태도 확대·축소 표시로 반영한다', () => {
@@ -132,7 +134,11 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       measurements.barHeight = bar.height;
     }
     if (measurements && node.props.testID === 'android-guide-menu') {
-      measurements.menuMaxWidth = Object.assign({}, ...[node.props.style].flat().filter(Boolean)).maxWidth;
+      const menuStyle = Object.assign({}, ...[node.props.style].flat().filter(Boolean));
+      const offset = Object.assign({}, ...(menuStyle.transform ?? []));
+      measurements.menuMaxWidth = menuStyle.maxWidth;
+      measurements.menuOffsetX = offset.translateX;
+      measurements.menuOffsetY = offset.translateY;
     }
     if (measurements && Array.isArray(node.props.children)) {
       const menu = node.props.children.find((child: any) => child?.props?.testID === 'android-guide-menu');
@@ -180,7 +186,9 @@ test('길안내 버튼은 방향과 둘러보기에 맞춰 이동하고 가로 �
       assert.equal(measurements.barHeight, landscape ? 56 : 68);
       if (platform === 'Android') {
         assert.equal(measurements.menuMaxWidth, landscape ? 328 : undefined);
-        assert.equal(measurements.menuAlignment, landscape ? 'flex-end' : 'center');
+        assert.equal(measurements.menuAlignment, 'center');
+        assert.equal(measurements.menuOffsetX ?? 0, 0);
+        assert.ok((measurements.menuOffsetY ?? 0) > 0);
       }
     }
   }

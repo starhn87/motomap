@@ -288,7 +288,6 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const expanded = snapshot?.expanded === true;
   const landscape = snapshot?.landscape === true;
   const compactLandscape = landscape && supportsCompactLandscape;
-  const rightMenu = landscape && supportsInlineLookup;
   const wideFooter = landscape && dockedShortcuts;
   const railBottom = wideFooter ? 72 : compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8;
   const state = snapshot?.state;
@@ -332,10 +331,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   }, [expanded, motion, reducedMotion]);
 
   const backdrop = useAnimatedStyle(() => ({ opacity: motion.value * 0.33 }));
-  const sheet = useAnimatedStyle(() => ({ transform: [
-    { translateX: rightMenu ? (1 - motion.value) * (LANDSCAPE_PANEL_WIDTH + 12) : 0 },
-    { translateY: rightMenu ? 0 : (1 - motion.value) * MENU_HEIGHT },
-  ] }));
+  const sheet = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - motion.value) * MENU_HEIGHT }] }));
   const act = useCallback((action: Action, value: number | null = null) => {
     return bridge?.androidGuidePanelAction(token, action, value).catch(() => {});
   }, [token]);
@@ -384,7 +380,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       <View pointerEvents={expanded ? 'none' : 'auto'}
         importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
         style={[styles.bar, wideFooter ? styles.wideBar : compactLandscape && styles.compactBar,
-          expanded && !rightMenu && styles.hidden]} testID="android-guide-bar">
+          expanded && !landscape && styles.hidden]} testID="android-guide-bar">
         {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={styles.wideStatus}>{state.fullWidthStatus}</Text> : <>
           <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
           <View style={[styles.summary, wideFooter && styles.wideSummary]} {...sheetDrag.panHandlers}>
@@ -404,7 +400,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       {/* 시트와 하단 바를 유지해 전환 프레임에서 뷰를 다시 만들지 않는다. */}
       <View pointerEvents={expanded ? 'box-none' : 'none'}
         importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
-        style={[styles.menuLayer, compactLandscape && styles.compactMenuLayer, rightMenu && styles.rightMenuLayer]}>
+        style={styles.menuLayer}>
         <Animated.View style={[styles.backdrop, backdrop]}>
           <Pressable accessibilityRole="button" accessibilityLabel="길안내 메뉴 닫기"
             style={StyleSheet.absoluteFill} onPress={() => act('menu')} />
@@ -457,8 +453,6 @@ const styles = StyleSheet.create({
     gap: 5, paddingHorizontal: 12, elevation: 3 },
   wideRecenter: { bottom: 74 },
   menuLayer: { ...StyleSheet.absoluteFill, overflow: 'hidden', alignItems: 'center', justifyContent: 'flex-end' },
-  compactMenuLayer: { alignItems: 'flex-start', paddingLeft: 12, paddingRight: 44 },
-  rightMenuLayer: { alignItems: 'flex-end', paddingRight: 12 },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#000000' },
   sheet: { width: '100%', height: MENU_HEIGHT,
     borderWidth: 1, borderBottomWidth: 0, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingHorizontal: 20, paddingBottom: 14 },
