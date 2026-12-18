@@ -70,8 +70,32 @@ static BOOL CheckVehicleGPSColors(KNNaviViewController *host, KNNaviTrafficBar *
  return matches;
 }
 
+@interface UIView (SDKLaneFixture)
+- (UIImage *)drawLanes:(NSArray<KNLane_LaneInfo *> *)lanes type:(NSInteger)type nightMode:(BOOL)night;
+@end
+
+static NSInteger LaneBottom(UIImage *image, CGFloat fraction) {
+  CGImageRef bitmap = image.CGImage;
+  if (!bitmap) return -1;
+  size_t height = CGImageGetHeight(bitmap);
+  size_t column = (size_t)(CGImageGetWidth(bitmap) * fraction);
+  CGImageRef strip = CGImageCreateWithImageInRect(bitmap, CGRectMake(column, 0, 1, height));
+  if (!strip) return -1;
+  CGColorSpaceRef colors = CGColorSpaceCreateDeviceRGB();
+  CGContextRef pixels = CGBitmapContextCreate(NULL, 1, height, 8, 4, colors,
+      kCGBitmapByteOrder32Big | (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+  CGColorSpaceRelease(colors);
+  CGContextDrawImage(pixels, CGRectMake(0, 0, 1, height), strip);
+  const uint8_t *rgba = CGBitmapContextGetData(pixels);
+  NSInteger bottom = (NSInteger)height - 1;
+  while (bottom >= 0 && rgba[bottom * 4 + 3] < 128) bottom--;
+  CGContextRelease(pixels);
+  CGImageRelease(strip);
+  return bottom;
+}
+
 // SDK가 직접 배치하는 일반 차선과 포켓 차선의 이미지 높이를 번갈아 입력한다.
-static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop) {
+static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMutableArray *mixedChecks) {
   Ivar containerField = class_getInstanceVariable(routeView.class, "laneView");
   UIView *lane = containerField ? object_getIvar(routeView, containerField) : nil;
   Ivar imageField = class_getInstanceVariable(lane.class, "laneView");
@@ -102,6 +126,34 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop) {
         !CGRectEqualToRect(mask.frame, laneImage.bounds) || fabs(mask.cornerRadius * lane.transform.d - 8) >= 0.5) {
       NSLog(@"FAIL lane image or mask %.0fpt displayed %.1fpt gap %.1fpt (footer %.1f, configured %.1f)",
           height.doubleValue, displayedHeight, gap, footerTop, routeView.compactLaneFooterTop);
+      matches = NO;
+    }
+  }
+  KNLane_LaneInfo *straight = [KNLane_LaneInfo new];
+  [straight setValue:@1 forKey:@"turnType"];
+  KNLane_LaneInfo *pocket = [KNLane_LaneInfo new];
+  [pocket setValue:@4 forKey:@"turnType"];
+  [pocket setValue:@1 forKey:@"pocketType"];
+  for (NSNumber *night in @[@NO, @YES]) {
+    UIImage *mixed = [lane drawLanes:@[straight, pocket] type:0 nightMode:night.boolValue];
+    [lane setValue:@(mixed.size.width) forKey:@"laneBgWidth"];
+    object_setIvar(lane, bitmapField, mixed);
+    laneImage.image = mixed;
+    [lane layoutSubviews];
+    NSInteger sdkLeft = LaneBottom(mixed, .25), sdkRight = LaneBottom(mixed, .75);
+    NSInteger left = LaneBottom(laneImage.image, .25), right = LaneBottom(laneImage.image, .75);
+    UIImage *displayed = laneImage.image;
+    [lane layoutSubviews];
+    BOOL cached = displayed == laneImage.image;
+    CGFloat savedFooterTop = routeView.compactLaneFooterTop;
+    routeView.compactLaneFooterTop = 0;
+    [lane layoutSubviews];
+    BOOL restored = laneImage.image == mixed;
+    routeView.compactLaneFooterTop = savedFooterTop;
+    [mixedChecks addObject:@{@"night":night, @"sdk":@[@(sdkLeft), @(sdkRight)],
+        @"displayed":@[@(left), @(right)], @"cached":@(cached), @"restored":@(restored)}];
+    if (sdkLeft < 0 || sdkRight < 0 || labs(sdkLeft - sdkRight) < 2 || left != right || !cached || !restored) {
+      NSLog(@"FAIL mixed lane bottom SDK %ld/%ld displayed %ld/%ld (night=%@)", sdkLeft, sdkRight, left, right, night);
       matches = NO;
     }
   }
@@ -358,7 +410,9 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   BOOL visible=bar && !bar.hidden && bar.states.count;
   BOOL colorMatched=visible && CheckVehicleGPSColors(host, bar);
   KNNaviRouteView *routeView=[host valueForKey:@"naviView"];
-  BOOL compactLane=CheckCompactLane(routeView, CGRectGetMaxY([panel frame])-KNNaviBottomCollapsedHeight);
+  NSMutableArray *mixedLaneChecks = [NSMutableArray new];
+  BOOL compactLane=CheckCompactLane(routeView, CGRectGetMaxY([panel frame])-KNNaviBottomCollapsedHeight, mixedLaneChecks);
+  d[@"mixedLaneChecks"] = mixedLaneChecks;
   BOOL compactDirection=CheckCompactDirection(routeView);
   d[@"sdkVehicleColorMatched"]=@(colorMatched);
   d[@"sdkCompactLaneMatched"]=@(compactLane);

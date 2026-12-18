@@ -43,6 +43,7 @@
 
 static char kBottomNoticeContext;
 static char kLaneMaskKey;
+static char kLaneBitmapsKey;
 
 static Ivar gLaneContainer;
 static Ivar gLaneImage;
@@ -358,6 +359,34 @@ static BOOL InstallDrivingLayout(void) {
   return gOriginalDirectionLayout && gOriginalMapLayout;
 }
 
+static UIImage *LevelLaneBackground(UIImage *image) {
+  CGImageRef source = image.CGImage;
+  if (!source) return image;
+  size_t width = CGImageGetWidth(source), height = CGImageGetHeight(source);
+  CGColorSpaceRef colors = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, width * 4, colors,
+      kCGBitmapByteOrder32Big | (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+  CGColorSpaceRelease(colors);
+  if (!context) return image;
+
+  CGContextSetBlendMode(context, kCGBlendModeCopy);
+  CGContextDrawImage(context, CGRectMake(0, 0, width, height), source);
+  uint8_t *pixels = CGBitmapContextGetData(context);
+  BOOL changed = NO;
+  // 일반 차선과 포켓 차선 사이의 투명한 단차에 SDK와 같은 검정 배경 농도(.9)를 채운다.
+  // 전곱 RGB를 그대로 두면 기존 화살표와 배경 픽셀에 검정을 중복 합성하지 않는다.
+  for (size_t alpha = 3; alpha < width * height * 4; alpha += 4) {
+    if (pixels[alpha] >= 230) continue;
+    pixels[alpha] = 230;
+    changed = YES;
+  }
+  CGImageRef filled = changed ? CGBitmapContextCreateImage(context) : NULL;
+  UIImage *result = filled ? [UIImage imageWithCGImage:filled scale:image.scale orientation:image.imageOrientation] : image;
+  if (filled) CGImageRelease(filled);
+  CGContextRelease(context);
+  return result;
+}
+
 static void MotoMapLaneLayout(UIView *lane, SEL selector) {
   ((void (*)(id, SEL))gOriginalLaneLayout)(lane, selector);
   if (![lane.superview isKindOfClass:KNNaviRouteView.class]) return;
@@ -366,8 +395,10 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
   UIImageView *image = object_getIvar(lane, gLaneImage);
   if (![image isKindOfClass:UIImageView.class] || image.superview != lane) return;
   CALayer *mask = objc_getAssociatedObject(image, &kLaneMaskKey);
+  NSArray<UIImage *> *bitmaps = objc_getAssociatedObject(image, &kLaneBitmapsKey);
   if (footerTop <= 0 || object_getIvar(lane, gLaneHipass)) {
     if (mask && image.layer.mask == mask) image.layer.mask = nil;
+    if (bitmaps && image.image == bitmaps.lastObject) image.image = bitmaps.firstObject;
     return;
   }
   CGFloat scale = lane.transform.d;
@@ -383,7 +414,13 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
       mask.backgroundColor = UIColor.blackColor.CGColor;
       objc_setAssociatedObject(image, &kLaneMaskKey, mask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    // SDK 차로 비트맵과 거리 라벨은 건드리지 않고 이미지 네 모서리만 자른다.
+    if (image.image != bitmaps.lastObject) {
+      if (image.image != bitmaps.firstObject) {
+        bitmaps = @[image.image, LevelLaneBackground(image.image)];
+        objc_setAssociatedObject(image, &kLaneBitmapsKey, bitmaps, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+      }
+      if (image.image != bitmaps.lastObject) image.image = bitmaps.lastObject;
+    }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     mask.frame = image.bounds;
