@@ -30,6 +30,7 @@ import android.view.animation.AlphaAnimation
 import android.view.animation.Animation
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
@@ -97,7 +98,7 @@ import kotlin.math.roundToInt
 private const val TRAFFIC_RAIL_MAX_HEIGHT_DP = 248
 private const val TURN_CARD_WIDTH_DP = 212
 private const val LANE_DISTANCE_HEIGHT_DP = 26
-private const val LANE_CODE_HEIGHT_DP = 38
+private const val LANE_CODE_HEIGHT_DP = 46
 private const val LANE_GPS_MAX_AGE_MS = 3_000L
 private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
@@ -483,6 +484,10 @@ internal class KakaoGuideController(
   private val nextTurnBackground = TurnCardBackground()
   private var turnCardShadow: TurnCardShadow? = null
   private var directionPopup: ViewGroup? = null
+  private var junctionPopup: View? = null
+  private val junctionTranslation = GuidePictureTranslation()
+  private val directionTranslation = GuidePictureTranslation()
+  private val pictureLocation = IntArray(2)
   private var laneGuide: View? = null
   private var routeLaneGuide: KNGuide_Route? = null
   private var maneuverTitle: String? = null
@@ -576,12 +581,15 @@ internal class KakaoGuideController(
       val offset = (targetBottom - overlay.bottom).toFloat()
       if (overlay.translationY != offset) overlay.translationY = offset
     }
+    val hasPicture = junctionPopup?.isShown == true || directionPopup?.isShown == true
+    val fuel = if (hasPicture) (panel as? MotoGuideRnPanel)?.portraitFuelBounds() else null
+    layoutJunctionPicture(fuel)
     if (arrival != null || isSafetyScreen()) {
       view?.curDirComponent?.visibility = View.INVISIBLE
       view?.nextDirComponent?.visibility = View.INVISIBLE
       directionPopup?.visibility = View.INVISIBLE
     } else {
-      directionPopup?.takeIf { it.visibility == View.VISIBLE }?.let { popup ->
+      directionPopup?.takeIf { it.isShown }?.let { popup ->
         // SDK가 회전 팝업의 내용에 적용하는 무한 투명도 반복만 제거한다.
         popup.getChildAt(0)?.let { content ->
           val animation = content.animation
@@ -592,14 +600,45 @@ internal class KakaoGuideController(
         // SDK 계층과 데이터 갱신을 유지하고 실제 그리는 위치만 지도 기준점에 고정한다.
         val top = ((parent.height - dp(134)).coerceAtLeast(0) * .49f).roundToInt()
         val offset = (top - popup.top).toFloat()
-        if (popup.translationY != offset) popup.translationY = offset
+        val avoidance = if (fuel != null) {
+          val correction = offset - popup.translationY
+          val image = visiblePictureBounds(popup.findViewById(NaviResources.id.cur_direction_img_layout), correction)
+          val distance = popup.findViewById<TextView>(NaviResources.id.cur_direction_popup_distance)
+            ?.takeUnless { it.text.isNullOrBlank() }
+          val label = visiblePictureBounds(distance, correction)
+          val picture = if (image != null && label != null) image.union(label) else image ?: label
+          pictureOffsetBelowFuel(picture, fuel, dp(8).toFloat())
+        } else 0f
+        directionTranslation.apply(popup, avoidance, offset)
       }
     }
+    if (directionPopup?.isShown != true) directionTranslation.clear()
     // SDK가 위치 콜백 뒤 레이아웃에서 바꾼 자차 이미지도 반영한다.
     traffic?.let { rail ->
       if (followTrafficVehicle(rail)) publishTraffic(rail)
     }
     true
+  }
+
+  private fun layoutJunctionPicture(fuel: GuideFuelButtonBounds?) {
+    val popup = junctionPopup?.takeIf { fuel != null && it.isShown }
+    val image = popup?.findViewById<ImageView>(NaviResources.id.img_direction_image)
+    if (popup == null || image?.isShown != true || image.alpha <= 0f || image.drawable == null) {
+      junctionTranslation.clear()
+      return
+    }
+    val correction = junctionTranslation.base(popup) - popup.translationY
+    // 그림과 닫기 버튼이 같이 이동하도록, SDK가 터치를 받는 전체 팝업을 옮긴다.
+    val picture = visiblePictureBounds(popup, correction)
+    junctionTranslation.apply(popup, pictureOffsetBelowFuel(picture, fuel, dp(8).toFloat()))
+  }
+
+  private fun visiblePictureBounds(view: View?, correction: Float): GuideScreenBounds? {
+    if (view == null || !view.isShown || view.alpha <= 0f || view.width <= 0 || view.height <= 0) return null
+    view.getLocationOnScreen(pictureLocation)
+    val left = pictureLocation[0].toFloat()
+    val top = pictureLocation[1] + correction
+    return GuideScreenBounds(left, top, left + view.width, top + view.height)
   }
 
   private fun updateNativeNotices() {
@@ -1045,9 +1084,12 @@ internal class KakaoGuideController(
         minHeight = dp(44)
       }
     }
+    junctionPopup = naviView.findViewById(NaviResources.id.component_popup_info)
     laneGuide = naviView.findViewById<View>(NaviResources.id.component_lane)
     laneCode = laneGuide?.findViewById(NaviResources.id.lane_code)
     laneCode?.apply {
+      // 같은 SDK 색을 한 번만 그려 일반 차선과 포켓이 만나는 아랫선을 맞춘다.
+      background = GuideLaneBackground(context.getColor(NaviResources.color.lane_view_item_bg))
       // SDK가 차로 수에 맞춰 정한 차로 그림의 경계에만 마스크를 씌운다.
       outlineProvider = object : android.view.ViewOutlineProvider() {
         override fun getOutline(view: View, outline: android.graphics.Outline) {
@@ -1853,7 +1895,10 @@ internal class KakaoGuideController(
     panelReady = false
     traffic = null
     fallback = null
+    directionTranslation.clear()
     directionPopup = null
+    junctionTranslation.clear()
+    junctionPopup = null
     turnCardShadow?.stopMotion()
     turnCardShadow = null
     speedLabel = null

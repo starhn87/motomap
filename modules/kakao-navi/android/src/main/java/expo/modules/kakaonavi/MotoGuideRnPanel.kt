@@ -48,6 +48,7 @@ internal class MotoGuideRnPanel(
   private var closed = false
   private var state: Map<String, Any?> = emptyMap()
   private var traffic: MotoTrafficSnapshot? = null
+  private val overlayLocation = IntArray(2)
   override var expanded = false
     private set
 
@@ -80,7 +81,7 @@ internal class MotoGuideRnPanel(
         } else {
           val rightColumn = chromeWidth - dp(60)
           val top = portraitShortcutTop(browsing)
-          inButton(rightColumn, top) || inButton(rightColumn, top + dp(if (twoShortcuts) 54 else 66)) ||
+          inButton(rightColumn, top) || inButton(rightColumn, portraitFuelTop(browsing)) ||
             (!twoShortcuts && inButton(rightColumn, top + dp(120)))
         }
         val zoomBottom = chromeHeight - dp(if (landscape) 72 else 84)
@@ -235,6 +236,22 @@ internal class MotoGuideRnPanel(
     )
     val statusBelowRoot = ((insets?.top ?: root.paddingTop) - root.paddingTop).coerceAtLeast(0)
     return statusBelowRoot + dp(if (browsing) 62 else 8)
+  }
+
+  private fun portraitFuelTop(browsing: Boolean) = portraitShortcutTop(browsing) + dp(if (twoShortcuts) 54 else 66)
+
+  fun portraitFuelBounds(): GuideFuelButtonBounds? {
+    if (!ready || expanded || state["canRouteEdit"] != true || previousSoftInputMode != null) return null
+    val width = overlay.width - if (stableLookupHost) root.paddingLeft + root.paddingRight else 0
+    val height = overlay.height - if (stableLookupHost) root.paddingBottom else 0
+    if (width <= 0 || width > height) return null
+    overlay.getLocationOnScreen(overlayLocation)
+    val left = overlayLocation[0] + (if (stableLookupHost) root.paddingLeft else 0) + width - dp(60)
+    val top = overlayLocation[1] + portraitFuelTop(state["showRecenter"] == true)
+    val size = dp(48)
+    val reservedBottom = if (zoomAvailable()) 84 + 104 else GUIDE_FOOTER_OCCLUSION_DP
+    val bottomLimit = overlayLocation[1] + height - dp(reservedBottom + 8)
+    return GuideFuelButtonBounds(GuideScreenBounds(left, top, left + size, top + size), bottomLimit)
   }
 
   private fun snapshot() = Bundle().apply {

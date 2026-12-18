@@ -240,10 +240,11 @@ abstract class MotomapGuideRecenterEasingVisitor implements AsmClassVisitorFacto
 }
 
 // SDK의 일반 차선과 포켓 차선은 같은 뷰에서 서로 다른 높이로 그려진다.
-abstract class MotomapGuideCompactLaneVisitor implements AsmClassVisitorFactory<InstrumentationParameters.None> {
+abstract class MotomapGuideLaneGeometryVisitor implements AsmClassVisitorFactory<InstrumentationParameters.None> {
     private static final String VIEW = 'com/kakaomobility/knsdk/ui/view/KNDriveLaneCodeView'
     private static final String DIMEN = 'com/kakaomobility/knsdk/R$dimen'
     private static final String DRAW = '(Landroid/graphics/Canvas;L' + VIEW + '$a;L' + VIEW + '$KNLaneLocation;)V'
+    private static final String LANE_BACKGROUND = 'expo/modules/kakaonavi/GuideLaneBackground'
 
     @Override
     boolean isInstrumentable(ClassData data) {
@@ -252,8 +253,10 @@ abstract class MotomapGuideCompactLaneVisitor implements AsmClassVisitorFactory<
 
     @Override
     ClassVisitor createClassVisitor(ClassContext context, ClassVisitor nextVisitor) {
-        int[] compactHeights = new int[1]
+        int[] laneVerticalCoordinates = new int[1]
         int[] arrowOffsets = new int[1]
+        int[] backgrounds = new int[1]
+        int[] edges = new int[1]
         return new ClassVisitor(Opcodes.ASM9, nextVisitor) {
             @Override
             MethodVisitor visitMethod(int access, String method, String desc, String signature, String[] exceptions) {
@@ -266,10 +269,11 @@ abstract class MotomapGuideCompactLaneVisitor implements AsmClassVisitorFactory<
 
                     @Override
                     void visitFieldInsn(int opcode, String owner, String name, String descriptor) {
-                        if (opcode == Opcodes.GETSTATIC && owner == DIMEN && name in ['size_38', 'size_40', 'size_46']) {
+                        if (opcode == Opcodes.GETSTATIC && owner == DIMEN && name in ['size_37', 'size_38', 'size_40', 'size_46']) {
                             if (laneHeight) throw new GradleException('카카오내비 차선 높이 계산이 변경됐습니다.')
                             laneHeight = true
-                            super.visitFieldInsn(opcode, owner, 'size_38', descriptor)
+                            // 높이를 지도 폭과 독립적으로 유지한다.
+                            super.visitFieldInsn(opcode, owner, name, descriptor)
                             return
                         }
                         if (opcode == Opcodes.GETFIELD && owner == VIEW && name == 'c' && descriptor == 'Z') {
@@ -277,9 +281,9 @@ abstract class MotomapGuideCompactLaneVisitor implements AsmClassVisitorFactory<
                         }
                         if (pocketBranch && opcode == Opcodes.GETSTATIC && owner == DIMEN && name in ['size_8', 'size_5']) {
                             if (arrowTop) throw new GradleException('카카오내비 차선 화살표 위치 계산이 변경됐습니다.')
-                            // 38dp 차선 안에 높이 30dp인 화살표를 같은 세로 위치에 둔다.
                             arrowTop = true
-                            super.visitFieldInsn(opcode, owner, 'size_4', descriptor)
+                            // 높이를 바꾸지 않고 30dp 화살표를 46dp 영역 가운데에 그린다.
+                            super.visitFieldInsn(opcode, owner, 'size_8', descriptor)
                             return
                         }
                         if ((laneHeight || arrowTop) && opcode == Opcodes.GETFIELD && owner == VIEW && name == 'b' && descriptor == 'F') {
@@ -288,7 +292,7 @@ abstract class MotomapGuideCompactLaneVisitor implements AsmClassVisitorFactory<
                                 arrowOffsets[0]++
                                 if (arrowOffsets[0] == 2) pocketBranch = false
                             } else {
-                                compactHeights[0]++
+                                laneVerticalCoordinates[0]++
                             }
                             laneHeight = false
                             arrowTop = false
@@ -298,12 +302,35 @@ abstract class MotomapGuideCompactLaneVisitor implements AsmClassVisitorFactory<
                         }
                         super.visitFieldInsn(opcode, owner, name, descriptor)
                     }
+
+                    @Override
+                    void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
+                        // 첫 채우기 경로보다 앞선 두 Drawable은 좌우 끝의 배경이다.
+                        if (backgrounds[0] == 0 && opcode == Opcodes.INVOKEVIRTUAL &&
+                            owner == 'android/graphics/drawable/Drawable' && name == 'draw' && descriptor == '(Landroid/graphics/Canvas;)V') {
+                            edges[0]++
+                            super.visitVarInsn(Opcodes.ALOAD, 0)
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, LANE_BACKGROUND, 'drawEdge',
+                                '(Landroid/graphics/drawable/Drawable;Landroid/graphics/Canvas;Landroid/view/View;)V', false)
+                            return
+                        }
+                        boolean laneFill = (name == 'drawPath' && descriptor == '(Landroid/graphics/Path;Landroid/graphics/Paint;)V') ||
+                            (name == 'drawRect' && descriptor == '(Landroid/graphics/Rect;Landroid/graphics/Paint;)V')
+                        if (opcode == Opcodes.INVOKEVIRTUAL && owner == 'android/graphics/Canvas' && laneFill) {
+                            backgrounds[0]++
+                            super.visitVarInsn(Opcodes.ALOAD, 0)
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, LANE_BACKGROUND, name,
+                                '(Landroid/graphics/Canvas;' + descriptor.substring(1, descriptor.length() - 2) + 'Landroid/view/View;)V', false)
+                            return
+                        }
+                        super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+                    }
                 }
             }
 
             @Override
             void visitEnd() {
-                if (compactHeights[0] != 10 || arrowOffsets[0] != 2) {
+                if (laneVerticalCoordinates[0] != 16 || arrowOffsets[0] != 2 || backgrounds[0] != 2 || edges[0] != 2) {
                     throw new GradleException('카카오내비 차선 렌더러의 세로 좌표 계산을 확인해 주세요.')
                 }
                 super.visitEnd()
@@ -363,7 +390,7 @@ pluginManager.withPlugin('com.android.application') {
         variant.instrumentation.transformClassesWith(MotomapSystemBarsVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.transformClassesWith(MotomapGuideRecenterVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.transformClassesWith(MotomapGuideRecenterEasingVisitor, InstrumentationScope.ALL) {}
-        variant.instrumentation.transformClassesWith(MotomapGuideCompactLaneVisitor, InstrumentationScope.ALL) {}
+        variant.instrumentation.transformClassesWith(MotomapGuideLaneGeometryVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.transformClassesWith(MotomapGuideAlternateRouteNoticeVisitor, InstrumentationScope.ALL) {}
         variant.instrumentation.setAsmFramesComputationMode(
             FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS

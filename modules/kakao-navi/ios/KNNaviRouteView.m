@@ -4,6 +4,7 @@
 #import <KNSDK/KNComponentView.h>
 #import <KNSDK/KNMapView.h>
 #import <KNSDK/KNGPSData.h>
+#import <math.h>
 #import <objc/runtime.h>
 #import <string.h>
 
@@ -39,7 +40,11 @@
 @property(nonatomic) CGAffineTransform landscapeMapTransform;
 @property(nonatomic) BOOL directionTransitionPending;
 @property(nonatomic, copy) NSString *lastBottomNotice;
+@property(nonatomic, weak) UIView *shiftedJunctionPopup;
+@property(nonatomic) CGPoint shiftedJunctionCenter;
+@property(nonatomic) CGFloat junctionShift;
 - (void)restoreLandscapeMapTransform;
+- (void)layoutJunctionImage;
 @end
 
 static char kBottomNoticeContext;
@@ -50,7 +55,14 @@ static Ivar gLaneContainer;
 static Ivar gLaneImage;
 static Ivar gLaneHipass;
 static IMP gOriginalLaneLayout;
+static const CGFloat kLaneArtworkHeight = 46;
 static const CGFloat kLaneToFooterGap = 20;
+static const CGFloat kJunctionToControlGap = 8;
+static Ivar gJunctionPopup;
+static Ivar gJunctionArtwork;
+static Ivar gJunctionClose;
+static IMP gOriginalJunctionLayout;
+static IMP gOriginalJunctionShow;
 
 static IMP gOriginalDirectionLayout;
 static IMP gOriginalNextDirectionLayout;
@@ -393,23 +405,27 @@ static BOOL InstallDrivingLayout(void) {
   return gOriginalDirectionLayout && gOriginalMapLayout;
 }
 
-static UIImage *LevelLaneBackground(UIImage *image) {
+static UIImage *FitLaneArtwork(UIImage *image, size_t canvasHeight) {
   CGImageRef source = image.CGImage;
   if (!source) return image;
   size_t width = CGImageGetWidth(source), height = CGImageGetHeight(source);
   CGColorSpaceRef colors = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-  CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, width * 4, colors,
+  CGContextRef context = CGBitmapContextCreate(NULL, width, canvasHeight, 8, width * 4, colors,
       kCGBitmapByteOrder32Big | (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
   CGColorSpaceRelease(colors);
   if (!context) return image;
 
+  // 포켓 차선은 원본 높이로 그려 위아래만 채우고, 좁은 곳에서도 가로세로 같은 배율을 사용한다.
+  CGFloat fit = MIN(1, (CGFloat)canvasHeight / height);
+  CGSize artwork = CGSizeMake(width * fit, height * fit);
   CGContextSetBlendMode(context, kCGBlendModeCopy);
-  CGContextDrawImage(context, CGRectMake(0, 0, width, height), source);
+  CGContextDrawImage(context, CGRectMake(floor((width - artwork.width) / 2),
+      floor((canvasHeight - artwork.height) / 2), artwork.width, artwork.height), source);
   uint8_t *pixels = CGBitmapContextGetData(context);
-  BOOL changed = NO;
+  BOOL changed = canvasHeight != height;
   // 일반 차선과 포켓 차선 사이의 투명한 단차에 SDK와 같은 검정 배경 농도(.9)를 채운다.
   // 전곱 RGB를 그대로 두면 기존 화살표와 배경 픽셀에 검정을 중복 합성하지 않는다.
-  for (size_t alpha = 3; alpha < width * height * 4; alpha += 4) {
+  for (size_t alpha = 3; alpha < width * canvasHeight * 4; alpha += 4) {
     if (pixels[alpha] >= 230) continue;
     pixels[alpha] = 230;
     changed = YES;
@@ -439,8 +455,8 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
   if (!image.image || scale <= 0) return;
   CGRect frame = image.frame;
   if (CGRectIsEmpty(frame)) return;
-  // 거리 라벨과 SDK의 가로 배치를 유지하고, 차선 그림만 짧게 줄여 하단을 맞춘다.
-  frame.size.height = 38 / scale;
+  // 거리 라벨과 SDK의 가로 배치를 유지하고, 46pt 그림 영역을 하단 바에 맞춘다.
+  frame.size.height = kLaneArtworkHeight / scale;
   image.frame = frame;
   if (!image.layer.mask || image.layer.mask == mask) {
     if (!mask) {
@@ -448,9 +464,13 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
       mask.backgroundColor = UIColor.blackColor.CGColor;
       objc_setAssociatedObject(image, &kLaneMaskKey, mask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    if (image.image != bitmaps.lastObject) {
-      if (image.image != bitmaps.firstObject) {
-        bitmaps = @[image.image, LevelLaneBackground(image.image)];
+    UIImage *source = image.image == bitmaps.lastObject ? bitmaps.firstObject : image.image;
+    CGFloat displayWidth = CGRectGetWidth([lane convertRect:frame toView:routeView]);
+    if (source.CGImage && displayWidth > 0 && isfinite(displayWidth)) {
+      size_t canvasHeight = (size_t)MAX(1, round(CGImageGetWidth(source.CGImage) * kLaneArtworkHeight / displayWidth));
+      if (source != bitmaps.firstObject || !bitmaps.lastObject.CGImage ||
+          CGImageGetHeight(bitmaps.lastObject.CGImage) != canvasHeight) {
+        bitmaps = @[source, FitLaneArtwork(source, canvasHeight)];
         objc_setAssociatedObject(image, &kLaneBitmapsKey, bitmaps, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
       }
       if (image.image != bitmaps.lastObject) image.image = bitmaps.lastObject;
@@ -468,7 +488,7 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
   lane.center = center;
 }
 
-static Ivar LaneObjectIvar(Class cls, const char *name) {
+static Ivar SDKObjectIvar(Class cls, const char *name) {
   Ivar ivar = class_getInstanceVariable(cls, name);
   const char *type = ivar ? ivar_getTypeEncoding(ivar) : NULL;
   return type && type[0] == '@' ? ivar : NULL;
@@ -479,9 +499,9 @@ static void InstallLaneLayout(void) {
   dispatch_once(&once, ^{
     Class laneClass = NSClassFromString(@"KNLaneView");
     if (![laneClass isSubclassOfClass:UIView.class]) return;
-    Ivar container = LaneObjectIvar(KNNaviView.class, "laneView");
-    Ivar image = LaneObjectIvar(laneClass, "laneView");
-    Ivar hipass = LaneObjectIvar(laneClass, "hipassInfo");
+    Ivar container = SDKObjectIvar(KNNaviView.class, "laneView");
+    Ivar image = SDKObjectIvar(laneClass, "laneView");
+    Ivar hipass = SDKObjectIvar(laneClass, "hipassInfo");
     Method layout = class_getInstanceMethod(laneClass, @selector(layoutSubviews));
     if (!container || !image || !hipass || !layout ||
         layout == class_getInstanceMethod(class_getSuperclass(laneClass), @selector(layoutSubviews))) return;
@@ -490,6 +510,44 @@ static void InstallLaneLayout(void) {
     gLaneHipass = hipass;
     gOriginalLaneLayout = method_getImplementation(layout);
     method_setImplementation(layout, (IMP)MotoMapLaneLayout);
+  });
+}
+
+static void MotoMapJunctionLayout(UIView *popup, SEL selector) {
+  ((void (*)(id, SEL))gOriginalJunctionLayout)(popup, selector);
+  if ([popup.superview isKindOfClass:KNNaviRouteView.class]) {
+    [(KNNaviRouteView *)popup.superview layoutJunctionImage];
+  }
+}
+
+static void MotoMapJunctionShow(UIView *popup, SEL selector, BOOL visible) {
+  ((void (*)(id, SEL, BOOL))gOriginalJunctionShow)(popup, selector, visible);
+  if (visible && [popup.superview isKindOfClass:KNNaviRouteView.class]) {
+    [popup setNeedsLayout];
+  }
+}
+
+static void InstallJunctionLayout(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    Class cls = NSClassFromString(@"KNImgDirectionView");
+    if (![cls isSubclassOfClass:UIView.class]) return;
+    Ivar popup = SDKObjectIvar(KNNaviView.class, "imgDirView");
+    Ivar artwork = SDKObjectIvar(cls, "imgView");
+    Ivar close = SDKObjectIvar(cls, "closeBtn");
+    SEL layoutSelector = @selector(layoutSubviews);
+    SEL showSelector = NSSelectorFromString(@"show:");
+    Method layout = class_getInstanceMethod(cls, layoutSelector);
+    Method show = class_getInstanceMethod(cls, showSelector);
+    if (!popup || !artwork || !close || !layout || !show ||
+        layout == class_getInstanceMethod(class_getSuperclass(cls), layoutSelector) ||
+        show == class_getInstanceMethod(class_getSuperclass(cls), showSelector) ||
+        strcmp(method_getTypeEncoding(show), "v20@0:8B16") != 0) return;
+    gJunctionPopup = popup;
+    gJunctionArtwork = artwork;
+    gJunctionClose = close;
+    gOriginalJunctionLayout = method_setImplementation(layout, (IMP)MotoMapJunctionLayout);
+    gOriginalJunctionShow = method_setImplementation(show, (IMP)MotoMapJunctionShow);
   });
 }
 
@@ -733,14 +791,71 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 - (void)layoutSubviews {
   [self restoreSpeedLayout];
   [self restoreLandscapeMapTransform];
+  [self restoreJunctionImagePosition];
   [super layoutSubviews];
   [self layoutDrivingDirection];
   [self layoutLandscapeSpeed];
   [self refreshBottomNotice];
+  [self layoutJunctionImage];
   if (gLaneContainer && self.compactLaneFooterTop > 0) {
     UIView *lane = object_getIvar(self, gLaneContainer);
     if ([lane isKindOfClass:UIView.class]) [lane setNeedsLayout];
   }
+}
+
+- (void)setJunctionFuelShortcutFrame:(CGRect)frame {
+  if (CGRectEqualToRect(_junctionFuelShortcutFrame, frame)) return;
+  _junctionFuelShortcutFrame = frame;
+  if (!CGRectIsEmpty(frame)) InstallJunctionLayout();
+  [self layoutJunctionImage];
+}
+
+- (void)restoreJunctionImagePosition {
+  UIView *popup = self.shiftedJunctionPopup;
+  if (popup && CGPointEqualToPoint(popup.center, self.shiftedJunctionCenter)) {
+    CGPoint center = popup.center;
+    center.y -= self.junctionShift;
+    [UIView performWithoutAnimation:^{ popup.center = center; }];
+  }
+  self.shiftedJunctionPopup = nil;
+  self.junctionShift = 0;
+}
+
+- (void)layoutJunctionImage {
+  if (!gJunctionPopup) return;
+  UIView *popup = object_getIvar(self, gJunctionPopup);
+  if (![popup isKindOfClass:NSClassFromString(@"KNImgDirectionView")] || popup.superview != self) {
+    [self restoreJunctionImagePosition];
+    return;
+  }
+  if (self.shiftedJunctionPopup != popup) [self restoreJunctionImagePosition];
+  // SDK가 새 중심을 정했으면 직전 이동량을 다시 적용하지 않는다.
+  CGFloat previous = CGPointEqualToPoint(popup.center, self.shiftedJunctionCenter) ? self.junctionShift : 0;
+  CGFloat shift = 0;
+  UIImageView *artwork = object_getIvar(popup, gJunctionArtwork);
+  CGRect fuel = self.junctionFuelShortcutFrame;
+  if (!CGRectIsEmpty(fuel) && !popup.hidden && popup.alpha > 0.01 &&
+      [artwork isKindOfClass:UIImageView.class] && artwork.image && !artwork.hidden && !CGRectIsEmpty(artwork.bounds)) {
+    CGRect image = [artwork convertRect:artwork.bounds toView:self];
+    UIButton *close = object_getIvar(popup, gJunctionClose);
+    if ([close isKindOfClass:UIButton.class] && !close.hidden && !CGRectIsEmpty(close.bounds)) {
+      image = CGRectUnion(image, [close convertRect:close.bounds toView:self]);
+    }
+    CGRect natural = CGRectOffset(image, 0, -previous);
+    if (CGRectIntersectsRect(natural, fuel)) {
+      CGFloat desired = CGRectGetMaxY(fuel) + kJunctionToControlGap - CGRectGetMinY(natural);
+      CGFloat limit = self.compactLaneFooterTop > 0 ? self.compactLaneFooterTop : CGRectGetMaxY(self.bounds);
+      if (CGRectGetMaxY(natural) + desired <= limit - kJunctionToControlGap) shift = desired;
+    }
+  }
+  if (shift != previous) {
+    CGPoint center = popup.center;
+    center.y += shift - previous;
+    [UIView performWithoutAnimation:^{ popup.center = center; }];
+  }
+  self.shiftedJunctionPopup = shift > 0 ? popup : nil;
+  self.shiftedJunctionCenter = popup.center;
+  self.junctionShift = shift;
 }
 
 - (void)restoreLandscapeMapTransform {

@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <KNSDK/KNSDK.h>
 #import <KNSDK/KNNaviView.h>
+#import <KNSDK/KNImageDirection.h>
 #import <KNSDK/KNMapView.h>
 #import <KNSDK/KNMapUserLocation.h>
 #import <objc/runtime.h>
@@ -74,7 +75,7 @@ static BOOL CheckVehicleGPSColors(KNNaviViewController *host, KNNaviTrafficBar *
 - (UIImage *)drawLanes:(NSArray<KNLane_LaneInfo *> *)lanes type:(NSInteger)type nightMode:(BOOL)night;
 @end
 
-static NSInteger LaneBottom(UIImage *image, CGFloat fraction) {
+static NSInteger LaneColumnEdge(UIImage *image, CGFloat fraction, BOOL blueOnly, BOOL top) {
   CGImageRef bitmap = image.CGImage;
   if (!bitmap) return -1;
   size_t height = CGImageGetHeight(bitmap);
@@ -87,11 +88,19 @@ static NSInteger LaneBottom(UIImage *image, CGFloat fraction) {
   CGColorSpaceRelease(colors);
   CGContextDrawImage(pixels, CGRectMake(0, 0, 1, height), strip);
   const uint8_t *rgba = CGBitmapContextGetData(pixels);
-  NSInteger bottom = (NSInteger)height - 1;
-  while (bottom >= 0 && rgba[bottom * 4 + 3] < 128) bottom--;
+  NSInteger edge = top ? 0 : (NSInteger)height - 1;
+  while (edge >= 0 && edge < (NSInteger)height) {
+    const uint8_t *pixel = rgba + edge * 4;
+    if (blueOnly ? pixel[2] > pixel[0] + 128 : pixel[3] >= 128) break;
+    edge += top ? 1 : -1;
+  }
   CGContextRelease(pixels);
   CGImageRelease(strip);
-  return bottom;
+  return edge;
+}
+
+static NSInteger LaneBottom(UIImage *image, CGFloat fraction) {
+  return LaneColumnEdge(image, fraction, NO, NO);
 }
 
 // SDK가 직접 배치하는 일반 차선과 포켓 차선의 이미지 높이를 번갈아 입력한다.
@@ -122,10 +131,16 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMu
     CGFloat displayedHeight = CGRectGetHeight(frame);
     CGFloat gap = footerTop - CGRectGetMaxY(frame);
     CALayer *mask = laneImage.layer.mask;
-    if (fabs(displayedHeight - 38) >= 0.5 || fabs(gap - 20) >= 0.5 || laneImage.image != fixture ||
+    UIImage *displayed = laneImage.image;
+    NSInteger first = LaneColumnEdge(displayed, .5, YES, YES);
+    NSInteger last = LaneColumnEdge(displayed, .5, YES, NO);
+    CGFloat inkHeight = (last - first + 1) * displayedHeight / CGImageGetHeight(displayed.CGImage);
+    CGFloat expectedInk = MIN(46, size.height * CGRectGetWidth(frame) / size.width);
+    if (fabs(displayedHeight - 46) >= 0.5 || fabs(gap - 20) >= 0.5 ||
+        fabs(inkHeight - expectedInk) >= 0.75 ||
         !CGRectEqualToRect(mask.frame, laneImage.bounds) || fabs(mask.cornerRadius * lane.transform.d - 8) >= 0.5) {
-      NSLog(@"FAIL lane image or mask %.0fpt displayed %.1fpt gap %.1fpt (footer %.1f, configured %.1f)",
-          height.doubleValue, displayedHeight, gap, footerTop, routeView.compactLaneFooterTop);
+      NSLog(@"FAIL lane image or mask %.0fpt displayed %.1fpt ink %.1f/%.1fpt gap %.1fpt (footer %.1f, configured %.1f)",
+          height.doubleValue, displayedHeight, inkHeight, expectedInk, gap, footerTop, routeView.compactLaneFooterTop);
       matches = NO;
     }
   }
@@ -162,6 +177,103 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMu
   [lane setValue:originalWidth forKey:@"laneBgWidth"];
   [routeView setNeedsLayout];
   return matches;
+}
+
+@interface KNImageDirection (SDKImageFixture)
+- (instancetype)initWithRgIdx:(int)index location:(KNLocation *)location directionImg:(UIImage *)image;
+@end
+@interface UIView (SDKJunctionFixture)
+- (void)setImgDirection:(KNImageDirection *)direction;
+- (void)show:(BOOL)visible;
+@end
+
+static BOOL CaptureGuide(UIView *view, NSString *filename);
+
+static CGRect JunctionArtworkFrame(UIView *view, KNNaviRouteView *routeView) {
+  return [view convertRect:view.bounds toView:routeView];
+}
+
+static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviBottomPanel *panel,
+                               KNLocation *location, void (^done)(NSDictionary *)) {
+  Ivar popupField = class_getInstanceVariable(KNNaviView.class, "imgDirView");
+  UIView *popup = popupField ? object_getIvar(routeView, popupField) : nil;
+  Ivar imageField = class_getInstanceVariable(popup.class, "imgView");
+  Ivar closeField = class_getInstanceVariable(popup.class, "closeBtn");
+  if (!imageField || !closeField || !location || popup.superview != routeView) {
+    done(@{@"passed":@NO, @"reason":@"SDK junction view unavailable"});
+    return;
+  }
+  UIImageView *artwork = object_getIvar(popup, imageField);
+  UIButton *close = object_getIvar(popup, closeField);
+  NSString *token = [panel valueForKey:@"token"];
+  [KNNaviBottomPanel surfaceAction:token action:@"shortcutsSurface" value:@5];
+  [host layoutIfNeeded];
+  CGRect localFuel = panel.fuelShortcutFrame;
+  if (CGRectIsEmpty(localFuel)) {
+    done(@{@"passed":@NO, @"reason":@"fuel shortcut unavailable"});
+    return;
+  }
+  CGRect fuel = [panel convertRect:localFuel toView:routeView];
+  BOOL hiddenBefore = popup.hidden;
+  CGRect original = JunctionArtworkFrame(artwork, routeView);
+  CGRect originalClose = JunctionArtworkFrame(close, routeView);
+  CGRect originalPopup = CGRectUnion(original, originalClose);
+  CGSize size = CGSizeMake(240, 240);
+  UIImage *fixture = [[[UIGraphicsImageRenderer alloc] initWithSize:size]
+      imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [UIColor.systemIndigoColor setFill];
+        UIRectFill((CGRect){CGPointZero, size});
+      }];
+  [popup setImgDirection:[[KNImageDirection alloc] initWithRgIdx:0 location:location directionImg:fixture]];
+  [popup show:YES];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    [host layoutIfNeeded];
+    CGRect shiftedImage = JunctionArtworkFrame(artwork, routeView);
+    CGRect shiftedClose = JunctionArtworkFrame(close, routeView);
+    CGRect shiftedPopup = CGRectUnion(shiftedImage, shiftedClose);
+    CGFloat delta = CGRectGetMinY(shiftedImage) - CGRectGetMinY(original);
+    BOOL foundOverlap = CGRectIntersectsRect(originalPopup, fuel);
+    BOOL gap = fabs(CGRectGetMinY(shiftedPopup) - CGRectGetMaxY(fuel) - 8) < 0.5;
+    BOOL sameArtwork = artwork.image == fixture && CGSizeEqualToSize(shiftedImage.size, original.size) &&
+        fabs(CGRectGetMinY(shiftedClose) - CGRectGetMinY(originalClose) - delta) < 0.5;
+    [routeView setNeedsLayout];
+    [routeView layoutIfNeeded];
+    [popup setNeedsLayout];
+    [popup layoutIfNeeded];
+    BOOL stable = CGRectEqualToRect(shiftedImage, JunctionArtworkFrame(artwork, routeView));
+
+    routeView.junctionFuelShortcutFrame = CGRectOffset(fuel, -CGRectGetWidth(routeView.bounds), 0);
+    BOOL nonoverlap = CGRectEqualToRect(original, JunctionArtworkFrame(artwork, routeView));
+    routeView.junctionFuelShortcutFrame = fuel;
+    CGRect sameFuel = [panel convertRect:panel.fuelShortcutFrame toView:routeView];
+    CGPoint fuelCenter = CGPointMake(CGRectGetMidX(localFuel), CGRectGetMidY(localFuel));
+    BOOL fuelHit = CGRectEqualToRect(fuel, sameFuel) && [panel pointInside:fuelCenter withEvent:nil];
+    NSDictionary *normalState = [panel valueForKey:@"state"];
+    BOOL disabledVisible = YES;
+    for (NSDictionary *state in @[@{@"busy":@YES}, @{@"status":@""}]) {
+      NSMutableDictionary *blocked = [normalState mutableCopy];
+      [blocked addEntriesFromDictionary:state];
+      [panel updateState:blocked];
+      disabledVisible = disabledVisible && CGRectEqualToRect(localFuel, panel.fuelShortcutFrame) &&
+          ![panel pointInside:fuelCenter withEvent:nil];
+    }
+    [panel updateState:normalState];
+    UIView *closeHit = [host hitTest:[close convertPoint:CGPointMake(CGRectGetMidX(close.bounds),
+        CGRectGetMidY(close.bounds)) toView:host] withEvent:nil];
+    BOOL closeTouchable = closeHit == close || [closeHit isDescendantOfView:close];
+    CaptureGuide(host, @"junction-shifted.png");
+    [close sendActionsForControlEvents:UIControlEventTouchUpInside];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      BOOL closed = popup.hidden || popup.alpha <= 0.01;
+      BOOL passed = hiddenBefore && foundOverlap && gap && sameArtwork && stable && nonoverlap &&
+          fuelHit && disabledVisible && closeTouchable && closed;
+      done(@{@"passed":@(passed), @"original":NSStringFromCGRect(originalPopup),
+          @"shifted":NSStringFromCGRect(shiftedPopup), @"fuel":NSStringFromCGRect(fuel), @"delta":@(delta),
+          @"gap":@(gap), @"sameArtwork":@(sameArtwork), @"stable":@(stable), @"nonoverlap":@(nonoverlap),
+          @"fuelHit":@(fuelHit), @"disabledVisible":@(disabledVisible),
+          @"closeTouchable":@(closeTouchable), @"closed":@(closed)});
+    });
+  });
 }
 
 static BOOL CheckManeuverTitles(void) {
@@ -455,7 +567,11 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
     if (![d[@"sdkNextTurnTextWhite"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"NEXT_TEXT_MISMATCH";
     if (![d[@"sdkSpeedGapMatched"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"SPEED_GAP_MISMATCH";
     if (!CaptureGuide(host.view, @"traffic-live.png")) d[@"result"] = @"CAPTURE_FAILED";
-    [self write:d file:@"traffic-result.json"];
+    CheckJunctionImage(routeView, host.view, panel, origin, ^(NSDictionary *junction) {
+      d[@"junction"] = junction;
+      if (![junction[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"JUNCTION_MISMATCH";
+      [self write:d file:@"traffic-result.json"];
+    });
   });
  }
 }

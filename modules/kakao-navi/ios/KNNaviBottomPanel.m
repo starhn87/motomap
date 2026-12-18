@@ -413,6 +413,26 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   [self updateFallbackBar];
   [self publish];
 }
+
+- (BOOL)showsShortcuts {
+  return self.ready && !self.failed && self.shortcutsReady && !self.expanded &&
+      [self.state[@"canRouteEdit"] boolValue];
+}
+- (CGRect)fuelShortcutFrameInChrome:(CGRect)chrome {
+  if (self.landscape) {
+    return CGRectMake(CGRectGetMinX(chrome) + self.landscapeShortcutStep,
+        CGRectGetMaxY(chrome) - kLandscapeShortcutBottom - kShortcutSize, kShortcutSize, kShortcutSize);
+  }
+  CGFloat top = [self.state[@"showRecenter"] boolValue] ? 80 : 12;
+  return CGRectMake(CGRectGetMaxX(chrome) - kShortcutSize,
+      CGRectGetMinY(chrome) + top + (self.twoShortcuts ? kShortcutStep : 66), kShortcutSize, kShortcutSize);
+}
+- (CGRect)fuelShortcutFrame {
+  if (self.hidden || self.lookupOpen || ![self showsShortcuts]) return CGRectNull;
+  CGRect chrome = UIEdgeInsetsInsetRect(self.bounds, self.lookupContentInsets);
+  return [self fuelShortcutFrameInChrome:chrome];
+}
+
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
   if (self.lookupOpen) return [super pointInside:point withEvent:event];
   CGRect chrome = UIEdgeInsetsInsetRect(self.bounds, self.lookupContentInsets);
@@ -431,12 +451,10 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
     CGFloat step = self.landscapeShortcutStep;
     CGRect first = self.landscape ? CGRectMake(0, rowTop - (step > 0 ? 0 : kShortcutStep), kShortcutSize, kShortcutSize)
                                   : CGRectMake(column, top, kShortcutSize, kShortcutSize);
-    CGRect second = self.landscape ? CGRectMake(step, rowTop, kShortcutSize, kShortcutSize)
-                                   : CGRectMake(column, top + (self.twoShortcuts ? kShortcutStep : 66), kShortcutSize, kShortcutSize);
+    CGRect second = [self fuelShortcutFrameInChrome:(CGRect){CGPointZero, chrome.size}];
     CGRect third = self.landscape ? CGRectMake(step > 0 ? 2 * step : kShortcutStep, rowTop, kShortcutSize, kShortcutSize)
                                   : CGRectMake(column, top + 120, kShortcutSize, kShortcutSize);
-    BOOL shortcut = self.ready && !self.failed && self.shortcutsReady && !self.expanded && [self.state[@"canRouteEdit"] boolValue] &&
-        ![self.state[@"busy"] boolValue] && !self.state[@"status"] &&
+    BOOL shortcut = [self showsShortcuts] && ![self.state[@"busy"] boolValue] && !self.state[@"status"] &&
         (CGRectContainsPoint(first, point) || CGRectContainsPoint(second, point) ||
          (!self.twoShortcuts && CGRectContainsPoint(third, point)));
     CGFloat zoomBottom = barTop - 8;
