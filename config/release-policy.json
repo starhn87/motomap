@@ -8,6 +8,6 @@
     "unreleasedCandidateVersion": "1.0.0",
     "minimumSupportedVersion": "1.0.0"
   },
-  "nativeBridgeVersion": 108,
+  "nativeBridgeVersion": 109,
   "apiContractVersion": 1
 }

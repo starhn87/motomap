@@ -1072,7 +1072,13 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   state[@"canRouteEdit"] = @(KNNaviRouteEditingEnabled && !self.previewPresentationPending && self.trip.vias.count <= 3);
   BOOL showLane = !self.preview && [self canShowLane];
   if (!self.preview && [self.naviView isKindOfClass:KNNaviRouteView.class]) {
-    [(KNNaviRouteView *)self.naviView setLaneSuppressed:!showLane && !self.laneGuide.hipassInfo];
+    KNNaviRouteView *routeView = (KNNaviRouteView *)self.naviView;
+    [routeView setLaneSuppressed:!showLane && !self.laneGuide.hipassInfo];
+    KNRoute *primary = self.guidance.routesOnGuide.firstObject;
+    BOOL currentGuide = primary && primary == self.laneRoute && primary != self.trafficReplacedRoute &&
+        self.guidance.guideState == KNGuideState_OnRouteGuide && !self.trafficRouteChanging &&
+        !self.changingDestination && !awaitingArrivalRoute;
+    [routeView updateManeuverWithGuide:currentGuide ? self.laneGuide : nil route:primary];
   }
   [self.bottomPanel updateState:state];
   // SDK 콜백이 끊겨도 마지막 위치 문자열이 화면에 무기한 남지 않게 한다.

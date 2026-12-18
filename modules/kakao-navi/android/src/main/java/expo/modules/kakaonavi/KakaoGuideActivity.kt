@@ -20,6 +20,7 @@ import android.os.Looper
 import android.text.Layout
 import android.text.TextUtils
 import android.text.TextPaint
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -39,6 +40,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.animation.doOnEnd
+import androidx.core.widget.TextViewCompat
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -156,7 +158,7 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
       view.scaleX = factor
       view.scaleY = factor
       if (roadLabel) {
-        // 도로명이 거리 줄을 가로지르는 동안 두 글자가 겹치지 않게 한다.
+        // 회전 문구가 거리 줄을 가로지르는 동안 글자가 겹치지 않게 한다.
         val opacity = ((abs(remaining - .5f) - .24f) / .16f).coerceIn(0f, 1f)
         view.alpha = alpha * opacity
       }
@@ -346,12 +348,20 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
   }
 }
 
-private val numberedTurnRoad = Regex("""^(.+(?:대로|로))\s*[0-9]+(?:번|[가나다라마바사아자차카타파하])?길$""")
-
-internal fun String.turnCardRoadName(): String {
-  val name = trim().removeSuffix("방면").trimEnd()
-  if (!name.endsWith("길")) return name
-  return numberedTurnRoad.matchEntire(name)?.groupValues?.get(1) ?: name
+internal fun turnCardManeuver(current: Int, next: Int? = null, gapMeters: Int = 0): String? = when (current) {
+  0 -> if (next == 2 && gapMeters in 1..80) "직진 후 우회전" else "직진"
+  1 -> "좌회전"
+  2 -> "우회전"
+  3 -> "유턴"
+  5 -> "왼쪽 갈림길"
+  6 -> "오른쪽 갈림길"
+  63 -> "비보호 좌회전"
+  82 -> "왼쪽으로 직진"
+  83 -> "오른쪽으로 직진"
+  100 -> "출발"
+  101 -> "도착"
+  1000 -> "경유지"
+  else -> null
 }
 
 class KakaoGuideActivity : AppCompatActivity() {
@@ -465,6 +475,7 @@ internal class KakaoGuideController(
   private var directionPopup: ViewGroup? = null
   private var laneGuide: View? = null
   private var routeLaneGuide: KNGuide_Route? = null
+  private var maneuverTitle: String? = null
   private var laneRoute: WeakReference<KNRoute>? = null
   private var laneCode: View? = null
   private var laneVisible = false
@@ -514,7 +525,7 @@ internal class KakaoGuideController(
           next.bottomToTop != ConstraintLayout.LayoutParams.UNSET || next.bottomToBottom != ConstraintLayout.LayoutParams.UNSET))
       )
       val changedContent = landscape && content != null && layoutLandscapeTurnContent(content, browsing)
-      val changedRoad = content != null && updateTurnRoadLabel(content)
+      val changedManeuver = content != null && updateManeuverLabel(content)
       if (params != null && (params.width != directionBannerWidth(turn) ||
           params.marginStart != inset || params.marginEnd != inset || params.topMargin != top ||
           needsLandscapeAnchors || changedContent ||
@@ -523,7 +534,7 @@ internal class KakaoGuideController(
         updateDirectionBanner()
         return@OnPreDrawListener false
       }
-      if (changedRoad || (browsing && trimBrowsingDirectionPadding(turn))) return@OnPreDrawListener false
+      if (changedManeuver || (browsing && trimBrowsingDirectionPadding(turn))) return@OnPreDrawListener false
       turnCardShadow?.animateTo(turn)
     } else {
       turnCardShadow?.stopMotion()
@@ -633,23 +644,24 @@ internal class KakaoGuideController(
     return iconChanged || dividerChanged
   }
 
-  private fun updateTurnRoadLabel(content: View): Boolean {
+  private fun updateManeuverLabel(content: View): Boolean {
     val marquee = content.findViewById<KNMarqueeTextView>(NaviResources.id.cur_direction_marquee_name)
     val label = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
-    val road = label.text.toString()
-    val shorterRoad = road.turnCardRoadName()
+    val title = if (routeLaneGuide != null) maneuverTitle.orEmpty() else ""
     val restyle = marquee.visibility != View.INVISIBLE || label.visibility != View.VISIBLE ||
       label.maxLines != 1 || label.ellipsize != TextUtils.TruncateAt.END
     if (restyle) {
-      // SDK가 같은 도로명을 두 뷰에 공급하므로 고정 폭 안에서는 한 줄 라벨을 사용한다.
+      // SDK의 자동 스크롤 영역을 숨기고 같은 한 줄 공간에 앱의 회전 동작을 표시한다.
       marquee.visibility = View.INVISIBLE
       label.visibility = View.VISIBLE
       label.maxLines = 1
       label.ellipsize = TextUtils.TruncateAt.END
       label.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+      TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(label, 11, 17, 1, TypedValue.COMPLEX_UNIT_SP)
     }
-    if (shorterRoad != road) label.text = shorterRoad
-    return restyle || shorterRoad != road
+    val changed = !label.text.contentEquals(title)
+    if (changed) label.text = title
+    return restyle || changed
   }
 
   private fun layoutLandscapeTurnContent(content: View, browsing: Boolean): Boolean {
@@ -663,7 +675,7 @@ internal class KakaoGuideController(
     if (content.layoutParams.width == ViewGroup.LayoutParams.MATCH_PARENT &&
       distanceParams.startToEnd == image.id && roadParams.startToEnd == roadAnchor) return false
 
-    // SDK는 가로에서 아이콘과 거리·도로명을 세로로 배치한다. 글자와 아이콘은 그대로 두고 카드 안의 위치를 맞춘다.
+    // SDK의 가로 카드에서는 아이콘과 거리 아래 문구의 위치를 카드 폭에 맞춰 다시 배치한다.
     val parent = ConstraintLayout.LayoutParams.PARENT_ID
     val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
     content.layoutParams = content.layoutParams.apply {
@@ -715,7 +727,7 @@ internal class KakaoGuideController(
     val params = banner.layoutParams as? ConstraintLayout.LayoutParams ?: return
     val next = naviView.nextDirComponent
     val nextParams = next.layoutParams as? ConstraintLayout.LayoutParams ?: return
-    if (floating) updateTurnRoadLabel(content)
+    if (floating) updateManeuverLabel(content)
     if (landscape) layoutLandscapeTurnContent(content, !compact)
     val start = if (floating) dp(12) else 0
     val statusHeight = directionStatusInset ?: naviView.statusbarHeight
@@ -2064,9 +2076,21 @@ internal class KakaoGuideController(
 
   override fun guidanceDidUpdateRouteGuide(guidance: KNGuidance, routeGuide: KNGuide_Route) {
     if (arrival == null && !isSafetyScreen()) view?.guidanceDidUpdateRouteGuide(guidance, routeGuide)
+    val primary = guidance.routesOnGuide?.firstOrNull()
+    routeLaneGuide = routeGuide.takeUnless {
+      refreshing || primary === trafficReplacedRoute?.get() || guidance.guideState != KNGuideState.KNGuideState_OnRouteGuide
+    }
+    laneRoute = primary?.let(::WeakReference)
+    val current = routeLaneGuide?.curDirection
+    val next = routeLaneGuide?.nextDirection
+    val gap = if (primary != null && current?.rgCode?.value == 0 && next?.rgCode?.value == 2 &&
+      current.location.route === primary && next.location.route === primary) {
+      val currentRemaining = primary.remainDistFromLocation(current.location)
+      val nextRemaining = primary.remainDistFromLocation(next.location)
+      if (nextRemaining >= 0 && currentRemaining <= primary.totalDist) currentRemaining - nextRemaining else 0
+    } else 0
+    maneuverTitle = current?.let { turnCardManeuver(it.rgCode.value, next?.rgCode?.value, gap) }
     updateDirectionBanner()
-    routeLaneGuide = routeGuide.takeUnless { refreshing }
-    laneRoute = guidance.routesOnGuide?.firstOrNull()?.let(::WeakReference)
     updatePanel()
   }
 

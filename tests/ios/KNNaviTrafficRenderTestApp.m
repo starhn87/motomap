@@ -164,6 +164,17 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMu
   return matches;
 }
 
+static BOOL CheckManeuverTitles(void) {
+  return [KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightTurn, 1) isEqualToString:@"직진 후 우회전"] &&
+      [KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightTurn, 80) isEqualToString:@"직진 후 우회전"] &&
+      [KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightTurn, 81) isEqualToString:@"직진"] &&
+      [KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightTurn, 0) isEqualToString:@"직진"] &&
+      [KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightDirection, 40) isEqualToString:@"직진"] &&
+      [KNNaviManeuverTitle(KNRGCode_LeftTurn, KNRGCode_RightTurn, 40) isEqualToString:@"좌회전"] &&
+      [KNNaviManeuverTitle(KNRGCode_RightTurn, KNRGCode_Straight, 0) isEqualToString:@"우회전"] &&
+      [KNNaviManeuverTitle(KNRGCode_UTurn, KNRGCode_Straight, 0) isEqualToString:@"유턴"];
+}
+
 static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   UIView *banner = routeView.curDirView;
   UIView *map = routeView.mapView.subviews.firstObject;
@@ -181,9 +192,9 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   UIView *road = content[3];
   UILabel *roadLabel = [road.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)road.subviews.firstObject : nil;
   NSString *roadName = roadLabel.attributedText.string ?: roadLabel.text;
-  UILabel *visibleRoad = [routeView respondsToSelector:NSSelectorFromString(@"drivingRoad")]
-      ? [routeView valueForKey:@"drivingRoad"] : roadLabel;
-  CGRect visibleRoadFrame = [visibleRoad.superview convertRect:visibleRoad.frame toView:banner];
+  UILabel *maneuver = [routeView valueForKey:@"drivingManeuver"];
+  CGRect maneuverFrame = [maneuver.superview convertRect:maneuver.frame toView:banner];
+  NSString *originalManeuver = [routeView valueForKey:@"maneuverTitle"];
   CGPoint mapPoint = CGPointMake(screenWidth - 20, statusHeight + 30);
   UIView *hit = [routeView hitTest:mapPoint withEvent:nil];
   CGFloat expectedWidth = MIN(212, screenWidth - 44);
@@ -192,8 +203,8 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
       fabs(CGRectGetMinX(content[1].frame) - CGRectGetMinX(card) - 18) < 1 &&
       fabs(CGRectGetMinY(map.frame) - statusHeight) < 1 &&
       CGRectContainsRect(card, content[1].frame) && !CGRectIsEmpty(content[1].frame) &&
-      visibleRoad.alpha == 1 && visibleRoad.text.length && ![visibleRoad.text hasSuffix:@" 방면"] &&
-      CGRectGetMinY(visibleRoadFrame) > CGRectGetMinY(label.frame) && CGRectContainsRect(card, visibleRoadFrame) &&
+      road.alpha == 0 && maneuver.alpha == 1 && [maneuver.text isEqualToString:originalManeuver] &&
+      CGRectGetMinY(maneuverFrame) >= CGRectGetMaxY(label.frame) && CGRectContainsRect(card, maneuverFrame) &&
       (hit == map || [hit isDescendantOfView:map]) &&
       fabs(CGRectGetMinY(routeView.nextDirView.frame) - CGRectGetMaxY(card)) < 1 &&
       mask.path && !CGPathContainsPoint(mask.path, NULL, CGPointMake(1, CGRectGetHeight(card) - 1), NO) &&
@@ -205,19 +216,22 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   label.attributedText = [[NSAttributedString alloc] initWithString:@"1234.5km" attributes:attributes];
   NSString *longRoad = @"아주긴회전안내도로명이들어오는경우로";
   [(id)road setText:longRoad];
+  [routeView setValue:KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightTurn, 80) forKey:@"maneuverTitle"];
   [banner setNeedsLayout];
   [banner layoutIfNeeded];
-  visibleRoadFrame = [visibleRoad.superview convertRect:visibleRoad.frame toView:banner];
+  maneuverFrame = [maneuver.superview convertRect:maneuver.frame toView:banner];
   BOOL longContentFits = [label.text isEqualToString:@"1234.5km"] && label.adjustsFontSizeToFitWidth &&
       ceil(label.attributedText.size.width * label.minimumScaleFactor) <= CGRectGetWidth(label.bounds) &&
       fabs(CGRectGetWidth(mask.frame) - expectedWidth) < 1 &&
-      CGRectContainsRect(mask.frame, label.frame) && CGRectContainsRect(mask.frame, visibleRoadFrame) &&
-      [visibleRoad.text isEqualToString:longRoad] && road.alpha == 0 && visibleRoad.numberOfLines == 1 &&
-      visibleRoad.lineBreakMode == NSLineBreakByTruncatingTail &&
-      [longRoad sizeWithAttributes:@{NSFontAttributeName:visibleRoad.font}].width > CGRectGetWidth(visibleRoad.bounds);
+      CGRectContainsRect(mask.frame, label.frame) && CGRectContainsRect(mask.frame, maneuverFrame) &&
+      [maneuver.text isEqualToString:@"직진 후 우회전"] && road.alpha == 0 && maneuver.numberOfLines == 1 &&
+      maneuver.adjustsFontSizeToFitWidth &&
+      ceil([maneuver.text sizeWithAttributes:@{NSFontAttributeName:maneuver.font}].width * maneuver.minimumScaleFactor) <=
+          CGRectGetWidth(maneuver.bounds);
   if (savedDistance) label.attributedText = savedDistance;
   else label.text = savedText;
   [(id)road setText:roadName];
+  [routeView setValue:originalManeuver forKey:@"maneuverTitle"];
 
   routeView.compactDrivingDirection = NO;
   [routeView setNeedsLayout];
@@ -291,14 +305,13 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   CGRect browsing = mask.frame;
   UILabel *browsingDistance = [routeView respondsToSelector:NSSelectorFromString(@"browsingDistance")]
       ? [routeView valueForKey:@"browsingDistance"] : nil;
-  UILabel *browsingRoad = [routeView respondsToSelector:NSSelectorFromString(@"browsingRoad")]
-      ? [routeView valueForKey:@"browsingRoad"] : nil;
+  UILabel *browsingManeuver = [routeView valueForKey:@"browsingManeuver"];
   UIFont *numberFont = browsingDistance.attributedText.length ?
       [browsingDistance.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] : nil;
-  BOOL typography = browsingDistance.alpha == 1 && browsingRoad.alpha == 1 &&
-      numberFont.pointSize == 32 && browsingRoad.font.pointSize == 23 &&
-      browsingRoad.text.length > 0 &&
-      fabs(CGRectGetMidY(browsingDistance.frame) - CGRectGetMidY(browsingRoad.frame)) < 1 &&
+  BOOL typography = browsingDistance.alpha == 1 && browsingManeuver.alpha == 1 &&
+      numberFont.pointSize == 32 && browsingManeuver.font.pointSize == 23 &&
+      browsingManeuver.text.length > 0 &&
+      fabs(CGRectGetMidY(browsingDistance.frame) - CGRectGetMidY(browsingManeuver.frame)) < 1 &&
       fabs(CGRectGetMidY([browsingDistance.superview convertRect:browsingDistance.frame toView:banner]) -
           CGRectGetMidY(browsing)) < 1;
   BOOL expanded = routeView.mapDetached && banner.layer.mask == mask &&
@@ -420,10 +433,11 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   d[@"sdkNextTurnTextWhite"]=@(CheckNextDirectionColor(routeView));
   d[@"directionIconSize"]=NSStringFromCGSize(routeView.curDirView.subviews[1].frame.size);
   d[@"directionCard"]=NSStringFromCGRect(routeView.curDirView.layer.mask.frame);
-  UILabel *road = (UILabel *)routeView.curDirView.subviews.lastObject.subviews.firstObject;
-  if ([road isKindOfClass:UILabel.class]) d[@"directionRoad"] = road.attributedText.string ?: road.text ?: @"";
+  UILabel *maneuver = [routeView valueForKey:@"drivingManeuver"];
+  d[@"directionManeuver"] = maneuver.text ?: @"";
+  d[@"maneuverTitlesMatched"] = @(CheckManeuverTitles());
   d[@"result"]=visible?(colorMatched?(compactLane?@"VISIBLE":@"LANE_MISMATCH"):@"COLOR_MISMATCH"):@"INVISIBLE";
-  if (visible && colorMatched && compactLane && !compactDirection) d[@"result"]=@"DIRECTION_MISMATCH";
+  if (visible && colorMatched && compactLane && (!compactDirection || ![d[@"maneuverTitlesMatched"] boolValue])) d[@"result"]=@"DIRECTION_MISMATCH";
   CheckDirectionBrowsing(routeView, ^(BOOL directionBrowsing, NSDictionary *browsingChecks) {
     d[@"sdkDirectionBrowsingMatched"] = @(directionBrowsing);
     d[@"browsingChecks"] = browsingChecks;

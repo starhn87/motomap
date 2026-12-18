@@ -27,9 +27,10 @@
 @property(nonatomic, strong) CALayer *directionShadow;
 @property(nonatomic, strong) CAShapeLayer *nextDirectionBacking;
 @property(nonatomic, strong) CAShapeLayer *currentDirectionBacking;
-@property(nonatomic, strong) UILabel *drivingRoad;
+@property(nonatomic, copy) NSString *maneuverTitle;
+@property(nonatomic, strong) UILabel *drivingManeuver;
 @property(nonatomic, strong) UILabel *browsingDistance;
-@property(nonatomic, strong) UILabel *browsingRoad;
+@property(nonatomic, strong) UILabel *browsingManeuver;
 @property(nonatomic, strong) NSDate *lastSpeedAt;
 @property(nonatomic, weak) UIView *speedMeter;
 @property(nonatomic, weak) UIView *speedLimitSign;
@@ -103,12 +104,22 @@ static void AnimateDirectionLayer(CALayer *layer, NSString *key, id from, id to)
   [layer addAnimation:animation forKey:key];
 }
 
-static void ShortenDrivingRoadName(UIView *road, UILabel *label) {
-  NSString *original = label.attributedText.string ?: label.text;
-  NSString *name = [original stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-  if ([name hasSuffix:@" 방면"] && [road respondsToSelector:@selector(setText:)]) {
-    [(id)road setText:[[name substringToIndex:name.length - @" 방면".length]
-        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]];
+NSString *KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMeters) {
+  switch (current) {
+    case KNRGCode_Straight:
+      return next == KNRGCode_RightTurn && gapMeters > 0 && gapMeters <= 80 ? @"직진 후 우회전" : @"직진";
+    case KNRGCode_LeftTurn: return @"좌회전";
+    case KNRGCode_RightTurn: return @"우회전";
+    case KNRGCode_UTurn: return @"유턴";
+    case KNRGCode_LeftDirection: return @"왼쪽 갈림길";
+    case KNRGCode_RightDirection: return @"오른쪽 갈림길";
+    case KNRGCode_UnprotectedLeftTurn: return @"비보호 좌회전";
+    case KNRGCode_LeftStraight: return @"왼쪽으로 직진";
+    case KNRGCode_RightStraight: return @"오른쪽으로 직진";
+    case KNRGCode_Start: return @"출발";
+    case KNRGCode_Goal: return @"도착";
+    case KNRGCode_Via: return @"경유지";
+    default: return nil;
   }
 }
 
@@ -138,7 +149,7 @@ static void MotoMapNextDirectionLayout(UIView *next, SEL selector) {
   }
 }
 
-static void LayoutBrowsingText(KNNaviRouteView *view, UIView *banner, CGRect row, UILabel *distance, NSString *road) {
+static void LayoutBrowsingText(KNNaviRouteView *view, UIView *banner, CGRect row, UILabel *distance, NSString *maneuver) {
   NSString *text = distance.attributedText.string ?: distance.text ?: @"";
   NSMutableAttributedString *styled = [[NSMutableAttributedString alloc] initWithString:text attributes:@{
     NSFontAttributeName: [UIFont systemFontOfSize:32 weight:UIFontWeightBold],
@@ -149,13 +160,13 @@ static void LayoutBrowsingText(KNNaviRouteView *view, UIView *banner, CGRect row
     [styled addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:28 weight:UIFontWeightBold] range:unit];
   }
   if (![view.browsingDistance.attributedText isEqualToAttributedString:styled]) view.browsingDistance.attributedText = styled;
-  if (![view.browsingRoad.text isEqualToString:road]) view.browsingRoad.text = road;
+  if (![view.browsingManeuver.text isEqualToString:maneuver]) view.browsingManeuver.text = maneuver;
   CGFloat distanceWidth = MIN(CGRectGetWidth(row), ceil(styled.size.width));
-  CGFloat roadStart = CGRectGetMinX(row) + distanceWidth + 8;
+  CGFloat maneuverStart = CGRectGetMinX(row) + distanceWidth + 8;
   CGRect distanceFrame = CGRectMake(CGRectGetMinX(row), CGRectGetMinY(row), distanceWidth, CGRectGetHeight(row));
-  CGRect roadFrame = CGRectMake(roadStart, CGRectGetMinY(row), MAX(0, CGRectGetMaxX(row) - roadStart), CGRectGetHeight(row));
+  CGRect maneuverFrame = CGRectMake(maneuverStart, CGRectGetMinY(row), MAX(0, CGRectGetMaxX(row) - maneuverStart), CGRectGetHeight(row));
   view.browsingDistance.frame = [banner convertRect:distanceFrame toView:view.browsingDistance.superview];
-  view.browsingRoad.frame = [banner convertRect:roadFrame toView:view.browsingRoad.superview];
+  view.browsingManeuver.frame = [banner convertRect:maneuverFrame toView:view.browsingManeuver.superview];
 }
 
 static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
@@ -169,7 +180,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   if (animate) {
     previous = [NSMutableArray new];
     layers = [@[view.directionMask, view.currentDirectionBacking, view.nextDirectionBacking, view.nextDirView.layer,
-        view.drivingRoad.layer, view.browsingDistance.layer, view.browsingRoad.layer]
+        view.drivingManeuver.layer, view.browsingDistance.layer, view.browsingManeuver.layer]
         arrayByAddingObjectsFromArray:[banner.subviews valueForKey:@"layer"]];
     for (CALayer *layer in layers) {
       CALayer *visible = layer.presentationLayer ?: layer;
@@ -186,7 +197,6 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   if (content.count != 4 || ![content[2] isKindOfClass:UILabel.class]) return;
   UIView *road = content[3];
   UILabel *roadLabel = [road.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)road.subviews.firstObject : nil;
-  ShortenDrivingRoadName(road, roadLabel);
   if (!view.directionMask || banner.layer.mask != view.directionMask) return;
   view.directionTransitionPending = NO;
 
@@ -208,30 +218,33 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   CGFloat contentOffset = inset + padding - CGRectGetMinX(icon.frame);
   CGRect iconFrame = CGRectOffset(icon.frame, contentOffset, topInset);
   CGRect distanceFrame = CGRectOffset(distance.frame, contentOffset, topInset);
-  CGRect roadFrame = CGRectOffset(road.frame, contentOffset, topInset);
+  UIFont *maneuverFont = roadLabel.font ?: [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+  CGRect maneuverFrame = CGRectOffset(road.frame, contentOffset, topInset);
   if (landscape && !browsing) {
-    // SDK 가로 카드의 아이콘·거리·도로명 세로 배열을 모토맵 카드 안에서 다시 배치한다.
+    // SDK 가로 카드의 아이콘과 거리 세로 배열을 모토맵 카드 안에서 다시 배치한다.
     iconFrame.origin.y = top + 7;
     distanceFrame.origin = CGPointMake(CGRectGetMaxX(iconFrame) + 8, top + 10);
-    roadFrame.origin = CGPointMake(CGRectGetMinX(distanceFrame), CGRectGetMaxY(distanceFrame) + 4);
-    if (roadLabel) roadFrame.size.height = MIN(roadFrame.size.height, ceil(roadLabel.font.lineHeight + 6));
+    maneuverFrame.origin.y = CGRectGetMaxY(distanceFrame) + 4;
   }
-  NSString *roadName = roadLabel.attributedText.string ?: roadLabel.text;
-  BOOL hasRoad = !road.hidden && roadName.length > 0;
+  maneuverFrame.origin.x = CGRectGetMinX(distanceFrame);
+  maneuverFrame.origin.y = MAX(CGRectGetMaxY(distanceFrame), CGRectGetMinY(maneuverFrame));
+  maneuverFrame.size.height = ceil(maneuverFont.lineHeight + 4);
+  NSString *maneuver = view.maneuverTitle ?: @"";
+  BOOL hasManeuver = maneuver.length > 0;
   CGFloat bottom;
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
   distance.alpha = browsing ? 0 : 1;
   road.alpha = 0;
-  view.drivingRoad.alpha = !browsing && hasRoad ? 1 : 0;
+  view.drivingManeuver.alpha = !browsing && hasManeuver ? 1 : 0;
   view.browsingDistance.alpha = browsing ? 1 : 0;
-  view.browsingRoad.alpha = browsing ? 1 : 0;
+  view.browsingManeuver.alpha = browsing ? 1 : 0;
   if (browsing) {
     const CGFloat rowHeight = 52;
     iconFrame.origin.y = top + (rowHeight - CGRectGetHeight(iconFrame)) / 2;
     CGFloat rowStart = CGRectGetMaxX(iconFrame) + 10;
     CGRect row = CGRectMake(rowStart, top, MAX(0, right - rowStart), rowHeight);
-    LayoutBrowsingText(view, banner, row, distance, hasRoad ? roadName : @"");
+    LayoutBrowsingText(view, banner, row, distance, maneuver);
     bottom = top + rowHeight;
   } else {
     distanceFrame.size.width = MAX(0, right - CGRectGetMinX(distanceFrame));
@@ -240,14 +253,13 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     distance.minimumScaleFactor = MIN(.5, MAX(.01, (CGRectGetWidth(distanceFrame) - 1) / distanceWidth));
     distance.frame = distanceFrame;
     bottom = ceil(MAX(CGRectGetMaxY(iconFrame), CGRectGetMaxY(distanceFrame)) + 8);
-    if (hasRoad) {
-      // SDK 자동 스크롤 대신 카드 안에서 도로명 뒷부분만 생략한다.
-      roadFrame.size.width = MAX(0, right - CGRectGetMinX(roadFrame));
-      view.drivingRoad.font = roadLabel.font;
-      view.drivingRoad.textColor = roadLabel.textColor;
-      if (![view.drivingRoad.text isEqualToString:roadName]) view.drivingRoad.text = roadName;
-      view.drivingRoad.frame = [banner convertRect:roadFrame toView:view.drivingRoad.superview];
-      bottom = MAX(bottom, ceil(CGRectGetMaxY(roadFrame) + 8));
+    if (hasManeuver) {
+      maneuverFrame.size.width = MAX(0, right - CGRectGetMinX(maneuverFrame));
+      view.drivingManeuver.font = maneuverFont;
+      view.drivingManeuver.textColor = UIColor.whiteColor;
+      if (![view.drivingManeuver.text isEqualToString:maneuver]) view.drivingManeuver.text = maneuver;
+      view.drivingManeuver.frame = [banner convertRect:maneuverFrame toView:view.drivingManeuver.superview];
+      bottom = MAX(bottom, ceil(CGRectGetMaxY(maneuverFrame) + 8));
     }
   }
   icon.frame = iconFrame;
@@ -473,6 +485,22 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 
 @implementation KNNaviRouteView
 
+- (void)updateManeuverWithGuide:(KNGuide_Route *)guide route:(KNRoute *)route {
+  KNDirection *current = guide.curDirection;
+  KNDirection *next = guide.nextDirection;
+  NSInteger gapMeters = 0;
+  if (route && current && current.rgCode == KNRGCode_Straight && next && next.rgCode == KNRGCode_RightTurn &&
+      current.location && next.location) {
+    NSInteger currentRemaining = [route remainDistFromLocation:current.location];
+    NSInteger nextRemaining = [route remainDistFromLocation:next.location];
+    if (nextRemaining >= 0 && currentRemaining <= route.totalDist) gapMeters = currentRemaining - nextRemaining;
+  }
+  NSString *title = current ? KNNaviManeuverTitle(current.rgCode, next.rgCode, gapMeters) : nil;
+  if (title == self.maneuverTitle || [title isEqualToString:self.maneuverTitle]) return;
+  self.maneuverTitle = title;
+  [self.curDirView setNeedsLayout];
+}
+
 - (UIEdgeInsets)guidanceSafeAreaInsets {
   UIEdgeInsets insets = self.safeAreaInsets;
   UIInterfaceOrientation orientation = self.window.windowScene.interfaceOrientation;
@@ -591,9 +619,9 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     banner.layer.mask = nil;
     self.directionShadow.hidden = YES;
     self.directionTransitionPending = NO;
-    self.drivingRoad.alpha = 0;
+    self.drivingManeuver.alpha = 0;
     self.browsingDistance.alpha = 0;
-    self.browsingRoad.alpha = 0;
+    self.browsingManeuver.alpha = 0;
     self.nextDirView.alpha = 1;
     if (content.count == 4 && [content[2] isKindOfClass:UILabel.class]) {
       ((UILabel *)content[2]).adjustsFontSizeToFitWidth = NO;
@@ -611,22 +639,23 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     self.directionStatusBackground = [UIView new];
     self.directionStatusBackground.userInteractionEnabled = NO;
     [self insertSubview:self.directionStatusBackground belowSubview:banner];
-    self.drivingRoad = [UILabel new];
-    self.drivingRoad.lineBreakMode = NSLineBreakByTruncatingTail;
-    self.drivingRoad.isAccessibilityElement = NO;
-    self.drivingRoad.alpha = 0;
-    [content[0] addSubview:self.drivingRoad];
+    self.drivingManeuver = [UILabel new];
+    self.drivingManeuver.adjustsFontSizeToFitWidth = YES;
+    self.drivingManeuver.minimumScaleFactor = .55;
+    self.drivingManeuver.alpha = 0;
+    [content[0] addSubview:self.drivingManeuver];
     self.browsingDistance = [UILabel new];
     self.browsingDistance.adjustsFontSizeToFitWidth = YES;
     self.browsingDistance.minimumScaleFactor = .6;
     self.browsingDistance.alpha = 0;
     [content[0] addSubview:self.browsingDistance];
-    self.browsingRoad = [UILabel new];
-    self.browsingRoad.font = [UIFont systemFontOfSize:23 weight:UIFontWeightSemibold];
-    self.browsingRoad.textColor = UIColor.whiteColor;
-    self.browsingRoad.lineBreakMode = NSLineBreakByTruncatingTail;
-    self.browsingRoad.alpha = 0;
-    [content[0] addSubview:self.browsingRoad];
+    self.browsingManeuver = [UILabel new];
+    self.browsingManeuver.font = [UIFont systemFontOfSize:23 weight:UIFontWeightSemibold];
+    self.browsingManeuver.textColor = UIColor.whiteColor;
+    self.browsingManeuver.adjustsFontSizeToFitWidth = YES;
+    self.browsingManeuver.minimumScaleFactor = .55;
+    self.browsingManeuver.alpha = 0;
+    [content[0] addSubview:self.browsingManeuver];
     self.directionMask = [CAShapeLayer layer];
     self.directionShadow = [CALayer layer];
     [self.layer insertSublayer:self.directionShadow below:self.directionStatusBackground.layer];

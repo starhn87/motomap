@@ -15,9 +15,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) UIEdgeInsets guidanceSafeAreaInsets;
 - (void)refreshBottomNotice;
 - (void)setLaneSuppressed:(BOOL)suppressed;
+- (void)updateManeuverWithGuide:(nullable KNGuide_Route *)guide route:(nullable KNRoute *)route;
 + (BOOL)isSDKMapStateBoundaryCompatible;
 + (BOOL)isSDKModeBoundaryCompatible;
 - (void)resumeRouteModeForPreview:(BOOL)preview;
 @end
+
+FOUNDATION_EXPORT NSString * _Nullable KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMeters);
 
 NS_ASSUME_NONNULL_END
