@@ -12,6 +12,15 @@ class TurnCardManeuverTest {
     assertEquals("유턴", turnCardManeuver(3))
     assertEquals("오른쪽 갈림길", turnCardManeuver(6))
     assertEquals("출발", turnCardManeuver(100))
+    assertEquals("고가차도 진입", turnCardManeuver(14))
+    assertEquals("지하차도 옆길", turnCardManeuver(17))
+    assertEquals("터널 진입", turnCardManeuver(64))
+    assertEquals("터널 옆길", turnCardManeuver(67))
+    assertEquals("고가차도 옆길", turnCardManeuver(90))
+    assertEquals("지하차도 진입", turnCardManeuver(91))
+    assertEquals("화살표 방향으로", turnCardManeuver(18))
+    assertEquals("로터리 통과", turnCardManeuver(41))
+    assertEquals("회전교차로 통과", turnCardManeuver(81))
     assertNull(turnCardManeuver(-1))
   }
 

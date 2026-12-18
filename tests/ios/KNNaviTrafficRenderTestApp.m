@@ -172,6 +172,15 @@ static BOOL CheckManeuverTitles(void) {
       [KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightDirection, 40) isEqualToString:@"직진"] &&
       [KNNaviManeuverTitle(KNRGCode_LeftTurn, KNRGCode_RightTurn, 40) isEqualToString:@"좌회전"] &&
       [KNNaviManeuverTitle(KNRGCode_RightTurn, KNRGCode_Straight, 0) isEqualToString:@"우회전"] &&
+      [KNNaviManeuverTitle(KNRGCode_OverPath, KNRGCode_Straight, 0) isEqualToString:@"고가차도 진입"] &&
+      [KNNaviManeuverTitle(KNRGCode_UnderPathSide, KNRGCode_Straight, 0) isEqualToString:@"지하차도 옆길"] &&
+      [KNNaviManeuverTitle(KNRGCode_Tunnel, KNRGCode_Straight, 0) isEqualToString:@"터널 진입"] &&
+      [KNNaviManeuverTitle(KNRGCode_LeftTunnelSide, KNRGCode_Straight, 0) isEqualToString:@"터널 옆길"] &&
+      [KNNaviManeuverTitle(KNRGCode_RightOverPathSide, KNRGCode_Straight, 0) isEqualToString:@"고가차도 옆길"] &&
+      [KNNaviManeuverTitle(KNRGCode_LeftUnderPath, KNRGCode_Straight, 0) isEqualToString:@"지하차도 진입"] &&
+      [KNNaviManeuverTitle(KNRGCode_Direction_1, KNRGCode_Straight, 0) isEqualToString:@"화살표 방향으로"] &&
+      [KNNaviManeuverTitle(KNRGCode_RotaryDirection_12, KNRGCode_Straight, 0) isEqualToString:@"로터리 통과"] &&
+      [KNNaviManeuverTitle(KNRGCode_RoundaboutDirection_12, KNRGCode_Straight, 0) isEqualToString:@"회전교차로 통과"] &&
       [KNNaviManeuverTitle(KNRGCode_UTurn, KNRGCode_Straight, 0) isEqualToString:@"유턴"];
 }
 

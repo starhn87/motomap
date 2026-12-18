@@ -105,6 +105,9 @@ static void AnimateDirectionLayer(CALayer *layer, NSString *key, id from, id to)
 }
 
 NSString *KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMeters) {
+  if (current >= KNRGCode_Direction_1 && current <= KNRGCode_Direction_12) return @"화살표 방향으로";
+  if (current >= KNRGCode_RotaryDirection_1 && current <= KNRGCode_RotaryDirection_12) return @"로터리 통과";
+  if (current >= KNRGCode_RoundaboutDirection_1 && current <= KNRGCode_RoundaboutDirection_12) return @"회전교차로 통과";
   switch (current) {
     case KNRGCode_Straight:
       return next == KNRGCode_RightTurn && gapMeters > 0 && gapMeters <= 80 ? @"직진 후 우회전" : @"직진";
@@ -114,6 +117,25 @@ NSString *KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMete
     case KNRGCode_LeftDirection: return @"왼쪽 갈림길";
     case KNRGCode_RightDirection: return @"오른쪽 갈림길";
     case KNRGCode_UnprotectedLeftTurn: return @"비보호 좌회전";
+    case KNRGCode_OverPath:
+    case KNRGCode_LeftOverPath:
+    case KNRGCode_RightOverPath: return @"고가차도 진입";
+    case KNRGCode_UnderPath:
+    case KNRGCode_LeftUnderPath:
+    case KNRGCode_RightUnderPath: return @"지하차도 진입";
+    case KNRGCode_OverPathSide:
+    case KNRGCode_LeftOverPathSide:
+    case KNRGCode_RightOverPathSide: return @"고가차도 옆길";
+    case KNRGCode_UnderPathSide:
+    case KNRGCode_LeftUnderPathSide:
+    case KNRGCode_RightUnderPathSide: return @"지하차도 옆길";
+    case KNRGCode_Tunnel:
+    case KNRGCode_LeftTunnel:
+    case KNRGCode_RightTunnel: return @"터널 진입";
+    case KNRGCode_TunnelSide:
+    case KNRGCode_LeftTunnelSide:
+    case KNRGCode_RightTunnelSide: return @"터널 옆길";
+    case KNRGCode_JoinAfterBranch: return @"합류";
     case KNRGCode_LeftStraight: return @"왼쪽으로 직진";
     case KNRGCode_RightStraight: return @"오른쪽으로 직진";
     case KNRGCode_Start: return @"출발";
