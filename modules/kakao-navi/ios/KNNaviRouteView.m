@@ -55,8 +55,9 @@ static Ivar gLaneContainer;
 static Ivar gLaneImage;
 static Ivar gLaneHipass;
 static IMP gOriginalLaneLayout;
-static const CGFloat kLaneArtworkHeight = 46;
+static const CGFloat kLaneArtworkHeight = 38;
 static const CGFloat kLaneToFooterGap = 20;
+static const uint8_t kLaneBackgroundAlpha = 230;
 static const CGFloat kJunctionToControlGap = 8;
 static Ivar gJunctionPopup;
 static Ivar gJunctionArtwork;
@@ -405,29 +406,59 @@ static BOOL InstallDrivingLayout(void) {
   return gOriginalDirectionLayout && gOriginalMapLayout;
 }
 
+static CGContextRef CreateLaneCanvas(size_t width, size_t height) {
+  CGColorSpaceRef colors = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, width * 4, colors,
+      kCGBitmapByteOrder32Big | (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+  CGColorSpaceRelease(colors);
+  return context;
+}
+
+static BOOL IsLaneBackgroundRow(const uint8_t *row, size_t width) {
+  for (size_t x = 0; x < width; x++, row += 4) {
+    if (row[0] || row[1] || row[2] || row[3] > kLaneBackgroundAlpha) return NO;
+  }
+  return YES;
+}
+
+static CGImageRef CropLaneBackground(CGImageRef source, size_t canvasHeight) {
+  size_t width = CGImageGetWidth(source), height = CGImageGetHeight(source);
+  if (height <= canvasHeight) return NULL;
+  CGContextRef inspection = CreateLaneCanvas(width, height);
+  if (!inspection) return NULL;
+  CGContextDrawImage(inspection, CGRectMake(0, 0, width, height), source);
+  const uint8_t *pixels = CGBitmapContextGetData(inspection);
+  size_t top = 0, bottom = 0;
+  while (top < height && IsLaneBackgroundRow(pixels + top * width * 4, width)) top++;
+  while (bottom < height - top && IsLaneBackgroundRow(pixels + (height - 1 - bottom) * width * 4, width)) bottom++;
+  CGContextRelease(inspection);
+  size_t artworkHeight = height - top - bottom;
+  if (artworkHeight == 0 || artworkHeight > canvasHeight) return NULL;
+  // 검정 배경 행을 덜고 유색 도형을 원본 픽셀 크기로 새 영역 중앙에 배치한다.
+  return CGImageCreateWithImageInRect(source, CGRectMake(0, top, width, artworkHeight));
+}
+
 static UIImage *FitLaneArtwork(UIImage *image, size_t canvasHeight) {
   CGImageRef source = image.CGImage;
   if (!source) return image;
   size_t width = CGImageGetWidth(source), height = CGImageGetHeight(source);
-  CGColorSpaceRef colors = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-  CGContextRef context = CGBitmapContextCreate(NULL, width, canvasHeight, 8, width * 4, colors,
-      kCGBitmapByteOrder32Big | (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-  CGColorSpaceRelease(colors);
+  CGContextRef context = CreateLaneCanvas(width, canvasHeight);
   if (!context) return image;
 
-  // 포켓 차선은 원본 높이로 그려 위아래만 채우고, 좁은 곳에서도 가로세로 같은 배율을 사용한다.
-  CGFloat fit = MIN(1, (CGFloat)canvasHeight / height);
-  CGSize artwork = CGSizeMake(width * fit, height * fit);
+  CGImageRef cropped = CropLaneBackground(source, canvasHeight);
+  CGFloat fit = cropped ? 1 : MIN(1, (CGFloat)canvasHeight / height);
+  CGSize artwork = CGSizeMake(width * fit, CGImageGetHeight(cropped ?: source) * fit);
   CGContextSetBlendMode(context, kCGBlendModeCopy);
   CGContextDrawImage(context, CGRectMake(floor((width - artwork.width) / 2),
-      floor((canvasHeight - artwork.height) / 2), artwork.width, artwork.height), source);
+      floor((canvasHeight - artwork.height) / 2), artwork.width, artwork.height), cropped ?: source);
+  if (cropped) CGImageRelease(cropped);
   uint8_t *pixels = CGBitmapContextGetData(context);
   BOOL changed = canvasHeight != height;
   // 일반 차선과 포켓 차선 사이의 투명한 단차에 SDK와 같은 검정 배경 농도(.9)를 채운다.
   // 전곱 RGB를 그대로 두면 기존 화살표와 배경 픽셀에 검정을 중복 합성하지 않는다.
   for (size_t alpha = 3; alpha < width * canvasHeight * 4; alpha += 4) {
-    if (pixels[alpha] >= 230) continue;
-    pixels[alpha] = 230;
+    if (pixels[alpha] >= kLaneBackgroundAlpha) continue;
+    pixels[alpha] = kLaneBackgroundAlpha;
     changed = YES;
   }
   CGImageRef filled = changed ? CGBitmapContextCreateImage(context) : NULL;
@@ -455,7 +486,7 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
   if (!image.image || scale <= 0) return;
   CGRect frame = image.frame;
   if (CGRectIsEmpty(frame)) return;
-  // 거리 라벨과 SDK의 가로 배치를 유지하고, 46pt 그림 영역을 하단 바에 맞춘다.
+  // 거리 라벨과 SDK의 가로 배치를 유지하고, 38pt 그림 영역을 하단 바에 맞춘다.
   frame.size.height = kLaneArtworkHeight / scale;
   image.frame = frame;
   if (!image.layer.mask || image.layer.mask == mask) {

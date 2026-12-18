@@ -75,7 +75,7 @@ static BOOL CheckVehicleGPSColors(KNNaviViewController *host, KNNaviTrafficBar *
 - (UIImage *)drawLanes:(NSArray<KNLane_LaneInfo *> *)lanes type:(NSInteger)type nightMode:(BOOL)night;
 @end
 
-static NSInteger LaneColumnEdge(UIImage *image, CGFloat fraction, BOOL blueOnly, BOOL top) {
+static NSInteger LaneBottom(UIImage *image, CGFloat fraction) {
   CGImageRef bitmap = image.CGImage;
   if (!bitmap) return -1;
   size_t height = CGImageGetHeight(bitmap);
@@ -88,23 +88,42 @@ static NSInteger LaneColumnEdge(UIImage *image, CGFloat fraction, BOOL blueOnly,
   CGColorSpaceRelease(colors);
   CGContextDrawImage(pixels, CGRectMake(0, 0, 1, height), strip);
   const uint8_t *rgba = CGBitmapContextGetData(pixels);
-  NSInteger edge = top ? 0 : (NSInteger)height - 1;
-  while (edge >= 0 && edge < (NSInteger)height) {
-    const uint8_t *pixel = rgba + edge * 4;
-    if (blueOnly ? pixel[2] > pixel[0] + 128 : pixel[3] >= 128) break;
-    edge += top ? 1 : -1;
-  }
+  NSInteger edge = (NSInteger)height - 1;
+  while (edge >= 0 && rgba[edge * 4 + 3] < 128) edge--;
   CGContextRelease(pixels);
   CGImageRelease(strip);
   return edge;
 }
 
-static NSInteger LaneBottom(UIImage *image, CGFloat fraction) {
-  return LaneColumnEdge(image, fraction, NO, NO);
+static CGRect BlueLaneBounds(UIImage *image) {
+  CGImageRef bitmap = image.CGImage;
+  if (!bitmap) return CGRectNull;
+  size_t width = CGImageGetWidth(bitmap), height = CGImageGetHeight(bitmap);
+  CGColorSpaceRef colors = CGColorSpaceCreateDeviceRGB();
+  CGContextRef pixels = CGBitmapContextCreate(NULL, width, height, 8, width * 4, colors,
+      kCGBitmapByteOrder32Big | (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+  CGColorSpaceRelease(colors);
+  if (!pixels) return CGRectNull;
+  CGContextDrawImage(pixels, CGRectMake(0, 0, width, height), bitmap);
+  const uint8_t *rgba = CGBitmapContextGetData(pixels);
+  size_t left = width, top = height, right = 0, bottom = 0;
+  for (size_t y = 0; y < height; y++) {
+    for (size_t x = 0; x < width; x++) {
+      const uint8_t *pixel = rgba + (y * width + x) * 4;
+      if (pixel[2] <= pixel[0] + 128) continue;
+      left = MIN(left, x);
+      top = MIN(top, y);
+      right = MAX(right, x);
+      bottom = MAX(bottom, y);
+    }
+  }
+  CGContextRelease(pixels);
+  return left > right ? CGRectNull : CGRectMake(left, top, right - left + 1, bottom - top + 1);
 }
 
 // SDK가 직접 배치하는 일반 차선과 포켓 차선의 이미지 높이를 번갈아 입력한다.
-static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMutableArray *mixedChecks) {
+static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMutableArray *mixedChecks,
+                             NSMutableArray *artworkChecks) {
   Ivar containerField = class_getInstanceVariable(routeView.class, "laneView");
   UIView *lane = containerField ? object_getIvar(routeView, containerField) : nil;
   Ivar imageField = class_getInstanceVariable(lane.class, "laneView");
@@ -117,12 +136,15 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMu
   NSNumber *originalWidth = [lane valueForKey:@"laneBgWidth"];
   [lane setValue:@240 forKey:@"laneBgWidth"];
   BOOL matches = YES;
-  for (NSNumber *height in @[@46, @38, @46]) {
-    CGSize size = CGSizeMake(240, height.doubleValue);
+  for (NSArray<NSNumber *> *dimensions in @[@[@46, @0, @0], @[@46, @8, @8], @[@46, @3, @13],
+                                            @[@46, @13, @3], @[@38, @4, @4], @[@46, @0, @0]]) {
+    CGSize size = CGSizeMake(240, dimensions[0].doubleValue);
+    CGFloat top = dimensions[1].doubleValue, bottom = dimensions[2].doubleValue;
+    CGRect sourceInk = CGRectMake(0, top, size.width, size.height - top - bottom);
     UIImage *fixture = [[[UIGraphicsImageRenderer alloc] initWithSize:size]
         imageWithActions:^(UIGraphicsImageRendererContext *context) {
           [UIColor.systemBlueColor setFill];
-          UIRectFill((CGRect){CGPointZero, size});
+          UIRectFill(sourceInk);
         }];
     object_setIvar(lane, bitmapField, fixture);
     laneImage.image = fixture;
@@ -132,15 +154,25 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMu
     CGFloat gap = footerTop - CGRectGetMaxY(frame);
     CALayer *mask = laneImage.layer.mask;
     UIImage *displayed = laneImage.image;
-    NSInteger first = LaneColumnEdge(displayed, .5, YES, YES);
-    NSInteger last = LaneColumnEdge(displayed, .5, YES, NO);
-    CGFloat inkHeight = (last - first + 1) * displayedHeight / CGImageGetHeight(displayed.CGImage);
-    CGFloat expectedInk = MIN(46, size.height * CGRectGetWidth(frame) / size.width);
-    if (fabs(displayedHeight - 46) >= 0.5 || fabs(gap - 20) >= 0.5 ||
-        fabs(inkHeight - expectedInk) >= 0.75 ||
+    CGRect ink = BlueLaneBounds(displayed);
+    if (CGRectIsNull(ink)) return NO;
+    CGFloat sx = CGRectGetWidth(frame) / CGImageGetWidth(displayed.CGImage);
+    CGFloat sy = displayedHeight / CGImageGetHeight(displayed.CGImage);
+    CGFloat xScale = CGRectGetWidth(ink) * sx / CGRectGetWidth(sourceInk);
+    CGFloat yScale = CGRectGetHeight(ink) * sy / CGRectGetHeight(sourceInk);
+    CGFloat nativeScale = CGRectGetWidth(frame) / size.width;
+    CGFloat expectedScale = CGRectGetHeight(sourceInk) * nativeScale <= 38 ? nativeScale : 38 / size.height;
+    BOOL centered = fabs(CGRectGetMidX(ink) * sx - CGRectGetWidth(frame) / 2) < 0.75 &&
+        fabs(CGRectGetMidY(ink) * sy - displayedHeight / 2) < 0.75;
+    [artworkChecks addObject:@{@"sourceHeight":@(size.height), @"sourceInkHeight":@(CGRectGetHeight(sourceInk)),
+        @"sourceMargins":@[@(top), @(bottom)],
+        @"boxHeight":@(displayedHeight), @"inkHeight":@(CGRectGetHeight(ink) * sy),
+        @"xScale":@(xScale), @"yScale":@(yScale), @"centered":@(centered), @"footerGap":@(gap)}];
+    if (fabs(displayedHeight - 38) >= 0.5 || fabs(gap - 20) >= 0.5 || !centered ||
+        fabs(xScale - expectedScale) >= 0.012 || fabs(yScale - expectedScale) >= 0.012 ||
         !CGRectEqualToRect(mask.frame, laneImage.bounds) || fabs(mask.cornerRadius * lane.transform.d - 8) >= 0.5) {
-      NSLog(@"FAIL lane image or mask %.0fpt displayed %.1fpt ink %.1f/%.1fpt gap %.1fpt (footer %.1f, configured %.1f)",
-          height.doubleValue, displayedHeight, inkHeight, expectedInk, gap, footerTop, routeView.compactLaneFooterTop);
+      NSLog(@"FAIL lane image or mask %.0fpt displayed %.1fpt scale %.3f/%.3f expected %.3f gap %.1fpt",
+          size.height, displayedHeight, xScale, yScale, expectedScale, gap);
       matches = NO;
     }
   }
@@ -545,8 +577,11 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   BOOL colorMatched=visible && CheckVehicleGPSColors(host, bar);
   KNNaviRouteView *routeView=[host valueForKey:@"naviView"];
   NSMutableArray *mixedLaneChecks = [NSMutableArray new];
-  BOOL compactLane=CheckCompactLane(routeView, CGRectGetMaxY([panel frame])-KNNaviBottomCollapsedHeight, mixedLaneChecks);
+  NSMutableArray *laneArtworkChecks = [NSMutableArray new];
+  BOOL compactLane=CheckCompactLane(routeView, CGRectGetMaxY([panel frame])-KNNaviBottomCollapsedHeight,
+                                   mixedLaneChecks, laneArtworkChecks);
   d[@"mixedLaneChecks"] = mixedLaneChecks;
+  d[@"laneArtworkChecks"] = laneArtworkChecks;
   BOOL compactDirection=CheckCompactDirection(routeView);
   d[@"sdkVehicleColorMatched"]=@(colorMatched);
   d[@"sdkCompactLaneMatched"]=@(compactLane);

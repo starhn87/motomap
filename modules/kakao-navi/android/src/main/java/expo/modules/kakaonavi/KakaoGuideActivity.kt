@@ -98,7 +98,7 @@ import kotlin.math.roundToInt
 private const val TRAFFIC_RAIL_MAX_HEIGHT_DP = 248
 private const val TURN_CARD_WIDTH_DP = 212
 private const val LANE_DISTANCE_HEIGHT_DP = 26
-private const val LANE_CODE_HEIGHT_DP = 46
+private const val LANE_CODE_HEIGHT_DP = 38
 private const val LANE_GPS_MAX_AGE_MS = 3_000L
 private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.

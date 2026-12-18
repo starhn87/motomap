@@ -257,6 +257,7 @@ abstract class MotomapGuideLaneGeometryVisitor implements AsmClassVisitorFactory
         int[] arrowOffsets = new int[1]
         int[] backgrounds = new int[1]
         int[] edges = new int[1]
+        int[] dividers = new int[1]
         return new ClassVisitor(Opcodes.ASM9, nextVisitor) {
             @Override
             MethodVisitor visitMethod(int access, String method, String desc, String signature, String[] exceptions) {
@@ -272,6 +273,12 @@ abstract class MotomapGuideLaneGeometryVisitor implements AsmClassVisitorFactory
                         if (opcode == Opcodes.GETSTATIC && owner == DIMEN && name in ['size_37', 'size_38', 'size_40', 'size_46']) {
                             if (laneHeight) throw new GradleException('카카오내비 차선 높이 계산이 변경됐습니다.')
                             laneHeight = true
+                            // 점선은 배경 안에서 위아래 3dp를 남겨 아랫선과 맞닿지 않게 한다.
+                            if (backgrounds[0] == 2 && name == 'size_40') {
+                                dividers[0]++
+                                super.visitFieldInsn(opcode, owner, 'size_35', descriptor)
+                                return
+                            }
                             // 높이를 지도 폭과 독립적으로 유지한다.
                             super.visitFieldInsn(opcode, owner, name, descriptor)
                             return
@@ -282,8 +289,8 @@ abstract class MotomapGuideLaneGeometryVisitor implements AsmClassVisitorFactory
                         if (pocketBranch && opcode == Opcodes.GETSTATIC && owner == DIMEN && name in ['size_8', 'size_5']) {
                             if (arrowTop) throw new GradleException('카카오내비 차선 화살표 위치 계산이 변경됐습니다.')
                             arrowTop = true
-                            // 높이를 바꾸지 않고 30dp 화살표를 46dp 영역 가운데에 그린다.
-                            super.visitFieldInsn(opcode, owner, 'size_8', descriptor)
+                            // 높이를 바꾸지 않고 30dp 화살표를 38dp 영역 가운데에 그린다.
+                            super.visitFieldInsn(opcode, owner, 'size_4', descriptor)
                             return
                         }
                         if ((laneHeight || arrowTop) && opcode == Opcodes.GETFIELD && owner == VIEW && name == 'b' && descriptor == 'F') {
@@ -330,7 +337,7 @@ abstract class MotomapGuideLaneGeometryVisitor implements AsmClassVisitorFactory
 
             @Override
             void visitEnd() {
-                if (laneVerticalCoordinates[0] != 16 || arrowOffsets[0] != 2 || backgrounds[0] != 2 || edges[0] != 2) {
+                if (laneVerticalCoordinates[0] != 16 || arrowOffsets[0] != 2 || backgrounds[0] != 2 || edges[0] != 2 || dividers[0] != 2) {
                     throw new GradleException('카카오내비 차선 렌더러의 세로 좌표 계산을 확인해 주세요.')
                 }
                 super.visitEnd()
