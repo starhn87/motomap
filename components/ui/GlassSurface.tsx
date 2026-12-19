@@ -18,11 +18,12 @@ const NativeGlass = native?.isLiquidGlassAvailable === true && native.isGlassEff
 type Props = Omit<ViewProps, 'children'> & {
   interactive?: boolean;
   homeMap?: boolean;
+  fallbackStyle?: ViewProps['style'];
   glassEffectStyle?: 'regular' | 'clear';
   children?: ReactNode | ((nativeGlass: boolean) => ReactNode);
 };
 
-export default function GlassSurface({ style, children, interactive = false, glassEffectStyle = 'regular', homeMap = false, ...props }: Props) {
+export default function GlassSurface({ style, children, interactive = false, glassEffectStyle = 'regular', homeMap = false, fallbackStyle, ...props }: Props) {
   const scheme = useColorScheme() ?? 'light';
   const colors = Colors[scheme];
   // 접근성 설정 조회 전에도 불투명 배경으로 안전하게 시작한다.
@@ -51,7 +52,7 @@ export default function GlassSurface({ style, children, interactive = false, gla
   if (glass && NativeGlass) return <NativeGlass {...props} colorScheme={scheme}
     glassEffectStyle={glassEffectStyle}
     isInteractive={interactive} style={surfaceStyle}>{content}</NativeGlass>;
-  return <View {...props} style={surfaceStyle}>{content}</View>;
+  return <View {...props} style={[surfaceStyle, fallbackStyle]}>{content}</View>;
 }
 
 const styles = StyleSheet.create({

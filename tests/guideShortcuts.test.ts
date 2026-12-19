@@ -32,6 +32,9 @@ function fixture(bridgeVersion = 100) {
       },
       '@expo/vector-icons/Ionicons': 'Ionicons',
       '@expo/vector-icons/MaterialIcons': 'MaterialIcons',
+      '@/components/ui/GlassSurface': { __esModule: true, default: 'GlassSurface' },
+      '@/components/useColorScheme': { useColorScheme: () => 'light' },
+      '@/constants/Colors': { __esModule: true, default: { light: { text: '#18181B' } } },
       './guideControlColor': { guideControlColor },
       '@/modules/kakao-navi': {
         getKakaoNaviCapabilities: () => ({ bridgeVersion }),
@@ -58,15 +61,29 @@ test('Android 세로 단축 버튼의 시작과 끝은 네이티브 터치 좌�
   assert.deepEqual(f.motion.map(frame => frame.target), [36, 90, 36]);
 });
 
-test('가로와 세로에서 검색·주유소 버튼을 다음 회전 카드와 같은 색으로 표시한다', () => {
+test('가로와 세로의 검색·주유소는 유리 표면 안에서 탭을 받고 폴백은 회전 카드 색을 쓴다', () => {
   for (const horizontal of [true, false]) {
     const f = fixture();
-    const row = f.render({ horizontal, browsing: true, nextTurnNight: horizontal });
-    const buttons: Element[] = row.props.children;
-    assert.deepEqual(Array.from(buttons, button => button.props.accessibilityLabel),
-      ['길안내 장소 검색', '주변 주유소']);
-    const colors = Array.from(buttons, button => Object.assign({}, ...button.props.style({ pressed: false })).backgroundColor);
-    assert.deepEqual(colors, horizontal ? ['#33333B', '#33333B'] : ['#3B3B43', '#3B3B43']);
+    const actions: GuideLookupShortcut[] = [];
+    const row = f.render({ horizontal, browsing: true, nextTurnNight: horizontal,
+      onPress: (action: GuideLookupShortcut) => actions.push(action) });
+    const surfaces: Element[] = row.props.children;
+    for (const [index, surface] of surfaces.entries()) {
+      assert.equal(surface.type, 'GlassSurface');
+      assert.equal(surface.props.interactive, true);
+      const frame = Object.assign({}, ...surface.props.style);
+      assert.deepEqual([frame.width, frame.height, frame.borderRadius], [48, 48, 24]);
+      const glassButton = surface.props.children(true);
+      const fallbackButton = surface.props.children(false);
+      assert.equal(glassButton.props.accessibilityLabel, ['길안내 장소 검색', '주변 주유소'][index]);
+      assert.equal(glassButton.props.children.props.color, '#18181B');
+      assert.equal(glassButton.props.style({ pressed: true }).at(-1).opacity, 1);
+      assert.equal(fallbackButton.props.children.props.color, '#FFFFFF');
+      assert.equal(fallbackButton.props.style({ pressed: true }).at(-1).opacity, 0.76);
+      assert.equal(surface.props.fallbackStyle.backgroundColor, horizontal ? '#33333B' : '#3B3B43');
+      (index === 0 ? glassButton.props.onPress : fallbackButton.props.onAccessibilityTap)();
+    }
+    assert.deepEqual(actions, ['search', 'fuel']);
     if (horizontal) {
       const layout = Object.assign({}, ...row.props.style);
       assert.equal(layout.flexDirection, 'row');
@@ -83,7 +100,7 @@ test('기존 네이티브 브리지의 가로 단축 버튼은 기존 터치 영
   assert.equal(row.props.children.length, 2);
   assert.equal(fixture(97).render(props).props.children.length, 2);
   const portraitFuelStyle = (version: number) =>
-    Object.assign({}, ...fixture(version).render({ horizontal: false }).props.children[1].props.style({ pressed: false }));
+    Object.assign({}, ...fixture(version).render({ horizontal: false }).props.children[1].props.style);
   assert.equal(portraitFuelStyle(99).marginTop, 12);
   assert.equal(portraitFuelStyle(100).marginTop, undefined);
 });
@@ -95,9 +112,15 @@ test('길안내 메뉴가 열려도 두 바로가기는 제자리에 표시된�
     const open = f.render({ horizontal, edgeInset: 12, menuOpen: true });
     assert.deepEqual(open.props.style, closed.props.style);
     assert.equal(open.props.importantForAccessibility, 'no-hide-descendants');
-    for (const button of open.props.children) {
-      assert.equal(button.props.disabled, true);
-      assert.equal(button.props.style({ pressed: false }).at(-1).opacity, 1);
+    for (const surface of open.props.children) {
+      assert.equal(surface.props.interactive, false);
+      for (const glass of [true, false]) {
+        const button = surface.props.children(glass);
+        assert.equal(button.props.disabled, true);
+        assert.equal(button.props.onPress, undefined);
+        assert.equal(button.props.onAccessibilityTap, undefined);
+        assert.equal(button.props.style({ pressed: false }).at(-1).opacity, 1);
+      }
     }
   }
 });

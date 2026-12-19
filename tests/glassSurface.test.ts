@@ -114,3 +114,18 @@ test('상호작용 표면은 실제 버튼을 native Glass 자식으로 두고 �
   assert.equal(regular.props.tintColor, undefined, 'regular는 강제 흰 틴트 없이 시스템 재질을 사용한다');
   assert.equal(flatten(regular.props.style).backgroundColor, 'transparent');
 });
+
+test('화면별 폴백 색상은 Android와 투명도 줄이기에만 적용한다', async () => {
+  const props = { fallbackStyle: { backgroundColor: '#33333B', borderWidth: 1 } };
+  const android = fixture({ os: 'android' }).render(props);
+  assert.equal(flatten(android.props.style).backgroundColor, '#33333B');
+  assert.equal(flatten(android.props.style).borderWidth, 1);
+  const ios = fixture({ native: { isLiquidGlassAvailable: true, isGlassEffectAPIAvailable: true }, reduced: true });
+  ios.render(props); ios.resolve(); await Promise.resolve();
+  assert.equal(flatten(ios.render(props).props.style).backgroundColor, '#33333B');
+  ios.change(false);
+  const glass = ios.render(props);
+  assert.equal(glass.type, 'NativeGlass');
+  assert.equal(flatten(glass.props.style).backgroundColor, 'transparent');
+  assert.equal(glass.props.fallbackStyle, undefined);
+});

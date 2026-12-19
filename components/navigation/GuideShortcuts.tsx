@@ -3,6 +3,9 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import GlassSurface from '@/components/ui/GlassSurface';
+import { useColorScheme } from '@/components/useColorScheme';
+import Colors from '@/constants/Colors';
 import type { GuideShortcut } from '@/lib/guideSession';
 import { getKakaoNaviCapabilities } from '@/modules/kakao-navi';
 import { guideControlColor } from './guideControlColor';
@@ -47,19 +50,27 @@ export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal =
 }) {
   const { bridgeVersion } = getKakaoNaviCapabilities();
   const blocked = disabled || menuOpen;
+  const glassInk = Colors[useColorScheme()].text;
+  const fallbackStyle = {
+    backgroundColor: guideControlColor(nextTurnNight),
+    borderColor: dark ? '#FFFFFF38' : '#18181B24',
+    borderWidth: 1,
+  };
   function button({ action, accessibilityLabel }: (typeof buttons)[number], separate = false) {
     return (
-      <Pressable key={action} accessibilityRole="button" accessibilityLabel={accessibilityLabel}
-        accessibilityState={{ disabled: blocked }} disabled={blocked}
-        onAccessibilityTap={blocked ? undefined : () => onPress(action)} onPress={blocked ? undefined : () => onPress(action)}
-        style={({ pressed }) => [styles.button, separate && styles.separate, {
-          backgroundColor: guideControlColor(nextTurnNight),
-          borderColor: dark ? '#FFFFFF38' : '#18181B24',
-          opacity: disabled ? 0.5 : pressed ? 0.76 : 1,
-        }]}>
-        {action === 'fuel' ? <MaterialIcons name="local-gas-station" size={28} color="#FFFFFF" />
-          : <Ionicons name="search-outline" size={28} color="#FFFFFF" />}
-      </Pressable>
+      <GlassSurface key={action} interactive={!blocked} fallbackStyle={fallbackStyle}
+        style={[styles.button, separate && styles.separate]}>
+        {glass => {
+          const color = glass ? glassInk : '#FFFFFF';
+          return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel}
+            accessibilityState={{ disabled: blocked }} disabled={blocked}
+            onAccessibilityTap={blocked ? undefined : () => onPress(action)} onPress={blocked ? undefined : () => onPress(action)}
+            style={({ pressed }) => [styles.content, { opacity: disabled ? 0.5 : pressed && !glass ? 0.76 : 1 }]}>
+            {action === 'fuel' ? <MaterialIcons name="local-gas-station" size={28} color={color} />
+              : <Ionicons name="search-outline" size={28} color={color} />}
+          </Pressable>;
+        }}
+      </GlassSurface>
     );
   }
   if (docked && horizontal) {
@@ -90,5 +101,6 @@ const styles = StyleSheet.create({
   dockedRow: { flexDirection: 'row' },
   spaced: { gap: 14 },
   separate: { marginTop: 12 },
-  button: { width: 48, height: 48, borderWidth: 1, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  button: { width: 48, height: 48, borderWidth: 0, borderRadius: 24 },
+  content: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 });
