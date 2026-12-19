@@ -23,6 +23,7 @@ typedef void (^KNNaviGuideSurfaceEvent)(NSDictionary<NSString *, id> *payload);
 @property(nonatomic, readonly) BOOL stableLookupHost;
 @property(nonatomic, readonly) CGFloat collapsedHeight;
 @property(nonatomic, readonly) CGRect fuelShortcutFrame;
+@property(nonatomic, readonly) CGRect portraitLastShortcutFrame;
 @property(nonatomic) BOOL landscape;
 @property(nonatomic) CGFloat landscapeLeadingInset;
 @property(nonatomic) UIEdgeInsets lookupContentInsets;

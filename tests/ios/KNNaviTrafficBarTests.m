@@ -242,12 +242,26 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [bar setValue:@0 forKey:@"remainingFraction"];
   check([bar positionY] == 11 && TrafficMarkerRGB(bar) == 0xA1A1AA, @"destination marker fits above the traffic track");
 
-  CGRect frame = KNNaviTrafficBarFrame(CGRectMake(0, 59, 393, 759), 200, 700, NO);
-  check(frame.size.width == 24 && frame.size.height == 248 && CGRectGetMinY(frame) >= 216 && CGRectGetMaxY(frame) == 692 &&
+  CGRect portraitSafe = CGRectMake(0, 59, 393, 759);
+  CGRect frame = KNNaviTrafficBarFrame(portraitSafe, 200, 700);
+  check(frame.size.width == 24 && frame.size.height == 476 && CGRectGetMinY(frame) == 216 && CGRectGetMaxY(frame) == 692 &&
         CGRectGetMaxX(frame) <= 381, @"bar stays between maneuver and footer with right inset");
-  check(CGRectIsEmpty(KNNaviTrafficBarFrame(CGRectMake(0, 0, 600, 250), 100, 200, NO)), @"hide in cramped layout");
-  CGRect wide = KNNaviTrafficBarFrame(CGRectMake(59, 0, 730, 372), 0, 372, YES);
+  check(CGRectIsEmpty(KNNaviTrafficBarFrame(CGRectMake(0, 0, 600, 250), 100, 200)), @"hide in cramped base layout");
+  CGRect wideSafe = CGRectMake(59, 0, 730, 372);
+  CGRect wide = KNNaviTrafficBarFrame(wideSafe, 0, 372);
   check(CGRectEqualToRect(wide, CGRectMake(753, 16, 24, 348)), @"landscape rail reaches the safe bottom");
+  check(CGRectEqualToRect(KNNaviTrafficBarFrameAvoiding(frame, CGRectMake(333, 150, 48, 110)),
+        CGRectMake(357, 268, 24, 424)), @"portrait shortcuts only shorten the top");
+  check(CGRectEqualToRect(KNNaviTrafficBarFrameAvoiding(frame, CGRectMake(0, 150, 357, 500)), frame),
+        @"a junction that ends just outside the rail column does not shorten it");
+  check(CGRectEqualToRect(KNNaviTrafficBarFrameAvoiding(wide, CGRectMake(752, 170, 28, 145)),
+        CGRectMake(753, 323, 24, 41)), @"a compact landscape rail keeps the marker and some track");
+  check(CGRectIsEmpty(KNNaviTrafficBarFrameAvoiding(wide, CGRectMake(752, 170, 28, 155))),
+        @"a junction covering the column hides a rail shorter than its usable minimum");
+  KNNaviTrafficBar *compactBar = [[KNNaviTrafficBar alloc] initWithFrame:CGRectMake(0, 0, 24, 32)];
+  [compactBar updateFromLocation:(KNLocation *)location remainingDistance:2400 totalDistance:4800 time:100];
+  check([compactBar positionY] == 16 && TrafficRGBAtPoint(compactBar, CGPointMake(12, 4)) != 0 &&
+        TrafficRGBAtPoint(compactBar, CGPointMake(12, 27)) != 0, @"a centered marker leaves both ends of the compact track visible");
 
   // 실제 presenter의 표시 경계를 실행한다. SDK 생성/위치 수신/네트워크는 대역한다.
   BOOL allowed = [KNSDKBridge isLocationUseAllowed];
@@ -296,7 +310,17 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
       }
       check(matches, [NSString stringWithFormat:@"state %lu uses active map palette (night=%@)", (unsigned long)state, night]);
     }
-    check(TrafficRGBAtPoint(activeBar, CGPointMake(12, 170)) == 0xA1A8B1, @"traveled segment keeps its distinct gray");
+    [activeBar reset];
+    activeBar.positionAvailable = YES;
+    location.encoded = 1004;
+    [activeBar updateFromLocation:(KNLocation *)location remainingDistance:2400 totalDistance:4800 time:100];
+    CGFloat traveledY = floor(([activeBar positionY] + CGRectGetHeight(activeBar.bounds) - 11) / 2);
+    uint32_t expectedGray = TrafficDrawnRGB(CGSizeMake(1, 1), CGPointZero, ^{
+      [[UIColor colorWithRed:0xA1 / 255.0 green:0xA8 / 255.0 blue:0xB1 / 255.0 alpha:1] setFill];
+      UIRectFill(CGRectMake(0, 0, 1, 1));
+    });
+    uint32_t drawnGray = TrafficRGBAtPoint(activeBar, CGPointMake(12, traveledY));
+    check(drawnGray == expectedGray, [NSString stringWithFormat:@"traveled segment keeps its distinct gray (%06X != %06X)", drawnGray, expectedGray]);
   }
   [activeBar reset];
   location.encoded = 1004;

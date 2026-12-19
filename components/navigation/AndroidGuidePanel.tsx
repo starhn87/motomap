@@ -84,6 +84,7 @@ const BAR_INSET = 8;
 const LANDSCAPE_PANEL_WIDTH = 328;
 const RAIL_WIDTH = 24;
 const RAIL_TRACK_WIDTH = 10;
+const RAIL_MARKER_SIZE = 22;
 const RAIL_RIGHT_INSET = 12;
 const ACCENT = '#22C55E';
 const VOLUME_CONFIRMATION_MS = 500;
@@ -116,7 +117,10 @@ function TrafficRail({ traffic, expanded, reducedMotion, bottom, right }: {
   const lastProgress = useRef({ fraction: traffic.fraction, verified: false });
   const lastProfile = useRef<Traffic | null>(null);
   const [previous, setPrevious] = useState<Traffic | null>(null);
-  const contentHeight = Math.max(0, traffic.height - 22);
+  // 짧은 막대에서 자차 표식의 위아래로 트랙 색이 남도록 한다.
+  const trackInset = Math.min(11, Math.max(1, (traffic.height - 30) / 2));
+  const contentHeight = Math.max(0, traffic.height - 2 * trackInset);
+  const markerTravel = Math.max(0, traffic.height - RAIL_MARKER_SIZE);
 
   useEffect(() => {
     const previous = lastProgress.current;
@@ -147,7 +151,7 @@ function TrafficRail({ traffic, expanded, reducedMotion, bottom, right }: {
     transform: [{ translateX: (1 - opacity.value) * (RAIL_WIDTH + RAIL_RIGHT_INSET) }],
   }));
   const clip = useAnimatedStyle(() => ({ height: contentHeight * progress.value }));
-  const marker = useAnimatedStyle(() => ({ transform: [{ translateY: contentHeight * progress.value }] }));
+  const marker = useAnimatedStyle(() => ({ transform: [{ translateY: markerTravel * progress.value }] }));
   const gpsAvailable = traffic.gpsAvailable ?? traffic.positioned;
   const accent = gpsAvailable ? ACCENT : '#A1A1AA';
   const unknownColor = traffic.unknownColor == null ? LEGACY_UNKNOWN : colorString(traffic.unknownColor);
@@ -177,7 +181,7 @@ function TrafficRail({ traffic, expanded, reducedMotion, bottom, right }: {
     accessibilityLabel={!gpsAvailable ? '경로 교통 흐름, GPS 수신 대기' :
       traffic.positioned ? '남은 경로 교통 흐름' : '경로 교통 흐름'}
     style={[styles.rail, { height: traffic.height, bottom, right }, visibility]}>
-    <View style={[styles.track, { height: contentHeight }]}>
+    <View style={[styles.track, { top: trackInset, height: contentHeight }]}>
       <Animated.View style={[styles.liveTrack, { backgroundColor: unknownColor }, clip]}>
         {previous && segments(previous)}
         {segments(traffic)}
@@ -473,14 +477,14 @@ const styles = StyleSheet.create({
   toast: { position: 'absolute', height: BAR_HEIGHT, alignItems: 'center', justifyContent: 'center',
     borderRadius: 16, backgroundColor: '#18181B', paddingHorizontal: 16 },
   rail: { position: 'absolute', width: RAIL_WIDTH, alignItems: 'center' },
-  track: { position: 'absolute', top: 11, width: RAIL_TRACK_WIDTH, borderRadius: RAIL_TRACK_WIDTH / 2, backgroundColor: TRACK,
+  track: { position: 'absolute', width: RAIL_TRACK_WIDTH, borderRadius: RAIL_TRACK_WIDTH / 2, backgroundColor: TRACK,
     borderWidth: 1.5, borderColor: '#FFFFFF', overflow: 'hidden' },
   liveTrack: { overflow: 'hidden' },
   segments: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden' },
   segment: { position: 'absolute', left: 0, right: 0, overflow: 'hidden' },
   blockedStripe: { position: 'absolute', left: -1, width: RAIL_TRACK_WIDTH, height: 1,
     backgroundColor: '#FFFFFF', transform: [{ rotate: '-31deg' }] },
-  marker: { position: 'absolute', top: 0, width: 22, height: 22, borderRadius: 11, borderWidth: 2,
+  marker: { position: 'absolute', top: 0, width: RAIL_MARKER_SIZE, height: RAIL_MARKER_SIZE, borderRadius: RAIL_MARKER_SIZE / 2, borderWidth: 2,
     backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   arrow: { width: 0, height: 0, borderLeftWidth: 5.5, borderRightWidth: 5.5, borderBottomWidth: 8.6,
     borderLeftColor: 'transparent', borderRightColor: 'transparent' },

@@ -415,7 +415,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
 }
 
 - (BOOL)showsShortcuts {
-  return self.ready && !self.failed && self.shortcutsReady && !self.expanded &&
+  return self.ready && !self.failed && self.shortcutsReady &&
       [self.state[@"canRouteEdit"] boolValue];
 }
 - (CGRect)fuelShortcutFrameInChrome:(CGRect)chrome {
@@ -428,9 +428,15 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
       CGRectGetMinY(chrome) + top + (self.twoShortcuts ? kShortcutStep : 66), kShortcutSize, kShortcutSize);
 }
 - (CGRect)fuelShortcutFrame {
-  if (self.hidden || self.lookupOpen || ![self showsShortcuts]) return CGRectNull;
+  if (self.hidden || ![self showsShortcuts]) return CGRectNull;
   CGRect chrome = UIEdgeInsetsInsetRect(self.bounds, self.lookupContentInsets);
   return [self fuelShortcutFrameInChrome:chrome];
+}
+
+- (CGRect)portraitLastShortcutFrame {
+  if (self.landscape) return CGRectNull;
+  CGRect fuel = self.fuelShortcutFrame;
+  return self.twoShortcuts || CGRectIsEmpty(fuel) ? fuel : CGRectOffset(fuel, 0, kShortcutStep);
 }
 
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
@@ -454,7 +460,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
     CGRect second = [self fuelShortcutFrameInChrome:(CGRect){CGPointZero, chrome.size}];
     CGRect third = self.landscape ? CGRectMake(step > 0 ? 2 * step : kShortcutStep, rowTop, kShortcutSize, kShortcutSize)
                                   : CGRectMake(column, top + 120, kShortcutSize, kShortcutSize);
-    BOOL shortcut = [self showsShortcuts] && ![self.state[@"busy"] boolValue] && !self.state[@"status"] &&
+    BOOL shortcut = !self.expanded && [self showsShortcuts] && ![self.state[@"busy"] boolValue] && !self.state[@"status"] &&
         (CGRectContainsPoint(first, point) || CGRectContainsPoint(second, point) ||
          (!self.twoShortcuts && CGRectContainsPoint(third, point)));
     CGFloat zoomBottom = barTop - 8;

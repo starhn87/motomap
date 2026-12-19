@@ -24,14 +24,25 @@ NSArray<NSNumber *> *KNNaviTrafficStates(KNLocation *location, SInt32 remainingD
   return states;
 }
 
-CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom, BOOL landscape) {
+static const CGFloat kMinimumCompactRailHeight = 32;
+
+CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom) {
   if (CGRectIsEmpty(safeBounds) || !isfinite(top) || !isfinite(bottom)) return CGRectZero;
   top = MAX(CGRectGetMinY(safeBounds), top) + 16;
   bottom = MIN(CGRectGetMaxY(safeBounds), bottom) - 8;
   CGFloat available = bottom - top;
   if (available < 112 || safeBounds.size.width < 48) return CGRectZero;
-  CGFloat height = landscape ? available : MIN(248, available);
-  return CGRectMake(CGRectGetMaxX(safeBounds) - 36, bottom - height, 24, height);
+  return CGRectMake(CGRectGetMaxX(safeBounds) - 36, top, 24, available);
+}
+
+CGRect KNNaviTrafficBarFrameAvoiding(CGRect frame, CGRect obstacle) {
+  if (CGRectIsEmpty(frame) || CGRectIsEmpty(obstacle) ||
+      CGRectGetMaxX(obstacle) <= CGRectGetMinX(frame) || CGRectGetMinX(obstacle) >= CGRectGetMaxX(frame) ||
+      CGRectGetMinY(obstacle) >= CGRectGetMaxY(frame)) return frame;
+  // 하단은 고정하고 위치 마커와 교통색을 구분할 공간을 남긴다.
+  CGFloat top = MAX(CGRectGetMinY(frame), CGRectGetMaxY(obstacle) + 8);
+  CGFloat height = CGRectGetMaxY(frame) - top;
+  return height < kMinimumCompactRailHeight ? CGRectZero : CGRectMake(CGRectGetMinX(frame), top, CGRectGetWidth(frame), height);
 }
 
 @interface KNNaviTrafficBar ()
@@ -237,7 +248,10 @@ CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom, BOO
 }
 - (void)drawRect:(CGRect)rect {
   const CGFloat trackRadius = 5;
-  CGRect outer = CGRectMake(CGRectGetMidX(self.bounds) - trackRadius, 11, trackRadius * 2, MAX(0, self.bounds.size.height - 22));
+  // 짧은 막대에서 22pt 위치 마커가 가운데 있어도 색 구간이 위아래에 남게 한다.
+  CGFloat trackInset = MIN(11, MAX(1, (self.bounds.size.height - 30) / 2));
+  CGRect outer = CGRectMake(CGRectGetMidX(self.bounds) - trackRadius, trackInset, trackRadius * 2,
+                            MAX(0, self.bounds.size.height - 2 * trackInset));
   [UIColor.whiteColor setFill];
   [[UIBezierPath bezierPathWithRoundedRect:outer cornerRadius:trackRadius] fill];
   CGRect track = CGRectInset(outer, 1.5, 1.5);

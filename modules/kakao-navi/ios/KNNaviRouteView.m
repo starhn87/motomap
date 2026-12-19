@@ -43,6 +43,8 @@
 @property(nonatomic, weak) UIView *shiftedJunctionPopup;
 @property(nonatomic) CGPoint shiftedJunctionCenter;
 @property(nonatomic) CGFloat junctionShift;
+@property(nonatomic, readwrite) CGRect junctionArtworkFrame;
+@property(nonatomic, readwrite) CGRect junctionCloseFrame;
 - (void)restoreLandscapeMapTransform;
 - (void)layoutJunctionImage;
 @end
@@ -553,8 +555,9 @@ static void MotoMapJunctionLayout(UIView *popup, SEL selector) {
 
 static void MotoMapJunctionShow(UIView *popup, SEL selector, BOOL visible) {
   ((void (*)(id, SEL, BOOL))gOriginalJunctionShow)(popup, selector, visible);
-  if (visible && [popup.superview isKindOfClass:KNNaviRouteView.class]) {
-    [popup setNeedsLayout];
+  if ([popup.superview isKindOfClass:KNNaviRouteView.class]) {
+    if (visible) [popup setNeedsLayout];
+    [(KNNaviRouteView *)popup.superview layoutJunctionImage];
   }
 }
 
@@ -841,6 +844,18 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   [self layoutJunctionImage];
 }
 
+- (void)setOnJunctionFramesChanged:(void (^)(void))onJunctionFramesChanged {
+  _onJunctionFramesChanged = [onJunctionFramesChanged copy];
+  if (_onJunctionFramesChanged) InstallJunctionLayout();
+}
+
+- (void)publishJunctionArtwork:(CGRect)artwork close:(CGRect)close {
+  if (CGRectEqualToRect(self.junctionArtworkFrame, artwork) && CGRectEqualToRect(self.junctionCloseFrame, close)) return;
+  self.junctionArtworkFrame = artwork;
+  self.junctionCloseFrame = close;
+  if (self.onJunctionFramesChanged) self.onJunctionFramesChanged();
+}
+
 - (void)restoreJunctionImagePosition {
   UIView *popup = self.shiftedJunctionPopup;
   if (popup && CGPointEqualToPoint(popup.center, self.shiftedJunctionCenter)) {
@@ -857,6 +872,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   UIView *popup = object_getIvar(self, gJunctionPopup);
   if (![popup isKindOfClass:NSClassFromString(@"KNImgDirectionView")] || popup.superview != self) {
     [self restoreJunctionImagePosition];
+    [self publishJunctionArtwork:CGRectNull close:CGRectNull];
     return;
   }
   if (self.shiftedJunctionPopup != popup) [self restoreJunctionImagePosition];
@@ -864,15 +880,15 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   CGFloat previous = CGPointEqualToPoint(popup.center, self.shiftedJunctionCenter) ? self.junctionShift : 0;
   CGFloat shift = 0;
   UIImageView *artwork = object_getIvar(popup, gJunctionArtwork);
+  UIButton *close = object_getIvar(popup, gJunctionClose);
+  BOOL visible = !popup.hidden && popup.alpha > 0.01;
+  CGRect imageFrame = visible && [artwork isKindOfClass:UIImageView.class] && artwork.image &&
+      !artwork.hidden && artwork.alpha > 0.01 ? [artwork convertRect:artwork.bounds toView:self] : CGRectNull;
+  CGRect closeFrame = visible && [close isKindOfClass:UIButton.class] && !close.hidden && close.alpha > 0.01
+      ? [close convertRect:close.bounds toView:self] : CGRectNull;
   CGRect fuel = self.junctionFuelShortcutFrame;
-  if (!CGRectIsEmpty(fuel) && !popup.hidden && popup.alpha > 0.01 &&
-      [artwork isKindOfClass:UIImageView.class] && artwork.image && !artwork.hidden && !CGRectIsEmpty(artwork.bounds)) {
-    CGRect image = [artwork convertRect:artwork.bounds toView:self];
-    UIButton *close = object_getIvar(popup, gJunctionClose);
-    if ([close isKindOfClass:UIButton.class] && !close.hidden && !CGRectIsEmpty(close.bounds)) {
-      image = CGRectUnion(image, [close convertRect:close.bounds toView:self]);
-    }
-    CGRect natural = CGRectOffset(image, 0, -previous);
+  if (!CGRectIsEmpty(fuel) && !CGRectIsEmpty(imageFrame)) {
+    CGRect natural = CGRectOffset(CGRectUnion(imageFrame, closeFrame), 0, -previous);
     if (CGRectIntersectsRect(natural, fuel)) {
       CGFloat desired = CGRectGetMaxY(fuel) + kJunctionToControlGap - CGRectGetMinY(natural);
       CGFloat limit = self.compactLaneFooterTop > 0 ? self.compactLaneFooterTop : CGRectGetMaxY(self.bounds);
@@ -887,6 +903,8 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   self.shiftedJunctionPopup = shift > 0 ? popup : nil;
   self.shiftedJunctionCenter = popup.center;
   self.junctionShift = shift;
+  [self publishJunctionArtwork:CGRectIsEmpty(imageFrame) ? CGRectNull : CGRectOffset(imageFrame, 0, shift - previous)
+                       close:CGRectIsEmpty(closeFrame) ? CGRectNull : CGRectOffset(closeFrame, 0, shift - previous)];
 }
 
 - (void)restoreLandscapeMapTransform {

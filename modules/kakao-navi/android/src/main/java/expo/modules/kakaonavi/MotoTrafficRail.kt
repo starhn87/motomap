@@ -300,8 +300,9 @@ internal class MotoTrafficRail(
     val x = width / 2f
     val radius = 11 * unit
     val trackRadius = 5 * unit
-    outline.set(x - trackRadius, radius, x + trackRadius, height - radius)
-    val y = outline.top + outline.height() * displayedFraction
+    val trackInset = trafficRailTrackInset(height.toFloat(), unit)
+    outline.set(x - trackRadius, trackInset, x + trackRadius, height - trackInset)
+    val y = radius + (height - 2 * radius) * displayedFraction
     paint.color = Color.WHITE
     canvas.drawRoundRect(outline, trackRadius, trackRadius, paint)
     outline.inset(1.5f * unit, 1.5f * unit)
@@ -339,7 +340,7 @@ internal class MotoTrafficRail(
 
   fun snapshot(heightDp: Int): MotoTrafficSnapshot? {
     val profile = cache.profile
-    if (!visible && profile == null) return null
+    if (heightDp <= 0 || (!visible && profile == null)) return null
     val states = profile?.states.orEmpty()
     val blocked = states.indices.filter { index -> states[index] == KNTrafficState.KNTrafficState_Blocked }
     return MotoTrafficSnapshot(states.map(::trafficColor), blocked, lineColors.unknown, targetFraction, profile?.fraction ?: 1f,

@@ -95,7 +95,8 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-private const val TRAFFIC_RAIL_MAX_HEIGHT_DP = 248
+private const val TRAFFIC_RAIL_WIDTH_DP = 24
+private const val TRAFFIC_RAIL_SIDE_INSET_DP = 12
 private const val TURN_CARD_WIDTH_DP = 212
 private const val LANE_DISTANCE_HEIGHT_DP = 26
 private const val LANE_CODE_HEIGHT_DP = 38
@@ -581,9 +582,10 @@ internal class KakaoGuideController(
       val offset = (targetBottom - overlay.bottom).toFloat()
       if (overlay.translationY != offset) overlay.translationY = offset
     }
+    val rnPanel = panel as? MotoGuideRnPanel
     val hasPicture = junctionPopup?.isShown == true || directionPopup?.isShown == true
-    val fuel = if (hasPicture) (panel as? MotoGuideRnPanel)?.portraitFuelBounds() else null
-    layoutJunctionPicture(fuel)
+    val fuel = if (hasPicture) rnPanel?.portraitFuelBounds() else null
+    val junction = layoutJunctionPicture(fuel)
     if (arrival != null || isSafetyScreen()) {
       view?.curDirComponent?.visibility = View.INVISIBLE
       view?.nextDirComponent?.visibility = View.INVISIBLE
@@ -602,38 +604,58 @@ internal class KakaoGuideController(
         val offset = (top - popup.top).toFloat()
         val avoidance = if (fuel != null) {
           val correction = offset - popup.translationY
-          val image = visiblePictureBounds(popup.findViewById(NaviResources.id.cur_direction_img_layout), correction)
-          val distance = popup.findViewById<TextView>(NaviResources.id.cur_direction_popup_distance)
-            ?.takeUnless { it.text.isNullOrBlank() }
-          val label = visiblePictureBounds(distance, correction)
-          val picture = if (image != null && label != null) image.union(label) else image ?: label
-          pictureOffsetBelowFuel(picture, fuel, dp(8).toFloat())
+          pictureOffsetBelowFuel(directionPictureBounds(popup, correction), fuel, dp(8).toFloat())
         } else 0f
         directionTranslation.apply(popup, avoidance, offset)
       }
     }
     if (directionPopup?.isShown != true) directionTranslation.clear()
-    // SDK가 위치 콜백 뒤 레이아웃에서 바꾼 자차 이미지도 반영한다.
     traffic?.let { rail ->
-      if (followTrafficVehicle(rail)) publishTraffic(rail)
+      val railFuel = fuel ?: rnPanel?.portraitFuelBounds(includeCovered = true)
+      val controls = listOfNotNull(
+        railFuel?.button,
+        visiblePictureBounds(turn?.takeIf { showTurn }),
+        visiblePictureBounds(naviView?.nextDirComponent?.takeIf { showTurn && !isBrowsingMap() }),
+        visiblePictureBounds(naviView?.speedComponent),
+        visiblePictureBounds(speedSigns.getOrNull(0)),
+        visiblePictureBounds(speedSigns.getOrNull(1)),
+        directionPopup?.takeIf { it.isShown && it.alpha > 0f }?.let { directionPictureBounds(it) },
+      )
+      val changed = layoutTrafficRail(rail, controls, junction)
+      // SDK가 위치 콜백 뒤 레이아웃에서 바꾼 자차 이미지도 반영한다.
+      val vehicleChanged = followTrafficVehicle(rail)
+      if (changed || vehicleChanged) publishTraffic(rail)
+      if (changed && rail.drawNative) return@OnPreDrawListener false
     }
     true
   }
 
-  private fun layoutJunctionPicture(fuel: GuideFuelButtonBounds?) {
-    val popup = junctionPopup?.takeIf { fuel != null && it.isShown }
+  private fun directionPictureBounds(popup: View, correction: Float = 0f): GuideScreenBounds? {
+    val image = visiblePictureBounds(popup.findViewById(NaviResources.id.cur_direction_img_layout), correction)
+    val distance = popup.findViewById<TextView>(NaviResources.id.cur_direction_popup_distance)
+      ?.takeUnless { it.text.isNullOrBlank() }
+    val label = visiblePictureBounds(distance, correction)
+    return if (image != null && label != null) image.union(label) else image ?: label
+  }
+
+  private fun layoutJunctionPicture(fuel: GuideFuelButtonBounds?): GuideScreenBounds? {
+    val popup = junctionPopup?.takeIf { it.isShown && it.alpha > 0f }
     val image = popup?.findViewById<ImageView>(NaviResources.id.img_direction_image)
     if (popup == null || image?.isShown != true || image.alpha <= 0f || image.drawable == null) {
       junctionTranslation.clear()
-      return
+      return null
     }
-    val correction = junctionTranslation.base(popup) - popup.translationY
-    // 그림과 닫기 버튼이 같이 이동하도록, SDK가 터치를 받는 전체 팝업을 옮긴다.
-    val picture = visiblePictureBounds(popup, correction)
-    junctionTranslation.apply(popup, pictureOffsetBelowFuel(picture, fuel, dp(8).toFloat()))
+    if (fuel == null) junctionTranslation.clear() else {
+      val correction = junctionTranslation.base(popup) - popup.translationY
+      // 그림과 닫기 버튼이 같이 이동하도록, SDK가 터치를 받는 전체 팝업을 옮긴다.
+      val picture = visiblePictureBounds(popup, correction)
+      junctionTranslation.apply(popup, pictureOffsetBelowFuel(picture, fuel, dp(8).toFloat()))
+    }
+    // SDK의 방면 이미지 레이아웃에는 이미지와 닫기 버튼이 함께 들어 있다.
+    return visiblePictureBounds(image.parent as? View ?: image)
   }
 
-  private fun visiblePictureBounds(view: View?, correction: Float): GuideScreenBounds? {
+  private fun visiblePictureBounds(view: View?, correction: Float = 0f): GuideScreenBounds? {
     if (view == null || !view.isShown || view.alpha <= 0f || view.width <= 0 || view.height <= 0) return null
     view.getLocationOnScreen(pictureLocation)
     val left = pictureLocation[0].toFloat()
@@ -1104,8 +1126,8 @@ internal class KakaoGuideController(
     nativeToastView = naviView.findViewById(NaviResources.id.component_custom_toast)
     bottomOverlays = listOfNotNull(laneGuide, hipassGuide)
     traffic = MotoTrafficRail(screen, trafficProgress, trafficProfiles).also { rail ->
-      root.addView(rail, FrameLayout.LayoutParams(dp(24), dp(TRAFFIC_RAIL_MAX_HEIGHT_DP), Gravity.BOTTOM or Gravity.END).apply {
-        marginEnd = dp(12)
+      root.addView(rail, FrameLayout.LayoutParams(dp(TRAFFIC_RAIL_WIDTH_DP), 0, Gravity.BOTTOM or Gravity.END).apply {
+        marginEnd = dp(TRAFFIC_RAIL_SIDE_INSET_DP)
         bottomMargin = dp(GUIDE_FOOTER_OCCLUSION_DP + 8)
       })
       root.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
@@ -1267,6 +1289,32 @@ internal class KakaoGuideController(
     ))
   }
 
+  private fun layoutTrafficRail(rail: MotoTrafficRail, controls: List<GuideScreenBounds>, picture: GuideScreenBounds?): Boolean {
+    val root = guideRoot ?: return false
+    val landscape = root.width > root.height
+    val footer = if (landscape && !rail.drawNative) GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP else GUIDE_FOOTER_OCCLUSION_DP
+    val bottom = dp(footer + 8)
+    val statusHeight = directionStatusInset ?: view?.statusbarHeight ?: 0
+    val top = if (landscape) dp(16) else maxOf(dp(16), statusHeight + dp(8))
+    root.getLocationOnScreen(pictureLocation)
+    val screenRight = (pictureLocation[0] + root.width - root.paddingRight - dp(TRAFFIC_RAIL_SIDE_INSET_DP)).toFloat()
+    val screenTop = pictureLocation[1] + root.paddingTop + top
+    val screenBottom = pictureLocation[1] + root.height - root.paddingBottom - bottom
+    val slot = GuideScreenBounds(screenRight - dp(TRAFFIC_RAIL_WIDTH_DP), screenTop.toFloat(), screenRight, screenBottom.toFloat())
+    val height = trafficRailHeight(slot, controls, picture, application.resources.displayMetrics.density)
+    val layout = rail.layoutParams as FrameLayout.LayoutParams
+    if (layout.height == height && layout.bottomMargin == bottom) return false
+    layout.height = height
+    layout.bottomMargin = bottom
+    rail.layoutParams = layout
+    updateTrafficVisibility(rail, guidance?.guideState == KNGuideState.KNGuideState_OnRouteGuide)
+    return true
+  }
+
+  private fun updateTrafficVisibility(rail: MotoTrafficRail, onRoute: Boolean) {
+    rail.show(!ended && (started || onRoute) && (!isBrowsingMap() || recentering) && rail.layoutParams.height > 0)
+  }
+
   private fun resetTrafficRoute() {
     lastMatched = null
     trafficStartRoute = null
@@ -1318,24 +1366,9 @@ internal class KakaoGuideController(
     }
     val rail = traffic ?: return
     try {
-      guideRoot?.let { root ->
-        val landscape = root.width > root.height
-        val footer = if (landscape && !rail.drawNative) GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP else GUIDE_FOOTER_OCCLUSION_DP
-        val bottom = dp(footer + 8)
-        val top = dp(if (landscape) 16 else 148)
-        val available = (root.height - root.paddingTop - root.paddingBottom - top - bottom).coerceAtLeast(0)
-        val height = if (landscape) available else minOf(available, dp(TRAFFIC_RAIL_MAX_HEIGHT_DP))
-        val layout = rail.layoutParams as FrameLayout.LayoutParams
-        if (layout.height != height || layout.bottomMargin != bottom) {
-          layout.height = height
-          layout.bottomMargin = bottom
-          rail.layoutParams = layout
-        }
-      }
       followTrafficVehicle(rail)
-      val browsing = isBrowsingMap()
       val onRoute = guidance?.guideState == KNGuideState.KNGuideState_OnRouteGuide
-      rail.show((started || onRoute) && (!browsing || recentering) && rail.layoutParams.height >= dp(80))
+      updateTrafficVisibility(rail, onRoute)
       val route = guidance?.routesOnGuide?.firstOrNull()
       if (!onRoute || refreshing || arrival != null || route == null || route === trafficReplacedRoute?.get()) {
         lastMatched = null

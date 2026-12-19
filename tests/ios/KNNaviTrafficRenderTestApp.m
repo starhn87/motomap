@@ -226,7 +226,7 @@ static CGRect JunctionArtworkFrame(UIView *view, KNNaviRouteView *routeView) {
 }
 
 static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviBottomPanel *panel,
-                               KNLocation *location, void (^done)(NSDictionary *)) {
+                               KNNaviTrafficBar *bar, KNLocation *location, void (^done)(NSDictionary *)) {
   Ivar popupField = class_getInstanceVariable(KNNaviView.class, "imgDirView");
   UIView *popup = popupField ? object_getIvar(routeView, popupField) : nil;
   Ivar imageField = class_getInstanceVariable(popup.class, "imgView");
@@ -246,6 +246,9 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
     return;
   }
   CGRect fuel = [panel convertRect:localFuel toView:routeView];
+  CGRect fullRail = bar.frame;
+  CGRect hostFuel = [panel convertRect:localFuel toView:host];
+  BOOL underFuel = !CGRectIsEmpty(fullRail) && CGRectGetMinY(fullRail) >= CGRectGetMaxY(hostFuel) + 8;
   BOOL hiddenBefore = popup.hidden;
   CGRect original = JunctionArtworkFrame(artwork, routeView);
   CGRect originalClose = JunctionArtworkFrame(close, routeView);
@@ -263,6 +266,11 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
     CGRect shiftedImage = JunctionArtworkFrame(artwork, routeView);
     CGRect shiftedClose = JunctionArtworkFrame(close, routeView);
     CGRect shiftedPopup = CGRectUnion(shiftedImage, shiftedClose);
+    CGRect shortRail = bar.frame;
+    CGRect popupInHost = [routeView convertRect:shiftedPopup toView:host];
+    BOOL railShortened = !CGRectIsEmpty(shortRail) && CGRectGetMaxY(shortRail) == CGRectGetMaxY(fullRail) &&
+        CGRectGetMinX(shortRail) == CGRectGetMinX(fullRail) && CGRectGetMinY(shortRail) > CGRectGetMinY(fullRail) &&
+        CGRectGetMinY(shortRail) >= CGRectGetMaxY(popupInHost) + 8;
     CGFloat delta = CGRectGetMinY(shiftedImage) - CGRectGetMinY(original);
     BOOL foundOverlap = CGRectIntersectsRect(originalPopup, fuel);
     BOOL gap = fabs(CGRectGetMinY(shiftedPopup) - CGRectGetMaxY(fuel) - 8) < 0.5;
@@ -297,12 +305,15 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
     [close sendActionsForControlEvents:UIControlEventTouchUpInside];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       BOOL closed = popup.hidden || popup.alpha <= 0.01;
+      BOOL railRestored = CGRectEqualToRect(bar.frame, fullRail);
       BOOL passed = hiddenBefore && foundOverlap && gap && sameArtwork && stable && nonoverlap &&
-          fuelHit && disabledVisible && closeTouchable && closed;
+          fuelHit && disabledVisible && closeTouchable && closed && underFuel && railShortened && railRestored;
       done(@{@"passed":@(passed), @"original":NSStringFromCGRect(originalPopup),
           @"shifted":NSStringFromCGRect(shiftedPopup), @"fuel":NSStringFromCGRect(fuel), @"delta":@(delta),
           @"gap":@(gap), @"sameArtwork":@(sameArtwork), @"stable":@(stable), @"nonoverlap":@(nonoverlap),
           @"fuelHit":@(fuelHit), @"disabledVisible":@(disabledVisible),
+          @"underFuel":@(underFuel), @"railShortened":@(railShortened), @"railRestored":@(railRestored),
+          @"fullRail":NSStringFromCGRect(fullRail), @"shortRail":NSStringFromCGRect(shortRail),
           @"closeTouchable":@(closeTouchable), @"closed":@(closed)});
     });
   });
@@ -602,7 +613,7 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
     if (![d[@"sdkNextTurnTextWhite"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"NEXT_TEXT_MISMATCH";
     if (![d[@"sdkSpeedGapMatched"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"SPEED_GAP_MISMATCH";
     if (!CaptureGuide(host.view, @"traffic-live.png")) d[@"result"] = @"CAPTURE_FAILED";
-    CheckJunctionImage(routeView, host.view, panel, origin, ^(NSDictionary *junction) {
+    CheckJunctionImage(routeView, host.view, panel, bar, origin, ^(NSDictionary *junction) {
       d[@"junction"] = junction;
       if (![junction[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"JUNCTION_MISMATCH";
       [self write:d file:@"traffic-result.json"];

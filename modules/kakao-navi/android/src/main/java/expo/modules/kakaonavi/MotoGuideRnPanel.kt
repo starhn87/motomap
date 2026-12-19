@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.core.view.ViewCompat
@@ -49,6 +50,7 @@ internal class MotoGuideRnPanel(
   private var state: Map<String, Any?> = emptyMap()
   private var traffic: MotoTrafficSnapshot? = null
   private val overlayLocation = IntArray(2)
+  private var fuelShortcut: View? = null
   override var expanded = false
     private set
 
@@ -240,8 +242,8 @@ internal class MotoGuideRnPanel(
 
   private fun portraitFuelTop(browsing: Boolean) = portraitShortcutTop(browsing) + dp(if (twoShortcuts) 54 else 66)
 
-  fun portraitFuelBounds(): GuideFuelButtonBounds? {
-    if (!ready || expanded || state["canRouteEdit"] != true || previousSoftInputMode != null) return null
+  fun portraitFuelBounds(includeCovered: Boolean = false): GuideFuelButtonBounds? {
+    if (!ready || state["canRouteEdit"] != true || (!includeCovered && (expanded || previousSoftInputMode != null))) return null
     val width = overlay.width - if (stableLookupHost) root.paddingLeft + root.paddingRight else 0
     val height = overlay.height - if (stableLookupHost) root.paddingBottom else 0
     if (width <= 0 || width > height) return null
@@ -251,7 +253,24 @@ internal class MotoGuideRnPanel(
     val size = dp(48)
     val reservedBottom = if (zoomAvailable()) 84 + 104 else GUIDE_FOOTER_OCCLUSION_DP
     val bottomLimit = overlayLocation[1] + height - dp(reservedBottom + 8)
-    return GuideFuelButtonBounds(GuideScreenBounds(left, top, left + size, top + size), bottomLimit)
+    // 세로 버튼이 이동하는 동안 실제 화면 좌표를 사용한다.
+    val button = visibleFuelShortcut()?.let { view ->
+      view.getLocationOnScreen(overlayLocation)
+      val x = overlayLocation[0].toFloat()
+      val y = overlayLocation[1].toFloat()
+      GuideScreenBounds(x, y, x + view.width, y + view.height)
+    } ?: GuideScreenBounds(left, top, left + size, top + size)
+    return GuideFuelButtonBounds(button, bottomLimit)
+  }
+
+  private fun visibleFuelShortcut(): View? {
+    val label = "주변 주유소"
+    fun matches(view: View) = view.isShown && view.width > 0 && view.height > 0 &&
+      view.getTag(com.facebook.react.R.id.accessibility_label) == label
+    fuelShortcut?.takeIf(::matches)?.let { return it }
+    val candidates = ArrayList<View>()
+    overlay.findViewsWithText(candidates, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+    return candidates.firstOrNull(::matches).also { fuelShortcut = it }
   }
 
   private fun snapshot() = Bundle().apply {
@@ -297,6 +316,7 @@ internal class MotoGuideRnPanel(
     stableLookupHost = false
     root.clipToPadding = true
     ready = false
+    fuelShortcut = null
     handler.removeCallbacks(timeout)
     surface?.let {
       it.stop()

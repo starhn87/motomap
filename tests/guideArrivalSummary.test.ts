@@ -19,6 +19,7 @@ type PanelMeasurements = {
   shortcutBrowsing?: boolean;
   shortcutTop?: number;
   zoomVisible?: boolean;
+  trafficTrack?: { top: number; height: number; borderWidth: number; liveHeight: number };
   barMaxWidth?: number;
   barHeight?: number;
   menuMaxWidth?: number;
@@ -120,6 +121,12 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
     if (trafficFixture && node.props.accessibilityLabel?.includes('경로 교통 흐름')) {
       trafficFixture.visible = node.props.accessible;
       trafficFixture.bottom = tint?.bottom;
+      if (platform === 'Android' && measurements) {
+        const [track] = node.props.children;
+        const { top, height, borderWidth } = Object.assign({}, ...track.props.style);
+        const live = Object.assign({}, ...track.props.children.props.style);
+        measurements.trafficTrack = { top, height, borderWidth, liveHeight: live.height };
+      }
     }
     if (measurements && node.type === 'GuideShortcuts') {
       measurements.shortcutRow = node.props.horizontal;
@@ -239,6 +246,22 @@ test('Android 교통 막대는 메뉴와 재탐색 중에도 지도에서 위치
     assert.equal(fixture.visible, !expanded);
     assert.equal(fixture.bottom, 84);
     assert.deepEqual(fixture.marker, [{ color: '#A1A1AA', position: 100 }]);
+  }
+});
+
+test('Android의 짧은 교통 막대에서는 가운데 위치 마커의 위아래로 트랙 색이 보인다', () => {
+  for (const [height, expectedTop, expectedHeight] of [[32, 1, 30], [41, 5.5, 30], [80, 11, 58]]) {
+    const traffic = { colors: [0xff1155aa], fraction: 0.5, sampledFraction: 1, height,
+      positioned: true, gpsAvailable: true, visible: true };
+    const fixture = { traffic, marker: [] as { color: string; position: number }[] };
+    const measurements: PanelMeasurements = {};
+    renderPanel('Android', summary, false, fixture, measurements);
+    assert.deepEqual(measurements.trafficTrack,
+      { top: expectedTop, height: expectedHeight, borderWidth: 1.5, liveHeight: expectedHeight / 2 });
+    const markerTop = (height - 22) / 2;
+    assert.deepEqual(fixture.marker, [{ color: '#22C55E', position: markerTop }]);
+    assert.ok(expectedTop + 1.5 < markerTop);
+    assert.ok(expectedTop + expectedHeight - 1.5 > markerTop + 22);
   }
 });
 

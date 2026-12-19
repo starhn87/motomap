@@ -509,6 +509,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   self.naviView = naviView;
   __weak KNNaviViewController *weakController = self;
   naviView.onSafetyModeBlocked = ^{ [weakController handleBlockedSafetyMode]; };
+  if (!self.preview) naviView.onJunctionFramesChanged = ^{ [weakController.view setNeedsLayout]; };
   self.mapDetached = naviView.mapDetached;
   naviView.onMapTrackingChanged = ^(BOOL detached) {
     weakController.mapDetached = detached;
@@ -876,13 +877,20 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   CGRect banner = [self.naviView.curDirView convertRect:self.naviView.curDirView.bounds toView:self.view];
   CGFloat trafficBottom = guideFooterBottom - self.bottomPanel.collapsedHeight;
   CGFloat trafficTop = landscape ? CGRectGetMinY(safe) : CGRectGetMaxY(banner);
-  CGRect trafficFrame = KNNaviTrafficBarFrame(safe, trafficTop, trafficBottom, landscape);
-  self.trafficBar.bounds = (CGRect){CGPointZero, trafficFrame.size};
-  self.trafficBar.center = CGPointMake(CGRectGetMidX(trafficFrame), CGRectGetMidY(trafficFrame));
+  CGRect trafficFrame = KNNaviTrafficBarFrame(safe, trafficTop, trafficBottom);
   if (routeView) {
+    // 그림 때문에 막대가 잠시 짧아지거나 숨더라도 속도 표시의 기준점은 그대로 둔다.
     routeView.landscapeSpeedAnchor = landscape && !self.preview && !CGRectIsEmpty(trafficFrame)
       ? CGPointMake(CGRectGetMinX(trafficFrame) - 8, CGRectGetMinY(safe) + 36) : CGPointZero;
+    CGRect artwork = routeView.junctionArtworkFrame;
+    CGRect close = routeView.junctionCloseFrame;
+    if (!CGRectIsEmpty(artwork)) trafficFrame = KNNaviTrafficBarFrameAvoiding(trafficFrame, [routeView convertRect:artwork toView:self.view]);
+    if (!CGRectIsEmpty(close)) trafficFrame = KNNaviTrafficBarFrameAvoiding(trafficFrame, [routeView convertRect:close toView:self.view]);
   }
+  CGRect shortcut = self.bottomPanel.portraitLastShortcutFrame;
+  if (!CGRectIsEmpty(shortcut)) trafficFrame = KNNaviTrafficBarFrameAvoiding(trafficFrame, [self.bottomPanel convertRect:shortcut toView:self.view]);
+  self.trafficBar.bounds = (CGRect){CGPointZero, trafficFrame.size};
+  self.trafficBar.center = CGPointMake(CGRectGetMidX(trafficFrame), CGRectGetMidY(trafficFrame));
   [self refreshTrafficBar];
 }
 
