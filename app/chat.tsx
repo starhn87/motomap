@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { HEADER_CONTROL_SIZE } from '@/components/navigation/headerSpacing';
 import GlassButton from '@/components/ui/GlassButton';
 import BackIcon from '@/components/ui/BackIcon';
@@ -151,7 +152,6 @@ export default function ChatScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const insets = useSafeAreaInsets();
-  const isAndroid = Platform.OS === 'android';
   const userLocation = useMapStore((s) => s.userLocation);
   // 등록해 둔 기종이 있으면 추천의 결을 맞춘다 (미등록이면 그냥 빠진다)
   const { model: myBikeModel } = useMyBike();
@@ -305,23 +305,23 @@ export default function ChatScreen() {
 
   const backControl = (
     <GlassButton accessibilityRole="button" accessibilityLabel="뒤로 가기" onPress={() => router.back()} hitSlop={10}
-      style={[styles.headerButton, styles.backButton]}>
+      style={styles.headerButton}>
       <BackIcon color={colors.text} />
     </GlassButton>
   );
   const newChatControl = messages.length > 0 ? (
-    <GlassButton accessibilityRole="button" accessibilityLabel="새 대화" onPress={handleNewChat} hitSlop={10}
-      style={[styles.headerButton, styles.newChatButton]}>
-      <Text style={[styles.newChatText, { color: colors.tint }]}>새 대화</Text>
+    <GlassButton compact accessibilityRole="button" accessibilityLabel="새 대화" onPress={handleNewChat} hitSlop={10}
+      style={styles.headerButton}>
+      <MaterialCommunityIcons name="message-plus-outline" size={24} color={colors.tint} />
     </GlassButton>
-  ) : <View style={styles.newChatButton} />;
+  ) : <View style={styles.headerButton} />;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <View style={styles.header}>
-        {isAndroid ? <View style={styles.androidHeaderSlot}>{backControl}</View> : backControl}
+        {backControl}
         <Text style={[styles.headerTitle, { color: colors.text }]}>AI 추천</Text>
-        {isAndroid ? <View style={[styles.androidHeaderSlot, styles.androidHeaderTrailing]}>{newChatControl}</View> : newChatControl}
+        {newChatControl}
       </View>
 
       <KeyboardAvoidingView
@@ -441,29 +441,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  androidHeaderSlot: {
-    flex: 1,
-    alignItems: 'flex-start',
-  },
-  androidHeaderTrailing: {
-    alignItems: 'flex-end',
-  },
   headerButton: {
+    width: HEADER_CONTROL_SIZE,
     height: HEADER_CONTROL_SIZE,
     borderRadius: HEADER_CONTROL_SIZE / 2,
-  },
-  backButton: {
-    width: HEADER_CONTROL_SIZE,
-  },
-  newChatButton: {
-    minWidth: 52,
-    paddingHorizontal: 6,
-  },
-  newChatText: {
-    fontSize: 14,
-    fontWeight: '600',
-    includeFontPadding: false,
-    textAlign: 'center',
   },
   headerTitle: {
     fontSize: 16,

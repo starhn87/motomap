@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import CloseIcon from '@/components/ui/CloseIcon';
 import GlassButton from '@/components/ui/GlassButton';
 import {
   Modal,
@@ -86,9 +87,9 @@ export default function AddressSearchModal({ visible, onClose, onSelect }: Props
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         <View style={styles.header}>
           <Text style={[styles.title, { color: colors.text }]}>주소 검색</Text>
-          <GlassButton accessibilityRole="button" accessibilityLabel="주소 검색 닫기"
-            style={{ minWidth: 56, height: 44, borderRadius: 22 }} onPress={() => { reset(); onClose(); }} hitSlop={10}>
-            <Text style={[styles.close, { color: colors.textSecondary }]}>닫기</Text>
+          <GlassButton compact accessibilityRole="button" accessibilityLabel="주소 검색 닫기"
+            style={{ width: 44, height: 44, borderRadius: 22 }} onPress={() => { reset(); onClose(); }} hitSlop={10}>
+            <CloseIcon size={22} color={colors.text} />
           </GlassButton>
         </View>
 
@@ -174,7 +175,6 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   title: { fontSize: 18, fontWeight: '700' },
-  close: { fontSize: 15 },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',

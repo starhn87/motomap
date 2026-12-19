@@ -504,11 +504,8 @@ export default function PointSearchModal({
               accessibilityLabel="지점 검색 닫기"
               onPress={onClose}
               onAccessibilityTap={overlay ? onClose : undefined}
-              hitSlop={Platform.OS === 'ios' ? undefined : { top: 13, bottom: 13, left: 8, right: 8 }}
-              style={Platform.OS === 'ios' ? styles.modalCloseButton : styles.modalCancelButton}>
-              {Platform.OS === 'ios'
-                ? <CloseIcon size={22} color={colors.text} />
-                : <Text style={[styles.modalCancel, { color: colors.text }]}>취소</Text>}
+              style={styles.modalCloseButton}>
+              <CloseIcon size={22} color={colors.text} />
             </GlassButton>
           </View>
         )}
@@ -796,11 +793,6 @@ const styles = StyleSheet.create({
     marginRight: -9,
   },
   modalCloseButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 0 },
-  modalCancelButton: { minWidth: 56, height: 44, borderRadius: 22 },
-  modalCancel: {
-    fontSize: 15,
-    fontWeight: '500',
-  },
   quickRow: {
     flexDirection: 'row',
     paddingHorizontal: 12,

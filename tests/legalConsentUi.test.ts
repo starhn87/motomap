@@ -21,6 +21,7 @@ function fixture(options: { needsLegal?: boolean; showProvidersInline?: boolean;
   const documents=Object.fromEntries(['terms','privacy','location'].map(type=>[type,{title:type,content:`current-${type}-body`}]));
   const module={exports:{} as {default:(props: Record<string,unknown>)=>Element}};
   const dependencies: Record<string,unknown>={
+    '@/components/ui/CloseIcon': { __esModule: true, default: 'CloseIcon' },
     '@/components/ui/GlassButton': { __esModule: true, default: 'GlassButton' },
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/constants/Colors': { __esModule: true, default: { light: { text: '#18181B' } } },
@@ -104,7 +105,12 @@ test('문서 보기는 동의 버전의 내장 본문이며 닫아도 체크 상
     elements(f.render()).find(n=>n.props.accessibilityLabel===`${type} 보기`)!.props.onPress();
     const nodes=elements(f.render()); const modal=nodes.find(n=>n.type==='Modal')!;
     assert.equal(modal.props.visible,true); assert.ok(elements(modal).some(n=>n.props.children===`current-${type}-body`));
-    nodes.find(n=>n.props.accessibilityLabel==='약관 문서 닫기')!.props.onPress();
+    const close = nodes.find(n=>n.props.accessibilityLabel==='약관 문서 닫기')!;
+    assert.equal(close.props.accessibilityRole, 'button');
+    assert.equal(close.props.children.type, 'CloseIcon');
+    assert.equal(close.props.style.width, 44);
+    assert.equal(close.props.style.height, 44);
+    close.props.onPress();
     assert.equal(elements(f.render()).find(n=>n.type==='Modal')!.props.visible,false);
     assert.equal(elements(f.render()).find(n=>n.props.accessibilityRole==='checkbox')!.props.accessibilityState.checked,true);
   }

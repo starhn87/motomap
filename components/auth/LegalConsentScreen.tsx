@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import CloseIcon from '@/components/ui/CloseIcon';
 import GlassButton from '@/components/ui/GlassButton';
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -147,9 +148,10 @@ export default function LegalConsentScreen({ needsLegal = true, showProvidersInl
       <DocumentSafeArea style={styles.screen}>
         <View style={styles.documentHeader}>
           <Text accessibilityRole="header" style={styles.documentTitle}>{viewing && LEGAL_DOCS[viewing].title}</Text>
-          <GlassButton accessibilityRole="button" accessibilityLabel="약관 문서 닫기"
-            style={{ minWidth: 56, height: 44, borderRadius: 22 }}
-            onPress={() => setViewing(null)}><Text style={[styles.link, { color: colors.text }]}>닫기</Text></GlassButton>
+          <GlassButton compact accessibilityRole="button" accessibilityLabel="약관 문서 닫기"
+            style={{ width: 44, height: 44, borderRadius: 22 }} onPress={() => setViewing(null)}>
+            <CloseIcon size={22} color={colors.text} />
+          </GlassButton>
         </View>
         <ScrollView key={viewing} contentContainerStyle={styles.content}>
           {viewing === 'location' && !showProvidersInline && providerChoices}
