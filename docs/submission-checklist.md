@@ -7,7 +7,7 @@
 가리지 않는지 확인한다.
 막대의 바깥 두께가 세로·가로에서 12pt·dp인지 확인한 후 교차로 그림 닫기, 길안내 메뉴 열기,
 지도 둘러보기와 현재 위치 복귀를 각각 확인한다.
-iOS는 TestFlight, Android는 격리된 Play 내부 테스트로 검증한다.
+iOS는 TestFlight, Android는 `internal-play-isolated` 프로필로 빌드해 Play 내부 테스트에서 검증한다.
 
 ## iOS 1.3.9·Android 1.0.0 차선 그림 비율 — native111
 

@@ -39,6 +39,10 @@
       "environment": "production",
       "channel": "internal-play"
     },
+    "internal-play-isolated": {
+      "extends": "internal-play",
+      "channel": "internal-play-isolated"
+    },
     "error-tracking-verify": {
       "distribution": "internal",
       "environment": "production",
