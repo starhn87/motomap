@@ -216,7 +216,8 @@ export default function IOSGuidePanel({ token, menu }: Props) {
       setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? lookupOpenValue : 0) : undefined}
       disabled={!!state.busy || state.status !== undefined} onPress={act}>
       {supportsBrowseZoom && <GuideZoomControls visible={Boolean(state.showZoom) && !expanded}
-        night={nextTurnNight} right={0} bottom={(wideFooter ? 64 : 76) + bottomInset} onPress={act} />}
+        night={nextTurnNight} right={0} bottom={(wideFooter ? 64 : 76) + bottomInset}
+        lookupRightInset={snapshot.lookupRightInset} onPress={act} />}
       {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
         bottom={compactLanes ? 76 : 88} dark={tone === DARK} compact={compactLanes} />}
       {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로"
