@@ -243,13 +243,13 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check([bar positionY] == 11 && TrafficMarkerRGB(bar) == 0xA1A1AA, @"destination marker fits above the traffic track");
 
   CGRect portraitSafe = CGRectMake(0, 59, 393, 759);
-  CGRect frame = KNNaviTrafficBarFrame(portraitSafe, 200, 700);
+  CGRect frame = KNNaviTrafficBarFrame(portraitSafe, 200, 700, NO);
   check(frame.size.width == 24 && frame.size.height == 476 && CGRectGetMinY(frame) == 216 && CGRectGetMaxY(frame) == 692 &&
         CGRectGetMaxX(frame) <= 381, @"bar stays between maneuver and footer with right inset");
-  check(CGRectIsEmpty(KNNaviTrafficBarFrame(CGRectMake(0, 0, 600, 250), 100, 200)), @"hide in cramped base layout");
+  check(CGRectIsEmpty(KNNaviTrafficBarFrame(CGRectMake(0, 0, 600, 250), 100, 200, YES)), @"hide in cramped base layout");
   CGRect wideSafe = CGRectMake(59, 0, 730, 372);
-  CGRect wide = KNNaviTrafficBarFrame(wideSafe, 0, 372);
-  check(CGRectEqualToRect(wide, CGRectMake(753, 16, 24, 348)), @"landscape rail reaches the safe bottom");
+  CGRect wide = KNNaviTrafficBarFrame(wideSafe, 0, 372, YES);
+  check(CGRectEqualToRect(wide, CGRectMake(753, 8, 24, 356)), @"landscape rail reaches the safe bottom");
   check(CGRectEqualToRect(KNNaviTrafficBarFrameAvoiding(frame, CGRectMake(333, 150, 48, 110)),
         CGRectMake(357, 268, 24, 424)), @"portrait shortcuts only shorten the top");
   check(CGRectEqualToRect(KNNaviTrafficBarFrameAvoiding(frame, CGRectMake(0, 150, 357, 500)), frame),

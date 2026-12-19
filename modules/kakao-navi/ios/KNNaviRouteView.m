@@ -62,6 +62,7 @@ static const CGFloat kLaneArtworkHeight = 38;
 static const CGFloat kLaneToFooterGap = 20;
 static const uint8_t kLaneBackgroundAlpha = 230;
 static const CGFloat kJunctionToControlGap = 8;
+static const CGFloat kJunctionToSpeedGap = 4;
 static Ivar gJunctionPopup;
 static Ivar gJunctionArtwork;
 static Ivar gJunctionClose;
@@ -93,6 +94,8 @@ static void MotoMapSpeedGPS(UIView *meter, SEL selector, KNGPSData *gps) {
     return;
   }
   KNNaviRouteView *routeView = (KNNaviRouteView *)host;
+  UILabel *label = [meter.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)meter.subviews.firstObject : nil;
+  NSString *previousText = label.text;
   NSDate *timestamp = gps.timestamp;
   NSTimeInterval age = -timestamp.timeIntervalSinceNow;
   if (gps.valid && gps.speed >= 0 && timestamp && age >= 0 && age < kSpeedFreshTime &&
@@ -103,10 +106,16 @@ static void MotoMapSpeedGPS(UIView *meter, SEL selector, KNGPSData *gps) {
     __weak KNNaviRouteView *weakRouteView = routeView;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kSpeedFreshTime - age) * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-      if ([weakRouteView.lastSpeedAt isEqualToDate:timestamp] && weakMeter) ShowUnknownSpeed(weakMeter, selector, nil);
+      if ([weakRouteView.lastSpeedAt isEqualToDate:timestamp] && weakMeter) {
+        ShowUnknownSpeed(weakMeter, selector, nil);
+        if (!CGRectIsEmpty(weakRouteView.junctionRailFrame)) [weakRouteView layoutJunctionImage];
+      }
     });
   } else if (!routeView.lastSpeedAt || -routeView.lastSpeedAt.timeIntervalSinceNow >= kSpeedFreshTime) {
     ShowUnknownSpeed(meter, selector, gps);
+  }
+  if (!CGRectIsEmpty(routeView.junctionRailFrame) && label.text && ![label.text isEqualToString:previousText]) {
+    [routeView layoutJunctionImage];
   }
 }
 
@@ -882,29 +891,45 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   self.junctionShift = CGPointZero;
 }
 
-- (CGFloat)landscapeJunctionShift:(CGRect)natural {
-  CGRect rail = self.junctionRailFrame;
-  if (CGRectIsEmpty(rail) || !CGRectIntersectsRect(natural, CGRectInset(rail, -kJunctionToControlGap, 0))) return 0;
+- (CGRect)landscapeJunctionSpeedFrame {
   UIView *meter = self.speedMeter;
   UIView *limit = self.speedLimitSign;
-  // 안내 속도와 제한속도는 표시 여부에 따라 자리를 바꾸지 않는다.
-  if (meter.superview != self || CGRectIsEmpty(meter.frame) || CGPointEqualToPoint(self.landscapeSpeedAnchor, CGPointZero)) return 0;
-  CGRect speed = meter.frame;
-  if (limit.superview == self && !CGRectIsEmpty(limit.frame)) speed = CGRectUnion(speed, limit.frame);
-  CGFloat right = CGRectGetMinX(rail);
-  if (CGRectGetMinY(natural) < CGRectGetMaxY(speed) && CGRectGetMaxY(natural) > CGRectGetMinY(speed)) {
-    right = MIN(right, CGRectGetMinX(speed));
+  CGRect speed = CGRectNull;
+  if (meter.superview == self && !meter.hidden && !CGRectIsEmpty(meter.frame)) {
+    speed = meter.frame;
+    UILabel *label = [meter.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)meter.subviews.firstObject : nil;
+    if (label && !label.hidden && label.text.length && label.textAlignment == NSTextAlignmentCenter) {
+      CGRect text = [label textRectForBounds:label.bounds limitedToNumberOfLines:1];
+      // SDK SpeedLabel은 가운데 정렬된 글자에 외곽선을 그린다.
+      if (!CGRectIsEmpty(text)) {
+        text.origin.x = CGRectGetMidX(label.bounds) - CGRectGetWidth(text) / 2;
+        speed = [label convertRect:CGRectInset(text, -2, 0) toView:self];
+      }
+    }
   }
-  CGFloat shift = MIN(0, right - kJunctionToControlGap - CGRectGetMaxX(natural));
-  CGRect candidate = CGRectOffset(natural, shift, 0);
+  if (limit.superview == self && !limit.hidden && !CGRectIsEmpty(limit.frame)) speed = CGRectUnion(speed, limit.frame);
+  return speed;
+}
+
+- (CGFloat)landscapeJunctionShift:(CGRect)natural {
+  CGRect rail = self.junctionRailFrame;
+  if (CGRectIsEmpty(rail)) return 0;
   CGRect safe = UIEdgeInsetsInsetRect(self.bounds, self.guidanceSafeAreaInsets);
-  if (!CGRectContainsRect(safe, candidate) ||
-      (self.compactLaneFooterTop > 0 && CGRectGetMaxY(candidate) > self.compactLaneFooterTop - kJunctionToControlGap)) return 0;
   CGRect turns = self.currentDirectionBacking.path ? CGPathGetBoundingBox(self.currentDirectionBacking.path) : CGRectNull;
   if (self.nextDirectionBacking.path) turns = CGRectUnion(turns, CGPathGetBoundingBox(self.nextDirectionBacking.path));
-  if (CGRectIsEmpty(turns) || CGRectIntersectsRect(candidate, CGRectInset(turns, -kJunctionToControlGap, -kJunctionToControlGap))) return 0;
+  if (CGRectIsEmpty(turns)) return 0;
   CGRect fuel = self.junctionFuelShortcutFrame;
-  if (!CGRectIsEmpty(fuel) && CGRectGetMinX(candidate) < CGRectGetMaxX(fuel) + kJunctionToControlGap) return 0;
+  CGRect speed = [self landscapeJunctionSpeedFrame];
+  CGFloat right = CGRectGetMinX(rail) - kJunctionToControlGap;
+  if (!CGRectIsEmpty(speed) && CGRectGetMinY(natural) < CGRectGetMaxY(speed) && CGRectGetMaxY(natural) > CGRectGetMinY(speed)) {
+    right = MIN(right, CGRectGetMinX(speed) - kJunctionToSpeedGap);
+  }
+  CGFloat shift = right - CGRectGetMaxX(natural);
+  CGRect candidate = CGRectOffset(natural, shift, 0);
+  if (!CGRectContainsRect(safe, candidate) ||
+      (self.compactLaneFooterTop > 0 && CGRectGetMaxY(candidate) > self.compactLaneFooterTop - kJunctionToControlGap) ||
+      CGRectIntersectsRect(candidate, CGRectInset(turns, -kJunctionToControlGap, -kJunctionToControlGap)) ||
+      (!CGRectIsEmpty(fuel) && CGRectGetMinX(candidate) < CGRectGetMaxX(fuel) + kJunctionToControlGap)) return 0;
   return shift;
 }
 
@@ -1004,6 +1029,16 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 - (void)guidanceRouteChanged:(KNGuidance *)guidance {
   [super guidanceRouteChanged:guidance];
   [self refreshBottomNotice];
+}
+
+- (void)guidance:(KNGuidance *)guidance didUpdateSafetyGuide:(KNGuide_Safety *)safetyGuide {
+  [super guidance:guidance didUpdateSafetyGuide:safetyGuide];
+  if (!CGRectIsEmpty(self.junctionRailFrame)) [self layoutJunctionImage];
+}
+
+- (void)guidance:(KNGuidance *)guidance didUpdateAroundSafeties:(NSArray<__kindof KNSafety *> *)safeties {
+  [super guidance:guidance didUpdateAroundSafeties:safeties];
+  if (!CGRectIsEmpty(self.junctionRailFrame)) [self layoutJunctionImage];
 }
 
 - (void)dealloc {

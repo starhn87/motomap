@@ -1,12 +1,16 @@
 package expo.modules.kakaonavi
 
+import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.constraintlayout.widget.ConstraintLayout
 import com.kakaomobility.knsdk.R as NaviResources
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.sqrt
 
 internal data class GuideScreenBounds(val left: Float, val top: Float, val right: Float, val bottom: Float) {
   fun offset(x: Float, y: Float) = GuideScreenBounds(left + x, top + y, right + x, bottom + y)
@@ -34,30 +38,113 @@ internal fun pictureOffsetBelowFuel(
 internal fun junctionPictureSize(smallestWidthPx: Int, minimum: Int, maximum: Int, reserved: Int): Int =
   (smallestWidthPx - reserved).coerceIn(minimum, maximum)
 
-internal fun junctionPicturePlacement(
+internal fun portraitJunctionPicture(
   sdk: GuideScreenBounds,
-  rail: GuideScreenBounds,
   fuel: GuideFuelButtonBounds?,
-  landscapeObstacles: List<GuideScreenBounds>,
-  safeLeft: Float,
   clearance: Float,
 ): GuideScreenBounds {
   if (fuel != null) {
     val offset = ceil(pictureOffsetBelowFuel(sdk, fuel, clearance))
     if (offset > 0f && sdk.bottom + offset <= fuel.pictureBottomLimit) return sdk.offset(0f, offset)
   }
-  if (landscapeObstacles.isEmpty() || sdk.right <= rail.left || sdk.left >= rail.right || sdk.bottom > rail.bottom) return sdk
+  return sdk
+}
 
+internal data class GuideJunctionPlan(val frame: GuideScreenBounds, val railObstruction: GuideScreenBounds?)
+
+internal class JunctionVehicleFootprint {
+  private var bitmap: Bitmap? = null
+  private var radius = 0f
+
+  fun radius(icon: Bitmap?, fallbackWidth: Int, fallbackHeight: Int): Float {
+    if (icon == null || icon.isRecycled) return ceil(hypot(fallbackWidth / 2f, fallbackHeight * .63f))
+    if (bitmap === icon) return radius
+    bitmap = icon
+    val centerX = icon.width / 2f
+    // KNSDK의 주행 자차 회전 중심은 비트맵의 가로 50%, 세로 63% 지점이다.
+    val centerY = icon.height * .63f
+    if (icon.config == Bitmap.Config.HARDWARE) {
+      radius = ceil(hypot(centerX, centerY))
+      return radius
+    }
+    val row = IntArray(icon.width)
+    var maxSquared = 0f
+    for (y in 0 until icon.height) {
+      icon.getPixels(row, 0, icon.width, 0, y, icon.width, 1)
+      val dy = y + .5f - centerY
+      for (x in row.indices) {
+        if (row[x] ushr 24 != 0) {
+          val dx = x + .5f - centerX
+          maxSquared = maxOf(maxSquared, dx * dx + dy * dy)
+        }
+      }
+    }
+    radius = ceil(sqrt(maxSquared) + .5f)
+    return radius
+  }
+
+  fun clear() {
+    bitmap = null
+  }
+}
+
+internal fun landscapeJunctionPicture(
+  sdk: GuideScreenBounds,
+  viewport: GuideScreenBounds,
+  rail: GuideScreenBounds,
+  possibleObstacles: List<GuideScreenBounds>,
+  visibleObstacles: List<GuideScreenBounds>,
+  clearance: Float,
+): GuideJunctionPlan {
+  val drawableArea = viewport.copy(bottom = minOf(viewport.bottom, rail.bottom))
+  val fullRail = rail.copy(top = drawableArea.top)
+  val fitsBesideFullRail = rightmostJunction(sdk, drawableArea, possibleObstacles + fullRail, clearance)
+  val reserved = if (fitsBesideFullRail == null) sdk else null
+  val protectedRail = if (reserved == null) fullRail else rail.copy(top = maxOf(rail.top, reserved.bottom + clearance))
+  val railBounds = protectedRail.takeIf { it.bottom > it.top }
+  val liveControls = visibleObstacles + listOfNotNull(railBounds)
+  val frame = rightmostJunction(sdk, drawableArea, liveControls, clearance)
+    ?: rightmostJunction(sdk, drawableArea, visibleObstacles + listOfNotNull(railBounds?.let {
+      GuideScreenBounds(it.left - clearance, it.top - clearance, it.right + clearance, it.bottom + clearance)
+    }), 0f)
+    ?: fitsBesideFullRail
+    ?: sdk
+  return GuideJunctionPlan(frame, reserved)
+}
+
+private fun rightmostJunction(
+  sdk: GuideScreenBounds,
+  area: GuideScreenBounds,
+  obstacles: List<GuideScreenBounds>,
+  clearance: Float,
+): GuideScreenBounds? {
   val width = sdk.right - sdk.left
-  var right = rail.left - clearance
-  for (obstacle in landscapeObstacles.sortedByDescending { it.left }) {
-    if (sdk.bottom + clearance > obstacle.top && sdk.top < obstacle.bottom + clearance &&
-      right > obstacle.left - clearance && right - width < obstacle.right + clearance) {
-      right = obstacle.left - clearance
+  val height = sdk.bottom - sdk.top
+  val rows = mutableListOf(ceil(area.top), sdk.top, floor(area.bottom - height))
+  val rightToLeft = obstacles.sortedByDescending { it.left }
+  // 안전 영역이나 장애물 경계에서 각 행의 가장 오른쪽 공간을 찾는다.
+  for (obstacle in rightToLeft) {
+    rows.add(ceil(obstacle.bottom + clearance))
+    rows.add(floor(obstacle.top - clearance - height))
+  }
+  var best: GuideScreenBounds? = null
+  for (top in rows) {
+    if (top < area.top || top + height > area.bottom) continue
+    var right = floor(area.right)
+    for (obstacle in rightToLeft) {
+      if (top + height + clearance > obstacle.top && top < obstacle.bottom + clearance &&
+        right > obstacle.left - clearance && right - width < obstacle.right + clearance) {
+        right = floor(obstacle.left - clearance)
+      }
+    }
+    if (right - width < area.left) continue
+    val previous = best
+    if (previous == null || right > previous.right ||
+      (right == previous.right && abs(top - sdk.top) < abs(previous.top - sdk.top))) {
+      best = GuideScreenBounds(right - width, top, right, top + height)
     }
   }
-  val targetRight = floor(right)
-  return if (targetRight - width >= safeLeft) sdk.offset(targetRight - sdk.right, 0f) else sdk
+  return best
 }
 
 internal class GuideJunctionPicture(private val popup: ViewGroup) {

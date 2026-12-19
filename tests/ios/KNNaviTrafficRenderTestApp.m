@@ -12,17 +12,19 @@
 #import "KNNaviRouteView.h"
 @interface KNNaviRouteView (TrafficRenderMapState)
 - (void)naviMapView:(KNNaviMapView *)mapView mapState:(MapState)state;
+- (void)layoutJunctionImage;
 @end
 @interface UIView (TrafficRenderSpeed)
 - (void)setCurGPSData:(KNGPSData *)gps;
 @end
 @interface ProbeSpeedGPS : KNGPSData
 @property(nonatomic) BOOL probeValid;
+@property(nonatomic) SInt32 probeSpeed;
 @property(nonatomic, strong) NSDate *probeTimestamp;
 @end
 @implementation ProbeSpeedGPS
 - (BOOL)valid { return self.probeValid; }
-- (SInt32)speed { return self.probeValid ? 25 : 0; }
+- (SInt32)speed { return self.probeValid ? self.probeSpeed : 0; }
 - (NSDate *)timestamp { return self.probeTimestamp; }
 @end
 @interface KNNaviViewController : UIViewController
@@ -334,6 +336,12 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
   }
   UIImageView *image = object_getIvar(popup, imageField);
   UIButton *close = object_getIvar(popup, closeField);
+  UIView *meter = [routeView valueForKey:@"speedMeter"];
+  UIView *limit = [routeView valueForKey:@"speedLimitSign"];
+  UILabel *label = (UILabel *)meter.subviews.firstObject;
+  // 앞에서 사용한 GPS 표본의 만료 시각이 가로 레이아웃 검증에 개입하지 않게 한다.
+  [routeView setValue:nil forKey:@"lastSpeedAt"];
+  [meter setCurGPSData:nil];
   [popup setImgDirection:nil];
   [host layoutIfNeeded];
   BOOL blank = popup.hidden && !image.image;
@@ -342,7 +350,7 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
   CGRect reservedClose = routeView.reservedJunctionCloseFrame;
   CGPoint speedAnchor = routeView.landscapeSpeedAnchor;
   CGRect safe = UIEdgeInsetsInsetRect(host.bounds, routeView.guidanceSafeAreaInsets);
-  CGRect expected = KNNaviTrafficBarFrame(safe, CGRectGetMinY(safe), CGRectGetMaxY(initial) + 8);
+  CGRect expected = KNNaviTrafficBarFrame(safe, CGRectGetMinY(safe), CGRectGetMaxY(initial) + 8, YES);
   expected = KNNaviTrafficBarFrameAvoiding(expected, [routeView convertRect:reservedImage toView:host]);
   expected = KNNaviTrafficBarFrameAvoiding(expected, [routeView convertRect:reservedClose toView:host]);
   CGSize size = CGSizeMake(180, 300);
@@ -360,18 +368,62 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
     BOOL geometry = !CGRectIsEmpty(initial) && !CGRectIsEmpty(reservedImage) && !CGRectIsEmpty(reservedClose) &&
         CGRectEqualToRect(initial, expected) && CGRectEqualToRect(initial, shown) &&
         CGRectEqualToRect(imageFrame, reservedImage) && CGRectEqualToRect(closeFrame, reservedClose);
+    KNMapView *map = (KNMapView *)routeView.mapView.subviews.firstObject;
+    KNMapUserLocation *vehicle = map.userLocation;
+    CGPoint mapPoint = [map katecToScreen:vehicle.coordinate];
+    CGSize icon = vehicle.icon.size;
+    CGRect marker = [map convertRect:CGRectMake(mapPoint.x - icon.width / 2, mapPoint.y - icon.height / 2,
+        icon.width, icon.height) toView:routeView];
+    BOOL vehicleClear = vehicle.isVisible && CGRectGetWidth(marker) > 0 &&
+        !CGRectIntersectsRect(marker, imageFrame) && !CGRectIntersectsRect(marker, closeFrame);
+    BOOL limitHidden = limit.hidden;
+    CGFloat speedRightEdge = CGRectGetMidX(meter.frame) -
+        CGRectGetWidth([label textRectForBounds:label.bounds limitedToNumberOfLines:1]) / 2 - 6;
+    CGFloat pictureRight = MIN(CGRectGetMinX(initial) - 8,
+        limitHidden ? speedRightEdge : MIN(speedRightEdge, CGRectGetMinX(limit.frame) - 4));
+    BOOL closestToRail = fabs(CGRectGetMaxX(imageFrame) - pictureRight) < 0.5;
+    BOOL markerFits = CGRectGetMaxX(marker) <= pictureRight - CGRectGetWidth(imageFrame);
     BOOL speedStable = CGPointEqualToPoint(speedAnchor, routeView.landscapeSpeedAnchor);
     UIView *hit = [host hitTest:[close convertPoint:CGPointMake(CGRectGetMidX(close.bounds),
         CGRectGetMidY(close.bounds)) toView:host] withEvent:nil];
     BOOL closeTouchable = hit == close || [hit isDescendantOfView:close];
     CaptureGuide(host, @"traffic-landscape-junction.png");
+    ProbeSpeedGPS *valid = [ProbeSpeedGPS new];
+    valid.probeTimestamp = [NSDate dateWithTimeIntervalSinceNow:-0.1];
+    valid.probeValid = YES;
+    valid.probeSpeed = 25;
+    [meter setCurGPSData:valid];
+    CGRect withTwoDigits = JunctionArtworkFrame(image, routeView);
+    BOOL twoDigitSpeedClear = [label.text isEqualToString:@"25"] &&
+        CGRectGetMaxX(withTwoDigits) <= CGRectGetMidX(meter.frame) -
+            CGRectGetWidth([label textRectForBounds:label.bounds limitedToNumberOfLines:1]) / 2 - 2;
+    ProbeSpeedGPS *tripleDigit = [ProbeSpeedGPS new];
+    tripleDigit.probeTimestamp = [NSDate date];
+    tripleDigit.probeValid = YES;
+    tripleDigit.probeSpeed = 105;
+    [meter setCurGPSData:tripleDigit];
+    CGRect withSpeed = JunctionArtworkFrame(image, routeView);
+    CGFloat speedLeft = CGRectGetMidX(meter.frame) -
+        CGRectGetWidth([label textRectForBounds:label.bounds limitedToNumberOfLines:1]) / 2;
+    BOOL speedClear = [label.text isEqualToString:@"105"] && CGRectGetMaxX(withSpeed) <= speedLeft - 2 &&
+        CGRectEqualToRect(bar.frame, initial);
+    limit.hidden = NO;
+    [routeView layoutJunctionImage];
+    CGRect withLimit = JunctionArtworkFrame(image, routeView);
+    BOOL limitClear = !CGRectIsEmpty(limit.frame) && !CGRectIntersectsRect(withLimit, limit.frame) &&
+        CGRectEqualToRect(bar.frame, initial);
+    limit.hidden = limitHidden;
     [close sendActionsForControlEvents:UIControlEventTouchUpInside];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       BOOL closed = (popup.hidden || popup.alpha <= 0.01) && CGRectEqualToRect(bar.frame, initial);
-      done(@{@"passed":@(blank && geometry && speedStable && closeTouchable && closed), @"blank":@(blank),
+      done(@{@"passed":@(blank && geometry && closestToRail && (!markerFits || vehicleClear) && speedStable &&
+          twoDigitSpeedClear && speedClear && limitClear && closeTouchable && closed), @"blank":@(blank),
           @"initial":NSStringFromCGRect(initial), @"shown":NSStringFromCGRect(shown), @"closedFrame":NSStringFromCGRect(bar.frame),
           @"artwork":NSStringFromCGRect(imageFrame), @"close":NSStringFromCGRect(closeFrame), @"expected":NSStringFromCGRect(expected),
-          @"geometry":@(geometry), @"speedStable":@(speedStable), @"speedAnchor":NSStringFromCGPoint(speedAnchor),
+          @"geometry":@(geometry), @"vehicleClear":@(vehicleClear), @"marker":NSStringFromCGRect(marker),
+          @"withTwoDigits":NSStringFromCGRect(withTwoDigits), @"withSpeed":NSStringFromCGRect(withSpeed),
+          @"withLimit":NSStringFromCGRect(withLimit), @"markerFits":@(markerFits), @"closestToRail":@(closestToRail),
+          @"twoDigitSpeedClear":@(twoDigitSpeedClear), @"speedClear":@(speedClear), @"limitClear":@(limitClear), @"speedStable":@(speedStable), @"speedAnchor":NSStringFromCGPoint(speedAnchor),
           @"closeTouchable":@(closeTouchable), @"closed":@(closed)});
     });
   });
@@ -506,6 +558,7 @@ static BOOL CheckSpeedGap(KNNaviRouteView *routeView) {
     ProbeSpeedGPS *valid = [ProbeSpeedGPS new];
     valid.probeTimestamp = [NSDate date];
     valid.probeValid = YES;
+    valid.probeSpeed = 25;
     [meter setCurGPSData:valid];
     BOOL was25 = [label.text isEqualToString:@"25"];
     ProbeSpeedGPS *missing = [ProbeSpeedGPS new];

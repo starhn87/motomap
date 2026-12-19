@@ -485,6 +485,7 @@ internal class KakaoGuideController(
   private var turnCardShadow: TurnCardShadow? = null
   private var directionPopup: ViewGroup? = null
   private var junctionPicture: GuideJunctionPicture? = null
+  private val junctionVehicleFootprint = JunctionVehicleFootprint()
   private val directionTranslation = GuidePictureTranslation()
   private val pictureLocation = IntArray(2)
   private var laneGuide: View? = null
@@ -586,7 +587,7 @@ internal class KakaoGuideController(
     val railSlot = rail?.let(::trafficRailSlot)
     val direction = turn?.let { directionPopupReservation(it, railFuel) }
     val junction = if (railSlot != null && turn != null) junctionReservation(railSlot, turn, railFuel, direction) else null
-    junctionPicture?.place(junction)
+    junctionPicture?.place(junction?.frame)
     val fuel = if (directionPopup?.isShown == true) rnPanel?.portraitFuelBounds() else null
     if (arrival != null || isSafetyScreen()) {
       view?.curDirComponent?.visibility = View.INVISIBLE
@@ -621,7 +622,7 @@ internal class KakaoGuideController(
         visiblePictureBounds(speedSigns.getOrNull(1)),
         direction,
       )
-      val changed = layoutTrafficRail(rail, railSlot, controls, junction)
+      val changed = layoutTrafficRail(rail, railSlot, controls, junction?.railObstruction)
       // SDK가 위치 콜백 뒤 레이아웃에서 바꾼 자차 이미지도 반영한다.
       val vehicleChanged = followTrafficVehicle(rail)
       if (changed || vehicleChanged) publishTraffic(rail)
@@ -663,26 +664,57 @@ internal class KakaoGuideController(
     turn: View,
     fuel: GuideFuelButtonBounds?,
     direction: GuideScreenBounds?,
-  ): GuideScreenBounds? {
+  ): GuideJunctionPlan? {
     val picture = junctionPicture ?: return null
     val parent = picture.parent ?: return null
     val viewport = visiblePictureBounds(parent) ?: return null
     val sdk = picture.sdkBounds(turn, viewport) ?: return null
-    val landscape = parent.width > parent.height
-    val obstacles = if (landscape) {
-      val safeLeft = viewport.left + parent.paddingLeft
-      val safeRight = viewport.right - parent.paddingRight
-      val turnRight = safeLeft + dp(12) + maxOf(directionBannerWidth(turn), dp(140))
-      // 속도와 두 표지판이 모두 나오는 때에도 그림을 옮길 자리가 있어야 한다.
-      val signWidth = parent.resources.getDimensionPixelSize(NaviResources.dimen.size_86)
-      val speedLeft = safeRight - dp(44) - 2 * signWidth - dp(8)
-      listOfNotNull(
-        GuideScreenBounds(safeLeft, viewport.top, turnRight, viewport.bottom),
-        GuideScreenBounds(speedLeft, viewport.top, safeRight, viewport.bottom),
-        direction,
-      )
-    } else emptyList()
-    return junctionPicturePlacement(sdk, rail, fuel, obstacles, viewport.left + parent.paddingLeft, dp(8).toFloat())
+    val clearance = dp(8).toFloat()
+    if (parent.width <= parent.height) {
+      val frame = portraitJunctionPicture(sdk, fuel, clearance)
+      return GuideJunctionPlan(frame, frame)
+    }
+    val safe = GuideScreenBounds(viewport.left + parent.paddingLeft, viewport.top + parent.paddingTop,
+      viewport.right - parent.paddingRight, viewport.bottom - parent.paddingBottom)
+    val speed = visiblePictureBounds(view?.speedComponent)
+    val meterWidth = parent.resources.getDimensionPixelSize(NaviResources.dimen.size_86)
+    val meterRight = safe.right - dp(44)
+    val meterTop = viewport.top + (directionStatusInset ?: view?.statusbarHeight ?: 0) + dp(24)
+    val meterBottom = speed?.bottom ?: (meterTop + dp(48))
+    val meter = speed ?: GuideScreenBounds(meterRight - meterWidth, meterTop, meterRight, meterBottom)
+    // 표지 두 개의 최대 범위는 막대 예약에만 쓰고, 그림 위치는 실제 보이는 표지를 피한다.
+    val signTop = meterBottom + dp(8)
+    val possibleSigns = GuideScreenBounds(meterRight - 2 * meterWidth - dp(8), signTop, meterRight,
+      signTop + meterWidth + dp(16))
+    val shortcuts = if (panel is MotoGuideRnPanel) {
+      GuideScreenBounds(safe.left + dp(12), safe.bottom - dp(120), safe.left + dp(122), safe.bottom - dp(72))
+    } else null
+    val common = listOfNotNull(visiblePictureBounds(turn), visiblePictureBounds(view?.nextDirComponent), meter, shortcuts)
+    val activeDirection = direction?.takeIf { directionPopup?.isShown == true }
+    return landscapeJunctionPicture(
+      sdk, safe, rail,
+      common + listOfNotNull(possibleSigns, activeDirection, junctionVehicleBounds(project = false)),
+      common + listOfNotNull(
+        visiblePictureBounds(speedSigns.getOrNull(0)), visiblePictureBounds(speedSigns.getOrNull(1)),
+        activeDirection, junctionVehicleBounds(project = true),
+      ),
+      clearance,
+    )
+  }
+
+  private fun junctionVehicleBounds(project: Boolean): GuideScreenBounds? {
+    val map = view?.mapComponent?.mapView ?: return null
+    val viewport = visiblePictureBounds(map) ?: return null
+    val vehicle = map.userLocation
+    val radius = junctionVehicleFootprint.radius(vehicle?.icon, dp(80), dp(92))
+    val anchor = map.anchor
+    val projected = if (project && vehicle?.isVisible == true) {
+      map.katecToScreen(vehicle.coordinate).takeIf { it.x > 0 && it.x < map.width && it.y > 0 && it.y < map.height }
+    } else null
+    val offset = vehicle?.pixelOffset
+    val x = viewport.left + (projected?.x ?: (map.width * anchor.x)) + (offset?.x ?: 0)
+    val y = viewport.top + (projected?.y ?: (map.height * anchor.y)) + (offset?.y ?: 0)
+    return GuideScreenBounds(x - radius, y - radius, x + radius, y + radius)
   }
 
   private fun visiblePictureBounds(view: View?, correction: Float = 0f): GuideScreenBounds? {
@@ -1324,7 +1356,7 @@ internal class KakaoGuideController(
     val landscape = root.width > root.height
     val bottom = trafficRailBottomInset(rail, landscape)
     val statusHeight = directionStatusInset ?: view?.statusbarHeight ?: 0
-    val top = if (landscape) dp(16) else maxOf(dp(16), statusHeight + dp(8))
+    val top = if (landscape) dp(8) else maxOf(dp(16), statusHeight + dp(8))
     root.getLocationOnScreen(pictureLocation)
     val screenRight = (pictureLocation[0] + root.width - root.paddingRight - dp(TRAFFIC_RAIL_SIDE_INSET_DP)).toFloat()
     val screenTop = pictureLocation[1] + root.paddingTop + top
@@ -1976,6 +2008,7 @@ internal class KakaoGuideController(
     directionPopup = null
     junctionPicture?.clear()
     junctionPicture = null
+    junctionVehicleFootprint.clear()
     turnCardShadow?.stopMotion()
     turnCardShadow = null
     speedLabel = null

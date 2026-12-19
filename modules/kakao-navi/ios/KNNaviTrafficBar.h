@@ -5,7 +5,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // 현재 위치부터 목적지까지를 최대48개 구간으로 나눠 SDK의 구간 평균 상태를 읽는다.
 NSArray<NSNumber *> *KNNaviTrafficStates(KNLocation *location, SInt32 remainingDistance);
-CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom);
+CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom, BOOL landscape);
 CGRect KNNaviTrafficBarFrameAvoiding(CGRect frame, CGRect obstacle);
 
 @interface KNNaviTrafficBar : UIView

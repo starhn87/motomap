@@ -33,12 +33,48 @@ class GuidePictureLayoutTest {
   @Test
   fun movesLandscapePictureOnlyWhenItFitsBetweenTheGuideControls() {
     val picture = GuideScreenBounds(576f, 20f, 800f, 244f)
-    val rail = GuideScreenBounds(764f, 16f, 788f, 288f)
+    val rail = GuideScreenBounds(764f, 8f, 788f, 288f)
+    val area = GuideScreenBounds(12f, 0f, 800f, 364f)
     val speed = GuideScreenBounds(704.5f, 20f, 756f, 100f)
     val turn = GuideScreenBounds(12f, 20f, 224f, 160f)
-    val placed = junctionPicturePlacement(picture, rail, null, listOf(turn, speed), 12f, 8f)
-    assertEquals(GuideScreenBounds(472f, 20f, 696f, 244f), placed)
-    assertEquals(picture, junctionPicturePlacement(picture, rail, null, listOf(turn, speed), 480f, 8f))
+    val controls = listOf(turn, speed)
+    val placed = landscapeJunctionPicture(picture, area, rail, controls, controls, 8f)
+    assertEquals(GuideScreenBounds(472f, 20f, 696f, 244f), placed.frame)
+    assertEquals(null, placed.railObstruction)
+    val narrow = landscapeJunctionPicture(picture, area.copy(left = 510f), rail, controls, controls, 8f)
+    assertEquals(picture, narrow.frame)
+    assertEquals(picture, narrow.railObstruction)
+  }
+
+  @Test
+  fun placesTheWholePictureToTheRightOfTheVehicleAndBelowTheSpeedMeter() {
+    val picture = GuideScreenBounds(650f, 10f, 900f, 260f)
+    val rail = GuideScreenBounds(864f, 8f, 888f, 360f)
+    val area = GuideScreenBounds(0f, 0f, 900f, 432f)
+    val meter = GuideScreenBounds(770f, 28f, 856f, 76f)
+    val vehicle = GuideScreenBounds(405f, 150f, 535f, 290f)
+    val controls = listOf(meter, vehicle)
+    val placed = landscapeJunctionPicture(picture, area, rail, controls, controls, 8f)
+    assertEquals(GuideScreenBounds(606f, 84f, 856f, 334f), placed.frame)
+    assertEquals(null, placed.railObstruction)
+  }
+
+  @Test
+  fun hiddenSignsDoNotPushThePictureLeftOrResizeTheReservedRail() {
+    val picture = GuideScreenBounds(650f, 10f, 900f, 260f)
+    val rail = GuideScreenBounds(864f, 8f, 888f, 360f)
+    val area = GuideScreenBounds(0f, 0f, 900f, 432f)
+    val meter = GuideScreenBounds(770f, 28f, 856f, 76f)
+    val vehicle = GuideScreenBounds(405f, 150f, 535f, 290f)
+    val turn = GuideScreenBounds(0f, 20f, 224f, 155f)
+    val signs = GuideScreenBounds(676f, 84f, 856f, 181f)
+    val visible = listOf(meter, vehicle, turn)
+    val possible = visible + signs
+    val absent = landscapeJunctionPicture(picture, area, rail, possible, visible, 8f)
+    val present = landscapeJunctionPicture(picture, area, rail, possible, possible, 8f)
+    assertEquals(GuideScreenBounds(606f, 84f, 856f, 334f), absent.frame)
+    assertEquals(picture, absent.railObstruction)
+    assertEquals(absent.railObstruction, present.railObstruction)
   }
 
   @Test

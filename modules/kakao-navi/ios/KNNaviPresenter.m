@@ -877,7 +877,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   CGRect banner = [self.naviView.curDirView convertRect:self.naviView.curDirView.bounds toView:self.view];
   CGFloat trafficBottom = guideFooterBottom - self.bottomPanel.collapsedHeight;
   CGFloat trafficTop = landscape ? CGRectGetMinY(safe) : CGRectGetMaxY(banner);
-  CGRect trafficFrame = KNNaviTrafficBarFrame(safe, trafficTop, trafficBottom);
+  CGRect trafficFrame = KNNaviTrafficBarFrame(safe, trafficTop, trafficBottom, landscape);
   if (routeView) {
     // 그림에 예약한 공간과 관계없이 속도계는 오른쪽 열에 고정한다.
     routeView.landscapeSpeedAnchor = landscape && !self.preview && !CGRectIsEmpty(trafficFrame)
