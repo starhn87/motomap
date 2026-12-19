@@ -50,7 +50,46 @@ internal fun portraitJunctionPicture(
   return sdk
 }
 
-internal data class GuideJunctionPlan(val frame: GuideScreenBounds, val railObstruction: GuideScreenBounds?)
+internal data class GuideJunctionPlan(
+  val frame: GuideScreenBounds,
+  val railObstruction: GuideScreenBounds?,
+  val artworkSize: Int? = null,
+)
+
+internal fun sizedLandscapeJunction(
+  sdk: GuideScreenBounds,
+  viewport: GuideScreenBounds,
+  rail: GuideScreenBounds,
+  speedLeft: Float,
+  obstacles: List<GuideScreenBounds>,
+  clearance: Float,
+  minimumSize: Int,
+): GuideJunctionPlan? {
+  val right = floor(minOf(viewport.right, rail.left, speedLeft) - clearance)
+  val originalSize = (sdk.right - sdk.left).toInt()
+  val maximumSize = minOf(originalSize.toFloat(), right - viewport.left)
+  val bottom = minOf(viewport.bottom, rail.bottom)
+  val rows = listOf(ceil(viewport.top), sdk.top) + obstacles.map { ceil(it.bottom + clearance) }
+  var bestTop = 0f
+  var bestSize = 0
+  for (top in rows) {
+    if (top < viewport.top) continue
+    var available = minOf(maximumSize, bottom - top)
+    for (obstacle in obstacles) {
+      if (right <= obstacle.left - clearance || top >= obstacle.bottom + clearance) continue
+      // 오른쪽 끝을 고정한 상태에서 각 요소의 오른쪽 또는 위쪽에 들어갈 수 있는 크기다.
+      available = minOf(available, maxOf(right - obstacle.right - clearance, obstacle.top - top - clearance))
+    }
+    val size = floor(available).toInt()
+    if (size > bestSize || (size == bestSize && abs(sdk.top - top) < abs(sdk.top - bestTop))) {
+      bestSize = size
+      bestTop = top
+    }
+  }
+  if (bestSize < minimumSize) return null
+  val frame = GuideScreenBounds(right - bestSize, bestTop, right, bestTop + bestSize)
+  return GuideJunctionPlan(frame, null, bestSize.takeIf { it < originalSize })
+}
 
 internal class JunctionVehicleFootprint {
   private var bitmap: Bitmap? = null
@@ -151,7 +190,16 @@ internal class GuideJunctionPicture(private val popup: ViewGroup) {
   val parent: View? get() = popup.parent as? View
   private val horizontal = GuidePictureTranslation(horizontal = true)
   private val vertical = GuidePictureTranslation()
+  private val containerSize = GuidePictureLayoutChange()
+  private val artworkSize = GuidePictureLayoutChange()
+  private val closeMargins = GuidePictureLayoutChange(margins = true)
   private val location = IntArray(2)
+
+  fun minimumArtworkSize(): Int {
+    val resources = popup.resources
+    val edge = resources.getDimensionPixelSize(NaviResources.dimen.size_0_5)
+    return resources.getDimensionPixelSize(NaviResources.dimen.size_60) + 2 * edge
+  }
 
   fun sdkBounds(turn: View, viewport: GuideScreenBounds): GuideScreenBounds? {
     val parent = parent ?: return null
@@ -175,29 +223,95 @@ internal class GuideJunctionPicture(private val popup: ViewGroup) {
     return GuideScreenBounds(left, top, left + size, top + size)
   }
 
-  fun place(bounds: GuideScreenBounds?) {
+  fun place(bounds: GuideScreenBounds?, size: Int? = null): Boolean {
     if (bounds == null || !popup.isShown || popup.alpha <= 0f) {
-      clear()
-      return
+      return clear()
     }
     val image = popup.findViewById<ImageView>(NaviResources.id.img_direction_image)
     val card = image?.parent as? View
     if (image?.isShown != true || image.alpha <= 0f || image.drawable == null ||
       card == null || card.width <= 0 || card.height <= 0) {
-      clear()
-      return
+      return clear()
     }
+    val resized = if (size == null) restoreSize() else resize(card, size)
+    if (resized) return true
     // 예약한 위치에 그림과 닫기 버튼의 SDK 컨테이너를 함께 맞춘다.
     card.getLocationOnScreen(location)
     val x = horizontal.base(popup)
     val y = vertical.base(popup)
     horizontal.apply(popup, bounds.left - location[0] + popup.translationX - x, x)
     vertical.apply(popup, bounds.top - location[1] + popup.translationY - y, y)
+    return false
   }
 
-  fun clear() {
+  private fun resize(card: View, size: Int): Boolean {
+    val container = popup.findViewById<ViewGroup>(NaviResources.id.popup_info_constraint_layout) ?: return false
+    val artwork = generateSequence(card) { it.parent as? View }.firstOrNull { it.parent === container } ?: return false
+    val close = card.findViewById<View>(NaviResources.id.img_direction_btn_close) ?: return false
+    val params = close.layoutParams as? ViewGroup.MarginLayoutParams ?: return false
+    val baseline = closeMargins.original(close)
+    // SDK 닫기 버튼의 크기는 유지하고 공간이 모자랄 때만 끝 여백을 줄인다.
+    val end = minOf(baseline.first, (size - card.paddingStart - card.paddingEnd - params.width).coerceAtLeast(0))
+    val bottom = minOf(baseline.second, (size - card.paddingTop - card.paddingBottom - params.height).coerceAtLeast(0))
+    return containerSize.apply(container, size, size) or artworkSize.apply(artwork, size, size) or
+      closeMargins.apply(close, end, bottom)
+  }
+
+  private fun restoreSize(): Boolean = containerSize.clear() or artworkSize.clear() or closeMargins.clear()
+
+  fun clear(): Boolean {
     horizontal.clear()
     vertical.clear()
+    return restoreSize()
+  }
+}
+
+private class GuidePictureLayoutChange(private val margins: Boolean = false) {
+  private var owner: View? = null
+  private var baseline = 0 to 0
+  private var last = 0 to 0
+
+  private fun read(view: View): Pair<Int, Int> {
+    val params = view.layoutParams
+    return if (margins && params is ViewGroup.MarginLayoutParams) params.marginEnd to params.bottomMargin
+    else params.width to params.height
+  }
+
+  private fun write(view: View, value: Pair<Int, Int>) {
+    val params = view.layoutParams
+    if (margins && params is ViewGroup.MarginLayoutParams) {
+      params.marginEnd = value.first
+      params.bottomMargin = value.second
+    } else {
+      params.width = value.first
+      params.height = value.second
+    }
+    view.layoutParams = params
+  }
+
+  fun original(view: View): Pair<Int, Int> {
+    val current = read(view)
+    return if (owner === view && current == last) baseline else current
+  }
+
+  fun apply(view: View, first: Int, second: Int): Boolean {
+    val restored = owner !== view && clear()
+    val current = read(view)
+    val target = first to second
+    if (current == target) return restored
+    baseline = if (owner === view && current == last) baseline else current
+    owner = view
+    last = target
+    write(view, target)
+    return true
+  }
+
+  fun clear(): Boolean {
+    val view = owner ?: return false
+    owner = null
+    if (read(view) != last) return false
+    write(view, baseline)
+    return true
   }
 }
 

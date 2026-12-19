@@ -3,6 +3,7 @@
 #import "KNNaviTheme.h"
 #import <KNSDK/KNComponentView.h>
 #import <KNSDK/KNMapView.h>
+#import <KNSDK/KNMapUserLocation.h>
 #import <KNSDK/KNGPSData.h>
 #import <math.h>
 #import <objc/runtime.h>
@@ -43,6 +44,13 @@
 @property(nonatomic, weak) UIView *shiftedJunctionPopup;
 @property(nonatomic) CGPoint shiftedJunctionCenter;
 @property(nonatomic) CGPoint junctionShift;
+@property(nonatomic, weak) UIView *resizedJunctionPopup;
+@property(nonatomic) CGRect placedJunctionFrame;
+@property(nonatomic) CGRect junctionVehicleReservation;
+@property(nonatomic) CGRect junctionVehicleViewport;
+@property(nonatomic) CGRect nativeJunctionFrame;
+@property(nonatomic) CGRect nativeJunctionArtwork;
+@property(nonatomic) CGRect nativeJunctionClose;
 @property(nonatomic) BOOL layingOutSDK;
 @property(nonatomic, readwrite) CGRect reservedJunctionArtworkFrame;
 @property(nonatomic, readwrite) CGRect reservedJunctionCloseFrame;
@@ -62,7 +70,6 @@ static const CGFloat kLaneArtworkHeight = 38;
 static const CGFloat kLaneToFooterGap = 20;
 static const uint8_t kLaneBackgroundAlpha = 230;
 static const CGFloat kJunctionToControlGap = 8;
-static const CGFloat kJunctionToSpeedGap = 4;
 static Ivar gJunctionPopup;
 static Ivar gJunctionArtwork;
 static Ivar gJunctionClose;
@@ -94,8 +101,6 @@ static void MotoMapSpeedGPS(UIView *meter, SEL selector, KNGPSData *gps) {
     return;
   }
   KNNaviRouteView *routeView = (KNNaviRouteView *)host;
-  UILabel *label = [meter.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)meter.subviews.firstObject : nil;
-  NSString *previousText = label.text;
   NSDate *timestamp = gps.timestamp;
   NSTimeInterval age = -timestamp.timeIntervalSinceNow;
   if (gps.valid && gps.speed >= 0 && timestamp && age >= 0 && age < kSpeedFreshTime &&
@@ -106,16 +111,10 @@ static void MotoMapSpeedGPS(UIView *meter, SEL selector, KNGPSData *gps) {
     __weak KNNaviRouteView *weakRouteView = routeView;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kSpeedFreshTime - age) * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-      if ([weakRouteView.lastSpeedAt isEqualToDate:timestamp] && weakMeter) {
-        ShowUnknownSpeed(weakMeter, selector, nil);
-        if (!CGRectIsEmpty(weakRouteView.junctionRailFrame)) [weakRouteView layoutJunctionImage];
-      }
+      if ([weakRouteView.lastSpeedAt isEqualToDate:timestamp] && weakMeter) ShowUnknownSpeed(weakMeter, selector, nil);
     });
   } else if (!routeView.lastSpeedAt || -routeView.lastSpeedAt.timeIntervalSinceNow >= kSpeedFreshTime) {
     ShowUnknownSpeed(meter, selector, gps);
-  }
-  if (!CGRectIsEmpty(routeView.junctionRailFrame) && label.text && ![label.text isEqualToString:previousText]) {
-    [routeView layoutJunctionImage];
   }
 }
 
@@ -556,6 +555,22 @@ static void InstallLaneLayout(void) {
   });
 }
 
+static void SetJunctionPopupFrame(UIView *popup, CGRect frame) {
+  // SDK setFrame:은 자식 프레임도 다시 써서 맞춤 레이아웃을 반복 실행시킨다.
+  CGRect bounds = popup.bounds;
+  if (!CGSizeEqualToSize(bounds.size, frame.size)) {
+    bounds.size = frame.size;
+    popup.bounds = bounds;
+  }
+  CGPoint center = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
+  if (!CGPointEqualToPoint(popup.center, center)) popup.center = center;
+}
+
+static BOOL JunctionIntersectsRailColumn(CGRect obstacle, CGRect rail) {
+  return !CGRectIsEmpty(obstacle) && CGRectGetMaxX(obstacle) > CGRectGetMinX(rail) &&
+      CGRectGetMinX(obstacle) < CGRectGetMaxX(rail);
+}
+
 static void MotoMapJunctionLayout(UIView *popup, SEL selector) {
   ((void (*)(id, SEL))gOriginalJunctionLayout)(popup, selector);
   if ([popup.superview isKindOfClass:KNNaviRouteView.class]) {
@@ -564,10 +579,13 @@ static void MotoMapJunctionLayout(UIView *popup, SEL selector) {
 }
 
 static void MotoMapJunctionShow(UIView *popup, SEL selector, BOOL visible) {
+  BOOL firstShow = visible && popup.hidden;
   ((void (*)(id, SEL, BOOL))gOriginalJunctionShow)(popup, selector, visible);
   if ([popup.superview isKindOfClass:KNNaviRouteView.class]) {
+    KNNaviRouteView *view = (KNNaviRouteView *)popup.superview;
+    if (firstShow) view.junctionVehicleReservation = CGRectNull;
     if (visible) [popup setNeedsLayout];
-    [(KNNaviRouteView *)popup.superview layoutJunctionImage];
+    [view layoutJunctionImage];
   }
 }
 
@@ -838,7 +856,6 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   [self restoreJunctionImagePosition];
   self.layingOutSDK = YES;
   [super layoutSubviews];
-  self.layingOutSDK = NO;
   [self layoutDrivingDirection];
   [self layoutLandscapeSpeed];
   [self refreshBottomNotice];
@@ -847,6 +864,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     UIView *popup = object_getIvar(self, gJunctionPopup);
     if (popup.superview == self) [popup layoutIfNeeded];
   }
+  self.layingOutSDK = NO;
   [self layoutJunctionImage];
   if (gLaneContainer && self.compactLaneFooterTop > 0) {
     UIView *lane = object_getIvar(self, gLaneContainer);
@@ -874,9 +892,15 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 
 - (void)publishJunctionArtwork:(CGRect)artwork close:(CGRect)close {
   if (CGRectEqualToRect(self.reservedJunctionArtworkFrame, artwork) && CGRectEqualToRect(self.reservedJunctionCloseFrame, close)) return;
+  CGRect rail = self.junctionRailFrame;
+  BOOL affectsRail = CGRectIsEmpty(rail) ||
+      JunctionIntersectsRailColumn(self.reservedJunctionArtworkFrame, rail) ||
+      JunctionIntersectsRailColumn(self.reservedJunctionCloseFrame, rail) ||
+      JunctionIntersectsRailColumn(artwork, rail) || JunctionIntersectsRailColumn(close, rail);
   self.reservedJunctionArtworkFrame = artwork;
   self.reservedJunctionCloseFrame = close;
-  if (self.onJunctionFramesChanged) self.onJunctionFramesChanged();
+  // 그림이 계속 막대 옆 열에 있으면 presenter 레이아웃을 다시 요청할 이유가 없다.
+  if (affectsRail && self.onJunctionFramesChanged) self.onJunctionFramesChanged();
 }
 
 - (void)restoreJunctionImagePosition {
@@ -889,48 +913,100 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   }
   self.shiftedJunctionPopup = nil;
   self.junctionShift = CGPointZero;
-}
-
-- (CGRect)landscapeJunctionSpeedFrame {
-  UIView *meter = self.speedMeter;
-  UIView *limit = self.speedLimitSign;
-  CGRect speed = CGRectNull;
-  if (meter.superview == self && !meter.hidden && !CGRectIsEmpty(meter.frame)) {
-    speed = meter.frame;
-    UILabel *label = [meter.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)meter.subviews.firstObject : nil;
-    if (label && !label.hidden && label.text.length && label.textAlignment == NSTextAlignmentCenter) {
-      CGRect text = [label textRectForBounds:label.bounds limitedToNumberOfLines:1];
-      // SDK SpeedLabel은 가운데 정렬된 글자에 외곽선을 그린다.
-      if (!CGRectIsEmpty(text)) {
-        text.origin.x = CGRectGetMidX(label.bounds) - CGRectGetWidth(text) / 2;
-        speed = [label convertRect:CGRectInset(text, -2, 0) toView:self];
-      }
-    }
+  popup = self.resizedJunctionPopup;
+  if (popup && CGRectEqualToRect(popup.frame, self.placedJunctionFrame)) {
+    UIView *artwork = object_getIvar(popup, gJunctionArtwork);
+    UIView *close = object_getIvar(popup, gJunctionClose);
+    [UIView performWithoutAnimation:^{
+      SetJunctionPopupFrame(popup, self.nativeJunctionFrame);
+      artwork.frame = [popup convertRect:self.nativeJunctionArtwork fromView:self];
+      close.frame = [popup convertRect:self.nativeJunctionClose fromView:self];
+    }];
   }
-  if (limit.superview == self && !limit.hidden && !CGRectIsEmpty(limit.frame)) speed = CGRectUnion(speed, limit.frame);
-  return speed;
+  self.resizedJunctionPopup = nil;
 }
 
-- (CGFloat)landscapeJunctionShift:(CGRect)natural {
+- (CGRect)landscapeJunctionVehicleFrame {
+  UIView *mapView = self.mapView.subviews.firstObject;
+  if (![mapView isKindOfClass:KNMapView.class]) return CGRectNull;
+  KNMapView *map = (KNMapView *)mapView;
+  KNMapUserLocation *vehicle = map.userLocation;
+  FloatPoint location = vehicle.coordinate;
+  CGPoint center = (location.x || location.y) ? [map katecToScreen:location] : CGPointMake(NAN, NAN);
+  CGSize icon = vehicle.icon ? vehicle.icon.size : [KNNaviTheme carImages].firstObject.size;
+  if (!isfinite(center.x) || !isfinite(center.y)) {
+    // 안내가 시작되기 전에는 실제 자차 좌표가 없어 카메라 앵커 주변을 넉넉히 확보한다.
+    FloatPoint anchor = map.anchor;
+    if (!anchor.x && !anchor.y) { anchor.x = 0.5; anchor.y = 0.5; }
+    center = CGPointMake(CGRectGetMinX(map.bounds) + CGRectGetWidth(map.bounds) * anchor.x + icon.width / 2,
+                         CGRectGetMinY(map.bounds) + CGRectGetHeight(map.bounds) * anchor.y);
+  }
+  CGRect body = CGRectMake(center.x - icon.width / 2, center.y - icon.height / 2, icon.width, icon.height);
+  return CGRectInset([map convertRect:body toView:self], -2, -2);
+}
+
+- (CGRect)landscapeJunctionArtwork:(CGRect)natural close:(CGRect)close vehicle:(CGRect)vehicle {
   CGRect rail = self.junctionRailFrame;
-  if (CGRectIsEmpty(rail)) return 0;
+  if (CGRectIsEmpty(rail)) return CGRectNull;
   CGRect safe = UIEdgeInsetsInsetRect(self.bounds, self.guidanceSafeAreaInsets);
   CGRect turns = self.currentDirectionBacking.path ? CGPathGetBoundingBox(self.currentDirectionBacking.path) : CGRectNull;
   if (self.nextDirectionBacking.path) turns = CGRectUnion(turns, CGPathGetBoundingBox(self.nextDirectionBacking.path));
-  if (CGRectIsEmpty(turns)) return 0;
   CGRect fuel = self.junctionFuelShortcutFrame;
-  CGRect speed = [self landscapeJunctionSpeedFrame];
-  CGFloat right = CGRectGetMinX(rail) - kJunctionToControlGap;
-  if (!CGRectIsEmpty(speed) && CGRectGetMinY(natural) < CGRectGetMaxY(speed) && CGRectGetMaxY(natural) > CGRectGetMinY(speed)) {
-    right = MIN(right, CGRectGetMinX(speed) - kJunctionToSpeedGap);
+  CGRect speed = CGRectNull;
+  if (self.speedMeter.superview == self && !CGRectIsEmpty(self.speedMeter.frame)) speed = self.speedMeter.frame;
+  if (self.speedLimitSign.superview == self && !CGRectIsEmpty(self.speedLimitSign.frame)) {
+    speed = CGRectUnion(speed, self.speedLimitSign.frame);
   }
-  CGFloat shift = right - CGRectGetMaxX(natural);
-  CGRect candidate = CGRectOffset(natural, shift, 0);
-  if (!CGRectContainsRect(safe, candidate) ||
-      (self.compactLaneFooterTop > 0 && CGRectGetMaxY(candidate) > self.compactLaneFooterTop - kJunctionToControlGap) ||
-      CGRectIntersectsRect(candidate, CGRectInset(turns, -kJunctionToControlGap, -kJunctionToControlGap)) ||
-      (!CGRectIsEmpty(fuel) && CGRectGetMinX(candidate) < CGRectGetMaxX(fuel) + kJunctionToControlGap)) return 0;
-  return shift;
+
+  CGFloat left = CGRectGetMinX(safe);
+  if (!CGRectIsEmpty(turns)) left = MAX(left, CGRectGetMaxX(turns) + kJunctionToControlGap);
+  if (!CGRectIsEmpty(fuel)) left = MAX(left, CGRectGetMaxX(fuel) + kJunctionToControlGap);
+  CGFloat right = CGRectGetMinX(rail) - kJunctionToControlGap;
+  if (!CGRectIsEmpty(speed)) right = MIN(right, CGRectGetMinX(speed) - kJunctionToControlGap);
+  CGFloat top = MAX(CGRectGetMinY(natural), CGRectGetMinY(safe));
+  CGFloat bottom = CGRectGetMaxY(safe);
+  if (self.compactLaneFooterTop > 0) bottom = MIN(bottom, self.compactLaneFooterTop - kJunctionToControlGap);
+
+  CGFloat width = CGRectGetWidth(natural);
+  CGFloat height = CGRectGetHeight(natural);
+  CGFloat scale = MIN(1, MIN((right - left) / width, (bottom - top) / height));
+  if (!CGRectIsEmpty(vehicle)) {
+    CGFloat beside = (right - MAX(left, CGRectGetMaxX(vehicle) + kJunctionToControlGap)) / width;
+    CGFloat above = (CGRectGetMinY(vehicle) - kJunctionToControlGap - top) / height;
+    scale = MIN(scale, MAX(beside, above));
+  }
+  // 좁은 창에서도 닫기 버튼과 기존 오른쪽·아래 여백은 축소하지 않는다.
+  CGFloat closeWidth = CGRectGetMaxX(natural) - CGRectGetMinX(close);
+  CGFloat closeHeight = CGRectGetMaxY(natural) - CGRectGetMinY(close);
+  if (scale <= 0 || width * scale < closeWidth || height * scale < closeHeight) return CGRectNull;
+  return CGRectMake(right - width * scale, top, width * scale, height * scale);
+}
+
+- (void)layoutPortraitJunction:(UIView *)popup artwork:(UIImageView *)artwork close:(UIButton *)close {
+  if (self.shiftedJunctionPopup != popup) [self restoreJunctionImagePosition];
+  CGPoint previous = CGPointEqualToPoint(popup.center, self.shiftedJunctionCenter) ? self.junctionShift : CGPointZero;
+  CGRect imageFrame = [artwork isKindOfClass:UIImageView.class] && !CGRectIsEmpty(artwork.bounds)
+      ? [artwork convertRect:artwork.bounds toView:self] : CGRectNull;
+  CGRect closeFrame = [close isKindOfClass:UIButton.class] && !CGRectIsEmpty(close.bounds)
+      ? [close convertRect:close.bounds toView:self] : CGRectNull;
+  CGRect natural = CGRectOffset(CGRectUnion(imageFrame, closeFrame), -previous.x, -previous.y);
+  CGRect fuel = self.junctionFuelShortcutFrame;
+  CGFloat shift = 0;
+  if (!CGRectIsEmpty(imageFrame) && !CGRectIsEmpty(fuel) && CGRectIntersectsRect(natural, fuel)) {
+    CGFloat desired = CGRectGetMaxY(fuel) + kJunctionToControlGap - CGRectGetMinY(natural);
+    CGFloat limit = self.compactLaneFooterTop > 0 ? self.compactLaneFooterTop : CGRectGetMaxY(self.bounds);
+    if (CGRectGetMaxY(natural) + desired <= limit - kJunctionToControlGap) shift = desired;
+  }
+  CGFloat delta = shift - previous.y;
+  if (delta) {
+    CGPoint center = CGPointMake(popup.center.x, popup.center.y + delta);
+    [UIView performWithoutAnimation:^{ popup.center = center; }];
+  }
+  self.shiftedJunctionPopup = shift ? popup : nil;
+  self.shiftedJunctionCenter = popup.center;
+  self.junctionShift = CGPointMake(0, shift);
+  [self publishJunctionArtwork:CGRectIsEmpty(imageFrame) ? CGRectNull : CGRectOffset(imageFrame, 0, delta)
+                       close:CGRectIsEmpty(closeFrame) ? CGRectNull : CGRectOffset(closeFrame, 0, delta)];
 }
 
 - (void)layoutJunctionImage {
@@ -941,42 +1017,53 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     [self publishJunctionArtwork:CGRectNull close:CGRectNull];
     return;
   }
-  if (self.shiftedJunctionPopup != popup) [self restoreJunctionImagePosition];
-  // SDK가 새 중심을 정했으면 직전 이동량을 다시 적용하지 않는다.
-  CGPoint previous = CGPointEqualToPoint(popup.center, self.shiftedJunctionCenter) ? self.junctionShift : CGPointZero;
-  CGPoint shift = CGPointZero;
   UIImageView *artwork = object_getIvar(popup, gJunctionArtwork);
   UIButton *close = object_getIvar(popup, gJunctionClose);
-  CGRect imageFrame = [artwork isKindOfClass:UIImageView.class] && !CGRectIsEmpty(artwork.bounds)
-      ? [artwork convertRect:artwork.bounds toView:self] : CGRectNull;
-  CGRect closeFrame = [close isKindOfClass:UIButton.class] && !CGRectIsEmpty(close.bounds)
-      ? [close convertRect:close.bounds toView:self] : CGRectNull;
-  if (!CGRectIsEmpty(imageFrame)) {
-    CGRect natural = CGRectOffset(CGRectUnion(imageFrame, closeFrame), -previous.x, -previous.y);
-    if (CGRectGetWidth(self.bounds) > CGRectGetHeight(self.bounds)) {
-      shift.x = [self landscapeJunctionShift:natural];
-    } else {
-      CGRect fuel = self.junctionFuelShortcutFrame;
-      if (!CGRectIsEmpty(fuel) && CGRectIntersectsRect(natural, fuel)) {
-        CGFloat desired = CGRectGetMaxY(fuel) + kJunctionToControlGap - CGRectGetMinY(natural);
-        CGFloat limit = self.compactLaneFooterTop > 0 ? self.compactLaneFooterTop : CGRectGetMaxY(self.bounds);
-        if (CGRectGetMaxY(natural) + desired <= limit - kJunctionToControlGap) shift.y = desired;
-      }
+  if (CGRectGetWidth(self.bounds) <= CGRectGetHeight(self.bounds)) {
+    self.junctionVehicleReservation = CGRectNull;
+    [self layoutPortraitJunction:popup artwork:artwork close:close];
+    return;
+  }
+
+  BOOL placed = popup == self.resizedJunctionPopup && CGRectEqualToRect(popup.frame, self.placedJunctionFrame);
+  if (!placed) {
+    [self restoreJunctionImagePosition];
+    self.nativeJunctionFrame = popup.frame;
+    self.nativeJunctionArtwork = [artwork isKindOfClass:UIImageView.class] && !CGRectIsEmpty(artwork.bounds)
+        ? [artwork convertRect:artwork.bounds toView:self] : CGRectNull;
+    self.nativeJunctionClose = [close isKindOfClass:UIButton.class] && !CGRectIsEmpty(close.bounds)
+        ? [close convertRect:close.bounds toView:self] : CGRectNull;
+  }
+  CGRect imageFrame = self.nativeJunctionArtwork;
+  CGRect closeFrame = self.nativeJunctionClose;
+  CGRect frame = self.nativeJunctionFrame;
+  // 팝업이 표시되는 동안 SDK 지도의 미세한 투영 변화로 그림을 다시 키우고 줄이지 않는다.
+  if (popup.hidden || CGRectIsEmpty(self.junctionVehicleReservation) || !CGRectEqualToRect(self.bounds, self.junctionVehicleViewport)) {
+    self.junctionVehicleReservation = [self landscapeJunctionVehicleFrame];
+    self.junctionVehicleViewport = self.bounds;
+  }
+  // 이 SDK에서는 그림이 팝업 bounds 전체를 채운다. 다른 구조에는 SDK 배치를 유지한다.
+  if (!CGRectIsEmpty(imageFrame) && CGRectEqualToRect(artwork.frame, popup.bounds) &&
+      CGRectContainsRect(frame, closeFrame)) {
+    CGRect asset = [self landscapeJunctionArtwork:imageFrame close:closeFrame vehicle:self.junctionVehicleReservation];
+    if (!CGRectIsEmpty(asset)) {
+      closeFrame = CGRectOffset(closeFrame, CGRectGetMaxX(asset) - CGRectGetMaxX(imageFrame),
+                                             CGRectGetMaxY(asset) - CGRectGetMaxY(imageFrame));
+      imageFrame = frame = asset;
+      [UIView performWithoutAnimation:^{
+        SetJunctionPopupFrame(popup, frame);
+        artwork.frame = popup.bounds;
+        close.frame = [popup convertRect:closeFrame fromView:self];
+      }];
+      self.resizedJunctionPopup = popup;
+      self.placedJunctionFrame = popup.frame;
+      [self publishJunctionArtwork:[artwork convertRect:artwork.bounds toView:self]
+                             close:[close convertRect:close.bounds toView:self]];
+      return;
     }
   }
-  CGFloat dx = shift.x - previous.x;
-  CGFloat dy = shift.y - previous.y;
-  if (dx != 0 || dy != 0) {
-    CGPoint center = popup.center;
-    center.x += dx;
-    center.y += dy;
-    [UIView performWithoutAnimation:^{ popup.center = center; }];
-  }
-  self.shiftedJunctionPopup = CGPointEqualToPoint(shift, CGPointZero) ? nil : popup;
-  self.shiftedJunctionCenter = popup.center;
-  self.junctionShift = shift;
-  [self publishJunctionArtwork:CGRectIsEmpty(imageFrame) ? CGRectNull : CGRectOffset(imageFrame, dx, dy)
-                       close:CGRectIsEmpty(closeFrame) ? CGRectNull : CGRectOffset(closeFrame, dx, dy)];
+  if (placed) [self restoreJunctionImagePosition];
+  [self publishJunctionArtwork:imageFrame close:closeFrame];
 }
 
 - (void)restoreLandscapeMapTransform {
@@ -1029,16 +1116,6 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 - (void)guidanceRouteChanged:(KNGuidance *)guidance {
   [super guidanceRouteChanged:guidance];
   [self refreshBottomNotice];
-}
-
-- (void)guidance:(KNGuidance *)guidance didUpdateSafetyGuide:(KNGuide_Safety *)safetyGuide {
-  [super guidance:guidance didUpdateSafetyGuide:safetyGuide];
-  if (!CGRectIsEmpty(self.junctionRailFrame)) [self layoutJunctionImage];
-}
-
-- (void)guidance:(KNGuidance *)guidance didUpdateAroundSafeties:(NSArray<__kindof KNSafety *> *)safeties {
-  [super guidance:guidance didUpdateAroundSafeties:safeties];
-  if (!CGRectIsEmpty(self.junctionRailFrame)) [self layoutJunctionImage];
 }
 
 - (void)dealloc {

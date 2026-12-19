@@ -1,6 +1,7 @@
 package expo.modules.kakaonavi
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class GuidePictureLayoutTest {
@@ -75,6 +76,41 @@ class GuidePictureLayoutTest {
     assertEquals(GuideScreenBounds(606f, 84f, 856f, 334f), absent.frame)
     assertEquals(picture, absent.railObstruction)
     assertEquals(absent.railObstruction, present.railObstruction)
+  }
+
+  @Test
+  fun narrowLandscapeUsesTheLargerSpaceAboveTheVehicle() {
+    val sdk = GuideScreenBounds(443f, 0f, 667f, 224f)
+    val area = GuideScreenBounds(0f, 0f, 667f, 375f)
+    val rail = GuideScreenBounds(631f, 8f, 655f, 303f)
+    val vehicle = GuideScreenBounds(305f, 170f, 363f, 228f)
+    val plan = sizedLandscapeJunction(sdk, area, rail, 443f, listOf(vehicle), 8f, 62)!!
+    assertEquals(GuideScreenBounds(273f, 0f, 435f, 162f), plan.frame)
+    assertEquals(162, plan.artworkSize)
+    assertNull(plan.railObstruction)
+  }
+
+  @Test
+  fun wideLandscapeUsesOriginalSizeAndKeepsTheRailFullyAvailable() {
+    val sdk = GuideScreenBounds(873f, 0f, 1143f, 270f)
+    val area = GuideScreenBounds(0f, 0f, 1143f, 411f)
+    val rail = GuideScreenBounds(1107f, 8f, 1131f, 339f)
+    val vehicle = GuideScreenBounds(542f, 203f, 600f, 261f)
+    val plan = sizedLandscapeJunction(sdk, area, rail, 919f, listOf(vehicle), 8f, 62)!!
+    assertEquals(GuideScreenBounds(641f, 0f, 911f, 270f), plan.frame)
+    assertNull(plan.artworkSize)
+    assertNull(plan.railObstruction)
+    assertEquals(331, trafficRailHeight(rail, emptyList(), plan.railObstruction, 1f))
+  }
+
+  @Test
+  fun landscapeDoesNotFitAControlSmallerThanTheSdkCloseTarget() {
+    val sdk = GuideScreenBounds(176f, 0f, 400f, 224f)
+    val area = GuideScreenBounds(0f, 0f, 400f, 250f)
+    val rail = GuideScreenBounds(364f, 8f, 388f, 178f)
+    val vehicle = GuideScreenBounds(171f, 49f, 229f, 108f)
+    val turn = GuideScreenBounds(0f, 0f, 224f, 150f)
+    assertNull(sizedLandscapeJunction(sdk, area, rail, 176f, listOf(vehicle, turn), 8f, 62))
   }
 
   @Test

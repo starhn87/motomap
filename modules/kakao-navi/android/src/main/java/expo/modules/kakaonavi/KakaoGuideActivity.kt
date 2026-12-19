@@ -587,7 +587,8 @@ internal class KakaoGuideController(
     val railSlot = rail?.let(::trafficRailSlot)
     val direction = turn?.let { directionPopupReservation(it, railFuel) }
     val junction = if (railSlot != null && turn != null) junctionReservation(railSlot, turn, railFuel, direction) else null
-    junctionPicture?.place(junction?.frame)
+    // SDK의 이전 크기가 표시되기 전에 그림과 닫기 버튼을 함께 배치한다.
+    if (junctionPicture?.place(junction?.frame, junction?.artworkSize) == true) return@OnPreDrawListener false
     val fuel = if (directionPopup?.isShown == true) rnPanel?.portraitFuelBounds() else null
     if (arrival != null || isSafetyScreen()) {
       view?.curDirComponent?.visibility = View.INVISIBLE
@@ -682,22 +683,29 @@ internal class KakaoGuideController(
     val meterTop = viewport.top + (directionStatusInset ?: view?.statusbarHeight ?: 0) + dp(24)
     val meterBottom = speed?.bottom ?: (meterTop + dp(48))
     val meter = speed ?: GuideScreenBounds(meterRight - meterWidth, meterTop, meterRight, meterBottom)
-    // 표지 두 개의 최대 범위는 막대 예약에만 쓰고, 그림 위치는 실제 보이는 표지를 피한다.
+    // 가로 그림은 속도 숫자나 표지의 현재 표시 여부와 무관하게 같은 폭을 예약한다.
     val signTop = meterBottom + dp(8)
     val possibleSigns = GuideScreenBounds(meterRight - 2 * meterWidth - dp(8), signTop, meterRight,
       signTop + meterWidth + dp(16))
     val shortcuts = if (panel is MotoGuideRnPanel) {
       GuideScreenBounds(safe.left + dp(12), safe.bottom - dp(120), safe.left + dp(122), safe.bottom - dp(72))
     } else null
-    val common = listOfNotNull(visiblePictureBounds(turn), visiblePictureBounds(view?.nextDirComponent), meter, shortcuts)
+    val guideCards = listOfNotNull(visiblePictureBounds(turn), visiblePictureBounds(view?.nextDirComponent), shortcuts)
     val activeDirection = direction?.takeIf { directionPopup?.isShown == true }
+    val vehicleAnchor = junctionVehicleBounds(project = false)
+    val vehicleProjection = junctionVehicleBounds(project = true)
+    val scaled = sizedLandscapeJunction(
+      sdk, safe, rail, possibleSigns.left,
+      guideCards + listOfNotNull(activeDirection, vehicleAnchor, vehicleProjection),
+      clearance, picture.minimumArtworkSize(),
+    )
+    if (scaled != null) return scaled
+
+    val common = guideCards + listOfNotNull(meter, possibleSigns, activeDirection)
     return landscapeJunctionPicture(
       sdk, safe, rail,
-      common + listOfNotNull(possibleSigns, activeDirection, junctionVehicleBounds(project = false)),
-      common + listOfNotNull(
-        visiblePictureBounds(speedSigns.getOrNull(0)), visiblePictureBounds(speedSigns.getOrNull(1)),
-        activeDirection, junctionVehicleBounds(project = true),
-      ),
+      common + listOfNotNull(vehicleAnchor),
+      common + listOfNotNull(vehicleProjection),
       clearance,
     )
   }
