@@ -324,6 +324,16 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
   });
 }
 
+static BOOL CheckDirectionCardInsets(KNNaviRouteView *routeView) {
+  UIView *banner = routeView.curDirView;
+  CALayer *mask = banner.layer.mask;
+  if (!mask) return NO;
+  CGRect card = [banner convertRect:mask.frame toView:routeView];
+  UIEdgeInsets safe = routeView.guidanceSafeAreaInsets;
+  return fabs(CGRectGetMinX(card) - safe.left - 12) < 1 &&
+      fabs(CGRectGetMinY(card) - safe.top - 12) < 1;
+}
+
 static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNNaviBottomPanel *panel,
                                    KNNaviTrafficBar *bar, KNLocation *location, void (^done)(NSDictionary *)) {
   Ivar popupField = class_getInstanceVariable(KNNaviView.class, "imgDirView");
@@ -346,6 +356,7 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
   [popup setImgDirection:nil];
   [host layoutIfNeeded];
   BOOL blank = popup.hidden && !image.image;
+  BOOL directionInsets = CheckDirectionCardInsets(routeView);
   CGRect initial = bar.frame;
   CGFloat panelBottom = CGRectGetMaxY(panel.frame);
   CGFloat footerTop = CGRectGetMaxY(host.bounds) - host.safeAreaInsets.bottom - 48;
@@ -436,9 +447,9 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
     [close sendActionsForControlEvents:UIControlEventTouchUpInside];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       BOOL closed = (popup.hidden || popup.alpha <= 0.01) && CGRectEqualToRect(bar.frame, initial);
-      done(@{@"passed":@(blank && dockedFooter && geometry && closestToRail && vehicleClear && vehicleGap && fixedPicture && speedStable && originalAspect && closeSizePreserved &&
+      done(@{@"passed":@(blank && directionInsets && dockedFooter && geometry && closestToRail && vehicleClear && vehicleGap && fixedPicture && speedStable && originalAspect && closeSizePreserved &&
           twoDigitSpeedClear && speedClear && limitClear && closeTouchable && closed), @"blank":@(blank),
-          @"dockedFooter":@(dockedFooter), @"initial":NSStringFromCGRect(initial), @"shown":NSStringFromCGRect(shown), @"closedFrame":NSStringFromCGRect(bar.frame),
+          @"dockedFooter":@(dockedFooter), @"directionInsets":@(directionInsets), @"initial":NSStringFromCGRect(initial), @"shown":NSStringFromCGRect(shown), @"closedFrame":NSStringFromCGRect(bar.frame),
           @"artwork":NSStringFromCGRect(imageFrame), @"close":NSStringFromCGRect(closeFrame), @"expected":NSStringFromCGRect(expected),
           @"geometry":@(geometry), @"vehicleClear":@(vehicleClear), @"marker":NSStringFromCGRect(marker),
           @"withTwoDigits":NSStringFromCGRect(withTwoDigits), @"withSpeed":NSStringFromCGRect(withSpeed),
@@ -493,7 +504,7 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   CGPoint mapPoint = CGPointMake(screenWidth - 20, statusHeight + 30);
   UIView *hit = [routeView hitTest:mapPoint withEvent:nil];
   CGFloat expectedWidth = MIN(212, screenWidth - 44);
-  BOOL compact = fabs(CGRectGetMinX(card) - 12) < 1 && fabs(CGRectGetMinY(card) - statusHeight - 8) < 1 &&
+  BOOL compact = CheckDirectionCardInsets(routeView) &&
       fabs(CGRectGetWidth(card) - expectedWidth) < 1 &&
       fabs(CGRectGetMinX(content[1].frame) - CGRectGetMinX(card) - 18) < 1 &&
       fabs(CGRectGetMinY(map.frame) - statusHeight) < 1 &&

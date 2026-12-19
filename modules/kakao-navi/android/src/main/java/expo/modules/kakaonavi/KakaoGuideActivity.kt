@@ -97,6 +97,7 @@ import kotlin.math.roundToInt
 private const val TRAFFIC_RAIL_WIDTH_DP = 24
 private const val TRAFFIC_RAIL_SIDE_INSET_DP = 12
 private const val TURN_CARD_WIDTH_DP = 212
+internal const val TURN_CARD_EDGE_INSET_DP = 12
 private const val LANE_DISTANCE_HEIGHT_DP = 26
 private const val LANE_CODE_HEIGHT_DP = 38
 private const val LANE_GPS_MAX_AGE_MS = 3_000L
@@ -529,8 +530,8 @@ internal class KakaoGuideController(
     if (showTurn && naviView != null && turn != null) {
       val params = turn.layoutParams as? ConstraintLayout.LayoutParams
       val content = turn.findViewById<View>(NaviResources.id.cur_direction_layout)
-      val inset = dp(12)
-      val top = (directionStatusInset ?: naviView.statusbarHeight) + dp(8)
+      val inset = dp(TURN_CARD_EDGE_INSET_DP)
+      val top = (directionStatusInset ?: naviView.statusbarHeight) + inset
       val landscape = naviView.width > naviView.height
       val browsing = isBrowsingMap()
       val next = naviView.nextDirComponent.layoutParams as? ConstraintLayout.LayoutParams
@@ -874,9 +875,9 @@ internal class KakaoGuideController(
     val nextParams = next.layoutParams as? ConstraintLayout.LayoutParams ?: return
     if (floating) updateManeuverLabel(content)
     if (landscape) layoutLandscapeTurnContent(content, !compact)
-    val start = if (floating) dp(12) else 0
+    val start = if (floating) dp(TURN_CARD_EDGE_INSET_DP) else 0
     val statusHeight = directionStatusInset ?: naviView.statusbarHeight
-    val top = if (floating) statusHeight + dp(8) else 0
+    val top = if (floating) statusHeight + start else 0
     val paddingTop = if (floating) 0 else naviView.statusbarHeight
     val leading = if (floating) dp(10) else 0 // SDK 아이콘 기본 8dp와 합쳐 18dp를 확보한다.
     if (content.paddingTop != paddingTop || content.paddingLeft != leading) {

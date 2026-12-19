@@ -250,7 +250,8 @@ internal class MotoGuideRnPanel(
       WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout(),
     )
     val statusBelowRoot = ((insets?.top ?: root.paddingTop) - root.paddingTop).coerceAtLeast(0)
-    return statusBelowRoot + dp(if (browsing) 62 else 8)
+    val bannerOffset = if (browsing) 54 else 0
+    return statusBelowRoot + dp(TURN_CARD_EDGE_INSET_DP + bannerOffset)
   }
 
   private fun portraitFuelTop(browsing: Boolean) = portraitShortcutTop(browsing) + dp(if (twoShortcuts) 54 else 66)

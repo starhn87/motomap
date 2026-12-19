@@ -248,24 +248,24 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
 
   // 지도 둘러보기와 복귀에서 같은 윗선과 왼쪽 기준점을 사용한다.
   UIEdgeInsets safeInsets = view.guidanceSafeAreaInsets;
-  const CGFloat inset = 12 + MAX(0, safeInsets.left - CGRectGetMinX(banner.frame));
+  const CGFloat edgeInset = 12;
+  const CGFloat inset = edgeInset + MAX(0, safeInsets.left - CGRectGetMinX(banner.frame));
   const CGFloat padding = 18;
   const CGFloat radius = 14;
-  const CGFloat topInset = 8;
-  const CGFloat top = safeInsets.top + topInset;
+  const CGFloat top = safeInsets.top + edgeInset;
   BOOL browsing = view.mapDetached;
   BOOL landscape = CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds);
   const CGFloat fullWidth = CGRectGetWidth(landscape ? view.bounds : banner.bounds);
-  CGFloat available = MAX(0, fullWidth - inset - safeInsets.right - 12);
+  CGFloat available = MAX(0, fullWidth - inset - safeInsets.right - edgeInset);
   const CGFloat width = browsing ? (landscape ? MIN(340, available / 2) : available) : MIN(212, MAX(0, available - 20));
   const CGFloat right = inset + width - padding;
   UIView *icon = content[1];
   UILabel *distance = (UILabel *)content[2];
   CGFloat contentOffset = inset + padding - CGRectGetMinX(icon.frame);
-  CGRect iconFrame = CGRectOffset(icon.frame, contentOffset, topInset);
-  CGRect distanceFrame = CGRectOffset(distance.frame, contentOffset, topInset);
+  CGRect iconFrame = CGRectOffset(icon.frame, contentOffset, edgeInset);
+  CGRect distanceFrame = CGRectOffset(distance.frame, contentOffset, edgeInset);
   UIFont *maneuverFont = roadLabel.font ?: [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
-  CGRect maneuverFrame = CGRectOffset(road.frame, contentOffset, topInset);
+  CGRect maneuverFrame = CGRectOffset(road.frame, contentOffset, edgeInset);
   if (landscape && !browsing) {
     // SDK 가로 카드의 아이콘과 거리 세로 배열을 모토맵 카드 안에서 다시 배치한다.
     iconFrame.origin.y = top + 7;
