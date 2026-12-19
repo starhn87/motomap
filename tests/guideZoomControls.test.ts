@@ -66,8 +66,7 @@ test('길안내 확대·축소는 각각 원형 Glass와 기존 단색 폴백을
   for (const [index, surface] of surfaces.entries()) {
     assert.equal(surface.type, 'GlassSurface');
     assert.equal(surface.props.interactive, true);
-    const { width, height, borderRadius } = surface.props.style;
-    assert.deepEqual([width, height, borderRadius], [48, 48, 24]);
+    assert.equal(surface.props.circleDiameter, 48);
     assert.equal(surface.props.fallbackStyle.backgroundColor, guideControlColor(true));
     const glass = surface.props.children(true);
     const fallback = surface.props.children(false);

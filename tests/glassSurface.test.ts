@@ -129,3 +129,46 @@ test('화면별 폴백 색상은 Android와 투명도 줄이기에만 적용한�
   assert.equal(flatten(glass.props.style).backgroundColor, 'transparent');
   assert.equal(glass.props.fallbackStyle, undefined);
 });
+
+
+test('원형 Glass 외곽을 고정해도 네이티브 유리와 버튼의 터치 영역을 유지한다', async () => {
+  const app = fixture({ native: { isLiquidGlassAvailable: true, isGlassEffectAPIAvailable: true } });
+  const props = {
+    circleDiameter: 48,
+    style: { marginTop: 12, borderWidth: 0 },
+    interactive: true,
+    fallbackStyle: { backgroundColor: '#33333B', borderWidth: 1 },
+    children: (glass: boolean) => jsx('Button', { glass, accessibilityLabel: '지도 확대' }),
+  };
+  app.render(props); app.resolve(); await Promise.resolve();
+
+  const tree = app.render(props);
+  assert.equal(tree.type, 'View');
+  assert.equal(tree.props.collapsable, false);
+  const frame = flatten(tree.props.style);
+  assert.deepEqual([frame.width, frame.height, frame.borderRadius, frame.overflow], [48, 48, 24, 'hidden']);
+  assert.equal(frame.marginTop, 12);
+
+  const glass = tree.props.children;
+  assert.equal(glass.type, 'NativeGlass');
+  assert.equal(glass.props.glassEffectStyle, 'regular');
+  assert.equal(glass.props.isInteractive, true);
+  const effect = flatten(glass.props.style);
+  assert.deepEqual([effect.top, effect.right, effect.bottom, effect.left, effect.borderRadius], [-2, -2, -2, -2, 26]);
+  const buttonFrame = glass.props.children;
+  assert.equal(buttonFrame.props.pointerEvents, 'box-none');
+  const inset = flatten(buttonFrame.props.style);
+  assert.deepEqual([inset.top, inset.right, inset.bottom, inset.left], [2, 2, 2, 2]);
+  assert.equal(buttonFrame.props.children.props.glass, true);
+  assert.equal(buttonFrame.props.children.props.accessibilityLabel, '지도 확대');
+
+  app.change(true);
+  const fallback = app.render(props);
+  assert.equal(fallback.props.children.type, 'Button');
+  assert.equal(fallback.props.children.props.glass, false);
+  const fallbackFrame = flatten(fallback.props.style);
+  assert.deepEqual([fallbackFrame.width, fallbackFrame.height, fallbackFrame.borderRadius], [48, 48, 24]);
+  assert.equal(fallbackFrame.overflow, undefined);
+  assert.equal(fallbackFrame.backgroundColor, '#33333B');
+  assert.equal(fallbackFrame.borderWidth, 1);
+});

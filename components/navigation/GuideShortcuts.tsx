@@ -58,7 +58,7 @@ export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal =
   };
   function button({ action, accessibilityLabel }: (typeof buttons)[number], separate = false) {
     return (
-      <GlassSurface key={action} interactive={!blocked} fallbackStyle={fallbackStyle}
+      <GlassSurface key={action} interactive={!blocked} circleDiameter={48} fallbackStyle={fallbackStyle}
         style={[styles.button, separate && styles.separate]}>
         {glass => {
           const color = glass ? glassInk : '#FFFFFF';
@@ -101,6 +101,6 @@ const styles = StyleSheet.create({
   dockedRow: { flexDirection: 'row' },
   spaced: { gap: 14 },
   separate: { marginTop: 12 },
-  button: { width: 48, height: 48, borderWidth: 0, borderRadius: 24 },
+  button: { borderWidth: 0 },
   content: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 });

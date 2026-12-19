@@ -71,8 +71,7 @@ test('가로와 세로의 검색·주유소는 유리 표면 안에서 탭을 �
     for (const [index, surface] of surfaces.entries()) {
       assert.equal(surface.type, 'GlassSurface');
       assert.equal(surface.props.interactive, true);
-      const frame = Object.assign({}, ...surface.props.style);
-      assert.deepEqual([frame.width, frame.height, frame.borderRadius], [48, 48, 24]);
+      assert.equal(surface.props.circleDiameter, 48);
       const glassButton = surface.props.children(true);
       const fallbackButton = surface.props.children(false);
       assert.equal(glassButton.props.accessibilityLabel, ['길안내 장소 검색', '주변 주유소'][index]);

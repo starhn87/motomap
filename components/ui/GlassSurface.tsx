@@ -15,15 +15,18 @@ const NativeGlass = native?.isLiquidGlassAvailable === true && native.isGlassEff
   ? (require('expo-glass-effect') as typeof import('expo-glass-effect')).GlassView : null;
 
 /** 조작 요소의 바탕만 Glass로 그린다. 자식의 터치·접근성·배치는 바꾸지 않는다. */
+const CIRCLE_OVERSCAN = 2;
+
 type Props = Omit<ViewProps, 'children'> & {
   interactive?: boolean;
   homeMap?: boolean;
   fallbackStyle?: ViewProps['style'];
+  circleDiameter?: number;
   glassEffectStyle?: 'regular' | 'clear';
   children?: ReactNode | ((nativeGlass: boolean) => ReactNode);
 };
 
-export default function GlassSurface({ style, children, interactive = false, glassEffectStyle = 'regular', homeMap = false, fallbackStyle, ...props }: Props) {
+export default function GlassSurface({ style, children, interactive = false, glassEffectStyle = 'regular', homeMap = false, fallbackStyle, circleDiameter, ...props }: Props) {
   const scheme = useColorScheme() ?? 'light';
   const colors = Colors[scheme];
   // 접근성 설정 조회 전에도 불투명 배경으로 안전하게 시작한다.
@@ -43,18 +46,43 @@ export default function GlassSurface({ style, children, interactive = false, gla
   }, []);
   const glass = !!NativeGlass && !reduceTransparency;
   const content = typeof children === 'function' ? children(glass) : children;
-  const surfaceStyle = [styles.surface, style,
+  const circle = circleDiameter === undefined ? undefined
+    : { width: circleDiameter, height: circleDiameter, borderRadius: circleDiameter / 2 };
+  const surfaceStyle = [styles.surface, style, circle,
     { backgroundColor: glass ? 'transparent' : colors.surfaceElevated,
       borderColor: glass ? 'transparent' : colors.border },
     Platform.OS === 'android' && scheme === 'light' && !homeMap && androidLightControl];
   // 실제 버튼을 효과의 contentView에 넣어 UIKit이 터치를 추적하게 한다.
-  // 배경만 pointerEvents=none으로 두면 네이티브 상호작용이 터치를 받을 수 없다.
-  if (glass && NativeGlass) return <NativeGlass {...props} colorScheme={scheme}
-    glassEffectStyle={glassEffectStyle}
-    isInteractive={interactive} style={surfaceStyle}>{content}</NativeGlass>;
+  if (glass && NativeGlass) {
+    const effectProps = { colorScheme: scheme, glassEffectStyle, isInteractive: interactive };
+    if (circle) {
+      // 유리 몸체가 원의 가장자리까지 채워지도록 조금 넓게 그리고 외곽만 원으로 자른다.
+      return <View {...props} collapsable={false} style={[style, circle, styles.circleClip]}>
+        <NativeGlass {...effectProps} style={[styles.circleEffect, { borderRadius: circle.borderRadius + CIRCLE_OVERSCAN }]}>
+          <View pointerEvents="box-none" style={styles.circleContent}>{content}</View>
+        </NativeGlass>
+      </View>;
+    }
+    return <NativeGlass {...props} {...effectProps} style={surfaceStyle}>{content}</NativeGlass>;
+  }
   return <View {...props} style={[surfaceStyle, fallbackStyle]}>{content}</View>;
 }
 
 const styles = StyleSheet.create({
   surface: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
+  circleClip: { borderCurve: 'circular', overflow: 'hidden' },
+  circleEffect: {
+    position: 'absolute',
+    top: -CIRCLE_OVERSCAN,
+    right: -CIRCLE_OVERSCAN,
+    bottom: -CIRCLE_OVERSCAN,
+    left: -CIRCLE_OVERSCAN,
+  },
+  circleContent: {
+    position: 'absolute',
+    top: CIRCLE_OVERSCAN,
+    right: CIRCLE_OVERSCAN,
+    bottom: CIRCLE_OVERSCAN,
+    left: CIRCLE_OVERSCAN,
+  },
 });

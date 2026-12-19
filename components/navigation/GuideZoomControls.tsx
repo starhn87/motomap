@@ -36,7 +36,7 @@ export default function GuideZoomControls({ visible, night, right, bottom, looku
     {(['zoomIn', 'zoomOut'] as const).map(action => {
       const zoomIn = action === 'zoomIn';
       const press = () => onPress(action);
-      return <GlassSurface key={action} interactive style={styles.button} fallbackStyle={fallbackStyle}>
+      return <GlassSurface key={action} interactive circleDiameter={BUTTON_SIZE} style={styles.button} fallbackStyle={fallbackStyle}>
         {glass => <Pressable accessibilityRole="button" accessibilityLabel={zoomIn ? '지도 확대' : '지도 축소'}
           onPress={press} onAccessibilityTap={press}
           style={({ pressed }) => [styles.content, pressed && !glass && styles.pressed]}>
@@ -49,7 +49,7 @@ export default function GuideZoomControls({ visible, night, right, bottom, looku
 
 const styles = StyleSheet.create({
   stack: { position: 'absolute', gap: 8 },
-  button: { width: BUTTON_SIZE, height: BUTTON_SIZE, borderWidth: 0, borderRadius: BUTTON_SIZE / 2 },
+  button: { borderWidth: 0 },
   content: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.74 },
 });
