@@ -12,8 +12,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) BOOL compactDrivingDirection;
 @property(nonatomic) CGFloat compactLaneFooterTop;
 @property(nonatomic) CGRect junctionFuelShortcutFrame;
-@property(nonatomic, readonly) CGRect junctionArtworkFrame;
-@property(nonatomic, readonly) CGRect junctionCloseFrame;
+@property(nonatomic) CGRect junctionRailFrame;
+@property(nonatomic, readonly) CGRect reservedJunctionArtworkFrame;
+@property(nonatomic, readonly) CGRect reservedJunctionCloseFrame;
 @property(nonatomic, copy, nullable) void (^onJunctionFramesChanged)(void);
 @property(nonatomic) CGPoint landscapeSpeedAnchor;
 @property(nonatomic, readonly) UIEdgeInsets guidanceSafeAreaInsets;

@@ -19,10 +19,53 @@ class GuideTrafficRailLayoutTest {
   }
 
   @Test
-  fun usingTheMovedPictureBoundsShortensAndThenRestoresTheRail() {
-    val picture = GuideScreenBounds(136f, 118f, 360f, 342f)
-    assertEquals(286, height(portrait, fuel, picture))
-    assertEquals(518, height(portrait, fuel))
+  fun reservesThePortraitPictureBeforeTheFirstDrawableAndOnResize() {
+    val sdk = GuideScreenBounds(136f, 104f, 360f, 328f)
+    val shifted = junctionPicturePlacement(sdk, portrait, GuideFuelButtonBounds(fuel, portrait.bottom), emptyList(), 0f, 8f)
+    assertEquals(GuideScreenBounds(136f, 118f, 360f, 342f), shifted)
+    val predicted = height(portrait, fuel, shifted)
+    assertEquals(286, predicted)
+    assertEquals(300, height(portrait, picture = sdk))
+    assertEquals(366, height(portrait.copy(bottom = 716f), fuel, shifted))
+  }
+
+  @Test
+  fun wideLandscapeFitsThePictureBesideOtherGuidanceAndKeepsTheWholeRail() {
+    val rn = GuideScreenBounds(964f, 16f, 988f, 328f)
+    val native = rn.copy(bottom = 316f)
+    val sdk = GuideScreenBounds(776f, 8f, 1000f, 232f)
+    val controls = listOf(
+      GuideScreenBounds(0f, 0f, 224f, 400f),
+      GuideScreenBounds(541f, 130f, 691f, 264f),
+      GuideScreenBounds(776f, 0f, 1000f, 400f),
+    )
+    val shifted = junctionPicturePlacement(sdk, rn, null, controls, 0f, 8f)
+    assertEquals(GuideScreenBounds(309f, 8f, 533f, 232f), shifted)
+    val speedSign = GuideScreenBounds(776f, 28f, 956f, 158f)
+    assertEquals(312, height(rn, speedSign, shifted))
+    assertEquals(300, height(native, speedSign, shifted))
+  }
+
+  @Test
+  fun narrowLandscapeKeepsTheSdkPictureAndReservesTheShortRail() {
+    val rn = GuideScreenBounds(584f, 16f, 608f, 288f)
+    val native = rn.copy(bottom = 276f)
+    val sdk = GuideScreenBounds(396f, 8f, 620f, 232f)
+    val controls = listOf(
+      GuideScreenBounds(0f, 0f, 224f, 360f),
+      GuideScreenBounds(396f, 0f, 620f, 360f),
+    )
+    val picture = junctionPicturePlacement(sdk, rn, null, controls, 0f, 8f)
+    assertEquals(sdk, picture)
+    assertEquals(48, height(rn, picture = picture))
+    assertEquals(36, height(native, picture = picture))
+  }
+
+  @Test
+  fun usesTheSdkMinimumAndMaximumSquareOnDifferentScreenWidths() {
+    assertEquals(224, junctionPictureSize(320, 224, 270, 136))
+    assertEquals(257, junctionPictureSize(393, 224, 270, 136))
+    assertEquals(270, junctionPictureSize(600, 224, 270, 136))
   }
 
   @Test

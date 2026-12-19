@@ -67,6 +67,9 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>MinimumOSVersion</key><string>16.4</string>
 <key>UIDeviceFamily</key><array><integer>1</integer></array>
 <key>UILaunchScreen</key><dict/>
+<key>UISupportedInterfaceOrientations</key><array>
+<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeRight</string>
+</array>
 <key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array>
 <key>UIApplicationSceneManifest</key><dict><key>UISceneConfigurations</key><dict>
 <key>UIWindowSceneSessionRoleApplication</key><array><dict>
@@ -114,6 +117,9 @@ for ((i=0;i<450;i++)); do
  if [[ -f "$container/Documents/traffic-result.json" ]]; then
   cp "$container/Documents/traffic-result.json" /tmp/motomap-traffic-render-result.json
   if [[ -f "$container/Documents/traffic-live.png" ]]; then cp "$container/Documents/traffic-live.png" /tmp/motomap-traffic-render.png; fi
+  if [[ -f "$container/Documents/traffic-landscape-junction.png" ]]; then
+    cp "$container/Documents/traffic-landscape-junction.png" /tmp/motomap-traffic-landscape-junction.png
+  fi
   cat /tmp/motomap-traffic-render-result.json
   /usr/bin/python3 -c 'import json,sys;visible=json.load(open(sys.argv[1]))["result"]=="VISIBLE";print("TRAFFIC_RENDER_RESULT visible="+str(int(visible)));sys.exit(0 if visible else 1)' /tmp/motomap-traffic-render-result.json
   exit $?

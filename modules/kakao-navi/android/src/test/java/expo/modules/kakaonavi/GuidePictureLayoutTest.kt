@@ -23,6 +23,25 @@ class GuidePictureLayoutTest {
   }
 
   @Test
+  fun predictsTheSdkPictureSizeBeforeItsContainerIsLaidOut() {
+    assertEquals(224, junctionPictureSize(320, 224, 270, 136))
+    assertEquals(257, junctionPictureSize(393, 224, 270, 136))
+    assertEquals(270, junctionPictureSize(600, 224, 270, 136))
+    assertEquals(591, junctionPictureSize(945, 588, 709, 354))
+  }
+
+  @Test
+  fun movesLandscapePictureOnlyWhenItFitsBetweenTheGuideControls() {
+    val picture = GuideScreenBounds(576f, 20f, 800f, 244f)
+    val rail = GuideScreenBounds(764f, 16f, 788f, 288f)
+    val speed = GuideScreenBounds(704.5f, 20f, 756f, 100f)
+    val turn = GuideScreenBounds(12f, 20f, 224f, 160f)
+    val placed = junctionPicturePlacement(picture, rail, null, listOf(turn, speed), 12f, 8f)
+    assertEquals(GuideScreenBounds(472f, 20f, 696f, 244f), placed)
+    assertEquals(picture, junctionPicturePlacement(picture, rail, null, listOf(turn, speed), 480f, 8f))
+  }
+
+  @Test
   fun pictureDoesNotMoveOntoBottomControlsInAShortWindow() {
     val picture = GuideScreenBounds(136f, 116f, 360f, 340f)
     assertEquals(0f, pictureOffsetBelowFuel(picture, fuel.copy(pictureBottomLimit = 351f), 8f), 0f)

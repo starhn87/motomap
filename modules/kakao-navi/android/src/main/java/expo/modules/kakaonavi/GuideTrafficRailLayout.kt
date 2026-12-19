@@ -9,7 +9,7 @@ internal fun trafficRailTrackInset(height: Float, density: Float): Float =
 internal fun trafficRailHeight(
   slot: GuideScreenBounds,
   controls: List<GuideScreenBounds>,
-  picture: GuideScreenBounds?,
+  reservedPicture: GuideScreenBounds?,
   density: Float,
 ): Int {
   val clearance = (8 * density).roundToInt()
@@ -19,7 +19,7 @@ internal fun trafficRailHeight(
     } else top
 
   val normalTop = controls.fold(slot.top, ::topBelow)
-  val top = picture?.let { topBelow(normalTop, it) } ?: normalTop
+  val top = reservedPicture?.let { topBelow(normalTop, it) } ?: normalTop
   val height = (slot.bottom - top).toInt()
   // 그림 아래에 진행 표식과 짧은 트랙이 들어가면 막대를 남긴다.
   val threshold = ((if (top > normalTop) 32 else 80) * density).roundToInt()

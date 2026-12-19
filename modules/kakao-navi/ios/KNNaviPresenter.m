@@ -879,11 +879,14 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   CGFloat trafficTop = landscape ? CGRectGetMinY(safe) : CGRectGetMaxY(banner);
   CGRect trafficFrame = KNNaviTrafficBarFrame(safe, trafficTop, trafficBottom);
   if (routeView) {
-    // 그림 때문에 막대가 잠시 짧아지거나 숨더라도 속도 표시의 기준점은 그대로 둔다.
+    // 그림에 예약한 공간과 관계없이 속도계는 오른쪽 열에 고정한다.
     routeView.landscapeSpeedAnchor = landscape && !self.preview && !CGRectIsEmpty(trafficFrame)
       ? CGPointMake(CGRectGetMinX(trafficFrame) - 8, CGRectGetMinY(safe) + 36) : CGPointZero;
-    CGRect artwork = routeView.junctionArtworkFrame;
-    CGRect close = routeView.junctionCloseFrame;
+    routeView.junctionRailFrame = landscape && !CGRectIsEmpty(trafficFrame)
+        ? [self.view convertRect:trafficFrame toView:routeView] : CGRectNull;
+    [routeView layoutIfNeeded];
+    CGRect artwork = routeView.reservedJunctionArtworkFrame;
+    CGRect close = routeView.reservedJunctionCloseFrame;
     if (!CGRectIsEmpty(artwork)) trafficFrame = KNNaviTrafficBarFrameAvoiding(trafficFrame, [routeView convertRect:artwork toView:self.view]);
     if (!CGRectIsEmpty(close)) trafficFrame = KNNaviTrafficBarFrameAvoiding(trafficFrame, [routeView convertRect:close toView:self.view]);
   }

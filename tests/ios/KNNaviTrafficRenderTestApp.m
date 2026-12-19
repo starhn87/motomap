@@ -250,9 +250,12 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
   CGRect hostFuel = [panel convertRect:localFuel toView:host];
   BOOL underFuel = !CGRectIsEmpty(fullRail) && CGRectGetMinY(fullRail) >= CGRectGetMaxY(hostFuel) + 8;
   BOOL hiddenBefore = popup.hidden;
+  BOOL noImageBefore = artwork.image == nil;
   CGRect original = JunctionArtworkFrame(artwork, routeView);
   CGRect originalClose = JunctionArtworkFrame(close, routeView);
   CGRect originalPopup = CGRectUnion(original, originalClose);
+  BOOL reservedBefore = CGRectEqualToRect(routeView.reservedJunctionArtworkFrame, original) &&
+      CGRectEqualToRect(routeView.reservedJunctionCloseFrame, originalClose);
   CGSize size = CGSizeMake(240, 240);
   UIImage *fixture = [[[UIGraphicsImageRenderer alloc] initWithSize:size]
       imageWithActions:^(UIGraphicsImageRendererContext *context) {
@@ -268,14 +271,11 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
     CGRect shiftedPopup = CGRectUnion(shiftedImage, shiftedClose);
     CGRect shortRail = bar.frame;
     CGRect popupInHost = [routeView convertRect:shiftedPopup toView:host];
-    BOOL railShortened = !CGRectIsEmpty(shortRail) && CGRectGetMaxY(shortRail) == CGRectGetMaxY(fullRail) &&
-        CGRectGetMinX(shortRail) == CGRectGetMinX(fullRail) && CGRectGetMinY(shortRail) > CGRectGetMinY(fullRail) &&
-        CGRectGetMinY(shortRail) >= CGRectGetMaxY(popupInHost) + 8;
-    CGFloat delta = CGRectGetMinY(shiftedImage) - CGRectGetMinY(original);
-    BOOL foundOverlap = CGRectIntersectsRect(originalPopup, fuel);
+    BOOL railReserved = !CGRectIsEmpty(fullRail) && CGRectEqualToRect(shortRail, fullRail) &&
+        CGRectGetMinY(fullRail) >= CGRectGetMaxY(popupInHost) + 8;
     BOOL gap = fabs(CGRectGetMinY(shiftedPopup) - CGRectGetMaxY(fuel) - 8) < 0.5;
-    BOOL sameArtwork = artwork.image == fixture && CGSizeEqualToSize(shiftedImage.size, original.size) &&
-        fabs(CGRectGetMinY(shiftedClose) - CGRectGetMinY(originalClose) - delta) < 0.5;
+    BOOL sameArtwork = artwork.image == fixture && CGRectEqualToRect(shiftedImage, original) &&
+        CGRectEqualToRect(shiftedClose, originalClose);
     [routeView setNeedsLayout];
     [routeView layoutIfNeeded];
     [popup setNeedsLayout];
@@ -283,7 +283,9 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
     BOOL stable = CGRectEqualToRect(shiftedImage, JunctionArtworkFrame(artwork, routeView));
 
     routeView.junctionFuelShortcutFrame = CGRectOffset(fuel, -CGRectGetWidth(routeView.bounds), 0);
-    BOOL nonoverlap = CGRectEqualToRect(original, JunctionArtworkFrame(artwork, routeView));
+    CGRect unshifted = CGRectUnion(JunctionArtworkFrame(artwork, routeView), JunctionArtworkFrame(close, routeView));
+    BOOL nonoverlap = CGRectIntersectsRect(unshifted, fuel) &&
+        CGRectGetMinY(unshifted) < CGRectGetMinY(originalPopup);
     routeView.junctionFuelShortcutFrame = fuel;
     CGRect sameFuel = [panel convertRect:panel.fuelShortcutFrame toView:routeView];
     CGPoint fuelCenter = CGPointMake(CGRectGetMidX(localFuel), CGRectGetMidY(localFuel));
@@ -306,14 +308,70 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       BOOL closed = popup.hidden || popup.alpha <= 0.01;
       BOOL railRestored = CGRectEqualToRect(bar.frame, fullRail);
-      BOOL passed = hiddenBefore && foundOverlap && gap && sameArtwork && stable && nonoverlap &&
-          fuelHit && disabledVisible && closeTouchable && closed && underFuel && railShortened && railRestored;
+      BOOL passed = hiddenBefore && noImageBefore && reservedBefore && gap && sameArtwork && stable && nonoverlap &&
+          fuelHit && disabledVisible && closeTouchable && closed && underFuel && railReserved && railRestored;
       done(@{@"passed":@(passed), @"original":NSStringFromCGRect(originalPopup),
-          @"shifted":NSStringFromCGRect(shiftedPopup), @"fuel":NSStringFromCGRect(fuel), @"delta":@(delta),
+          @"shifted":NSStringFromCGRect(shiftedPopup), @"fuel":NSStringFromCGRect(fuel), @"unshifted":NSStringFromCGRect(unshifted),
+          @"noImageBefore":@(noImageBefore), @"reservedBefore":@(reservedBefore),
           @"gap":@(gap), @"sameArtwork":@(sameArtwork), @"stable":@(stable), @"nonoverlap":@(nonoverlap),
           @"fuelHit":@(fuelHit), @"disabledVisible":@(disabledVisible),
-          @"underFuel":@(underFuel), @"railShortened":@(railShortened), @"railRestored":@(railRestored),
+          @"underFuel":@(underFuel), @"railReserved":@(railReserved), @"railRestored":@(railRestored),
           @"fullRail":NSStringFromCGRect(fullRail), @"shortRail":NSStringFromCGRect(shortRail),
+          @"closeTouchable":@(closeTouchable), @"closed":@(closed)});
+    });
+  });
+}
+
+static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNNaviTrafficBar *bar,
+                                   KNLocation *location, void (^done)(NSDictionary *)) {
+  Ivar popupField = class_getInstanceVariable(KNNaviView.class, "imgDirView");
+  UIView *popup = popupField ? object_getIvar(routeView, popupField) : nil;
+  Ivar imageField = class_getInstanceVariable(popup.class, "imgView");
+  Ivar closeField = class_getInstanceVariable(popup.class, "closeBtn");
+  if (!imageField || !closeField || CGRectGetWidth(host.bounds) <= CGRectGetHeight(host.bounds)) {
+    done(@{@"passed":@NO, @"reason":@"landscape SDK geometry unavailable"});
+    return;
+  }
+  UIImageView *image = object_getIvar(popup, imageField);
+  UIButton *close = object_getIvar(popup, closeField);
+  [popup setImgDirection:nil];
+  [host layoutIfNeeded];
+  BOOL blank = popup.hidden && !image.image;
+  CGRect initial = bar.frame;
+  CGRect reservedImage = routeView.reservedJunctionArtworkFrame;
+  CGRect reservedClose = routeView.reservedJunctionCloseFrame;
+  CGPoint speedAnchor = routeView.landscapeSpeedAnchor;
+  CGRect safe = UIEdgeInsetsInsetRect(host.bounds, routeView.guidanceSafeAreaInsets);
+  CGRect expected = KNNaviTrafficBarFrame(safe, CGRectGetMinY(safe), CGRectGetMaxY(initial) + 8);
+  expected = KNNaviTrafficBarFrameAvoiding(expected, [routeView convertRect:reservedImage toView:host]);
+  expected = KNNaviTrafficBarFrameAvoiding(expected, [routeView convertRect:reservedClose toView:host]);
+  CGSize size = CGSizeMake(180, 300);
+  UIImage *fixture = [[[UIGraphicsImageRenderer alloc] initWithSize:size]
+      imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [UIColor.systemIndigoColor setFill];
+        UIRectFill((CGRect){CGPointZero, size});
+      }];
+  [popup setImgDirection:[[KNImageDirection alloc] initWithRgIdx:0 location:location directionImg:fixture]];
+  [popup show:YES];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    CGRect shown = bar.frame;
+    CGRect imageFrame = JunctionArtworkFrame(image, routeView);
+    CGRect closeFrame = JunctionArtworkFrame(close, routeView);
+    BOOL geometry = !CGRectIsEmpty(initial) && !CGRectIsEmpty(reservedImage) && !CGRectIsEmpty(reservedClose) &&
+        CGRectEqualToRect(initial, expected) && CGRectEqualToRect(initial, shown) &&
+        CGRectEqualToRect(imageFrame, reservedImage) && CGRectEqualToRect(closeFrame, reservedClose);
+    BOOL speedStable = CGPointEqualToPoint(speedAnchor, routeView.landscapeSpeedAnchor);
+    UIView *hit = [host hitTest:[close convertPoint:CGPointMake(CGRectGetMidX(close.bounds),
+        CGRectGetMidY(close.bounds)) toView:host] withEvent:nil];
+    BOOL closeTouchable = hit == close || [hit isDescendantOfView:close];
+    CaptureGuide(host, @"traffic-landscape-junction.png");
+    [close sendActionsForControlEvents:UIControlEventTouchUpInside];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      BOOL closed = (popup.hidden || popup.alpha <= 0.01) && CGRectEqualToRect(bar.frame, initial);
+      done(@{@"passed":@(blank && geometry && speedStable && closeTouchable && closed), @"blank":@(blank),
+          @"initial":NSStringFromCGRect(initial), @"shown":NSStringFromCGRect(shown), @"closedFrame":NSStringFromCGRect(bar.frame),
+          @"artwork":NSStringFromCGRect(imageFrame), @"close":NSStringFromCGRect(closeFrame), @"expected":NSStringFromCGRect(expected),
+          @"geometry":@(geometry), @"speedStable":@(speedStable), @"speedAnchor":NSStringFromCGPoint(speedAnchor),
           @"closeTouchable":@(closeTouchable), @"closed":@(closed)});
     });
   });
@@ -616,7 +674,19 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
     CheckJunctionImage(routeView, host.view, panel, bar, origin, ^(NSDictionary *junction) {
       d[@"junction"] = junction;
       if (![junction[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"JUNCTION_MISMATCH";
-      [self write:d file:@"traffic-result.json"];
+      [host setNeedsUpdateOfSupportedInterfaceOrientations];
+      UIWindowSceneGeometryPreferencesIOS *preferences = [[UIWindowSceneGeometryPreferencesIOS alloc]
+          initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscapeRight];
+      [self.window.windowScene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
+        d[@"landscapeRotationError"] = @(error.code);
+      }];
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        CheckLandscapeJunction(routeView, host.view, bar, origin, ^(NSDictionary *landscape) {
+          d[@"landscapeJunction"] = landscape;
+          if (![landscape[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_JUNCTION_MISMATCH";
+          [self write:d file:@"traffic-result.json"];
+        });
+      });
     });
   });
  }
