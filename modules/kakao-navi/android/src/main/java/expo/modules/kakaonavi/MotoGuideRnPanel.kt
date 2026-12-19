@@ -44,6 +44,11 @@ internal class MotoGuideRnPanel(
   private var lookupFullWidth = false
   private var lookupToBottom = false
   private var stableLookupHost = false
+  var dockLandscapeFooter = false
+    private set
+
+  val landscapeFooterOcclusion: Int
+    get() = if (dockLandscapeFooter) GUIDE_DOCKED_FOOTER_HEIGHT_DP else GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP
   private var guideSoftInputMode: Int? = null
   private var previousSoftInputMode: Int? = null
   private var closed = false
@@ -61,18 +66,19 @@ internal class MotoGuideRnPanel(
         val chromeWidth = width - if (stableLookupHost) root.paddingLeft + root.paddingRight else 0
         val chromeHeight = height - if (stableLookupHost) root.paddingBottom else 0
         val landscape = chromeWidth > chromeHeight
-        val footer = if (landscape) GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP else GUIDE_FOOTER_OCCLUSION_DP
-        val inBar = event.y >= chromeHeight - dp(footer) && event.y < chromeHeight - dp(8) &&
+        val footer = if (landscape) landscapeFooterOcclusion else GUIDE_FOOTER_OCCLUSION_DP
+        val footerGap = if (landscape && dockLandscapeFooter) 0 else 8
+        val inBar = event.y >= chromeHeight - dp(footer) && event.y < chromeHeight - dp(footerGap) &&
           x in dp(12)..(chromeWidth - dp(12))
         val browsing = state["showRecenter"] == true
-        val recenterBottom = if (landscape) 74 else 84
+        val recenterBottom = if (landscape) footer + 10 else 84
         val inRecenter = browsing && state["fullWidthStatus"] == null &&
           event.y in (chromeHeight - dp(recenterBottom + 44))..(chromeHeight - dp(recenterBottom)) &&
           kotlin.math.abs(x - chromeWidth / 2f) <= dp(68)
         fun inButton(left: Float, top: Float) = x >= left && x < left + dp(48) &&
           event.y >= top && event.y < top + dp(48)
         val inShortcuts = shortcutsAvailable() && if (landscape) {
-          val rowTop = chromeHeight - dp(120)
+          val rowTop = chromeHeight - dp(footer + 8 + 48)
           val step = landscapeShortcutStep
           if (step > 0) {
             inButton(dp(12), rowTop) || inButton(dp(12 + step), rowTop) ||
@@ -86,7 +92,7 @@ internal class MotoGuideRnPanel(
           inButton(rightColumn, top) || inButton(rightColumn, portraitFuelTop(browsing)) ||
             (!twoShortcuts && inButton(rightColumn, top + dp(120)))
         }
-        val zoomBottom = chromeHeight - dp(if (landscape) 72 else 84)
+        val zoomBottom = chromeHeight - dp(footer + 8)
         val zoomLeft = chromeWidth - dp(60)
         val inZoom = zoomAvailable() &&
           (inButton(zoomLeft, zoomBottom - dp(104)) || inButton(zoomLeft, zoomBottom - dp(48)))
@@ -135,18 +141,25 @@ internal class MotoGuideRnPanel(
     if (previousSoftInputMode != null) return
     when (action) {
       "shortcutsSurface" -> {
-        if (value == 5f && !stableLookupHost) {
+        val stable = value == 5f || value == 6f
+        val footerChanged = dockLandscapeFooter != (value == 6f)
+        dockLandscapeFooter = value == 6f
+        if (stable && !stableLookupHost) {
           stableLookupHost = true
           guideSoftInputMode = screen.window.attributes.softInputMode
           screen.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
           updateLookupBounds()
         }
-        twoShortcuts = value == 3f || value == 4f || value == 5f
-        zoomSurfaceReady = value == 4f || value == 5f
+        twoShortcuts = value == 3f || value == 4f || stable
+        zoomSurfaceReady = value == 4f || stable
         landscapeShortcutStep = when (value) {
-          2f, 3f, 4f, 5f -> 62
+          2f, 3f, 4f, 5f, 6f -> 62
           1f -> 54
           else -> 0
+        }
+        if (footerChanged) {
+          publish()
+          root.invalidate()
         }
       }
       "menu" -> setExpanded(!expanded)
@@ -277,6 +290,7 @@ internal class MotoGuideRnPanel(
     putString("token", token)
     putBoolean("expanded", expanded)
     putBoolean("landscape", overlay.width > overlay.height)
+    putBoolean("dockLandscapeFooter", dockLandscapeFooter)
     if (stableLookupHost || lookupFullWidth) {
       putDouble("lookupLeftInset", (root.paddingLeft / dp(1)).toDouble())
       putDouble("lookupRightInset", (root.paddingRight / dp(1)).toDouble())

@@ -240,7 +240,7 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
   UIImageView *artwork = object_getIvar(popup, imageField);
   UIButton *close = object_getIvar(popup, closeField);
   NSString *token = [panel valueForKey:@"token"];
-  [KNNaviBottomPanel surfaceAction:token action:@"shortcutsSurface" value:@5];
+  [KNNaviBottomPanel surfaceAction:token action:@"shortcutsSurface" value:@6];
   [host layoutIfNeeded];
   CGRect localFuel = panel.fuelShortcutFrame;
   if (CGRectIsEmpty(localFuel)) {
@@ -324,8 +324,8 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
   });
 }
 
-static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNNaviTrafficBar *bar,
-                                   KNLocation *location, void (^done)(NSDictionary *)) {
+static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNNaviBottomPanel *panel,
+                                   KNNaviTrafficBar *bar, KNLocation *location, void (^done)(NSDictionary *)) {
   Ivar popupField = class_getInstanceVariable(KNNaviView.class, "imgDirView");
   UIView *popup = popupField ? object_getIvar(routeView, popupField) : nil;
   Ivar imageField = class_getInstanceVariable(popup.class, "imgView");
@@ -347,6 +347,10 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
   [host layoutIfNeeded];
   BOOL blank = popup.hidden && !image.image;
   CGRect initial = bar.frame;
+  CGFloat panelBottom = CGRectGetMaxY(panel.frame);
+  CGFloat footerTop = CGRectGetMaxY(host.bounds) - host.safeAreaInsets.bottom - 48;
+  BOOL dockedFooter = panel.collapsedHeight == 48 && fabs(panelBottom - CGRectGetMaxY(host.bounds)) < 0.5 &&
+      fabs(routeView.compactLaneFooterTop - footerTop) < 0.5 && fabs(CGRectGetMaxY(initial) - (footerTop - 8)) < 0.5;
   CGRect reservedImage = routeView.reservedJunctionArtworkFrame;
   CGRect reservedClose = routeView.reservedJunctionCloseFrame;
   CGPoint speedAnchor = routeView.landscapeSpeedAnchor;
@@ -432,9 +436,9 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
     [close sendActionsForControlEvents:UIControlEventTouchUpInside];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       BOOL closed = (popup.hidden || popup.alpha <= 0.01) && CGRectEqualToRect(bar.frame, initial);
-      done(@{@"passed":@(blank && geometry && closestToRail && vehicleClear && vehicleGap && fixedPicture && speedStable && originalAspect && closeSizePreserved &&
+      done(@{@"passed":@(blank && dockedFooter && geometry && closestToRail && vehicleClear && vehicleGap && fixedPicture && speedStable && originalAspect && closeSizePreserved &&
           twoDigitSpeedClear && speedClear && limitClear && closeTouchable && closed), @"blank":@(blank),
-          @"initial":NSStringFromCGRect(initial), @"shown":NSStringFromCGRect(shown), @"closedFrame":NSStringFromCGRect(bar.frame),
+          @"dockedFooter":@(dockedFooter), @"initial":NSStringFromCGRect(initial), @"shown":NSStringFromCGRect(shown), @"closedFrame":NSStringFromCGRect(bar.frame),
           @"artwork":NSStringFromCGRect(imageFrame), @"close":NSStringFromCGRect(closeFrame), @"expected":NSStringFromCGRect(expected),
           @"geometry":@(geometry), @"vehicleClear":@(vehicleClear), @"marker":NSStringFromCGRect(marker),
           @"withTwoDigits":NSStringFromCGRect(withTwoDigits), @"withSpeed":NSStringFromCGRect(withSpeed),
@@ -751,7 +755,7 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
         d[@"landscapeRotationError"] = @(error.code);
       }];
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        CheckLandscapeJunction(routeView, host.view, bar, origin, ^(NSDictionary *landscape) {
+        CheckLandscapeJunction(routeView, host.view, panel, bar, origin, ^(NSDictionary *landscape) {
           d[@"landscapeJunction"] = landscape;
           if (![landscape[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_JUNCTION_MISMATCH";
           UIWindowSceneGeometryPreferencesIOS *portrait = [[UIWindowSceneGeometryPreferencesIOS alloc]

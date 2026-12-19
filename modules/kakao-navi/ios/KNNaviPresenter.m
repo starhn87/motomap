@@ -825,10 +825,11 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   UIEdgeInsets safeInsets = routeView.window ? routeView.guidanceSafeAreaInsets : self.view.safeAreaInsets;
   CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds, safeInsets);
   BOOL landscape = CGRectGetWidth(self.view.bounds) > CGRectGetHeight(self.view.bounds);
-  CGFloat gap = MAX(self.view.safeAreaInsets.bottom, 12) + 8;
+  BOOL dockFooter = landscape && panelReady && self.bottomPanel.dockLandscapeFooter;
+  CGFloat gap = dockFooter ? self.view.safeAreaInsets.bottom : MAX(self.view.safeAreaInsets.bottom, 12) + 8;
   CGFloat viewBottom = CGRectGetMaxY(self.view.bounds);
   CGFloat guideFooterBottom = 0;
-  // 지도는 바닥까지 채우고 앱 카드를 홈 인디케이터 위에 띄운다.
+  // 가로 안내 바의 배경은 하단까지 이어지고 조작부는 홈 인디케이터 위에 둔다.
   self.naviView.frame = self.view.bounds;
   if (self.bottomPanel) {
     self.bottomPanel.landscape = landscape;

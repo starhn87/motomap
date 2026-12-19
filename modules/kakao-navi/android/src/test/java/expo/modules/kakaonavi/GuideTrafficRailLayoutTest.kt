@@ -95,6 +95,17 @@ class GuideTrafficRailLayoutTest {
   }
 
   @Test
+  fun landscapeRailStartsBelowTheSplitStatusInset() {
+    val rootPaddingTop = 13
+    val statusBelowPadding = 37
+    val density = 1.5f
+    val top = rootPaddingTop + trafficRailTopInset(statusBelowPadding, true, density)
+    val slot = GuideScreenBounds(760f, top.toFloat(), 796f, 370f)
+    val height = trafficRailHeight(slot, emptyList(), null, density)
+    assertEquals(62, slot.bottom.toInt() - height)
+  }
+
+  @Test
   fun ordinaryShortWindowsRetainTheVisibilityThreshold() {
     val small = GuideScreenBounds(324f, 16f, 348f, 95f)
     assertEquals(0, height(small))

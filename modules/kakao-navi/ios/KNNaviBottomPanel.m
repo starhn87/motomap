@@ -13,6 +13,7 @@ static const CGFloat kShortcutSize = 48;
 static const CGFloat kShortcutStep = 54;
 static const CGFloat kLandscapeShortcutBottom = 64;
 static const CGFloat kLandscapeFooterHeight = 56;
+static const CGFloat kDockedLandscapeFooterHeight = 48;
 
 static KNNaviGuideSurfaceFactory surfaceFactory;
 static KNNaviGuideSurfaceEvent surfaceEvent;
@@ -20,6 +21,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 
 @interface KNNaviBottomPanel ()
 @property(nonatomic) BOOL shortcutsReady;
+@property(nonatomic, readwrite) BOOL dockLandscapeFooter;
 @property(nonatomic) CGFloat landscapeShortcutStep;
 @property(nonatomic) BOOL twoShortcuts;
 @property(nonatomic) BOOL zoomSurfaceReady;
@@ -75,18 +77,21 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
   KNNaviBottomPanel *panel = [panels objectForKey:token];
   if (!panel || panel.failed) return;
   if ([action isEqualToString:@"shortcutsSurface"]) {
-    BOOL stable = [value isEqualToNumber:@5];
+    BOOL dock = [value isEqualToNumber:@6];
+    BOOL stable = dock || [value isEqualToNumber:@5];
     BOOL zoom = stable || [value isEqualToNumber:@4];
     BOOL two = zoom || [value isEqualToNumber:@3];
     CGFloat step = (two || [value isEqualToNumber:@2]) ? 62 : ([value isEqualToNumber:@1] ? kShortcutStep : 0);
     if (!panel.shortcutsReady || panel.landscapeShortcutStep != step || panel.twoShortcuts != two ||
-        panel.zoomSurfaceReady != zoom || panel.stableLookupHost != stable) {
+        panel.zoomSurfaceReady != zoom || panel.stableLookupHost != stable || panel.dockLandscapeFooter != dock) {
       panel.shortcutsReady = YES;
       panel.landscapeShortcutStep = step;
       panel.twoShortcuts = two;
       panel.zoomSurfaceReady = zoom;
       panel.stableLookupHost = stable;
+      panel.dockLandscapeFooter = dock;
       [panel publishHeight];
+      [panel publish];
     }
     return;
   }
@@ -394,14 +399,19 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   [self publish];
 }
 - (CGFloat)collapsedHeight {
-  return self.landscape && !self.failed ? kLandscapeFooterHeight : KNNaviBottomCollapsedHeight;
+  if (!self.landscape || self.failed) return KNNaviBottomCollapsedHeight;
+  return self.dockLandscapeFooter ? kDockedLandscapeFooterHeight : kLandscapeFooterHeight;
 }
+- (CGFloat)landscapeShortcutBottom {
+  return self.dockLandscapeFooter ? kDockedLandscapeFooterHeight + 8 : kLandscapeShortcutBottom;
+}
+
 - (void)publishHeight {
   self.accessibilityElementsHidden = self.expanded;
   self.menuView.accessibilityViewIsModal = self.expanded && self.ready;
   CGFloat height = self.collapsedHeight + KNNaviBottomRecenterHeight + self.bottomInset;
   if (self.ready && !self.failed && self.shortcutsReady) {
-    CGFloat shortcutHeight = kLandscapeShortcutBottom + kShortcutSize + (self.landscapeShortcutStep > 0 ? 0 : kShortcutStep);
+    CGFloat shortcutHeight = self.landscapeShortcutBottom + kShortcutSize + (self.landscapeShortcutStep > 0 ? 0 : kShortcutStep);
     height = self.landscape ? MAX(height, shortcutHeight) : kShortcutBottom + kShortcutHeight;
     if (self.landscape && self.zoomSurfaceReady) height = MAX(height, self.collapsedHeight + self.bottomInset + 112);
   }
@@ -421,7 +431,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
 - (CGRect)fuelShortcutFrameInChrome:(CGRect)chrome {
   if (self.landscape) {
     return CGRectMake(CGRectGetMinX(chrome) + self.landscapeShortcutStep,
-        CGRectGetMaxY(chrome) - kLandscapeShortcutBottom - kShortcutSize, kShortcutSize, kShortcutSize);
+        CGRectGetMaxY(chrome) - self.landscapeShortcutBottom - kShortcutSize, kShortcutSize, kShortcutSize);
   }
   CGFloat top = [self.state[@"showRecenter"] boolValue] ? 80 : 12;
   return CGRectMake(CGRectGetMaxX(chrome) - kShortcutSize,
@@ -453,7 +463,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
         point.y < recenterTop + 44 && fabs(point.x - CGRectGetWidth(chrome) / 2) <= 66;
     CGFloat column = CGRectGetWidth(chrome) - kShortcutSize;
     CGFloat top = browsing ? 80 : 12;
-    CGFloat rowTop = CGRectGetHeight(chrome) - kLandscapeShortcutBottom - kShortcutSize;
+    CGFloat rowTop = CGRectGetHeight(chrome) - self.landscapeShortcutBottom - kShortcutSize;
     CGFloat step = self.landscapeShortcutStep;
     CGRect first = self.landscape ? CGRectMake(0, rowTop - (step > 0 ? 0 : kShortcutStep), kShortcutSize, kShortcutSize)
                                   : CGRectMake(column, top, kShortcutSize, kShortcutSize);
@@ -482,7 +492,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
     [state removeObjectForKey:@"volume"];
   }
   return @{@"token":self.token, @"menu":@(menu), @"expanded":@(self.expanded), @"landscape":@(self.landscape),
-           @"landscapeLeadingInset":@(self.landscapeLeadingInset),
+           @"landscapeLeadingInset":@(self.landscapeLeadingInset), @"dockLandscapeFooter":@(self.dockLandscapeFooter),
            @"lookupLeftInset":@(menu ? 0 : self.lookupContentInsets.left),
            @"lookupRightInset":@(menu ? 0 : self.lookupContentInsets.right),
            @"lookupBottomInset":@(menu ? 0 : self.lookupContentInsets.bottom),

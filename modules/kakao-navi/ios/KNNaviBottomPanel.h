@@ -21,6 +21,7 @@ typedef void (^KNNaviGuideSurfaceEvent)(NSDictionary<NSString *, id> *payload);
 @property(nonatomic, readonly) BOOL lookupFullWidth;
 @property(nonatomic, readonly) BOOL lookupToBottom;
 @property(nonatomic, readonly) BOOL stableLookupHost;
+@property(nonatomic, readonly) BOOL dockLandscapeFooter;
 @property(nonatomic, readonly) CGFloat collapsedHeight;
 @property(nonatomic, readonly) CGRect fuelShortcutFrame;
 @property(nonatomic, readonly) CGRect portraitLastShortcutFrame;

@@ -104,6 +104,7 @@ private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
 internal const val GUIDE_FOOTER_OCCLUSION_DP = 76
 internal const val GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP = 64
+internal const val GUIDE_DOCKED_FOOTER_HEIGHT_DP = 48
 internal const val GUIDE_LANDSCAPE_PANEL_WIDTH_DP = 328
 private const val SPEED_FRESH_MS = 2_000L
 
@@ -573,15 +574,17 @@ internal class KakaoGuideController(
     }
     if (!laneNeedsLayout) deferredLaneLayout = false
     updateNativeNotices()
+    val rnPanel = panel as? MotoGuideRnPanel
     bottomOverlays.forEach { overlay ->
       if (overlay.visibility != View.VISIBLE) return@forEach
       val parent = overlay.parent as? View ?: return@forEach
       // 차선의 높이가 바뀌어도 그 하단과 안내 바 사이의 여백은 유지한다.
-      val targetBottom = parent.height - parent.paddingBottom - dp(GUIDE_FOOTER_OCCLUSION_DP + 4)
+      val footer = if (parent.width > parent.height && rnPanel?.dockLandscapeFooter == true)
+        GUIDE_DOCKED_FOOTER_HEIGHT_DP else GUIDE_FOOTER_OCCLUSION_DP
+      val targetBottom = parent.height - parent.paddingBottom - dp(footer + 4)
       val offset = (targetBottom - overlay.bottom).toFloat()
       if (overlay.translationY != offset) overlay.translationY = offset
     }
-    val rnPanel = panel as? MotoGuideRnPanel
     val railFuel = rnPanel?.portraitFuelBounds(includeCovered = true)
     val rail = traffic
     val railSlot = rail?.let(::trafficRailSlot)
@@ -687,9 +690,10 @@ internal class KakaoGuideController(
     val signTop = meterBottom + dp(8)
     val possibleSigns = GuideScreenBounds(meterRight - 2 * meterWidth - dp(8), signTop, meterRight,
       signTop + meterWidth + dp(16))
-    val shortcuts = if (panel is MotoGuideRnPanel) {
-      GuideScreenBounds(safe.left + dp(12), safe.bottom - dp(120), safe.left + dp(122), safe.bottom - dp(72))
-    } else null
+    val shortcuts = (panel as? MotoGuideRnPanel)?.let {
+      val bottom = safe.bottom - dp(it.landscapeFooterOcclusion + 8)
+      GuideScreenBounds(safe.left + dp(12), bottom - dp(48), safe.left + dp(122), bottom)
+    }
     val guideCards = listOfNotNull(visiblePictureBounds(turn), visiblePictureBounds(view?.nextDirComponent), shortcuts)
     val activeDirection = direction?.takeIf { directionPopup?.isShown == true }
     val vehicleAnchor = junctionVehicleBounds(project = false)
@@ -1364,7 +1368,7 @@ internal class KakaoGuideController(
     val landscape = root.width > root.height
     val bottom = trafficRailBottomInset(rail, landscape)
     val statusHeight = directionStatusInset ?: view?.statusbarHeight ?: 0
-    val top = if (landscape) dp(8) else maxOf(dp(16), statusHeight + dp(8))
+    val top = trafficRailTopInset(statusHeight, landscape, application.resources.displayMetrics.density)
     root.getLocationOnScreen(pictureLocation)
     val screenRight = (pictureLocation[0] + root.width - root.paddingRight - dp(TRAFFIC_RAIL_SIDE_INSET_DP)).toFloat()
     val screenTop = pictureLocation[1] + root.paddingTop + top
@@ -1373,7 +1377,9 @@ internal class KakaoGuideController(
   }
 
   private fun trafficRailBottomInset(rail: MotoTrafficRail, landscape: Boolean): Int {
-    val footer = if (landscape && !rail.drawNative) GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP else GUIDE_FOOTER_OCCLUSION_DP
+    val footer = if (landscape && !rail.drawNative) {
+      (panel as? MotoGuideRnPanel)?.landscapeFooterOcclusion ?: GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP
+    } else GUIDE_FOOTER_OCCLUSION_DP
     return dp(footer + 8)
   }
 

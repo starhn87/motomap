@@ -30,7 +30,7 @@ type GuideState = {
   lane?: GuideLanes;
 };
 type Snapshot = Props & { state: GuideState; expanded: boolean | 0 | 1; bottomInset: number; landscape?: boolean | 0 | 1;
-  lookupLeftInset?: number; lookupRightInset?: number; lookupBottomInset?: number };
+  dockLandscapeFooter?: boolean | 0 | 1; lookupLeftInset?: number; lookupRightInset?: number; lookupBottomInset?: number };
 type PanelEvent = Snapshot | (Props & { toast: string });
 type GuideBridge = {
   bridgeVersion?: number;
@@ -48,6 +48,8 @@ const dockedShortcuts = (bridge?.bridgeVersion ?? 0) >= 94;
 const supportsBrowseZoom = (bridge?.bridgeVersion ?? 0) >= 101;
 const supportsInlineLookup = (bridge?.bridgeVersion ?? 0) >= 102;
 const lookupOpenValue = (bridge?.bridgeVersion ?? 0) >= 105 ? 3 : (bridge?.bridgeVersion ?? 0) >= 103 ? 2 : 1;
+
+const DOCKED_BAR_HEIGHT = 48;
 
 const LIGHT = { ink: '#18181B', bar: '#FAFAFA', sheet: '#FFFFFF', floating: '#FFFFFFCC', line: '#E4E4E7',
   muted: '#71717A', volume: '#1268FA', track: '#E4E4E7', action: '#18181B', onAction: '#FFFFFF', toast: '#18181B' };
@@ -163,6 +165,8 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   const landscape = Boolean(snapshot?.landscape);
   const compactLandscape = supportsCompactLandscape && landscape;
   const wideFooter = dockedShortcuts && landscape;
+  const dockFooter = wideFooter && Boolean(snapshot?.dockLandscapeFooter);
+  const shortcutBottom = dockFooter ? DOCKED_BAR_HEIGHT + 8 : 64;
   const browsing = !menu && Boolean(state?.showRecenter);
   const nextTurnNight = Boolean(state?.nextTurnNight ?? (tone === DARK));
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
@@ -191,7 +195,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
     void (async () => {
       const version = bridge.bridgeVersion ?? 0;
       if (!menu && supportsShortcuts) await bridge.iosGuidePanelAction(token, 'shortcutsSurface',
-        version >= 106 ? 5 : version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : version >= 98 ? 1 : null);
+        version >= 113 ? 6 : version >= 106 ? 5 : version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : version >= 98 ? 1 : null);
       await bridge.iosGuidePanelRendered(token, menu);
       if (!menu && legacyLanePanel) await bridge.iosGuidePanelAction(token, 'laneSurface', null);
     })().catch(() => {});
@@ -210,25 +214,27 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         <Ionicons name="navigate-outline" size={18} color={tone.onAction} /><Text style={[styles.label, { color: tone.onAction }]}>길안내 종료</Text>
       </Pressable>
     </View> : <GuideLookupShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={landscape} dark={tone === DARK}
-      docked={dockedShortcuts} browsing={browsing}
+      docked={dockedShortcuts} browsing={browsing} landscapeBottom={shortcutBottom}
       lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset} lookupBottomInset={lookupBottomInset}
       nextTurnNight={nextTurnNight} hidden={!supportsShortcuts || !state.canRouteEdit} menuOpen={expanded}
       setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? lookupOpenValue : 0) : undefined}
       disabled={!!state.busy || state.status !== undefined} onPress={act}>
       {supportsBrowseZoom && <GuideZoomControls visible={Boolean(state.showZoom) && !expanded}
-        night={nextTurnNight} right={0} bottom={(wideFooter ? 64 : 76) + bottomInset}
+        night={nextTurnNight} right={0} bottom={(wideFooter ? shortcutBottom : 76) + bottomInset}
         lookupRightInset={snapshot.lookupRightInset} onPress={act} />}
       {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
         bottom={compactLanes ? 76 : 88} dark={tone === DARK} compact={compactLanes} />}
       {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로"
         onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
-        style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter,
+        style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter, dockFooter && { bottom: DOCKED_BAR_HEIGHT + 10 },
           { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
         <Glyph name="position" size={20} color={tone.ink} />
         <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
       </Pressable>}
       <View style={[styles.bar, wideFooter ? styles.wideBar : compactLandscape && styles.compactBar,
-        { backgroundColor: tone.bar, borderColor: tone.line, paddingBottom: bottomInset }]} testID="ios-guide-bar">
+        { backgroundColor: tone.bar, borderColor: tone.line, paddingBottom: bottomInset },
+        dockFooter && styles.dockedBar,
+        dockFooter && { bottom: -lookupBottomInset, height: DOCKED_BAR_HEIGHT + lookupBottomInset, paddingBottom: lookupBottomInset }]} testID="ios-guide-bar">
         <Control label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy}>
           <Glyph name="refresh" size={23} color={tone.ink} />
         </Control>
@@ -265,6 +271,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
   compactBar: { right: 32, maxWidth: 328 },
   wideBar: { height: 56 },
+  dockedBar: { borderTopLeftRadius: 12, borderTopRightRadius: 12, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, borderWidth: 0 },
   summary: { flex: 1, minWidth: 0, justifyContent: 'center' },
   wideSummary: { flexDirection: 'row-reverse', alignItems: 'center', gap: 16 },
   inline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },

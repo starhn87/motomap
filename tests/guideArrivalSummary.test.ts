@@ -14,6 +14,11 @@ type PanelMeasurements = {
   footerInsets?: { padding: number; gap: number };
   landscape?: boolean;
   bridgeVersion?: number;
+  dockLandscapeFooter?: boolean;
+  systemBottom?: number;
+  barBottom?: number;
+  barPaddingBottom?: number;
+  shortcutBottom?: number;
   shortcutRow?: boolean;
   dockedShortcuts?: boolean;
   shortcutBrowsing?: boolean;
@@ -76,7 +81,8 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       useState: (initial: unknown) => {
         const index = hook++;
         const value = index === 0 ? { state, expanded: trafficFixture?.expanded ?? false, bottomInset: 0,
-          landscape: measurements?.landscape, portraitShortcutTop: platform === 'Android' ? 81 : undefined, traffic: trafficFixture?.traffic }
+          landscape: measurements?.landscape, dockLandscapeFooter: measurements?.dockLandscapeFooter,
+          lookupBottomInset: measurements?.systemBottom, portraitShortcutTop: platform === 'Android' ? 81 : undefined, traffic: trafficFixture?.traffic }
           : typeof initial === 'function' ? initial() : initial;
         return [value, () => {}];
       },
@@ -142,12 +148,15 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       measurements.dockedShortcuts = node.props.docked;
       measurements.shortcutBrowsing = node.props.browsing;
       measurements.shortcutTop = node.props.portraitTop;
+      measurements.shortcutBottom = node.props.landscapeBottom;
     }
     if (measurements && node.type === 'GuideZoomControls') measurements.zoomVisible = node.props.visible;
     if (measurements && (node.props.testID === 'android-guide-bar' || node.props.testID === 'ios-guide-bar')) {
       const bar = Object.assign({}, ...[node.props.style].flat().filter(Boolean));
       measurements.barMaxWidth = bar.maxWidth;
       measurements.barHeight = bar.height;
+      measurements.barBottom = bar.bottom;
+      measurements.barPaddingBottom = bar.paddingBottom;
     }
     if (measurements && node.props.testID === 'android-guide-menu') {
       const menuStyle = Object.assign({}, ...[node.props.style].flat().filter(Boolean));
@@ -206,6 +215,22 @@ test('길안내 버튼은 방향과 둘러보기에 맞춰 이동하고 가로 �
         assert.equal(measurements.menuOffsetX ?? 0, 0);
         assert.ok((measurements.menuOffsetY ?? 0) > 0);
       }
+    }
+  }
+});
+
+test('가로 안내 바를 하단에 붙여도 시스템 여백은 콘텐츠 높이에 포함하지 않는다', () => {
+  for (const platform of ['IOS', 'Android'] as const) {
+    for (const systemBottom of [0, 21]) {
+      const measurements: PanelMeasurements = { landscape: true, bridgeVersion: 113, dockLandscapeFooter: true, systemBottom };
+      const fixture = { traffic: { colors: [], visible: true, height: 220, fraction: 1 }, marker: [],
+        bottom: undefined as number | undefined };
+      renderPanel(platform, { ...summary, canRouteEdit: true }, false, fixture, measurements);
+      assert.equal(measurements.barHeight, 48 + systemBottom);
+      assert.equal(measurements.barBottom || 0, -systemBottom || 0);
+      assert.equal(measurements.barPaddingBottom, systemBottom);
+      assert.equal(measurements.shortcutBottom, 56);
+      if (platform === 'Android') assert.equal(fixture.bottom, 56);
     }
   }
 });

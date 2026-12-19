@@ -35,14 +35,14 @@ function PortraitShortcuts({ right, top, menuOpen, children }: { right: number; 
 }
 
 export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal = false, docked = false,
-  browsing = false, bottomInset = 0, portraitTop, nextTurnNight = dark, menuOpen = false, onPress }: {
+  browsing = false, landscapeBottom = 64, portraitTop, nextTurnNight = dark, menuOpen = false, onPress }: {
   edgeInset: number;
   dark: boolean;
   disabled: boolean;
   horizontal?: boolean;
   docked?: boolean;
   browsing?: boolean;
-  bottomInset?: number;
+  landscapeBottom?: number;
   portraitTop?: number;
   nextTurnNight?: boolean;
   menuOpen?: boolean;
@@ -76,7 +76,7 @@ export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal =
   if (docked && horizontal) {
     return <View pointerEvents={menuOpen ? 'none' : 'box-none'} accessibilityElementsHidden={menuOpen}
       importantForAccessibility={menuOpen ? 'no-hide-descendants' : 'auto'} style={[styles.docked, styles.dockedRow,
-      bridgeVersion >= 99 && styles.spaced, { left: edgeInset, bottom: 64 + bottomInset }]}>
+      bridgeVersion >= 99 && styles.spaced, { left: edgeInset, bottom: landscapeBottom }]}>
       {buttons.map(item => button(item))}
     </View>;
   }

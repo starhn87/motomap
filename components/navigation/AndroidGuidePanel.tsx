@@ -51,7 +51,7 @@ type Summary = {
 };
 
 type Snapshot = { token: string; state: Summary; expanded: boolean; landscape?: boolean; portraitShortcutTop?: number; traffic?: Traffic;
-  lookupLeftInset?: number; lookupRightInset?: number; lookupBottomInset?: number };
+  dockLandscapeFooter?: boolean; lookupLeftInset?: number; lookupRightInset?: number; lookupBottomInset?: number };
 type PanelEvent = Snapshot | { token: string; toast: string };
 type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | 'lookupOverlay' | GuideShortcut | GuideZoomAction;
 type GuideBridge = {
@@ -81,6 +81,7 @@ const LEGACY_UNKNOWN = '#B8BBC0';
 const MENU_HEIGHT = 238;
 const BAR_HEIGHT = 68;
 const BAR_INSET = 8;
+const DOCKED_BAR_HEIGHT = 48;
 const LANDSCAPE_PANEL_WIDTH = 328;
 const RAIL_WIDTH = 24;
 const RAIL_TRACK_WIDTH = 12;
@@ -293,7 +294,9 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const landscape = snapshot?.landscape === true;
   const compactLandscape = landscape && supportsCompactLandscape;
   const wideFooter = landscape && dockedShortcuts;
-  const railBottom = wideFooter ? 72 : compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8;
+  const dockFooter = wideFooter && snapshot?.dockLandscapeFooter === true;
+  const systemBottom = snapshot?.lookupBottomInset ?? 0;
+  const railBottom = dockFooter ? DOCKED_BAR_HEIGHT + 8 : wideFooter ? 72 : compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8;
   const state = snapshot?.state;
   const browsing = state?.showRecenter === true;
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
@@ -357,12 +360,12 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     void bridge?.androidGuidePanelRendered(token).then(() => {
       const version = bridge.bridgeVersion ?? 0;
       if (version >= 98) return bridge.androidGuidePanelAction(token, 'shortcutsSurface',
-        version >= 106 ? 5 : version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : 1);
+        version >= 113 ? 6 : version >= 106 ? 5 : version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : 1);
       if (legacyLanePanel) return bridge.androidGuidePanelAction(token, 'laneSurface', null);
     }).catch(() => {});
   }}>
     <GuideLookupShortcuts edgeInset={dockedShortcuts ? 12 : 40} horizontal={landscape} dark={tone === DARK}
-      docked={dockedShortcuts} browsing={browsing} bottomInset={BAR_INSET} portraitTop={snapshot.portraitShortcutTop}
+      docked={dockedShortcuts} browsing={browsing} landscapeBottom={dockFooter ? railBottom : 72} portraitTop={snapshot.portraitShortcutTop}
       lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset}
       lookupBottomInset={snapshot.lookupBottomInset} nextTurnNight={state.nextTurnNight}
       hidden={!supportsShortcuts || !state.canRouteEdit} menuOpen={expanded}
@@ -377,13 +380,15 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       {!expanded && browsing && !state.fullWidthStatus && <Pressable
         accessibilityRole="button" accessibilityLabel="현재 위치로"
         onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
-        style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter,
+        style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter, dockFooter && { bottom: DOCKED_BAR_HEIGHT + 10 },
           { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
         <Ionicons name="navigate" size={19} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
       </Pressable>}
       <View pointerEvents={expanded ? 'none' : 'auto'}
         importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
         style={[styles.bar, wideFooter ? styles.wideBar : compactLandscape && styles.compactBar,
+          dockFooter && styles.dockedBar,
+          dockFooter && { bottom: -systemBottom, height: DOCKED_BAR_HEIGHT + systemBottom, paddingBottom: systemBottom },
           expanded && !landscape && styles.hidden]} testID="android-guide-bar">
         {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={styles.wideStatus}>{state.fullWidthStatus}</Text> : <>
           <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
@@ -444,6 +449,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center' },
   compactBar: { right: 44, maxWidth: LANDSCAPE_PANEL_WIDTH },
   wideBar: { height: 56 },
+  dockedBar: { borderTopLeftRadius: 12, borderTopRightRadius: 12, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, borderWidth: 0, elevation: 0 },
   summary: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
   wideSummary: { flexDirection: 'row-reverse', gap: 16 },
   placeRow: { gap: 6 },

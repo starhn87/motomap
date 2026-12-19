@@ -6,6 +6,12 @@ import kotlin.math.roundToInt
 internal fun trafficRailTrackInset(height: Float, density: Float): Float =
   ((height - 30f * density) / 2f).coerceIn(density, 11f * density)
 
+internal fun trafficRailTopInset(statusHeight: Int, landscape: Boolean, density: Float): Int {
+  // 가로에서도 루트 패딩 아래에 남아 있는 상태 표시줄을 피한다.
+  val belowStatus = statusHeight + (8 * density).roundToInt()
+  return if (landscape) belowStatus else maxOf((16 * density).roundToInt(), belowStatus)
+}
+
 internal fun trafficRailHeight(
   slot: GuideScreenBounds,
   controls: List<GuideScreenBounds>,
