@@ -391,6 +391,8 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
     CGSize icon = vehicle.icon.size;
     CGRect marker = [map convertRect:CGRectMake(mapPoint.x - icon.width / 2, mapPoint.y - icon.height / 2,
         icon.width, icon.height) toView:routeView];
+    BOOL vehicleSize = fabs(CGRectGetWidth(marker) - 60) < 0.5 && fabs(CGRectGetHeight(marker) - 60) < 0.5 &&
+        [routeView.vehicleImages containsObject:vehicle.icon];
     BOOL vehicleClear = vehicle.isVisible && CGRectGetWidth(marker) > 0 &&
         !CGRectIntersectsRect(marker, imageFrame) && !CGRectIntersectsRect(marker, closeFrame);
     BOOL limitHidden = limit.hidden;
@@ -447,11 +449,11 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
     [close sendActionsForControlEvents:UIControlEventTouchUpInside];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       BOOL closed = (popup.hidden || popup.alpha <= 0.01) && CGRectEqualToRect(bar.frame, initial);
-      done(@{@"passed":@(blank && directionInsets && dockedFooter && geometry && closestToRail && vehicleClear && vehicleGap && fixedPicture && speedStable && originalAspect && closeSizePreserved &&
+      done(@{@"passed":@(blank && directionInsets && dockedFooter && geometry && closestToRail && vehicleSize && vehicleClear && vehicleGap && fixedPicture && speedStable && originalAspect && closeSizePreserved &&
           twoDigitSpeedClear && speedClear && limitClear && closeTouchable && closed), @"blank":@(blank),
           @"dockedFooter":@(dockedFooter), @"directionInsets":@(directionInsets), @"initial":NSStringFromCGRect(initial), @"shown":NSStringFromCGRect(shown), @"closedFrame":NSStringFromCGRect(bar.frame),
           @"artwork":NSStringFromCGRect(imageFrame), @"close":NSStringFromCGRect(closeFrame), @"expected":NSStringFromCGRect(expected),
-          @"geometry":@(geometry), @"vehicleClear":@(vehicleClear), @"marker":NSStringFromCGRect(marker),
+          @"geometry":@(geometry), @"vehicleSize":@(vehicleSize), @"vehicleClear":@(vehicleClear), @"marker":NSStringFromCGRect(marker),
           @"withTwoDigits":NSStringFromCGRect(withTwoDigits), @"withSpeed":NSStringFromCGRect(withSpeed),
           @"withLimit":NSStringFromCGRect(withLimit), @"vehicleGap":@(vehicleGap), @"closestToRail":@(closestToRail), @"fixedPicture":@(fixedPicture),
           @"originalAspect":@(originalAspect), @"closeSizePreserved":@(closeSizePreserved),
@@ -775,7 +777,11 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
             d[@"portraitRotationError"] = @(error.code);
           }];
           dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            BOOL restored = CGRectGetWidth(host.view.bounds) < CGRectGetHeight(host.view.bounds) &&
+            KNMapView *map = (KNMapView *)routeView.mapView.subviews.firstObject;
+            BOOL vehicleRestored = [routeView.vehicleImages isEqualToArray:[KNNaviTheme carImages]] &&
+                fabs(map.userLocation.icon.size.width - 56) < 0.5;
+            d[@"portraitVehicleRestored"] = @(vehicleRestored);
+            BOOL restored = CGRectGetWidth(host.view.bounds) < CGRectGetHeight(host.view.bounds) && vehicleRestored &&
                 CGRectEqualToRect(bar.frame, CGRectFromString(junction[@"fullRail"])) &&
                 CGRectEqualToRect(routeView.reservedJunctionArtworkFrame, CGRectFromString(junction[@"shifted"]));
             d[@"portraitRestored"] = @(restored);

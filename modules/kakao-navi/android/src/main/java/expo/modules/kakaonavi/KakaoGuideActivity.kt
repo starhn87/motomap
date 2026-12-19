@@ -488,6 +488,7 @@ internal class KakaoGuideController(
   private var directionPopup: ViewGroup? = null
   private var junctionPicture: GuideJunctionPicture? = null
   private val junctionVehicleFootprint = JunctionVehicleFootprint()
+  private val vehicleScale = MotoGuideVehicleScale()
   private val directionTranslation = GuidePictureTranslation()
   private val pictureLocation = IntArray(2)
   private var laneGuide: View? = null
@@ -586,6 +587,7 @@ internal class KakaoGuideController(
       val offset = (targetBottom - overlay.bottom).toFloat()
       if (overlay.translationY != offset) overlay.translationY = offset
     }
+    vehicleScale.update(naviView?.takeIf { it.width > it.height }?.mapComponent?.mapView?.userLocation)
     val railFuel = rnPanel?.portraitFuelBounds(includeCovered = true)
     val rail = traffic
     val railSlot = rail?.let(::trafficRailSlot)
@@ -719,7 +721,7 @@ internal class KakaoGuideController(
     val map = view?.mapComponent?.mapView ?: return null
     val viewport = visiblePictureBounds(map) ?: return null
     val vehicle = map.userLocation
-    val radius = junctionVehicleFootprint.radius(vehicle?.icon, dp(80), dp(92))
+    val radius = junctionVehicleFootprint.radius(vehicle?.icon, dp(80), dp(92)) * vehicleScale.scale()
     val anchor = map.anchor
     val projected = if (project && vehicle?.isVisible == true) {
       map.katecToScreen(vehicle.coordinate).takeIf { it.x > 0 && it.x < map.width && it.y > 0 && it.y < map.height }
@@ -2013,6 +2015,7 @@ internal class KakaoGuideController(
     cancelRecenter()
     arrivalPrompt?.dismiss()
     guideRoot?.viewTreeObserver?.removeOnPreDrawListener(keepNativeControlsHidden)
+    vehicleScale.update(null)
     guideRoot = null
     panel?.destroy()
     panel = null

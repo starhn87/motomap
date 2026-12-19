@@ -340,7 +340,7 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
                                                     KNGuidance_VoiceGuideDelegate,
                                                     KNGuidance_CitsGuideDelegate,
                                                     KNMapPOIEventListener>
-@property(nonatomic, strong, nullable) KNNaviView *naviView;
+@property(nonatomic, strong, nullable) KNNaviRouteView *naviView;
 @property(nonatomic, strong) KNNaviBottomPanel *bottomPanel;
 @property(nonatomic, strong) KNNaviHazardSheet *hazardSheet;
 @property(nonatomic, strong) KNNaviGasLayer *gasLayer;
@@ -510,6 +510,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   __weak KNNaviViewController *weakController = self;
   naviView.onSafetyModeBlocked = ^{ [weakController handleBlockedSafetyMode]; };
   if (!self.preview) naviView.onJunctionFramesChanged = ^{ [weakController.view setNeedsLayout]; };
+  naviView.onVehicleImagesChanged = ^{ [weakController applyCarTheme]; };
   self.mapDetached = naviView.mapDetached;
   naviView.onMapTrackingChanged = ^(BOOL detached) {
     weakController.mapDetached = detached;
@@ -964,7 +965,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   self.trafficBar.positionAvailable = positionAvailable;
   // 경로 위치가 오래됐거나 매칭되지 않아도 자차 색은 지도에서 읽는다.
   UIImage *vehicleImage = self.poiListenerMap.userLocation.icon;
-  NSArray<UIImage *> *vehicleImages = [KNNaviTheme carImages];
+  NSArray<UIImage *> *vehicleImages = self.naviView.vehicleImages ?: [KNNaviTheme carImages];
   BOOL vehicleGPSValid = vehicleImage == vehicleImages[0] || vehicleImage == vehicleImages[1];
   if (!vehicleGPSValid && vehicleImage != vehicleImages[2] && vehicleImage != vehicleImages[3]) {
     // KNSDK 1.12.14는 안내 위치를 지도에 반영할 때 gpsMatched.valid로 이미지를 고른다.
@@ -1284,7 +1285,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   self.applyingCarTheme = YES;
 
   BOOL carImageGuardInstalled = LockMotoMapCustomCarImage(mapView);
-  [mapView setCustomCarImages:[KNNaviTheme carImages] anchor:[KNNaviTheme carAnchor]];
+  [mapView setCustomCarImages:self.naviView.vehicleImages anchor:[KNNaviTheme carAnchor]];
   // trafficMode 가 켜져 있어 실제로 그려지는 건 Traffic 쪽이지만, 꺼졌을 때를
   // 위해 Drive 쪽도 같은 외곽선으로 맞춰 둔다
   [mapView setRouteThemeDriveDay:[KNNaviTheme driveThemeDay]

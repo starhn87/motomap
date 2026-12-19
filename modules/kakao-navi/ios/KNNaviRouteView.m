@@ -39,6 +39,8 @@
 @property(nonatomic) CGPoint speedDockOffset;
 @property(nonatomic, weak) UIView *landscapeMap;
 @property(nonatomic) CGAffineTransform landscapeMapTransform;
+@property(nonatomic) CGFloat vehicleImageDiameter;
+@property(nonatomic, copy, nullable) NSArray<UIImage *> *resizedVehicleImages;
 @property(nonatomic) BOOL directionTransitionPending;
 @property(nonatomic, copy) NSString *lastBottomNotice;
 @property(nonatomic, weak) UIView *shiftedJunctionPopup;
@@ -55,6 +57,7 @@
 @property(nonatomic, readwrite) CGRect reservedJunctionArtworkFrame;
 @property(nonatomic, readwrite) CGRect reservedJunctionCloseFrame;
 - (void)restoreLandscapeMapTransform;
+- (void)updateVehicleImageDiameter:(CGFloat)diameter;
 - (void)layoutJunctionImage;
 @end
 
@@ -70,6 +73,7 @@ static const CGFloat kLaneArtworkHeight = 38;
 static const CGFloat kLaneToFooterGap = 20;
 static const uint8_t kLaneBackgroundAlpha = 230;
 static const CGFloat kJunctionToControlGap = 8;
+static const CGFloat kLandscapeVehicleDiameter = 60;
 static Ivar gJunctionPopup;
 static Ivar gJunctionArtwork;
 static Ivar gJunctionClose;
@@ -375,17 +379,21 @@ static void MotoMapDrivingMapLayout(KNNaviMapView *mapView, SEL selector) {
   if (CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds)) {
     CGRect viewport = mapView.bounds;
     CGFloat width = CGRectGetWidth(frame);
+    CGFloat scale = 1;
     if (width > 0 && width < CGRectGetWidth(viewport) && CGAffineTransformIsIdentity(map.transform)) {
       // SDK 렌더러의 가로 뷰포트 크기를 유지하면서 지도 전체를 같은 비율로 확대한다.
-      CGFloat scale = CGRectGetWidth(viewport) / width;
+      scale = CGRectGetWidth(viewport) / width;
       CGAffineTransform fill = CGAffineTransformMake(scale, 0, 0, scale,
           CGRectGetMidX(viewport) - CGRectGetMidX(frame), CGRectGetMidY(viewport) - CGRectGetMidY(frame));
       view.landscapeMap = map;
       view.landscapeMapTransform = fill;
       map.transform = fill;
     }
+    // 지도 확대율을 상쇄해 화면에 그려지는 자차 크기를 맞춘다.
+    [view updateVehicleImageDiameter:kLandscapeVehicleDiameter / scale];
     return;
   }
+  [view updateVehicleImageDiameter:0];
   map.frame = CGRectMake(frame.origin.x, top, CGRectGetWidth(frame), CGRectGetMaxY(frame) - top);
 }
 
@@ -933,7 +941,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   KNMapUserLocation *vehicle = map.userLocation;
   FloatPoint location = vehicle.coordinate;
   CGPoint center = (location.x || location.y) ? [map katecToScreen:location] : CGPointMake(NAN, NAN);
-  CGSize icon = vehicle.icon ? vehicle.icon.size : [KNNaviTheme carImages].firstObject.size;
+  CGSize icon = vehicle.icon ? vehicle.icon.size : self.vehicleImages.firstObject.size;
   if (!isfinite(center.x) || !isfinite(center.y)) {
     // 안내가 시작되기 전에는 실제 자차 좌표가 없어 카메라 앵커 주변을 넉넉히 확보한다.
     FloatPoint anchor = map.anchor;
@@ -1064,6 +1072,28 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   }
   if (placed) [self restoreJunctionImagePosition];
   [self publishJunctionArtwork:imageFrame close:closeFrame];
+}
+
+- (NSArray<UIImage *> *)vehicleImages {
+  return self.resizedVehicleImages ?: [KNNaviTheme carImages];
+}
+
+- (void)updateVehicleImageDiameter:(CGFloat)diameter {
+  if (fabs(self.vehicleImageDiameter - diameter) < 0.01) return;
+  self.vehicleImageDiameter = diameter;
+  self.resizedVehicleImages = nil;
+  if (diameter > 0) {
+    CGRect bounds = CGRectMake(0, 0, diameter, diameter);
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:bounds.size];
+    NSMutableArray<UIImage *> *images = [NSMutableArray arrayWithCapacity:4];
+    for (UIImage *original in [KNNaviTheme carImages]) {
+      [images addObject:[renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [original drawInRect:bounds];
+      }]];
+    }
+    self.resizedVehicleImages = images;
+  }
+  if (self.onVehicleImagesChanged) self.onVehicleImagesChanged();
 }
 
 - (void)restoreLandscapeMapTransform {

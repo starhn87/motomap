@@ -18,6 +18,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^onJunctionFramesChanged)(void);
 @property(nonatomic) CGPoint landscapeSpeedAnchor;
 @property(nonatomic, readonly) UIEdgeInsets guidanceSafeAreaInsets;
+@property(nonatomic, readonly) NSArray<UIImage *> *vehicleImages;
+@property(nonatomic, copy, nullable) void (^onVehicleImagesChanged)(void);
 - (void)refreshBottomNotice;
 - (void)setLaneSuppressed:(BOOL)suppressed;
 - (void)updateManeuverWithGuide:(nullable KNGuide_Route *)guide route:(nullable KNRoute *)route;
