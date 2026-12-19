@@ -299,7 +299,7 @@ internal class MotoTrafficRail(
     val unit = resources.displayMetrics.density
     val x = width / 2f
     val radius = 11 * unit
-    val trackRadius = 5 * unit
+    val trackRadius = 6 * unit
     val trackInset = trafficRailTrackInset(height.toFloat(), unit)
     outline.set(x - trackRadius, trackInset, x + trackRadius, height - trackInset)
     val y = radius + (height - 2 * radius) * displayedFraction
@@ -367,9 +367,10 @@ internal class MotoTrafficRail(
         canvas.save()
         canvas.clipRect(segment)
         paint.color = Color.WHITE
+        val stripeRise = segment.width() * (3f / 7f)
         var line = segment.top
         while (line < segment.bottom) {
-          canvas.drawLine(segment.left, line + 3 * unit, segment.right, line, paint)
+          canvas.drawLine(segment.left, line + stripeRise, segment.right, line, paint)
           line += 6 * unit
         }
         canvas.restore()

@@ -217,6 +217,11 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [bar updateFromLocation:(KNLocation *)location remainingDistance:4800 totalDistance:4800 time:100];
   CGFloat startY = [bar positionY];
   check(startY == 229 && TrafficMarkerRGB(bar) == 0xA1A1AA, @"departure marker fits inside the bottom edge");
+  check(TrafficRGBAtPoint(bar, CGPointMake(5, 60)) == 0 &&
+        TrafficRGBAtPoint(bar, CGPointMake(6, 60)) == 0xFFFFFF &&
+        TrafficRGBAtPoint(bar, CGPointMake(17, 60)) == 0xFFFFFF &&
+        TrafficRGBAtPoint(bar, CGPointMake(18, 60)) == 0,
+        @"track including its white outline occupies the centered 12 points");
   [bar updateFromLocation:(KNLocation *)location remainingDistance:4760 totalDistance:4800 time:101];
   check([bar positionY] < startY, @"marker advances between traffic samples");
   CGFloat verifiedY = [bar positionY];

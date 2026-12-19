@@ -19,7 +19,8 @@ type PanelMeasurements = {
   shortcutBrowsing?: boolean;
   shortcutTop?: number;
   zoomVisible?: boolean;
-  trafficTrack?: { top: number; height: number; borderWidth: number; liveHeight: number };
+  trafficTrack?: { top: number; height: number; width: number; borderWidth: number; liveHeight: number };
+  trafficRail?: { frameWidth: number; markerWidth: number; stripeWidth?: number };
   barMaxWidth?: number;
   barHeight?: number;
   menuMaxWidth?: number;
@@ -122,10 +123,18 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       trafficFixture.visible = node.props.accessible;
       trafficFixture.bottom = tint?.bottom;
       if (platform === 'Android' && measurements) {
-        const [track] = node.props.children;
-        const { top, height, borderWidth } = Object.assign({}, ...track.props.style);
-        const live = Object.assign({}, ...track.props.children.props.style);
-        measurements.trafficTrack = { top, height, borderWidth, liveHeight: live.height };
+        const [track, marker] = node.props.children;
+        const { top, height, width, borderWidth } = Object.assign({}, ...track.props.style);
+        const live = track.props.children;
+        const liveStyle = Object.assign({}, ...live.props.style);
+        const firstSegment = live.props.children[1]?.props.children[0];
+        const firstStripe = firstSegment?.props.children?.[0];
+        measurements.trafficTrack = { top, height, width, borderWidth, liveHeight: liveStyle.height };
+        measurements.trafficRail = {
+          frameWidth: node.props.style[0].width,
+          markerWidth: marker.props.style[0].width,
+          stripeWidth: firstStripe?.props.style[0].width,
+        };
       }
     }
     if (measurements && node.type === 'GuideShortcuts') {
@@ -257,11 +266,23 @@ test('Android의 짧은 교통 막대에서는 가운데 위치 마커의 위아
     const measurements: PanelMeasurements = {};
     renderPanel('Android', summary, false, fixture, measurements);
     assert.deepEqual(measurements.trafficTrack,
-      { top: expectedTop, height: expectedHeight, borderWidth: 1.5, liveHeight: expectedHeight / 2 });
+      { top: expectedTop, height: expectedHeight, width: 12, borderWidth: 1.5, liveHeight: expectedHeight / 2 });
     const markerTop = (height - 22) / 2;
     assert.deepEqual(fixture.marker, [{ color: '#22C55E', position: markerTop }]);
     assert.ok(expectedTop + 1.5 < markerTop);
     assert.ok(expectedTop + expectedHeight - 1.5 > markerTop + 22);
+  }
+});
+
+test('Android 교통 막대는 세로·가로에서 같은 폭으로 통제 구간 사선을 그린다', () => {
+  for (const landscape of [false, true]) {
+    const traffic = { colors: [0xff851f29], blockedSamples: [0], fraction: 0.5,
+      sampledFraction: 1, height: 222, positioned: true, visible: true };
+    const measurements: PanelMeasurements = { landscape, bridgeVersion: 111 };
+    renderPanel('Android', summary, false, { traffic, marker: [] }, measurements);
+    assert.equal(measurements.trafficTrack?.width, 12);
+    assert.equal(measurements.trafficTrack?.borderWidth, 1.5);
+    assert.deepEqual(measurements.trafficRail, { frameWidth: 24, markerWidth: 22, stripeWidth: 12 });
   }
 });
 

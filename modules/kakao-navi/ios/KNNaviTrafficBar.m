@@ -247,7 +247,7 @@ CGRect KNNaviTrafficBarFrameAvoiding(CGRect frame, CGRect obstacle) {
   }
 }
 - (void)drawRect:(CGRect)rect {
-  const CGFloat trackRadius = 5;
+  const CGFloat trackRadius = 6;
   // 짧은 막대에서 22pt 위치 마커가 가운데 있어도 색 구간이 위아래에 남게 한다.
   CGFloat trackInset = MIN(11, MAX(1, (self.bounds.size.height - 30) / 2));
   CGRect outer = CGRectMake(CGRectGetMidX(self.bounds) - trackRadius, trackInset, trackRadius * 2,
