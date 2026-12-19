@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import Colors from '@/constants/Colors';
+import { HEADER_CONTROL_SIZE } from '@/components/navigation/headerSpacing';
 import CloseIcon from '@/components/ui/CloseIcon';
 import GlassButton from '@/components/ui/GlassButton';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -311,8 +312,7 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
           accessibilityLabel="위치 선택 닫기"
           accessibilityRole="button"
           onPress={onClose}
-          hitSlop={10}
-          compact={isAndroid}
+          compact
           style={[
             styles.close,
             isAndroid
@@ -391,12 +391,9 @@ const styles = StyleSheet.create({
   close: {
     position: 'absolute',
     left: CLOSE_MARGIN,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: HEADER_CONTROL_SIZE,
+    height: HEADER_CONTROL_SIZE,
+    borderRadius: HEADER_CONTROL_SIZE / 2,
   },
   footer: {
     position: 'absolute',

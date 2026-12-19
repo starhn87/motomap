@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
+import * as headerSpacing from '../components/navigation/headerSpacing';
 import { findPlaceAtMapSymbol } from '../lib/searchMatching';
 
 function setup(overrides: Record<string, unknown> = {}, platform = 'android', { top = 0, left = 0 } = {}) {
@@ -37,6 +38,7 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
   const registered = [favorites.places[0], { id: 'repair', name: '바이크 정비소', address: '정비소 주소', latitude: 37.5005, longitude: 127.0005, category: 'repair_shop' }];
   const placeQueries: any[] = [];
   const mod = loadModule<any>('components/map/MapPickerModal.tsx', {
+    '@/components/navigation/headerSpacing': headerSpacing,
     '@/components/ui/GlassButton': { __esModule: true, default: 'GlassButton' },
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', Modal: 'Modal', ActivityIndicator: 'Spinner', Platform: { OS: platform }, StyleSheet: { create: (v: any) => v, absoluteFill: {} } },
@@ -97,7 +99,7 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
   return { props, render, all, flush, addresses, picked, placeQueries, sheet, tapFavorite, favorites };
 }
 
-test('지도 선택 닫기 버튼은 Android에서 안전 영역 위·왼쪽 여백을 맞춘다', () => {
+test('지도 선택 닫기는 iOS와 Android에서 44pt 원 안에 X를 놓고 기존 여백을 지킨다', () => {
   let closed = false;
   const insets = { top: 24, left: 16 };
   const android = setup({ onClose: () => { closed = true; } }, 'android', insets).all('GlassButton')[0].props;
@@ -107,10 +109,16 @@ test('지도 선택 닫기 버튼은 Android에서 안전 영역 위·왼쪽 여
 
   assert.equal(androidStyle.top, 40);
   assert.equal(androidStyle.left, 32);
-  assert.equal(android.compact, true);
   assert.equal(iosStyle.top, 36);
   assert.equal(iosStyle.left, 16);
-  assert.equal(ios.compact, false);
+  for (const button of [android, ios]) {
+    const surface = Object.assign({}, ...button.style);
+    assert.equal(surface.width, 44);
+    assert.equal(surface.height, 44);
+    assert.equal(surface.borderRadius, 22);
+    assert.equal(button.compact, true, '안쪽 버튼 최소 크기가 테두리 안의 영역보다 커지지 않는다');
+    assert.equal(button.children.type, 'Close');
+  }
   android.onPress();
   assert.equal(closed, true);
 });
