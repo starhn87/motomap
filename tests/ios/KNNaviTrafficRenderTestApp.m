@@ -136,11 +136,11 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMu
   UIImage *original = object_getIvar(lane, bitmapField);
   UIImage *originalImage = laneImage.image;
   NSNumber *originalWidth = [lane valueForKey:@"laneBgWidth"];
-  [lane setValue:@240 forKey:@"laneBgWidth"];
   BOOL matches = YES;
   for (NSArray<NSNumber *> *dimensions in @[@[@46, @0, @0], @[@46, @8, @8], @[@46, @3, @13],
-                                            @[@46, @13, @3], @[@38, @4, @4], @[@46, @0, @0]]) {
-    CGSize size = CGSizeMake(240, dimensions[0].doubleValue);
+                                            @[@46, @13, @3], @[@38, @4, @4], @[@46, @0, @0], @[@46, @8, @8, @950]]) {
+    CGSize size = CGSizeMake(dimensions.count == 4 ? dimensions[3].doubleValue : 240, dimensions[0].doubleValue);
+    [lane setValue:@(size.width) forKey:@"laneBgWidth"];
     CGFloat top = dimensions[1].doubleValue, bottom = dimensions[2].doubleValue;
     CGRect sourceInk = CGRectMake(0, top, size.width, size.height - top - bottom);
     UIImage *fixture = [[[UIGraphicsImageRenderer alloc] initWithSize:size]
@@ -166,11 +166,12 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMu
     CGFloat expectedScale = CGRectGetHeight(sourceInk) * nativeScale <= 38 ? nativeScale : 38 / size.height;
     BOOL centered = fabs(CGRectGetMidX(ink) * sx - CGRectGetWidth(frame) / 2) < 0.75 &&
         fabs(CGRectGetMidY(ink) * sy - displayedHeight / 2) < 0.75;
-    [artworkChecks addObject:@{@"sourceHeight":@(size.height), @"sourceInkHeight":@(CGRectGetHeight(sourceInk)),
+    [artworkChecks addObject:@{@"sourceWidth":@(size.width), @"sourceHeight":@(size.height), @"sourceInkHeight":@(CGRectGetHeight(sourceInk)),
         @"sourceMargins":@[@(top), @(bottom)],
         @"boxHeight":@(displayedHeight), @"inkHeight":@(CGRectGetHeight(ink) * sy),
         @"xScale":@(xScale), @"yScale":@(yScale), @"centered":@(centered), @"footerGap":@(gap)}];
     if (fabs(displayedHeight - 38) >= 0.5 || fabs(gap - 12) >= 0.5 || !centered ||
+        !CGRectContainsRect(routeView.bounds, frame) ||
         fabs(xScale - expectedScale) >= 0.012 || fabs(yScale - expectedScale) >= 0.012 ||
         !CGRectEqualToRect(mask.frame, laneImage.bounds) || fabs(mask.cornerRadius * lane.transform.d - 8) >= 0.5) {
       NSLog(@"FAIL lane image or mask %.0fpt displayed %.1fpt scale %.3f/%.3f expected %.3f gap %.1fpt",
@@ -259,8 +260,8 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMu
   return matches;
 }
 
-// 제보 화면에 나온 좌회전·직진·우회전 조합을 SDK가 직접 그린다.
-static BOOL CheckThreeLaneArrows(KNNaviRouteView *routeView, NSMutableArray *checks) {
+// SDK가 폭에 따라 시트 전체에 적용하는 배율과 화살표의 표시 크기를 분리해 확인한다.
+static BOOL CheckSDKLaneArrows(KNNaviRouteView *routeView, NSMutableArray *checks) {
   Ivar laneField = class_getInstanceVariable(routeView.class, "laneView");
   UIView *lane = laneField ? object_getIvar(routeView, laneField) : nil;
   Ivar imageField = class_getInstanceVariable(lane.class, "laneView");
@@ -278,38 +279,50 @@ static BOOL CheckThreeLaneArrows(KNNaviRouteView *routeView, NSMutableArray *che
   [straight setValue:@8 forKey:@"turnType"];
   KNLane_LaneInfo *right = [KNLane_LaneInfo new];
   [right setValue:@32 forKey:@"turnType"];
+  CGRect safe = UIEdgeInsetsInsetRect(routeView.bounds, routeView.guidanceSafeAreaInsets);
+  BOOL landscape = CGRectGetWidth(routeView.bounds) > CGRectGetHeight(routeView.bounds);
+  CGRect rail = KNNaviTrafficBarFrame(safe, CGRectGetMinY(safe), routeView.compactLaneFooterTop, landscape);
   BOOL matches = YES;
-  for (NSNumber *night in @[@NO, @YES]) {
-    for (NSNumber *pocket in @[@NO, @YES]) {
-      [right setValue:pocket forKey:@"pocketType"];
-      UIImage *source = [lane drawLanes:@[left, straight, right] type:0 nightMode:night.boolValue];
-      if (!source.CGImage) {
-        matches = NO;
-        continue;
+  for (NSArray<NSNumber *> *placement in @[@[@3, @0], @[@8, @0], @[@8, @4], @[@8, @7], @[@12, @11]]) {
+    NSMutableArray<KNLane_LaneInfo *> *lanes = [NSMutableArray new];
+    for (NSUInteger index = 0; index < placement[0].unsignedIntegerValue; index++) {
+      [lanes addObject:index == placement[1].unsignedIntegerValue ? left : (index % 2 ? straight : right)];
+    }
+    for (NSNumber *night in @[@NO, @YES]) {
+      for (NSNumber *pocket in @[@NO, @YES]) {
+        [right setValue:pocket forKey:@"pocketType"];
+        UIImage *source = [lane drawLanes:lanes type:0 nightMode:night.boolValue];
+        if (!source.CGImage) {
+          matches = NO;
+          continue;
+        }
+        object_setIvar(lane, bitmapField, source);
+        laneImage.image = source;
+        [lane layoutSubviews];
+        CGRect frame = [laneImage convertRect:laneImage.bounds toView:routeView];
+        UIImage *displayed = laneImage.image;
+        CGRect sourceArrow = LaneInkBounds(source, YES);
+        CGRect displayedArrow = LaneInkBounds(displayed, YES);
+        if (CGRectIsNull(sourceArrow) || CGRectIsNull(displayedArrow)) {
+          matches = NO;
+          continue;
+        }
+        CGFloat sourceScale = 1 / source.scale;
+        CGSize expected = CGSizeMake(CGRectGetWidth(sourceArrow) * sourceScale, CGRectGetHeight(sourceArrow) * sourceScale);
+        CGSize actual = CGSizeMake(CGRectGetWidth(displayedArrow) * CGRectGetWidth(frame) / CGImageGetWidth(displayed.CGImage),
+            CGRectGetHeight(displayedArrow) * CGRectGetHeight(frame) / CGImageGetHeight(displayed.CGImage));
+        CGFloat gap = routeView.compactLaneFooterTop - CGRectGetMaxY(frame);
+        BOOL visible = CGRectContainsRect(safe, frame) && !CGRectIntersectsRect(rail, frame) &&
+            (!lane.clipsToBounds || CGRectContainsRect(lane.bounds, laneImage.frame));
+        BOOL matched = fabs(expected.width - actual.width) < 0.75 && fabs(expected.height - actual.height) < 0.75 &&
+            fabs(CGRectGetHeight(frame) - 38) < 0.5 && fabs(gap - 12) < 0.5 &&
+            visible && LaneBottom(displayed, .2) == LaneBottom(displayed, .8);
+        [checks addObject:@{@"laneCount":placement[0], @"position":placement[1], @"visible":@(visible),
+            @"night":night, @"pocket":pocket, @"sourceWidth":@(expected.width),
+            @"sourceHeight":@(expected.height), @"displayWidth":@(actual.width), @"displayHeight":@(actual.height),
+            @"boxHeight":@(CGRectGetHeight(frame)), @"footerGap":@(gap), @"passed":@(matched)}];
+        matches = matches && matched;
       }
-      object_setIvar(lane, bitmapField, source);
-      laneImage.image = source;
-      [lane layoutSubviews];
-      CGRect frame = [laneImage convertRect:laneImage.bounds toView:routeView];
-      UIImage *displayed = laneImage.image;
-      CGRect sourceArrow = LaneInkBounds(source, YES);
-      CGRect displayedArrow = LaneInkBounds(displayed, YES);
-      if (CGRectIsNull(sourceArrow) || CGRectIsNull(displayedArrow)) {
-        matches = NO;
-        continue;
-      }
-      CGFloat sourceScale = CGRectGetWidth(frame) / CGImageGetWidth(source.CGImage);
-      CGSize expected = CGSizeMake(CGRectGetWidth(sourceArrow) * sourceScale, CGRectGetHeight(sourceArrow) * sourceScale);
-      CGSize actual = CGSizeMake(CGRectGetWidth(displayedArrow) * CGRectGetWidth(frame) / CGImageGetWidth(displayed.CGImage),
-          CGRectGetHeight(displayedArrow) * CGRectGetHeight(frame) / CGImageGetHeight(displayed.CGImage));
-      CGFloat gap = routeView.compactLaneFooterTop - CGRectGetMaxY(frame);
-      BOOL matched = fabs(expected.width - actual.width) < 0.75 && fabs(expected.height - actual.height) < 0.75 &&
-          fabs(CGRectGetHeight(frame) - 38) < 0.5 && fabs(gap - 12) < 0.5 &&
-          LaneBottom(displayed, .2) == LaneBottom(displayed, .8);
-      [checks addObject:@{@"night":night, @"pocket":pocket, @"sourceWidth":@(expected.width),
-          @"sourceHeight":@(expected.height), @"displayWidth":@(actual.width), @"displayHeight":@(actual.height),
-          @"boxHeight":@(CGRectGetHeight(frame)), @"footerGap":@(gap), @"passed":@(matched)}];
-      matches = matches && matched;
     }
   }
   object_setIvar(lane, bitmapField, original);
@@ -843,13 +856,13 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   KNNaviRouteView *routeView=[host valueForKey:@"naviView"];
   NSMutableArray *mixedLaneChecks = [NSMutableArray new];
   NSMutableArray *laneArtworkChecks = [NSMutableArray new];
-  NSMutableArray *portraitThreeLaneChecks = [NSMutableArray new];
+  NSMutableArray *portraitLaneScaleChecks = [NSMutableArray new];
   BOOL compactLane=CheckCompactLane(routeView, CGRectGetMaxY([panel frame])-KNNaviBottomCollapsedHeight,
                                    mixedLaneChecks, laneArtworkChecks);
-  compactLane = CheckThreeLaneArrows(routeView, portraitThreeLaneChecks) && compactLane;
+  compactLane = CheckSDKLaneArrows(routeView, portraitLaneScaleChecks) && compactLane;
   d[@"mixedLaneChecks"] = mixedLaneChecks;
   d[@"laneArtworkChecks"] = laneArtworkChecks;
-  d[@"portraitThreeLaneChecks"] = portraitThreeLaneChecks;
+  d[@"portraitLaneScaleChecks"] = portraitLaneScaleChecks;
   BOOL compactDirection=CheckCompactDirection(routeView);
   d[@"sdkVehicleColorMatched"]=@(colorMatched);
   d[@"sdkCompactLaneMatched"]=@(compactLane);
@@ -880,11 +893,11 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
         d[@"landscapeRotationError"] = @(error.code);
       }];
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        NSMutableArray *landscapeThreeLaneChecks = [NSMutableArray new];
-        if (!CheckThreeLaneArrows(routeView, landscapeThreeLaneChecks) && [d[@"result"] isEqual:@"VISIBLE"]) {
+        NSMutableArray *landscapeLaneScaleChecks = [NSMutableArray new];
+        if (!CheckSDKLaneArrows(routeView, landscapeLaneScaleChecks) && [d[@"result"] isEqual:@"VISIBLE"]) {
           d[@"result"] = @"LANDSCAPE_LANE_MISMATCH";
         }
-        d[@"landscapeThreeLaneChecks"] = landscapeThreeLaneChecks;
+        d[@"landscapeLaneScaleChecks"] = landscapeLaneScaleChecks;
         CheckLandscapeJunction(routeView, host.view, panel, bar, origin, ^(NSDictionary *landscape) {
           d[@"landscapeJunction"] = landscape;
           if (![landscape[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_JUNCTION_MISMATCH";

@@ -1,6 +1,7 @@
 #import "KNNaviRouteView.h"
 #import "KNNaviHiddenViews.h"
 #import "KNNaviTheme.h"
+#import "KNNaviTrafficBar.h"
 #import <KNSDK/KNComponentView.h>
 #import <KNSDK/KNMapView.h>
 #import <KNSDK/KNMapUserLocation.h>
@@ -64,6 +65,7 @@
 static char kBottomNoticeContext;
 static char kLaneMaskKey;
 static char kLaneBitmapsKey;
+static char kLanePixelLimitKey;
 
 static Ivar gLaneContainer;
 static Ivar gLaneImage;
@@ -71,6 +73,8 @@ static Ivar gLaneHipass;
 static IMP gOriginalLaneLayout;
 static const CGFloat kLaneArtworkHeight = 38;
 static const CGFloat kLaneToFooterGap = 12;
+static const CGFloat kLaneArtworkEdgeGap = 8;
+static const CGFloat kLaneMinimumColumnGap = 4;
 static const uint8_t kLaneBackgroundAlpha = 230;
 static const uint8_t kLaneDividerMaxChannel = 64;
 static const uint8_t kLaneDividerMaxChroma = 12;
@@ -493,6 +497,79 @@ static UIImage *FitLaneArtwork(UIImage *image, size_t canvasHeight) {
   return result;
 }
 
+static UIImage *CompactLaneGaps(UIImage *image, size_t pixelLimit) {
+  CGImageRef source = image.CGImage;
+  size_t width = CGImageGetWidth(source), height = CGImageGetHeight(source);
+  if (width <= pixelLimit) return image;
+  CGContextRef inspection = CreateLaneCanvas(width, height);
+  if (!inspection) return image;
+  CGContextDrawImage(inspection, CGRectMake(0, 0, width, height), source);
+  const uint8_t *pixels = CGBitmapContextGetData(inspection);
+  size_t minGap = (size_t)ceil(kLaneMinimumColumnGap * image.scale);
+  NSMutableArray<NSValue *> *gaps = [NSMutableArray new];
+  size_t run = 0, removable = 0;
+  for (size_t x = 0; x <= width; x++) {
+    BOOL empty = x < width;
+    for (size_t y = 0; empty && y < height; y++) {
+      const uint8_t *pixel = pixels + (y * width + x) * 4;
+      empty = !(pixel[0] || pixel[1] || pixel[2]);
+    }
+    if (empty) {
+      run++;
+      continue;
+    }
+    if (run > minGap) {
+      [gaps addObject:[NSValue valueWithRange:NSMakeRange(x - run, run - minGap)]];
+      removable += run - minGap;
+    }
+    run = 0;
+  }
+  size_t removal = MIN(width - pixelLimit, removable);
+  CGContextRef output = removal ? CreateLaneCanvas(width - removal, height) : NULL;
+  if (!output) {
+    CGContextRelease(inspection);
+    return image;
+  }
+  size_t newWidth = width - removal;
+  uint8_t *destination = CGBitmapContextGetData(output);
+  size_t start = 0, eligible = 0, removed = 0;
+  // 어두운 배경이 아니라 완전히 빈 열만 덜어내 화살표와 구분선 픽셀을 보존한다.
+  for (NSValue *gap in gaps) {
+    NSRange range = gap.rangeValue;
+    eligible += range.length;
+    size_t nextRemoved = removal * eligible / removable;
+    size_t gapRemoval = nextRemoved - removed;
+    size_t end = range.location + (range.length - gapRemoval + minGap) / 2;
+    for (size_t y = 0; y < height; y++) {
+      memcpy(destination + (y * newWidth + start - removed) * 4,
+             pixels + (y * width + start) * 4, (end - start) * 4);
+    }
+    start = end + gapRemoval;
+    removed = nextRemoved;
+  }
+  for (size_t y = 0; y < height; y++) {
+    memcpy(destination + (y * newWidth + start - removed) * 4,
+           pixels + (y * width + start) * 4, (width - start) * 4);
+  }
+  CGImageRef compacted = CGBitmapContextCreateImage(output);
+  UIImage *result = compacted ? [UIImage imageWithCGImage:compacted scale:image.scale orientation:image.imageOrientation] : image;
+  if (compacted) CGImageRelease(compacted);
+  CGContextRelease(output);
+  CGContextRelease(inspection);
+  return result;
+}
+
+static CGRect LaneArtworkViewport(KNNaviRouteView *routeView, CGFloat footerTop) {
+  CGRect safe = UIEdgeInsetsInsetRect(routeView.bounds, routeView.guidanceSafeAreaInsets);
+  CGRect viewport = CGRectInset(safe, kLaneArtworkEdgeGap, 0);
+  BOOL landscape = CGRectGetWidth(routeView.bounds) > CGRectGetHeight(routeView.bounds);
+  CGRect rail = KNNaviTrafficBarFrame(safe, CGRectGetMinY(safe), footerTop, landscape);
+  if (!CGRectIsEmpty(rail)) {
+    viewport.size.width = CGRectGetMinX(rail) - kLaneArtworkEdgeGap - CGRectGetMinX(viewport);
+  }
+  return viewport;
+}
+
 static void MotoMapLaneLayout(UIView *lane, SEL selector) {
   ((void (*)(id, SEL))gOriginalLaneLayout)(lane, selector);
   if (![lane.superview isKindOfClass:KNNaviRouteView.class]) return;
@@ -511,9 +588,8 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
   if (!image.image || scale <= 0) return;
   CGRect frame = image.frame;
   if (CGRectIsEmpty(frame)) return;
-  // 거리 라벨과 SDK의 가로 배치를 유지하고, 38pt 그림 영역을 하단 바에 맞춘다.
+  // 거리 라벨에는 SDK 변환을 유지하고, 그림만 원래 포인트 크기로 맞춘다.
   frame.size.height = kLaneArtworkHeight / scale;
-  image.frame = frame;
   if (!image.layer.mask || image.layer.mask == mask) {
     if (!mask) {
       mask = [CALayer layer];
@@ -521,22 +597,38 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
       objc_setAssociatedObject(image, &kLaneMaskKey, mask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     UIImage *source = image.image == bitmaps.lastObject ? bitmaps.firstObject : image.image;
-    CGFloat displayWidth = CGRectGetWidth([lane convertRect:frame toView:routeView]);
-    if (source.CGImage && displayWidth > 0 && isfinite(displayWidth)) {
-      size_t canvasHeight = (size_t)MAX(1, round(CGImageGetWidth(source.CGImage) * kLaneArtworkHeight / displayWidth));
-      if (source != bitmaps.firstObject || !bitmaps.lastObject.CGImage ||
-          CGImageGetHeight(bitmaps.lastObject.CGImage) != canvasHeight) {
-        bitmaps = @[source, FitLaneArtwork(source, canvasHeight)];
+    CGRect viewport = LaneArtworkViewport(routeView, footerTop);
+    CGFloat availableWidth = CGRectGetWidth(viewport);
+    if (source.CGImage && !CGRectIsEmpty(viewport) && isfinite(availableWidth)) {
+      size_t pixelLimit = (size_t)MAX(1, MIN(CGImageGetWidth(source.CGImage), floor(availableWidth * source.scale)));
+      NSNumber *lastLimit = objc_getAssociatedObject(image, &kLanePixelLimitKey);
+      if (source != bitmaps.firstObject || pixelLimit != lastLimit.unsignedLongLongValue) {
+        UIImage *compacted = CompactLaneGaps(source, pixelLimit);
+        size_t width = CGImageGetWidth(compacted.CGImage);
+        CGFloat displayWidth = MIN(width, pixelLimit) / source.scale;
+        size_t canvasHeight = (size_t)MAX(1, round(width * kLaneArtworkHeight / displayWidth));
+        bitmaps = @[source, FitLaneArtwork(compacted, canvasHeight)];
         objc_setAssociatedObject(image, &kLaneBitmapsKey, bitmaps, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(image, &kLanePixelLimitKey, @(pixelLimit), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
       }
       if (image.image != bitmaps.lastObject) image.image = bitmaps.lastObject;
+      CGFloat displayWidth = MIN(CGImageGetWidth(image.image.CGImage), pixelLimit) / source.scale;
+      CGRect shown = [lane convertRect:frame toView:routeView];
+      CGFloat centerX = MAX(CGRectGetMinX(viewport) + displayWidth / 2,
+          MIN(CGRectGetMidX(shown), CGRectGetMaxX(viewport) - displayWidth / 2));
+      CGFloat localCenter = [lane convertPoint:CGPointMake(centerX, CGRectGetMidY(shown)) fromView:routeView].x;
+      frame.size.width = displayWidth / scale;
+      frame.origin.x = localCenter - CGRectGetWidth(frame) / 2;
     }
+    image.frame = frame;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     mask.frame = image.bounds;
     mask.cornerRadius = 8 / scale;
     if (image.layer.mask != mask) image.layer.mask = mask;
     [CATransaction commit];
+  } else {
+    image.frame = frame;
   }
   CGFloat bottom = CGRectGetMaxY([lane convertRect:frame toView:routeView]);
   CGPoint center = lane.center;
