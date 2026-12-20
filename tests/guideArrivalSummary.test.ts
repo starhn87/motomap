@@ -123,7 +123,8 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
     const [, arrowTint] = Array.isArray(childStyle) ? childStyle : [];
     if (trafficFixture && tint?.borderColor && arrowTint?.borderBottomColor === tint.borderColor &&
       motion?.transform?.[0]?.translateY !== undefined) {
-      trafficFixture.marker.push({ color: tint.borderColor, position: motion.transform[0].translateY });
+      const { top, height } = node.props.style[0];
+      trafficFixture.marker.push({ color: tint.borderColor, position: top + motion.transform[0].translateY + height / 2 });
     }
     if (trafficFixture && node.props.accessibilityLabel?.includes('경로 교통 흐름')) {
       trafficFixture.visible = node.props.accessible;
@@ -267,7 +268,7 @@ test('Android 교통 막대는 저장된 진행 위치에서 지도 자차의 GP
     const traffic = { colors: [0xffb8bbc0], fraction: 0.75, sampledFraction: 0.75, height: 222,
       visible: true, positioned, ...(gpsAvailable === undefined ? {} : { gpsAvailable }) };
     renderPanel('Android', summary, false, { traffic, marker });
-    assert.deepEqual(marker, [{ color, position: 150 }]);
+    assert.deepEqual(marker, [{ color, position: 161 }]);
   }
 });
 
@@ -279,7 +280,7 @@ test('Android 교통 막대는 메뉴와 재탐색 중에도 지도에서 위치
     renderPanel('Android', { ...summary, status: '경로를 다시 찾고 있어요' }, false, fixture);
     assert.equal(fixture.visible, !expanded);
     assert.equal(fixture.bottom, 84);
-    assert.deepEqual(fixture.marker, [{ color: '#A1A1AA', position: 100 }]);
+    assert.deepEqual(fixture.marker, [{ color: '#A1A1AA', position: 111 }]);
   }
 });
 
@@ -292,10 +293,10 @@ test('Android의 짧은 교통 막대에서는 가운데 위치 마커의 위아
     renderPanel('Android', summary, false, fixture, measurements);
     assert.deepEqual(measurements.trafficTrack,
       { top: expectedTop, height: expectedHeight, width: 12, borderWidth: 1.5, liveHeight: expectedHeight / 2 });
-    const markerTop = (height - 22) / 2;
-    assert.deepEqual(fixture.marker, [{ color: '#22C55E', position: markerTop }]);
-    assert.ok(expectedTop + 1.5 < markerTop);
-    assert.ok(expectedTop + expectedHeight - 1.5 > markerTop + 22);
+    const center = height / 2;
+    assert.deepEqual(fixture.marker, [{ color: '#22C55E', position: center }]);
+    assert.ok(expectedTop + 1.5 < center - 13);
+    assert.ok(expectedTop + expectedHeight - 1.5 > center + 13);
   }
 });
 
@@ -307,7 +308,7 @@ test('Android 교통 막대는 세로·가로에서 같은 폭으로 통제 구�
     renderPanel('Android', summary, false, { traffic, marker: [] }, measurements);
     assert.equal(measurements.trafficTrack?.width, 12);
     assert.equal(measurements.trafficTrack?.borderWidth, 1.5);
-    assert.deepEqual(measurements.trafficRail, { frameWidth: 24, markerWidth: 22, stripeWidth: 12 });
+    assert.deepEqual(measurements.trafficRail, { frameWidth: 24, markerWidth: 26, stripeWidth: 12 });
   }
 });
 
@@ -321,7 +322,7 @@ test('Android 교통 막대는 첫 경로 매칭을 기다릴 때 출발점에 �
     const fixture = { traffic, marker: [], visible: false };
     renderPanel('Android', summary, false, fixture);
     assert.equal(fixture.visible, true);
-    assert.deepEqual(fixture.marker, [{ color, position: 200 }]);
+    assert.deepEqual(fixture.marker, [{ color, position: 211 }]);
   }
 });
 

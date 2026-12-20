@@ -1203,8 +1203,9 @@ internal class KakaoGuideController(
     nativeToastView = naviView.findViewById(NaviResources.id.component_custom_toast)
     bottomOverlays = listOfNotNull(laneGuide, hipassGuide)
     traffic = MotoTrafficRail(screen, trafficProgress, trafficProfiles).also { rail ->
-      root.addView(rail, FrameLayout.LayoutParams(dp(TRAFFIC_RAIL_WIDTH_DP), 0, Gravity.BOTTOM or Gravity.END).apply {
-        marginEnd = dp(TRAFFIC_RAIL_SIDE_INSET_DP)
+      val drawingWidth = dp(TRAFFIC_RAIL_WIDTH_DP) + 2 * rail.markerOutset
+      root.addView(rail, FrameLayout.LayoutParams(drawingWidth, 0, Gravity.BOTTOM or Gravity.END).apply {
+        marginEnd = dp(TRAFFIC_RAIL_SIDE_INSET_DP) - rail.markerOutset
         bottomMargin = dp(GUIDE_FOOTER_OCCLUSION_DP + 8)
       })
       root.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
@@ -1362,7 +1363,7 @@ internal class KakaoGuideController(
 
   private fun publishTraffic(rail: MotoTrafficRail) {
     (panel as? MotoGuideRnPanel)?.updateTraffic(rail.snapshot(
-      (rail.layoutParams.height / application.resources.displayMetrics.density).roundToInt()
+      ((rail.layoutParams.height - 2 * rail.markerOutset) / application.resources.displayMetrics.density).roundToInt()
     ))
   }
 
@@ -1393,11 +1394,12 @@ internal class KakaoGuideController(
     picture: GuideScreenBounds?,
   ): Boolean {
     val root = guideRoot ?: return false
-    val bottom = trafficRailBottomInset(rail, root.width > root.height)
+    val bottom = trafficRailBottomInset(rail, root.width > root.height) - rail.markerOutset
     val height = trafficRailHeight(slot, controls, picture, application.resources.displayMetrics.density)
+    val drawingHeight = if (height > 0) height + 2 * rail.markerOutset else 0
     val layout = rail.layoutParams as FrameLayout.LayoutParams
-    if (layout.height == height && layout.bottomMargin == bottom) return false
-    layout.height = height
+    if (layout.height == drawingHeight && layout.bottomMargin == bottom) return false
+    layout.height = drawingHeight
     layout.bottomMargin = bottom
     rail.layoutParams = layout
     updateTrafficVisibility(rail, guidance?.guideState == KNGuideState.KNGuideState_OnRouteGuide)

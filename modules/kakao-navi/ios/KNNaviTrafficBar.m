@@ -25,6 +25,8 @@ NSArray<NSNumber *> *KNNaviTrafficStates(KNLocation *location, SInt32 remainingD
 }
 
 static const CGFloat kMinimumCompactRailHeight = 32;
+static const CGFloat kMarkerDiameter = 26;
+static const CGFloat kMarkerOutset = 2;
 
 CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom, BOOL landscape) {
   if (CGRectIsEmpty(safeBounds) || !isfinite(top) || !isfinite(bottom)) return CGRectZero;
@@ -43,6 +45,11 @@ CGRect KNNaviTrafficBarFrameAvoiding(CGRect frame, CGRect obstacle) {
   CGFloat top = MAX(CGRectGetMinY(frame), CGRectGetMaxY(obstacle) + 8);
   CGFloat height = CGRectGetMaxY(frame) - top;
   return height < kMinimumCompactRailHeight ? CGRectZero : CGRectMake(CGRectGetMinX(frame), top, CGRectGetWidth(frame), height);
+}
+
+CGRect KNNaviTrafficBarDrawingFrame(CGRect frame) {
+  // 트랙 배치는 유지하고 커진 위치 아이콘이 양끝에서 잘리지 않을 공간을 둔다.
+  return CGRectIsEmpty(frame) ? frame : CGRectInset(frame, -kMarkerOutset, -kMarkerOutset);
 }
 
 @interface KNNaviTrafficBar ()
@@ -80,7 +87,7 @@ CGRect KNNaviTrafficBarFrameAvoiding(CGRect frame, CGRect obstacle) {
 }
 - (CGFloat)positionY {
   CGFloat fraction = self.progressLink ? self.animatedFraction : self.remainingFraction;
-  return 11 + MAX(0, self.bounds.size.height - 22) * fraction;
+  return kMarkerDiameter / 2 + MAX(0, self.bounds.size.height - kMarkerDiameter) * fraction;
 }
 - (void)stopProgressAnimation {
   [self.progressLink invalidate];
@@ -248,8 +255,9 @@ CGRect KNNaviTrafficBarFrameAvoiding(CGRect frame, CGRect obstacle) {
 }
 - (void)drawRect:(CGRect)rect {
   const CGFloat trackRadius = 6;
-  // 짧은 막대에서 22pt 위치 마커가 가운데 있어도 색 구간이 위아래에 남게 한다.
-  CGFloat trackInset = MIN(11, MAX(1, (self.bounds.size.height - 30) / 2));
+  CGFloat railHeight = self.bounds.size.height - 2 * kMarkerOutset;
+  // 짧은 막대에서 위치 아이콘이 가운데 있어도 위아래의 교통색을 남긴다.
+  CGFloat trackInset = kMarkerOutset + MIN(11, MAX(1, (railHeight - 30) / 2));
   CGRect outer = CGRectMake(CGRectGetMidX(self.bounds) - trackRadius, trackInset, trackRadius * 2,
                             MAX(0, self.bounds.size.height - 2 * trackInset));
   [UIColor.whiteColor setFill];
@@ -291,8 +299,9 @@ CGRect KNNaviTrafficBarFrameAvoiding(CGRect frame, CGRect obstacle) {
   }
   CGContextRestoreGState(context);
   // 첫 매칭 전에는 출발점 위치에서 지도 자차와 같은 GPS 색으로 표시한다.
-  CGPoint center = CGPointMake(12, [self positionY]);
-  CGRect position = CGRectMake(center.x - 11, center.y - 11, 22, 22);
+  CGPoint center = CGPointMake(CGRectGetMidX(self.bounds), [self positionY]);
+  CGFloat radius = kMarkerDiameter / 2;
+  CGRect position = CGRectMake(center.x - radius, center.y - radius, kMarkerDiameter, kMarkerDiameter);
   UIBezierPath *circle = [UIBezierPath bezierPathWithOvalInRect:CGRectInset(position, 0.75, 0.75)];
   CGContextSaveGState(context);
   CGContextSetShadowWithColor(context, CGSizeMake(0, 1), 2, [UIColor colorWithWhite:0 alpha:0.2].CGColor);

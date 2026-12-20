@@ -894,7 +894,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   }
   CGRect shortcut = self.bottomPanel.portraitLastShortcutFrame;
   if (!CGRectIsEmpty(shortcut)) trafficFrame = KNNaviTrafficBarFrameAvoiding(trafficFrame, [self.bottomPanel convertRect:shortcut toView:self.view]);
-  self.trafficBar.bounds = (CGRect){CGPointZero, trafficFrame.size};
+  self.trafficBar.bounds = (CGRect){CGPointZero, KNNaviTrafficBarDrawingFrame(trafficFrame).size};
   self.trafficBar.center = CGPointMake(CGRectGetMidX(trafficFrame), CGRectGetMidY(trafficFrame));
   [self refreshTrafficBar];
 }

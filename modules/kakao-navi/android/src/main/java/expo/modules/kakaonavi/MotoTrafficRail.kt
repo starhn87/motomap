@@ -121,7 +121,9 @@ internal class MotoTrafficRail(
   private val progress: TrafficRailProgress,
   private val cache: TrafficRailProfileCache,
 ) : View(context) {
-  private val hiddenTranslation = 36 * resources.displayMetrics.density
+  private val hiddenTranslation = 38 * resources.displayMetrics.density
+  // 배치에 쓰는 트랙 높이와 중심은 그대로 두고, 위치 표식이 그려질 영역만 넓힌다.
+  val markerOutset = (2 * resources.displayMetrics.density).roundToInt()
   var drawNative = true
     set(value) {
       field = value
@@ -298,11 +300,12 @@ internal class MotoTrafficRail(
   override fun onDraw(canvas: Canvas) {
     val unit = resources.displayMetrics.density
     val x = width / 2f
-    val radius = 11 * unit
+    val radius = 13 * unit
     val trackRadius = 6 * unit
-    val trackInset = trafficRailTrackInset(height.toFloat(), unit)
+    val railHeight = height - 2 * markerOutset
+    val trackInset = markerOutset + trafficRailTrackInset(railHeight.toFloat(), unit)
     outline.set(x - trackRadius, trackInset, x + trackRadius, height - trackInset)
-    val y = radius + (height - 2 * radius) * displayedFraction
+    val y = markerOutset + 11 * unit + (railHeight - 22 * unit) * displayedFraction
     paint.color = Color.WHITE
     canvas.drawRoundRect(outline, trackRadius, trackRadius, paint)
     outline.inset(1.5f * unit, 1.5f * unit)
@@ -326,14 +329,15 @@ internal class MotoTrafficRail(
     paint.color = accent
     canvas.drawCircle(x, y, radius, paint)
     paint.color = Color.WHITE
-    canvas.drawCircle(x, y, 9 * unit, paint)
+    canvas.drawCircle(x, y, radius - 2 * unit, paint)
     paint.color = accent
     path.reset()
     // 지도 자차(navi_car_on_bike)의 원 대비 화살표 비율을 따른다.
-    path.moveTo(x, y - 4.6f * unit)
-    path.lineTo(x + 5.5f * unit, y + 4f * unit)
-    path.lineTo(x, y + 1.6f * unit)
-    path.lineTo(x - 5.5f * unit, y + 4f * unit)
+    val arrowScale = radius / 11f
+    path.moveTo(x, y - 4.6f * arrowScale)
+    path.lineTo(x + 5.5f * arrowScale, y + 4f * arrowScale)
+    path.lineTo(x, y + 1.6f * arrowScale)
+    path.lineTo(x - 5.5f * arrowScale, y + 4f * arrowScale)
     path.close()
     canvas.drawPath(path, paint)
   }

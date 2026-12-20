@@ -295,8 +295,9 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
   }
   CGRect fuel = [panel convertRect:localFuel toView:routeView];
   CGRect fullRail = bar.frame;
+  CGRect railLayout = CGRectInset(fullRail, 2, 2);
   CGRect hostFuel = [panel convertRect:localFuel toView:host];
-  BOOL underFuel = !CGRectIsEmpty(fullRail) && CGRectGetMinY(fullRail) >= CGRectGetMaxY(hostFuel) + 8;
+  BOOL underFuel = !CGRectIsEmpty(fullRail) && CGRectGetMinY(railLayout) >= CGRectGetMaxY(hostFuel) + 8;
   BOOL hiddenBefore = popup.hidden;
   BOOL noImageBefore = artwork.image == nil;
   CGRect original = JunctionArtworkFrame(artwork, routeView);
@@ -320,7 +321,8 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
     CGRect shortRail = bar.frame;
     CGRect popupInHost = [routeView convertRect:shiftedPopup toView:host];
     BOOL railReserved = !CGRectIsEmpty(fullRail) && CGRectEqualToRect(shortRail, fullRail) &&
-        CGRectGetMinY(fullRail) >= CGRectGetMaxY(popupInHost) + 8;
+        CGRectGetMinY(railLayout) >= CGRectGetMaxY(popupInHost) + 8 - 0.5 &&
+        CGRectGetMinY(fullRail) > CGRectGetMaxY(popupInHost);
     BOOL gap = fabs(CGRectGetMinY(shiftedPopup) - CGRectGetMaxY(fuel) - 8) < 0.5;
     BOOL sameArtwork = artwork.image == fixture && CGRectEqualToRect(shiftedImage, original) &&
         CGRectEqualToRect(shiftedClose, originalClose);
@@ -403,7 +405,8 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
   [host layoutIfNeeded];
   BOOL blank = popup.hidden && !image.image;
   BOOL directionInsets = CheckDirectionCardInsets(routeView);
-  CGRect initial = bar.frame;
+  CGRect drawingFrame = bar.frame;
+  CGRect initial = CGRectInset(drawingFrame, 2, 2);
   CGFloat panelBottom = CGRectGetMaxY(panel.frame);
   CGFloat footerTop = CGRectGetMaxY(host.bounds) - host.safeAreaInsets.bottom - 48;
   BOOL dockedFooter = panel.collapsedHeight == 48 && fabs(panelBottom - CGRectGetMaxY(host.bounds)) < 0.5 &&
@@ -428,7 +431,7 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
     CGRect imageFrame = JunctionArtworkFrame(image, routeView);
     CGRect closeFrame = JunctionArtworkFrame(close, routeView);
     BOOL geometry = !CGRectIsEmpty(initial) && !CGRectIsEmpty(reservedImage) && !CGRectIsEmpty(reservedClose) &&
-        CGRectEqualToRect(initial, expected) && CGRectEqualToRect(initial, shown) &&
+        CGRectEqualToRect(drawingFrame, KNNaviTrafficBarDrawingFrame(expected)) && CGRectEqualToRect(drawingFrame, shown) &&
         CGRectEqualToRect(imageFrame, routeView.reservedJunctionArtworkFrame) &&
         CGRectEqualToRect(closeFrame, routeView.reservedJunctionCloseFrame);
     KNMapView *map = (KNMapView *)routeView.mapView.subviews.firstObject;
@@ -483,18 +486,18 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
     CGFloat speedLeft = CGRectGetMidX(meter.frame) -
         CGRectGetWidth([label textRectForBounds:label.bounds limitedToNumberOfLines:1]) / 2;
     BOOL speedClear = [label.text isEqualToString:@"105"] && CGRectGetMaxX(withSpeed) <= speedLeft - 2 &&
-        CGRectEqualToRect(bar.frame, initial);
+        CGRectEqualToRect(bar.frame, drawingFrame);
     limit.hidden = NO;
     [routeView layoutJunctionImage];
     CGRect withLimit = JunctionArtworkFrame(image, routeView);
     BOOL limitClear = !CGRectIsEmpty(limit.frame) && !CGRectIntersectsRect(withLimit, limit.frame) &&
-        CGRectEqualToRect(bar.frame, initial);
+        CGRectEqualToRect(bar.frame, drawingFrame);
     BOOL fixedPicture = CGRectEqualToRect(imageFrame, withTwoDigits) && CGRectEqualToRect(imageFrame, withSpeed) &&
         CGRectEqualToRect(imageFrame, withLimit) && CGRectEqualToRect(closeFrame, JunctionArtworkFrame(close, routeView));
     limit.hidden = limitHidden;
     [close sendActionsForControlEvents:UIControlEventTouchUpInside];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-      BOOL closed = (popup.hidden || popup.alpha <= 0.01) && CGRectEqualToRect(bar.frame, initial);
+      BOOL closed = (popup.hidden || popup.alpha <= 0.01) && CGRectEqualToRect(bar.frame, drawingFrame);
       done(@{@"passed":@(blank && directionInsets && dockedFooter && geometry && closestToRail && vehicleSize && vehicleClear && vehicleGap && fixedPicture && speedStable && originalAspect && closeSizePreserved &&
           twoDigitSpeedClear && speedClear && limitClear && closeTouchable && closed), @"blank":@(blank),
           @"dockedFooter":@(dockedFooter), @"directionInsets":@(directionInsets), @"initial":NSStringFromCGRect(initial), @"shown":NSStringFromCGRect(shown), @"closedFrame":NSStringFromCGRect(bar.frame),

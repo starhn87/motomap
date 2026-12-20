@@ -166,7 +166,7 @@ static uint32_t TrafficRGBAtPoint(KNNaviTrafficBar *bar, CGPoint point) {
 }
 
 static uint32_t TrafficMarkerRGB(KNNaviTrafficBar *bar) {
-  return TrafficRGBAtPoint(bar, CGPointMake(12, floor([bar positionY])));
+  return TrafficRGBAtPoint(bar, CGPointMake(CGRectGetMidX(bar.bounds), floor([bar positionY])));
 }
 
 int RunKNNaviTrafficBarTests(UIWindow *window) {
@@ -212,15 +212,24 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   states = KNNaviTrafficStates((KNLocation *)location, INT_MAX);
   check(states.count == 48 && location.lastOffset == INT_MAX, @"long distance uses64-bit interval arithmetic");
 
-  KNNaviTrafficBar *bar = [[KNNaviTrafficBar alloc] initWithFrame:CGRectMake(0, 0, 24, 240)];
+  CGRect nominalFrame = CGRectMake(0, 0, 24, 240);
+  KNNaviTrafficBar *bar = [[KNNaviTrafficBar alloc] initWithFrame:KNNaviTrafficBarDrawingFrame(nominalFrame)];
   NSUInteger before = location.reads;
   [bar updateFromLocation:(KNLocation *)location remainingDistance:4800 totalDistance:4800 time:100];
   CGFloat startY = [bar positionY];
-  check(startY == 229 && TrafficMarkerRGB(bar) == 0xA1A1AA, @"departure marker fits inside the bottom edge");
-  check(TrafficRGBAtPoint(bar, CGPointMake(5, 60)) == 0 &&
-        TrafficRGBAtPoint(bar, CGPointMake(6, 60)) == 0xFFFFFF &&
-        TrafficRGBAtPoint(bar, CGPointMake(17, 60)) == 0xFFFFFF &&
-        TrafficRGBAtPoint(bar, CGPointMake(18, 60)) == 0,
+  check(CGRectGetMinY(bar.frame) + startY == 229 && CGRectGetMidX(bar.frame) == 12 &&
+        TrafficMarkerRGB(bar) == 0xA1A1AA, @"larger departure marker preserves the screen center");
+  bar.vehicleGPSValid = YES;
+  for (NSNumber *edge in @[@2, @25]) {
+    uint32_t pixel = TrafficRGBAtPoint(bar, CGPointMake(edge.doubleValue, startY));
+    check(((pixel >> 8) & 0xFF) > (pixel >> 16) + 40,
+          @"26pt marker extends evenly on both sides of the original center");
+  }
+  bar.vehicleGPSValid = NO;
+  check(TrafficRGBAtPoint(bar, CGPointMake(7, 62)) == 0 &&
+        TrafficRGBAtPoint(bar, CGPointMake(8, 62)) == 0xFFFFFF &&
+        TrafficRGBAtPoint(bar, CGPointMake(19, 62)) == 0xFFFFFF &&
+        TrafficRGBAtPoint(bar, CGPointMake(20, 62)) == 0,
         @"track including its white outline occupies the centered 12 points");
   [bar updateFromLocation:(KNLocation *)location remainingDistance:4760 totalDistance:4800 time:101];
   check([bar positionY] < startY, @"marker advances between traffic samples");
@@ -230,9 +239,9 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [bar updateFromLocation:(KNLocation *)location remainingDistance:2000 totalDistance:4800 time:102];
   check([bar positionY] == verifiedY, @"a distant look-ahead GPS match cannot jump along the route");
   CGRect vehicleArrow = [KNNaviTheme vehicleArrowAtCenter:CGPointZero diameter:54].bounds;
-  CGRect railArrow = [KNNaviTheme vehicleArrowAtCenter:CGPointZero diameter:22].bounds;
-  check(fabs(vehicleArrow.size.width / 54 - railArrow.size.width / 22) < 0.001 &&
-        fabs(vehicleArrow.size.height / 54 - railArrow.size.height / 22) < 0.001,
+  CGRect railArrow = [KNNaviTheme vehicleArrowAtCenter:CGPointZero diameter:26].bounds;
+  check(fabs(vehicleArrow.size.width / 54 - railArrow.size.width / 26) < 0.001 &&
+        fabs(vehicleArrow.size.height / 54 - railArrow.size.height / 26) < 0.001,
         @"vehicle and rail share the same arrow proportions");
   check(location.reads == before + 48, @"GPS cadence does not resample");
   [bar updateFromLocation:(KNLocation *)location remainingDistance:4760 totalDistance:4800 time:110];
@@ -245,7 +254,8 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [bar updateFromLocation:(KNLocation *)location remainingDistance:20 totalDistance:4800 time:112];
   check(bar.states.count == 20, @"route replacement bypasses old cache");
   [bar setValue:@0 forKey:@"remainingFraction"];
-  check([bar positionY] == 11 && TrafficMarkerRGB(bar) == 0xA1A1AA, @"destination marker fits above the traffic track");
+  check(CGRectGetMinY(bar.frame) + [bar positionY] == 11 && TrafficMarkerRGB(bar) == 0xA1A1AA,
+        @"larger destination marker preserves the screen center");
 
   CGRect portraitSafe = CGRectMake(0, 59, 393, 759);
   CGRect frame = KNNaviTrafficBarFrame(portraitSafe, 200, 700, NO);
@@ -263,10 +273,10 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
         CGRectMake(753, 323, 24, 41)), @"a compact landscape rail keeps the marker and some track");
   check(CGRectIsEmpty(KNNaviTrafficBarFrameAvoiding(wide, CGRectMake(752, 170, 28, 155))),
         @"a junction covering the column hides a rail shorter than its usable minimum");
-  KNNaviTrafficBar *compactBar = [[KNNaviTrafficBar alloc] initWithFrame:CGRectMake(0, 0, 24, 32)];
+  KNNaviTrafficBar *compactBar = [[KNNaviTrafficBar alloc] initWithFrame:KNNaviTrafficBarDrawingFrame(CGRectMake(0, 0, 24, 32))];
   [compactBar updateFromLocation:(KNLocation *)location remainingDistance:2400 totalDistance:4800 time:100];
-  check([compactBar positionY] == 16 && TrafficRGBAtPoint(compactBar, CGPointMake(12, 4)) != 0 &&
-        TrafficRGBAtPoint(compactBar, CGPointMake(12, 27)) != 0, @"a centered marker leaves both ends of the compact track visible");
+  check([compactBar positionY] == 18 && TrafficRGBAtPoint(compactBar, CGPointMake(14, 4)) != 0 &&
+        TrafficRGBAtPoint(compactBar, CGPointMake(14, 31)) != 0, @"a centered marker leaves both ends of the compact track visible");
 
   // 실제 presenter의 표시 경계를 실행한다. SDK 생성/위치 수신/네트워크는 대역한다.
   BOOL allowed = [KNSDKBridge isLocationUseAllowed];
@@ -276,7 +286,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [window.rootViewController addChildViewController:controller];
   [window.rootViewController.view addSubview:controller.view];
   [controller didMoveToParentViewController:window.rootViewController];
-  KNNaviTrafficBar *activeBar = [[KNNaviTrafficBar alloc] initWithFrame:frame];
+  KNNaviTrafficBar *activeBar = [[KNNaviTrafficBar alloc] initWithFrame:KNNaviTrafficBarDrawingFrame(frame)];
   [controller.view addSubview:activeBar];
   [controller setValue:activeBar forKey:@"trafficBar"];
   for (NSNumber *night in @[@NO, @YES]) {
@@ -525,7 +535,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check(!activeBar.hidden && activeBar.states.count == 48, @"stationary startup shows known route before first GPS fix");
   check([activeBar.accessibilityValue containsString:@"GPS"], @"route overview does not claim a live current position");
   check(!activeBar.positionAvailable && !activeBar.hasVerifiedPosition &&
-        [activeBar positionY] == activeBar.bounds.size.height - 11 &&
+        [activeBar positionY] == activeBar.bounds.size.height - 13 &&
         TrafficMarkerRGB(activeBar) == 0xA1A1AA, @"first GPS wait draws a gray marker at departure");
   SInt32 originalTraffic = location.encoded;
   [controller resetTrafficBar];
@@ -621,7 +631,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [preview addSubview:darkMap];
   location.previewProfile = YES;
   for (NSUInteger i = 0; i < 2; i++) {
-    KNNaviTrafficBar *sample = [[KNNaviTrafficBar alloc] initWithFrame:CGRectMake(56 + 96 * i, 32, 24, 240)];
+    KNNaviTrafficBar *sample = [[KNNaviTrafficBar alloc] initWithFrame:KNNaviTrafficBarDrawingFrame(CGRectMake(56 + 96 * i, 32, 24, 240))];
     sample.mapDarkMode = i != 0;
     sample.vehicleGPSValid = YES;
     [sample updateFromLocation:(KNLocation *)location remainingDistance:4800 totalDistance:i ? 9600 : 4800 time:100];

@@ -85,7 +85,10 @@ const DOCKED_BAR_HEIGHT = 48;
 const LANDSCAPE_PANEL_WIDTH = 328;
 const RAIL_WIDTH = 24;
 const RAIL_TRACK_WIDTH = 12;
-const RAIL_MARKER_SIZE = 22;
+const RAIL_MARKER_CENTER_INSET = 11;
+const RAIL_MARKER_SIZE = 26;
+const RAIL_MARKER_OUTSET = RAIL_MARKER_SIZE / 2 - RAIL_MARKER_CENTER_INSET;
+const RAIL_ARROW_SCALE = RAIL_MARKER_SIZE / (2 * RAIL_MARKER_CENTER_INSET);
 const RAIL_RIGHT_INSET = 12;
 const ACCENT = '#22C55E';
 const VOLUME_CONFIRMATION_MS = 500;
@@ -121,7 +124,7 @@ function TrafficRail({ traffic, expanded, reducedMotion, bottom, right }: {
   // 짧은 막대에서 자차 표식의 위아래로 트랙 색이 남도록 한다.
   const trackInset = Math.min(11, Math.max(1, (traffic.height - 30) / 2));
   const contentHeight = Math.max(0, traffic.height - 2 * trackInset);
-  const markerTravel = Math.max(0, traffic.height - RAIL_MARKER_SIZE);
+  const markerTravel = Math.max(0, traffic.height - 2 * RAIL_MARKER_CENTER_INSET);
 
   useEffect(() => {
     const previous = lastProgress.current;
@@ -149,7 +152,7 @@ function TrafficRail({ traffic, expanded, reducedMotion, bottom, right }: {
 
   const visibility = useAnimatedStyle(() => ({
     opacity: opacity.value,
-    transform: [{ translateX: (1 - opacity.value) * (RAIL_WIDTH + RAIL_RIGHT_INSET) }],
+    transform: [{ translateX: (1 - opacity.value) * (RAIL_WIDTH + RAIL_RIGHT_INSET + RAIL_MARKER_OUTSET) }],
   }));
   const clip = useAnimatedStyle(() => ({ height: contentHeight * progress.value }));
   const marker = useAnimatedStyle(() => ({ transform: [{ translateY: markerTravel * progress.value }] }));
@@ -482,7 +485,7 @@ const styles = StyleSheet.create({
   endLabel: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600' },
   toast: { position: 'absolute', height: BAR_HEIGHT, alignItems: 'center', justifyContent: 'center',
     borderRadius: 16, backgroundColor: '#18181B', paddingHorizontal: 16 },
-  rail: { position: 'absolute', width: RAIL_WIDTH, alignItems: 'center' },
+  rail: { position: 'absolute', width: RAIL_WIDTH, alignItems: 'center', overflow: 'visible' },
   track: { position: 'absolute', width: RAIL_TRACK_WIDTH, borderRadius: RAIL_TRACK_WIDTH / 2, backgroundColor: TRACK,
     borderWidth: 1.5, borderColor: '#FFFFFF', overflow: 'hidden' },
   liveTrack: { overflow: 'hidden' },
@@ -490,9 +493,9 @@ const styles = StyleSheet.create({
   segment: { position: 'absolute', left: 0, right: 0, overflow: 'hidden' },
   blockedStripe: { position: 'absolute', left: -1, width: RAIL_TRACK_WIDTH, height: 1,
     backgroundColor: '#FFFFFF', transform: [{ rotate: '-31deg' }] },
-  marker: { position: 'absolute', top: 0, width: RAIL_MARKER_SIZE, height: RAIL_MARKER_SIZE, borderRadius: RAIL_MARKER_SIZE / 2, borderWidth: 2,
+  marker: { position: 'absolute', top: -RAIL_MARKER_OUTSET, width: RAIL_MARKER_SIZE, height: RAIL_MARKER_SIZE, borderRadius: RAIL_MARKER_SIZE / 2, borderWidth: 2,
     backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
-  arrow: { width: 0, height: 0, borderLeftWidth: 5.5, borderRightWidth: 5.5, borderBottomWidth: 8.6,
+  arrow: { width: 0, height: 0, transform: [{ scale: RAIL_ARROW_SCALE }], borderLeftWidth: 5.5, borderRightWidth: 5.5, borderBottomWidth: 8.6,
     borderLeftColor: 'transparent', borderRightColor: 'transparent' },
   arrowNotch: { position: 'absolute', top: 6.2, left: -5.5, width: 0, height: 0,
     borderLeftWidth: 5.5, borderRightWidth: 5.5, borderBottomWidth: 2.4,

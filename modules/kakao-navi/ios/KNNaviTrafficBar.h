@@ -7,6 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 NSArray<NSNumber *> *KNNaviTrafficStates(KNLocation *location, SInt32 remainingDistance);
 CGRect KNNaviTrafficBarFrame(CGRect safeBounds, CGFloat top, CGFloat bottom, BOOL landscape);
 CGRect KNNaviTrafficBarFrameAvoiding(CGRect frame, CGRect obstacle);
+CGRect KNNaviTrafficBarDrawingFrame(CGRect frame);
 
 @interface KNNaviTrafficBar : UIView
 @property(nonatomic, copy, readonly) NSArray<NSNumber *> *states;
