@@ -1,7 +1,6 @@
 package expo.modules.kakaonavi
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TurnCardManeuverTest {
@@ -18,10 +17,16 @@ class TurnCardManeuverTest {
     assertEquals("터널 옆길", turnCardManeuver(67))
     assertEquals("고가차도 옆길", turnCardManeuver(90))
     assertEquals("지하차도 진입", turnCardManeuver(91))
-    assertEquals("화살표 방향으로", turnCardManeuver(18))
     assertEquals("로터리 통과", turnCardManeuver(41))
     assertEquals("회전교차로 통과", turnCardManeuver(81))
-    assertNull(turnCardManeuver(-1))
+  }
+
+  @Test fun `모호한 동작에는 SDK 방면명과 지점명을 우선 사용한다`() {
+    assertEquals("성수대교 방면", turnCardManeuver(19, directionNames = listOf(" ", "-", " 성수대교 "), nodeName = "용비교"))
+    assertEquals("성수대교 방면", turnCardManeuver(19, directionNames = listOf("성수대교 방면")))
+    assertEquals("용비교", turnCardManeuver(-1, directionNames = listOf("-"), nodeName = " 용비교 "))
+    assertEquals("경로 따라 진행", turnCardManeuver(-1, nodeName = "-"))
+    assertEquals("지하차도 진입", turnCardManeuver(15, directionNames = listOf("황산지하차도")))
   }
 
   @Test fun `직진 뒤 80미터 이내의 실제 우회전만 합친다`() {

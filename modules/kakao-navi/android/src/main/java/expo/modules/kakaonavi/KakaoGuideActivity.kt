@@ -29,6 +29,8 @@ import android.view.ViewTreeObserver
 import android.view.animation.AlphaAnimation
 import android.view.animation.Animation
 import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.view.WindowManager
@@ -109,6 +111,9 @@ internal const val GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP = 64
 internal const val GUIDE_DOCKED_FOOTER_HEIGHT_DP = 48
 internal const val GUIDE_LANDSCAPE_PANEL_WIDTH_DP = 328
 private const val SPEED_FRESH_MS = 2_000L
+private const val TURN_CARD_DURATION_MS = 270L
+private const val NEXT_TURN_DELAY_MS = 205L
+private const val NEXT_TURN_DURATION_MS = 140L
 
 private class TurnCardBackground {
   private val shape = PaintDrawable()
@@ -136,7 +141,7 @@ private class TurnCardBackground {
   }
 }
 
-private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop: Float) : View(context) {
+private class TurnCardShadow(context: Context, radius: Float, private val blur: Float, private val drop: Float) : View(context) {
   private data class Element(val view: View, val x: Float, val y: Float, val width: Float, val height: Int, val size: Float)
   private data class Frame(val bounds: Rect, val elements: List<Element>)
   private class ElementMotion(from: Element, private val to: Element) {
@@ -187,7 +192,6 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
   private val next = Rect()
   private val mainShape = Path()
   private val nextShape = Path()
-  private val silhouette = Path()
   private val shapeBounds = RectF()
   private val overlap = radius
   private val upper = FloatArray(8) { radius }
@@ -199,12 +203,15 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     setShadowLayer(blur, 0f, drop, 0x38000000)
   }
   private val underlay = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val nextOffset = 5f * resources.displayMetrics.density
   private val foreground = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     setShadowLayer(blur * .7f, 0f, drop, 0x4D000000)
   }
   private var outgoing: Frame? = null
   private var incoming: Frame? = null
   private var progress = 0f
+  private var revealNext = false
+  private var nextProgress = 1f
   private var movingElements = emptyList<ElementMotion>()
   private var motion: ValueAnimator? = null
 
@@ -216,7 +223,7 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) setLayerType(LAYER_TYPE_SOFTWARE, null)
   }
 
-  fun update(mainView: View?, nextView: View?, mainColor: Int, nextColor: Int) {
+  fun update(mainView: View?, nextView: View?, showNext: Boolean, mainColor: Int, nextColor: Int) {
     val from = outgoing
     val to = incoming
     val mainChanged = if (from != null && to != null) {
@@ -230,26 +237,35 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
       main.set(to.bounds.left, to.bounds.top, right, bottom)
       changed
     } else main.readBounds(mainView)
+    val nextAlpha = if (showNext) nextProgress else 0f
     nextView?.let { view ->
-      val offset = if (to != null) (main.bottom - view.top).toFloat() else 0f
+      val anchorOffset = if (to != null) (main.bottom - view.top).toFloat() else 0f
+      val offset = if (showNext) anchorOffset - nextOffset * (1f - nextProgress) else 0f
       if (view.translationY != offset) view.translationY = offset
+      if (view.alpha != nextAlpha) view.alpha = nextAlpha
+      val accessibility = if (nextAlpha > 0f) IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+      if (view.importantForAccessibility != accessibility) view.importantForAccessibility = accessibility
     }
-    val nextChanged = next.readBounds(nextView)
+    val nextChanged = next.readBounds(nextView?.takeIf { nextAlpha > 0f })
     val height = if (from != null && to != null) {
-      maxOf(from.bounds.bottom, to.bounds.bottom, main.bottom) + (nextView?.height ?: 0) + extraHeight
+      maxOf(from.bounds.bottom, to.bounds.bottom, main.bottom) +
+        (nextView?.height?.takeIf { showNext } ?: 0) + extraHeight
     } else {
       maxOf(main.bottom, next.bottom) + extraHeight
     }
     // 안내가 접힐 때 영역을 유지해 전환 시작과 끝에 부모 레이아웃을 다시 계산하지 않는다.
     if (layoutParams.height < height) layoutParams = layoutParams.apply { this.height = height }
-    if (!mainChanged && !nextChanged && foreground.color == mainColor && underlay.color == nextColor) return
+    val nextFill = Color.argb((Color.alpha(nextColor) * nextAlpha).roundToInt(),
+      Color.red(nextColor), Color.green(nextColor), Color.blue(nextColor))
+    if (!mainChanged && !nextChanged && foreground.color == mainColor && underlay.color == nextFill) return
     foreground.color = mainColor
-    underlay.color = nextColor
+    underlay.color = nextFill
+    underlay.setShadowLayer(blur, 0f, drop, (0x38 * nextAlpha).roundToInt() shl 24)
     visibility = if (main.isEmpty) INVISIBLE else VISIBLE
     if (main.isEmpty) return
     mainShape.rewind()
     nextShape.rewind()
-    silhouette.rewind()
     shapeBounds.set(main)
     mainShape.addRoundRect(shapeBounds, upper, Path.Direction.CW)
     if (!next.isEmpty) {
@@ -257,25 +273,25 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
       shapeBounds.top -= overlap
       nextShape.addRoundRect(shapeBounds, lower, Path.Direction.CW)
     }
-    silhouette.addPath(mainShape)
-    silhouette.addPath(nextShape)
     invalidate()
   }
 
-  fun prepareMotion(turn: View) {
+  fun prepareMotion(turn: View, returning: Boolean) {
     val frame = if (ValueAnimator.areAnimatorsEnabled() && turn.isShown && turn.width > 0 && turn.height > 0) {
       capture(turn, if (incoming != null) main else null)
     } else null
     stopMotion()
     outgoing = frame
+    revealNext = frame != null && returning
+    nextProgress = if (revealNext) 0f else 1f
   }
 
   fun animateTo(turn: View) {
     val from = outgoing ?: return
     if (incoming != null || turn.isLayoutRequested) return
     if (!turn.isShown || turn.width <= 0 || turn.height <= 0 ||
-      from.bounds == Rect(turn.left, turn.top, turn.right, turn.bottom)) {
-      outgoing = null
+      (!revealNext && from.bounds == Rect(turn.left, turn.top, turn.right, turn.bottom))) {
+      stopMotion()
       return
     }
     val to = capture(turn)
@@ -292,11 +308,17 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     clipPadding.forEach { it.clipToPadding = false }
     progress = 0f
     movingElements.forEach { it.update(1f) }
+    val currentEasing = AccelerateDecelerateInterpolator()
+    val nextEasing = DecelerateInterpolator()
     motion = ValueAnimator.ofFloat(0f, 1f).apply {
-      duration = 270
-      interpolator = AccelerateDecelerateInterpolator()
+      duration = if (revealNext) NEXT_TURN_DELAY_MS + NEXT_TURN_DURATION_MS else TURN_CARD_DURATION_MS
+      interpolator = LinearInterpolator()
       addUpdateListener {
-        progress = it.animatedFraction
+        val elapsed = it.currentPlayTime
+        progress = currentEasing.getInterpolation((elapsed.toFloat() / TURN_CARD_DURATION_MS).coerceAtMost(1f))
+        if (revealNext) nextProgress = nextEasing.getInterpolation(
+          ((elapsed - NEXT_TURN_DELAY_MS).toFloat() / NEXT_TURN_DURATION_MS).coerceIn(0f, 1f),
+        )
         movingElements.forEach { element -> element.update(1f - progress) }
         invalidate()
       }
@@ -308,6 +330,8 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
         outgoing = null
         incoming = null
         motion = null
+        revealNext = false
+        nextProgress = 1f
         invalidate()
       }
       start()
@@ -318,6 +342,8 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     motion?.cancel()
     outgoing = null
     incoming = null
+    revealNext = false
+    nextProgress = 1f
   }
 
   private fun capture(turn: View, visible: Rect? = null): Frame {
@@ -369,13 +395,15 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
   }
 
   override fun onDraw(canvas: Canvas) {
-    canvas.drawPath(silhouette, paint)
     canvas.drawPath(nextShape, underlay)
+    canvas.drawPath(mainShape, paint)
     canvas.drawPath(mainShape, foreground)
   }
 }
 
-internal fun turnCardManeuver(current: Int, next: Int? = null, gapMeters: Int = 0): String? = when (current) {
+internal fun turnCardManeuver(
+  current: Int, next: Int? = null, gapMeters: Int = 0, directionNames: List<String>? = null, nodeName: String? = null,
+): String = when (current) {
   0 -> if (next == 2 && gapMeters in 1..80) "직진 후 우회전" else "직진"
   1 -> "좌회전"
   2 -> "우회전"
@@ -386,7 +414,6 @@ internal fun turnCardManeuver(current: Int, next: Int? = null, gapMeters: Int = 
   15, 91, 93 -> "지하차도 진입"
   16, 88, 90 -> "고가차도 옆길"
   17, 92, 94 -> "지하차도 옆길"
-  in 18..29 -> "화살표 방향으로"
   in 30..41 -> "로터리 통과"
   63 -> "비보호 좌회전"
   64, 66, 68 -> "터널 진입"
@@ -398,7 +425,25 @@ internal fun turnCardManeuver(current: Int, next: Int? = null, gapMeters: Int = 
   100 -> "출발"
   101 -> "도착"
   1000 -> "경유지"
-  else -> null
+  else -> {
+    val sign = directionNames?.firstNotNullOfOrNull { it.trim().takeIf { name -> name.isNotEmpty() && name != "-" } }
+    when {
+      sign != null -> if (sign.endsWith("방면")) sign else "$sign 방면"
+      else -> nodeName?.trim()?.takeIf { it.isNotEmpty() && it != "-" } ?: "경로 따라 진행"
+    }
+  }
+}
+
+internal fun laneRecommendationMatches(
+  expectedHighlight: Int, turnType: Int, highlight: Int, suggestion: Int, busType: Int, hasSuggestion: Boolean,
+): Boolean {
+  val recommended = if (hasSuggestion) suggestion > 0 else highlight > 0
+  if (!recommended) return true
+  if (busType != 0) return false
+  // 앱에서 방향을 해석하지 못하는 코드는 같은 지점의 SDK 추천을 사용한다.
+  return expectedHighlight == 0 || (
+    (hasSuggestion || highlight == expectedHighlight) && (turnType and (1 shl (expectedHighlight - 1))) != 0
+  )
 }
 
 class KakaoGuideActivity : AppCompatActivity() {
@@ -530,6 +575,7 @@ internal class KakaoGuideController(
   private var fallback: android.widget.Button? = null
   private var manualRefresh = false
   private var lastMatched: KNLocation? = null
+  private var lastLaneMatched: KNLocation? = null
   private var trafficStartRoute: KNRoute? = null
   private var trafficReplacedRoute: WeakReference<KNRoute>? = null
   private var awaitingUnchangedTrafficRoute = false
@@ -585,7 +631,7 @@ internal class KakaoGuideController(
     updateSpeedLabel()
     naviView?.let(::layoutLandscapeSpeed)
     turnCardShadow?.update(turn?.takeIf { showTurn },
-      naviView?.nextDirComponent?.takeIf { showTurn && !isBrowsingMap() },
+      naviView?.nextDirComponent, showTurn && !isBrowsingMap() && routeLaneGuide?.nextDirection != null,
       currentTurnBackground.color, nextTurnBackground.color)
     // 투명도만 바꿔 SDK가 차로 뷰의 자체 갱신과 레이아웃을 계속 수행하게 한다.
     applyLaneVisibility()
@@ -1446,6 +1492,7 @@ internal class KakaoGuideController(
 
   private fun resetTrafficRoute() {
     lastMatched = null
+    lastLaneMatched = null
     trafficStartRoute = null
     trafficStart = null
     awaitingUnchangedTrafficRoute = false
@@ -1458,6 +1505,7 @@ internal class KakaoGuideController(
   private fun replaceTrafficRoute(previous: KNRoute, next: KNRoute) {
     if (previous === next) return
     routeLaneGuide = null
+    lastLaneMatched = null
     // 교체 콜백 직후에도 SDK 조회에서 직전 경로가 반환될 수 있다.
     trafficReplacedRoute = WeakReference(previous)
     if (trafficStartRoute !== next) {
@@ -1501,6 +1549,7 @@ internal class KakaoGuideController(
       val route = guidance?.routesOnGuide?.firstOrNull()
       if (!onRoute || refreshing || arrival != null || route == null || route === trafficReplacedRoute?.get()) {
         lastMatched = null
+        lastLaneMatched = null
         rail.awaitPosition()
         return
       }
@@ -1605,7 +1654,7 @@ internal class KakaoGuideController(
     val lane = guide.lane ?: return false
     val lanes = lane.laneInfos ?: return false
     val turn = guide.curDirection ?: return false
-    val origin = lastMatched ?: return false
+    val origin = lastLaneMatched ?: return false
     if (ended || !started || previewToken != null || refreshing || arrival != null || isSafetyScreen() || isBrowsingMap() ||
       route !== laneRoute?.get() || route === trafficReplacedRoute?.get() ||
       engine.guideState != KNGuideState.KNGuideState_OnRouteGuide || guide.hipassInfo != null ||
@@ -1630,11 +1679,8 @@ internal class KakaoGuideController(
     // 복합 차로에서는 SDK가 진행 화살표와 추천 차로를 따로 알려 준다.
     val hasSuggestion = lanes.any { it.suggest > 0 }
     return lanes.all { info ->
-      val highlighted = if (hasSuggestion) info.suggest > 0 else info.highlightType > 0
-      !highlighted ||
-        (expectedHighlight > 0 && info.busType.toInt() == 0 &&
-          (hasSuggestion || info.highlightType.toInt() == expectedHighlight) &&
-          (info.turnType.toInt() and (1 shl (expectedHighlight - 1))) != 0)
+      laneRecommendationMatches(expectedHighlight, info.turnType.toInt(), info.highlightType.toInt(),
+        info.suggest.toInt(), info.busType.toInt(), hasSuggestion)
     }
   }
 
@@ -2119,7 +2165,7 @@ internal class KakaoGuideController(
     val wasSafety = isSafetyScreen()
     viewState = state
     if (!wasSafety && !isSafetyScreen() && wasBrowsing != isBrowsingMap()) {
-      view?.curDirComponent?.let { turnCardShadow?.prepareMotion(it) }
+      view?.curDirComponent?.let { turnCardShadow?.prepareMotion(it, returning = wasBrowsing) }
     }
     updateDirectionBanner()
     if (state != KNNaviViewState.DriveTouch && state != KNNaviViewState.DriveFullRoute &&
@@ -2199,6 +2245,7 @@ internal class KakaoGuideController(
     awaitingUnchangedTrafficRoute = false
     refreshing = true
     routeLaneGuide = null
+    lastLaneMatched = null
     view?.guidanceCheckingRouteChange(guidance)
     updatePanel()
   }
@@ -2286,7 +2333,9 @@ internal class KakaoGuideController(
     handler.removeCallbacks(expireLane)
     val laneExpiry = LANE_GPS_MAX_AGE_MS + gps.timestamp.timeInMillis - System.currentTimeMillis()
     if (laneExpiry in 1..(2 * LANE_GPS_MAX_AGE_MS)) handler.postDelayed(expireLane, laneExpiry + 20)
-    lastMatched = locationGuide.locationForPrimaryRoute?.takeIf { locationGuide.gpsMatched?.valid == true }
+    // 막대가 뒤로 보정된 거리를 거절해도 차선은 현재 회전 지점과 위치를 따로 확인한다.
+    lastLaneMatched = locationGuide.locationForPrimaryRoute?.takeIf { locationGuide.gpsMatched?.valid == true }
+    lastMatched = lastLaneMatched
     handler.removeCallbacks(expireTraffic)
     handler.postDelayed(expireTraffic, 10_100)
     roadName = locationGuide.location?.roadName?.trim()?.takeIf { it.isNotEmpty() }
@@ -2310,7 +2359,9 @@ internal class KakaoGuideController(
       val nextRemaining = primary.remainDistFromLocation(next.location)
       if (nextRemaining >= 0 && currentRemaining <= primary.totalDist) currentRemaining - nextRemaining else 0
     } else 0
-    maneuverTitle = current?.let { turnCardManeuver(it.rgCode.value, next?.rgCode?.value, gap) }
+    maneuverTitle = current?.let {
+      turnCardManeuver(it.rgCode.value, next?.rgCode?.value, gap, it.directionNames, it.nodeName)
+    }
     updateDirectionBanner()
     updatePanel()
   }
