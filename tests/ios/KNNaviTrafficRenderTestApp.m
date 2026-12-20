@@ -872,6 +872,62 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   });
 }
 
+static CGFloat NextTurnPresentationOpacity(CALayer *layer) {
+  CALayer *visible = layer.presentationLayer ?: layer;
+  return visible.hidden ? 0 : visible.opacity;
+}
+
+static void CheckNextTurnGhost(KNNaviRouteView *routeView, NSString *orientation, void (^complete)(NSDictionary *)) {
+  UIView *next = routeView.nextDirView;
+  CAShapeLayer *backing = [routeView valueForKey:@"nextDirectionBacking"];
+  CAShapeLayer *mask = (CAShapeLayer *)routeView.curDirView.layer.mask;
+  NSString *distance = [(UILabel *)next.subviews.lastObject text];
+  CGRect tracking = mask.frame;
+  BOOL initiallyVisible = !next.hidden && next.alpha == 1 && backing.opacity == 1 &&
+      backing.path && backing.shadowPath && distance.length > 0;
+  BOOL reduced = UIAccessibilityIsReduceMotionEnabled();
+  [routeView naviMapView:routeView.mapView mapState:MapState_Panning];
+  [routeView layoutIfNeeded];
+  BOOL currentMotion = reduced ? [mask animationForKey:@"bounds"] == nil
+                               : [mask animationForKey:@"bounds"].duration == .27;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 65 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    CGFloat panContent = NextTurnPresentationOpacity(next.layer);
+    CGFloat panBackground = NextTurnPresentationOpacity(backing);
+    BOOL panDetached = routeView.mapDetached;
+    CaptureGuide(routeView, [@"next-turn-pan-" stringByAppendingFormat:@"%@.png", orientation]);
+    [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
+    [routeView layoutIfNeeded];
+    BOOL returnMotion = reduced ? [mask animationForKey:@"bounds"] == nil
+                                  : [mask animationForKey:@"bounds"].duration == .27;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      [routeView naviMapView:routeView.mapView mapState:MapState_Zoom];
+      [routeView layoutIfNeeded];
+      [next setNeedsLayout];
+      [next layoutIfNeeded];
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 65 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        CGFloat zoomContent = NextTurnPresentationOpacity(next.layer);
+        CGFloat zoomBackground = NextTurnPresentationOpacity(backing);
+        BOOL zoomDetached = routeView.mapDetached;
+        CaptureGuide(routeView, [@"next-turn-zoom-" stringByAppendingFormat:@"%@.png", orientation]);
+        [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
+        [routeView layoutIfNeeded];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 320 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+          BOOL restored = !routeView.mapDetached && !next.hidden && [distance isEqualToString:[(UILabel *)next.subviews.lastObject text]] &&
+              NextTurnPresentationOpacity(next.layer) > .99 && NextTurnPresentationOpacity(backing) > .99 &&
+              backing.path && backing.shadowPath && CGRectEqualToRect(tracking, mask.frame);
+          BOOL cleared = panContent < .01 && panBackground < .01 && zoomContent < .01 && zoomBackground < .01;
+          complete(@{@"passed":@(initiallyVisible && panDetached && zoomDetached && cleared && restored && currentMotion && returnMotion),
+                     @"initiallyVisible":@(initiallyVisible), @"panDetached":@(panDetached), @"zoomDetached":@(zoomDetached),
+                     @"panContent":@(panContent), @"panBackground":@(panBackground),
+                     @"zoomContent":@(zoomContent), @"zoomBackground":@(zoomBackground),
+                     @"restored":@(restored), @"currentMotion":@(currentMotion),
+                     @"returnMotion":@(returnMotion), @"reducedMotion":@(reduced)});
+        });
+      });
+    });
+  });
+}
+
 @interface ProbeScene : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic,strong) UIWindow *window;
 @property(nonatomic,strong) NSTimer *timer;
@@ -982,45 +1038,53 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
     if (![d[@"sdkNextTurnTextWhite"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"NEXT_TEXT_MISMATCH";
     if (![d[@"sdkSpeedGapMatched"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"SPEED_GAP_MISMATCH";
     if (!CaptureGuide(host.view, @"traffic-live.png")) d[@"result"] = @"CAPTURE_FAILED";
-    CheckJunctionImage(routeView, host.view, panel, bar, origin, ^(NSDictionary *junction) {
-      d[@"junction"] = junction;
-      if (![junction[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"JUNCTION_MISMATCH";
-      [host setNeedsUpdateOfSupportedInterfaceOrientations];
-      UIWindowSceneGeometryPreferencesIOS *preferences = [[UIWindowSceneGeometryPreferencesIOS alloc]
-          initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscapeRight];
-      [self.window.windowScene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
-        d[@"landscapeRotationError"] = @(error.code);
-      }];
-      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        NSMutableArray *landscapeLaneScaleChecks = [NSMutableArray new];
-        if (!CheckSDKLaneArrows(routeView, landscapeLaneScaleChecks) && [d[@"result"] isEqual:@"VISIBLE"]) {
-          d[@"result"] = @"LANDSCAPE_LANE_MISMATCH";
-        }
-        d[@"landscapeLaneScaleChecks"] = landscapeLaneScaleChecks;
-        NSMutableArray *landscapePocketTail = [NSMutableArray new];
-        if (!CheckTenPocketTail(routeView, landscapePocketTail) && [d[@"result"] isEqual:@"VISIBLE"]) {
-          d[@"result"] = @"LANDSCAPE_POCKET_TAIL_MISMATCH";
-        }
-        d[@"landscapePocketTail"] = landscapePocketTail;
-        CheckLandscapeJunction(routeView, host.view, panel, bar, origin, ^(NSDictionary *landscape) {
-          d[@"landscapeJunction"] = landscape;
-          if (![landscape[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_JUNCTION_MISMATCH";
-          UIWindowSceneGeometryPreferencesIOS *portrait = [[UIWindowSceneGeometryPreferencesIOS alloc]
-              initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
-          [self.window.windowScene requestGeometryUpdateWithPreferences:portrait errorHandler:^(NSError *error) {
-            d[@"portraitRotationError"] = @(error.code);
-          }];
-          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            KNMapView *map = (KNMapView *)routeView.mapView.subviews.firstObject;
-            BOOL vehicleRestored = [routeView.vehicleImages isEqualToArray:[KNNaviTheme carImages]] &&
-                fabs(map.userLocation.icon.size.width - 56) < 0.5;
-            d[@"portraitVehicleRestored"] = @(vehicleRestored);
-            BOOL restored = CGRectGetWidth(host.view.bounds) < CGRectGetHeight(host.view.bounds) && vehicleRestored &&
-                CGRectEqualToRect(bar.frame, CGRectFromString(junction[@"fullRail"])) &&
-                CGRectEqualToRect(routeView.reservedJunctionArtworkFrame, CGRectFromString(junction[@"shifted"]));
-            d[@"portraitRestored"] = @(restored);
-            if (!restored && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"PORTRAIT_JUNCTION_MISMATCH";
-            [self write:d file:@"traffic-result.json"];
+    CheckNextTurnGhost(routeView, @"portrait", ^(NSDictionary *portraitGhost) {
+      d[@"portraitNextTurn"] = portraitGhost;
+      if (![portraitGhost[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"NEXT_TURN_GHOST";
+      CheckJunctionImage(routeView, host.view, panel, bar, origin, ^(NSDictionary *junction) {
+        d[@"junction"] = junction;
+        if (![junction[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"JUNCTION_MISMATCH";
+        [host setNeedsUpdateOfSupportedInterfaceOrientations];
+        UIWindowSceneGeometryPreferencesIOS *preferences = [[UIWindowSceneGeometryPreferencesIOS alloc]
+            initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscapeRight];
+        [self.window.windowScene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
+          d[@"landscapeRotationError"] = @(error.code);
+        }];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+          NSMutableArray *landscapeLaneScaleChecks = [NSMutableArray new];
+          if (!CheckSDKLaneArrows(routeView, landscapeLaneScaleChecks) && [d[@"result"] isEqual:@"VISIBLE"]) {
+            d[@"result"] = @"LANDSCAPE_LANE_MISMATCH";
+          }
+          d[@"landscapeLaneScaleChecks"] = landscapeLaneScaleChecks;
+          NSMutableArray *landscapePocketTail = [NSMutableArray new];
+          if (!CheckTenPocketTail(routeView, landscapePocketTail) && [d[@"result"] isEqual:@"VISIBLE"]) {
+            d[@"result"] = @"LANDSCAPE_POCKET_TAIL_MISMATCH";
+          }
+          d[@"landscapePocketTail"] = landscapePocketTail;
+          CheckNextTurnGhost(routeView, @"landscape", ^(NSDictionary *landscapeGhost) {
+            d[@"landscapeNextTurn"] = landscapeGhost;
+            if (![landscapeGhost[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"NEXT_TURN_GHOST";
+            CheckLandscapeJunction(routeView, host.view, panel, bar, origin, ^(NSDictionary *landscape) {
+              d[@"landscapeJunction"] = landscape;
+              if (![landscape[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_JUNCTION_MISMATCH";
+              UIWindowSceneGeometryPreferencesIOS *portrait = [[UIWindowSceneGeometryPreferencesIOS alloc]
+                  initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
+              [self.window.windowScene requestGeometryUpdateWithPreferences:portrait errorHandler:^(NSError *error) {
+                d[@"portraitRotationError"] = @(error.code);
+              }];
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                KNMapView *map = (KNMapView *)routeView.mapView.subviews.firstObject;
+                BOOL vehicleRestored = [routeView.vehicleImages isEqualToArray:[KNNaviTheme carImages]] &&
+                    fabs(map.userLocation.icon.size.width - 56) < 0.5;
+                d[@"portraitVehicleRestored"] = @(vehicleRestored);
+                BOOL restored = CGRectGetWidth(host.view.bounds) < CGRectGetHeight(host.view.bounds) && vehicleRestored &&
+                    CGRectEqualToRect(bar.frame, CGRectFromString(junction[@"fullRail"])) &&
+                    CGRectEqualToRect(routeView.reservedJunctionArtworkFrame, CGRectFromString(junction[@"shifted"]));
+                d[@"portraitRestored"] = @(restored);
+                if (!restored && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"PORTRAIT_JUNCTION_MISMATCH";
+                [self write:d file:@"traffic-result.json"];
+              });
+            });
           });
         });
       });

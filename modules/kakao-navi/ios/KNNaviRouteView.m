@@ -239,7 +239,8 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   id oldBackingPath = nil;
   if (animate) {
     previous = [NSMutableArray new];
-    layers = [@[view.directionMask, view.currentDirectionBacking, view.nextDirectionBacking, view.nextDirView.layer,
+    // 다음 회전 카드의 내용과 그림자는 둘러보기 상태에 맞춰 즉시 전환한다.
+    layers = [@[view.directionMask, view.currentDirectionBacking,
         view.drivingManeuver.layer, view.browsingDistance.layer, view.browsingManeuver.layer]
         arrayByAddingObjectsFromArray:[banner.subviews valueForKey:@"layer"]];
     for (CALayer *layer in layers) {
