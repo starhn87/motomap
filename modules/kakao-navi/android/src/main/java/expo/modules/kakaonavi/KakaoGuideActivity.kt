@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -114,6 +115,7 @@ private const val SPEED_FRESH_MS = 2_000L
 private const val TURN_CARD_DURATION_MS = 270L
 private const val NEXT_TURN_DELAY_MS = 205L
 private const val NEXT_TURN_DURATION_MS = 140L
+private const val LANE_FOOTER_GAP_DP = 15
 
 private class TurnCardBackground {
   private val shape = PaintDrawable()
@@ -368,7 +370,8 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
         val x = group.left + child.x
         val y = group.top + child.y
         val size = when (id) {
-          NaviResources.id.cur_direction_distance, NaviResources.id.cur_direction_unit -> text?.textSize ?: 1f
+          NaviResources.id.cur_direction_distance, NaviResources.id.cur_direction_unit,
+          NaviResources.id.cur_direction_marquee_name, NaviResources.id.cur_direction_name -> text?.textSize ?: 1f
           NaviResources.id.cur_direction_img -> child.height.toFloat()
           else -> 1f
         }
@@ -654,7 +657,8 @@ internal class KakaoGuideController(
       // 차선의 높이가 바뀌어도 그 하단과 안내 바 사이의 여백은 유지한다.
       val footer = if (parent.width > parent.height && rnPanel?.dockLandscapeFooter == true)
         GUIDE_DOCKED_FOOTER_HEIGHT_DP else GUIDE_FOOTER_OCCLUSION_DP
-      val targetBottom = parent.height - parent.paddingBottom - dp(footer + 4)
+      val gap = if (overlay === laneGuide) LANE_FOOTER_GAP_DP else 4
+      val targetBottom = parent.height - parent.paddingBottom - dp(footer + gap)
       val offset = (targetBottom - overlay.bottom).toFloat()
       if (overlay.translationY != offset) overlay.translationY = offset
     }
@@ -752,7 +756,8 @@ internal class KakaoGuideController(
       val frame = portraitJunctionPicture(sdk, fuel, clearance)
       return GuideJunctionPlan(frame, frame)
     }
-    val safe = GuideScreenBounds(viewport.left + parent.paddingLeft, viewport.top + parent.paddingTop,
+    // 가로 그림도 같은 화면 원점에서 상태 표시줄 아래의 경로 막대 시작점을 따른다.
+    val safe = GuideScreenBounds(viewport.left + parent.paddingLeft, maxOf(viewport.top + parent.paddingTop, rail.top),
       viewport.right - parent.paddingRight, viewport.bottom - parent.paddingBottom)
     val speed = visiblePictureBounds(view?.speedComponent)
     val meterWidth = parent.resources.getDimensionPixelSize(NaviResources.dimen.size_86)
@@ -867,8 +872,13 @@ internal class KakaoGuideController(
     val marquee = content.findViewById<KNMarqueeTextView>(NaviResources.id.cur_direction_marquee_name)
     val label = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
     val title = if (routeLaneGuide != null) maneuverTitle.orEmpty() else ""
+    val size = if (isBrowsingMap()) 23 else 17
+    val metrics = label.resources.displayMetrics
+    val maximum = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size.toFloat(), metrics).roundToInt()
+    val lineHeight = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, (size + 4).toFloat(), metrics).roundToInt()
     val restyle = marquee.visibility != View.INVISIBLE || label.visibility != View.VISIBLE ||
-      label.maxLines != 1 || label.ellipsize != TextUtils.TruncateAt.END
+      label.maxLines != 1 || label.ellipsize != TextUtils.TruncateAt.END ||
+      TextViewCompat.getAutoSizeMaxTextSize(label) != maximum || label.minHeight != lineHeight
     if (restyle) {
       // SDK의 자동 스크롤 영역을 숨기고 같은 한 줄 공간에 앱의 회전 동작을 표시한다.
       marquee.visibility = View.INVISIBLE
@@ -876,7 +886,12 @@ internal class KakaoGuideController(
       label.maxLines = 1
       label.ellipsize = TextUtils.TruncateAt.END
       label.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-      TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(label, 11, 17, 1, TypedValue.COMPLEX_UNIT_SP)
+      label.includeFontPadding = false
+      // 줄 높이를 확보해 이전의 긴 문구가 줄여 놓은 글자 크기가 다음 문구에 이어지지 않게 한다.
+      label.minHeight = lineHeight
+      label.typeface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) Typeface.create(label.typeface, 600, false)
+        else Typeface.create(label.typeface, Typeface.BOLD)
+      TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(label, 11, size, 1, TypedValue.COMPLEX_UNIT_SP)
     }
     val changed = !label.text.contentEquals(title)
     if (changed) label.text = title

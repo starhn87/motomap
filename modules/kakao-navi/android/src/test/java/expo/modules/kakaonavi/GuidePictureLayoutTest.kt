@@ -24,6 +24,13 @@ class GuidePictureLayoutTest {
   }
 
   @Test
+  fun portraitJunctionKeepsClearanceWhenThePictureStartsJustBelowFuel() {
+    val almostClear = GuideScreenBounds(136f, 131f, 360f, 355f)
+    assertEquals(GuideScreenBounds(136f, 136f, 360f, 360f), portraitJunctionPicture(almostClear, fuel, 8f))
+    assertEquals(almostClear, portraitJunctionPicture(almostClear, fuel.copy(pictureBottomLimit = 358f), 8f))
+  }
+
+  @Test
   fun predictsTheSdkPictureSizeBeforeItsContainerIsLaidOut() {
     assertEquals(224, junctionPictureSize(320, 224, 270, 136))
     assertEquals(257, junctionPictureSize(393, 224, 270, 136))

@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.core.view.ViewCompat
@@ -281,10 +282,17 @@ internal class MotoGuideRnPanel(
     val label = "주변 주유소"
     fun matches(view: View) = view.isShown && view.width > 0 && view.height > 0 &&
       view.getTag(com.facebook.react.R.id.accessibility_label) == label
+    fun find(view: View): View? {
+      if (!view.isShown) return null
+      if (matches(view)) return view
+      if (view is ViewGroup) for (index in 0 until view.childCount) {
+        find(view.getChildAt(index))?.let { return it }
+      }
+      return null
+    }
     fuelShortcut?.takeIf(::matches)?.let { return it }
-    val candidates = ArrayList<View>()
-    overlay.findViewsWithText(candidates, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
-    return candidates.firstOrNull(::matches).also { fuelShortcut = it }
+    // Fabric은 접근성 라벨을 태그에 두므로 네이티브 contentDescription 검색에서 누락될 수 있다.
+    return find(overlay).also { fuelShortcut = it }
   }
 
   private fun snapshot() = Bundle().apply {

@@ -1,6 +1,7 @@
 package expo.modules.kakaonavi
 
 import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -44,8 +45,11 @@ internal fun portraitJunctionPicture(
   clearance: Float,
 ): GuideScreenBounds {
   if (fuel != null) {
-    val offset = ceil(pictureOffsetBelowFuel(sdk, fuel, clearance))
-    if (offset > 0f && sdk.bottom + offset <= fuel.pictureBottomLimit) return sdk.offset(0f, offset)
+    val button = fuel.button
+    if (sdk.left < button.right && sdk.right > button.left && sdk.bottom > button.top) {
+      val offset = ceil(button.bottom + clearance - sdk.top)
+      if (offset > 0f && sdk.bottom + offset <= fuel.pictureBottomLimit) return sdk.offset(0f, offset)
+    }
   }
   return sdk
 }
@@ -229,7 +233,9 @@ internal class GuideJunctionPicture(private val popup: ViewGroup) {
     }
     val image = popup.findViewById<ImageView>(NaviResources.id.img_direction_image)
     val card = image?.parent as? View
-    if (image?.isShown != true || image.alpha <= 0f || image.drawable == null ||
+    // SDK는 교차로 비트맵을 ImageView의 이미지 대신 배경에 넣기도 한다.
+    if (image?.isShown != true || image.alpha <= 0f ||
+      (image.drawable == null && image.background !is BitmapDrawable) ||
       card == null || card.width <= 0 || card.height <= 0) {
       return clear()
     }
