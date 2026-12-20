@@ -115,7 +115,7 @@ private const val SPEED_FRESH_MS = 2_000L
 private const val TURN_CARD_DURATION_MS = 270L
 private const val NEXT_TURN_DELAY_MS = 205L
 private const val NEXT_TURN_DURATION_MS = 140L
-private const val LANE_FOOTER_GAP_DP = 15
+private const val LANE_FOOTER_GAP_DP = 12
 
 private class TurnCardBackground {
   private val shape = PaintDrawable()
@@ -563,6 +563,9 @@ internal class KakaoGuideController(
   private val junctionVehicleFootprint = JunctionVehicleFootprint()
   private val vehicleScale = MotoGuideVehicleScale()
   private val directionTranslation = GuidePictureTranslation()
+  private val directionHorizontal = GuidePictureTranslation(View.TRANSLATION_X)
+  private val directionOpacity = GuidePictureTranslation(View.ALPHA)
+  private val laneHorizontal = GuidePictureTranslation(View.TRANSLATION_X)
   private val pictureLocation = IntArray(2)
   private var laneGuide: View? = null
   private var routeLaneGuide: KNGuide_Route? = null
@@ -662,38 +665,32 @@ internal class KakaoGuideController(
       val offset = (targetBottom - overlay.bottom).toFloat()
       if (overlay.translationY != offset) overlay.translationY = offset
     }
-    vehicleScale.update(naviView?.takeIf { it.width > it.height }?.mapComponent?.mapView?.userLocation)
+    val landscape = naviView != null && naviView.width > naviView.height
+    vehicleScale.update(naviView?.takeIf { landscape }?.mapComponent?.mapView?.userLocation)
     val railFuel = rnPanel?.portraitFuelBounds(includeCovered = true)
     val rail = traffic
     val railSlot = rail?.let(::trafficRailSlot)
-    val direction = turn?.let { directionPopupReservation(it, railFuel) }
-    val junction = if (railSlot != null && turn != null) junctionReservation(railSlot, turn, railFuel, direction) else null
+    val viewport = visiblePictureBounds(naviView)?.takeIf { landscape }
+    val vehicle = viewport?.let { junctionVehicleBounds(project = true) }
+    val shortcuts = viewport?.let(::landscapeLookupBounds)
+    val alignedLane = if (viewport != null && vehicle != null) {
+      layoutLandscapeLane(lane, viewport, vehicle.centerX, shortcuts, railSlot)
+    } else {
+      laneHorizontal.clear()
+      null
+    }
+    val direction = if (!showTurn) {
+      naviView?.curDirComponent?.visibility = View.INVISIBLE
+      naviView?.nextDirComponent?.visibility = View.INVISIBLE
+      directionPopup?.visibility = View.INVISIBLE
+      clearDirectionTranslation()
+      null
+    } else {
+      updateDirectionPopup(turn, railFuel, viewport, vehicle, alignedLane, shortcuts)
+    }
+    val junction = if (railSlot != null && turn != null) junctionReservation(railSlot, turn, railFuel, direction, vehicle) else null
     // SDK의 이전 크기가 표시되기 전에 그림과 닫기 버튼을 함께 배치한다.
     if (junctionPicture?.place(junction?.frame, junction?.artworkSize) == true) return@OnPreDrawListener false
-    val fuel = if (directionPopup?.isShown == true) rnPanel?.portraitFuelBounds() else null
-    if (arrival != null || isSafetyScreen()) {
-      view?.curDirComponent?.visibility = View.INVISIBLE
-      view?.nextDirComponent?.visibility = View.INVISIBLE
-      directionPopup?.visibility = View.INVISIBLE
-    } else {
-      directionPopup?.takeIf { it.isShown }?.let { popup ->
-        // SDK가 회전 팝업의 내용에 적용하는 무한 투명도 반복만 제거한다.
-        popup.getChildAt(0)?.let { content ->
-          val animation = content.animation
-          if (animation is AlphaAnimation && animation.repeatCount == Animation.INFINITE) content.clearAnimation()
-        }
-        val parent = popup.parent as? View ?: return@let
-        // SDK의 회전 팝업 제약은 하단 조작부 숨김 전후로 다시 계산된다.
-        // SDK 계층과 데이터 갱신을 유지하고 실제 그리는 위치만 지도 기준점에 고정한다.
-        val offset = (directionPopupTop(parent.height) - popup.top).toFloat()
-        val avoidance = if (fuel != null) {
-          val correction = offset - popup.translationY
-          pictureOffsetBelowFuel(directionPictureBounds(popup, correction), fuel, dp(8).toFloat())
-        } else 0f
-        directionTranslation.apply(popup, avoidance, offset)
-      }
-    }
-    if (directionPopup?.isShown != true) directionTranslation.clear()
     if (rail != null && railSlot != null) {
       val controls = listOfNotNull(
         railFuel?.button,
@@ -711,6 +708,93 @@ internal class KakaoGuideController(
       if (changed && rail.drawNative) return@OnPreDrawListener false
     }
     true
+  }
+
+  private fun layoutLandscapeLane(
+    lane: View?,
+    viewport: GuideScreenBounds,
+    vehicleX: Float,
+    shortcuts: GuideScreenBounds?,
+    rail: GuideScreenBounds?,
+  ): GuideScreenBounds? {
+    val code = visiblePictureBounds(laneCode)
+    if (lane == null || code == null) {
+      laneHorizontal.clear()
+      return null
+    }
+    val distance = visiblePictureBounds(lane.findViewById(NaviResources.id.lane_dist_text))
+    val content = distance?.union(code) ?: code
+    val inset = dp(8)
+    val left = maxOf(viewport.left, shortcuts?.takeIf(content::intersectsRow)?.right ?: viewport.left) + inset
+    val right = minOf(viewport.right, rail?.left ?: viewport.right) - inset
+    val offset = landscapeLaneOffset(code, content, vehicleX, left, right)
+    laneHorizontal.moveBy(lane, offset)
+    return content.offset(offset, 0f)
+  }
+
+  private fun updateDirectionPopup(
+    turn: View?,
+    railFuel: GuideFuelButtonBounds?,
+    viewport: GuideScreenBounds?,
+    vehicle: GuideScreenBounds?,
+    lane: GuideScreenBounds?,
+    shortcuts: GuideScreenBounds?,
+  ): GuideScreenBounds? {
+    val popup = directionPopup
+    if (popup?.isShown != true) {
+      clearDirectionTranslation()
+      return if (viewport == null) turn?.let { directionPopupReservation(it, railFuel) } else null
+    }
+    // SDK가 회전 팝업의 내용에 적용하는 무한 투명도 반복만 제거한다.
+    popup.getChildAt(0)?.let { content ->
+      val animation = content.animation
+      if (animation is AlphaAnimation && animation.repeatCount == Animation.INFINITE) content.clearAnimation()
+    }
+    if (viewport != null && vehicle != null) {
+      val artwork = directionPictureBounds(popup)
+      val current = visiblePictureBounds(turn)
+      val nextCard = view?.nextDirComponent?.takeIf { routeLaneGuide?.nextDirection != null }
+      val next = visiblePictureBounds(nextCard)
+      val icon = next?.let { visiblePictureBounds(nextCard?.findViewById(NaviResources.id.next_direction_img)) }
+      val distance = next?.let { visiblePictureBounds(nextCard?.findViewById(NaviResources.id.next_direction_distance)) }
+      val row = (if (icon != null && distance != null) icon.union(distance) else icon ?: distance)?.centerY
+        ?: next?.centerY ?: (current?.bottom ?: viewport.top + dp(78)) + dp(22)
+      val footer = (panel as? MotoGuideRnPanel)?.landscapeFooterOcclusion ?: GUIDE_FOOTER_OCCLUSION_DP
+      val safe = viewport.copy(left = viewport.left + dp(12),
+        top = maxOf(viewport.top, (guideStatusTop ?: 0).toFloat()) + dp(8),
+        bottom = viewport.bottom - dp(footer + 8))
+      val frame = artwork?.let {
+        landscapeManeuverFrame(it, safe, vehicle, row, lane, listOfNotNull(current, next, shortcuts), dp(8).toFloat())
+      }
+      if (frame != null && artwork != null) {
+        directionOpacity.clear()
+        directionHorizontal.moveBy(popup, frame.left - artwork.left)
+        directionTranslation.moveBy(popup, frame.top - artwork.top)
+        return frame
+      }
+      directionOpacity.apply(popup, -directionOpacity.base(popup))
+      return null
+    }
+    directionOpacity.clear()
+    directionHorizontal.clear()
+    val parent = popup.parent as? View ?: return null
+    val offset = (directionPopupTop(parent.height) - popup.top).toFloat()
+    val fuel = (panel as? MotoGuideRnPanel)?.portraitFuelBounds()
+    val avoidance = pictureOffsetBelowFuel(directionPictureBounds(popup, offset - popup.translationY), fuel, dp(8).toFloat())
+    directionTranslation.apply(popup, avoidance, offset)
+    return turn?.let { directionPopupReservation(it, railFuel) }
+  }
+
+  private fun clearDirectionTranslation() {
+    directionTranslation.clear()
+    directionHorizontal.clear()
+    directionOpacity.clear()
+  }
+
+  private fun landscapeLookupBounds(viewport: GuideScreenBounds): GuideScreenBounds? {
+    val rnPanel = panel as? MotoGuideRnPanel ?: return null
+    val bottom = viewport.bottom - dp(rnPanel.landscapeFooterOcclusion + 8)
+    return GuideScreenBounds(viewport.left + dp(12), bottom - dp(48), viewport.left + dp(122), bottom)
   }
 
   private fun directionPopupTop(height: Int) = ((height - dp(134)).coerceAtLeast(0) * .49f).roundToInt()
@@ -746,6 +830,7 @@ internal class KakaoGuideController(
     turn: View,
     fuel: GuideFuelButtonBounds?,
     direction: GuideScreenBounds?,
+    vehicleProjection: GuideScreenBounds?,
   ): GuideJunctionPlan? {
     val picture = junctionPicture ?: return null
     val parent = picture.parent ?: return null
@@ -769,14 +854,10 @@ internal class KakaoGuideController(
     val signTop = meterBottom + dp(8)
     val possibleSigns = GuideScreenBounds(meterRight - 2 * meterWidth - dp(8), signTop, meterRight,
       signTop + meterWidth + dp(16))
-    val shortcuts = (panel as? MotoGuideRnPanel)?.let {
-      val bottom = safe.bottom - dp(it.landscapeFooterOcclusion + 8)
-      GuideScreenBounds(safe.left + dp(12), bottom - dp(48), safe.left + dp(it.landscapeShortcutEnd), bottom)
-    }
+    val shortcuts = landscapeLookupBounds(safe)
     val guideCards = listOfNotNull(visiblePictureBounds(turn), visiblePictureBounds(view?.nextDirComponent), shortcuts)
     val activeDirection = direction?.takeIf { directionPopup?.isShown == true }
     val vehicleAnchor = junctionVehicleBounds(project = false)
-    val vehicleProjection = junctionVehicleBounds(project = true)
     val scaled = sizedLandscapeJunction(
       sdk, safe, rail, possibleSigns.left,
       guideCards + listOfNotNull(activeDirection, vehicleAnchor, vehicleProjection),
@@ -2121,7 +2202,8 @@ internal class KakaoGuideController(
     panelReady = false
     traffic = null
     fallback = null
-    directionTranslation.clear()
+    clearDirectionTranslation()
+    laneHorizontal.clear()
     directionPopup = null
     junctionPicture?.clear()
     junctionPicture = null

@@ -126,4 +126,48 @@ class GuidePictureLayoutTest {
     assertEquals(0f, pictureOffsetBelowFuel(picture, fuel.copy(pictureBottomLimit = 351f), 8f), 0f)
     assertEquals(20f, pictureOffsetBelowFuel(picture, fuel.copy(pictureBottomLimit = 360f), 8f), 0f)
   }
+
+  @Test
+  fun alignsTheLaneArrowsToTheProjectedVehicleInsteadOfTheDistanceLabel() {
+    val code = GuideScreenBounds(343f, 262f, 463f, 300f)
+    val withDistance = code.union(GuideScreenBounds(316f, 236f, 373f, 260f))
+    assertEquals(-43f, landscapeLaneOffset(code, withDistance, 360f, 130f, 735f), 0f)
+    assertEquals(37f, landscapeLaneOffset(code, withDistance, 440f, 130f, 735f), 0f)
+  }
+
+  @Test
+  fun wideLaneKeepsItsWholeArtworkInsideTheAvailableWidth() {
+    val code = GuideScreenBounds(102f, 262f, 520f, 300f)
+    assertEquals(32f, landscapeLaneOffset(code, code, 330f, 134f, 600f), 0f)
+    assertEquals(80f, landscapeLaneOffset(code, code, 460f, 134f, 600f), 0f)
+  }
+
+  @Test
+  fun maneuverUsesTheNextCardRowLeftOfTheVehicleAndClearOfTheLane() {
+    val arrowAndDistance = GuideScreenBounds(410f, 142f, 540f, 262f)
+    val viewport = GuideScreenBounds(40f, 28f, 750f, 342f)
+    val vehicle = GuideScreenBounds(398f, 149f, 458f, 209f)
+    val current = GuideScreenBounds(40f, 36f, 252f, 123f)
+    val next = GuideScreenBounds(40f, 123f, 180f, 167f)
+    val lane = GuideScreenBounds(336f, 233f, 523f, 297f)
+    val expected = GuideScreenBounds(260f, 85f, 390f, 205f)
+    assertEquals(expected, landscapeManeuverFrame(arrowAndDistance, viewport, vehicle, next.centerY, lane,
+      listOf(current, next), 8f))
+    assertEquals(expected, landscapeManeuverFrame(arrowAndDistance, viewport, vehicle, current.bottom + 22f, lane,
+      listOf(current), 8f))
+  }
+
+  @Test
+  fun maneuverMovesBelowTheCardsWhenTheCutoutLeavesNoRoomOnTheSameRow() {
+    val artwork = GuideScreenBounds(380f, 142f, 520f, 262f)
+    val viewport = GuideScreenBounds(58f, 28f, 620f, 360f)
+    val vehicle = GuideScreenBounds(350f, 169f, 406f, 225f)
+    val current = GuideScreenBounds(58f, 34f, 270f, 112f)
+    val next = GuideScreenBounds(58f, 112f, 194f, 156f)
+    val lane = GuideScreenBounds(300f, 245f, 530f, 309f)
+    val controls = listOf(current, next)
+    assertEquals(GuideScreenBounds(202f, 120f, 342f, 240f),
+      landscapeManeuverFrame(artwork, viewport, vehicle, next.centerY, lane.copy(top = 250f), controls, 8f))
+    assertNull(landscapeManeuverFrame(artwork, viewport, vehicle, next.centerY, lane, controls, 8f))
+  }
 }

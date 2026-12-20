@@ -12,9 +12,15 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 internal data class GuideScreenBounds(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+  val centerX: Float get() = (left + right) / 2f
+  val centerY: Float get() = (top + bottom) / 2f
+
+  fun intersectsRow(other: GuideScreenBounds) = top < other.bottom && bottom > other.top
+
   fun offset(x: Float, y: Float) = GuideScreenBounds(left + x, top + y, right + x, bottom + y)
 
   fun union(other: GuideScreenBounds) = GuideScreenBounds(
@@ -191,6 +197,42 @@ private fun rightmostJunction(
   return best
 }
 
+internal fun landscapeLaneOffset(
+  code: GuideScreenBounds,
+  lane: GuideScreenBounds,
+  vehicleX: Float,
+  left: Float,
+  right: Float,
+): Float {
+  val minimum = ceil(left - lane.left)
+  val maximum = floor(right - lane.right)
+  val target = vehicleX - code.centerX
+  // 차선 전체가 들어갈 수 없으면 사용 가능한 구간의 가운데를 유지한다.
+  return if (minimum <= maximum) target.roundToInt().toFloat().coerceIn(minimum, maximum)
+    else ((minimum + maximum) / 2f).roundToInt().toFloat()
+}
+
+internal fun landscapeManeuverFrame(
+  artwork: GuideScreenBounds,
+  viewport: GuideScreenBounds,
+  vehicle: GuideScreenBounds,
+  rowCenter: Float,
+  lane: GuideScreenBounds?,
+  cards: List<GuideScreenBounds>,
+  clearance: Float,
+): GuideScreenBounds? {
+  val height = artwork.bottom - artwork.top
+  val area = viewport.copy(right = minOf(viewport.right, vehicle.left - clearance),
+    bottom = minOf(viewport.bottom, lane?.let { it.top - clearance } ?: viewport.bottom))
+  val top = (rowCenter - height / 2f).roundToInt().toFloat()
+  val source = artwork.offset(0f, top - artwork.top)
+  // 좁은 화면에서는 같은 행을 우선하고, 카드와 떨어진 바로 아래 공간을 사용한다.
+  if (top >= area.top && top + height <= area.bottom) {
+    rightmostJunction(source, area.copy(top = top, bottom = top + height), cards, clearance)?.let { return it }
+  }
+  return rightmostJunction(source, area, cards, clearance)
+}
+
 internal class GuideJunctionPicture(private val popup: ViewGroup) {
   val parent: View? get() = popup.parent as? View
   private val horizontal = GuidePictureTranslation(View.TRANSLATION_X)
@@ -361,6 +403,11 @@ internal class GuidePictureTranslation(private val property: Property<View, Floa
     appliedTranslation = base + offset
     owner = view
     if (translation(view) != appliedTranslation) translate(view, appliedTranslation)
+  }
+
+  fun moveBy(view: View, screenDelta: Float) {
+    val base = base(view)
+    apply(view, translation(view) - base + screenDelta, base)
   }
 
   fun clear() {

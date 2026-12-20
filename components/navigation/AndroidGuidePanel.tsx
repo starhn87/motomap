@@ -363,7 +363,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
     void bridge?.androidGuidePanelRendered(token).then(() => {
       const version = bridge.bridgeVersion ?? 0;
       if (version >= 98) return bridge.androidGuidePanelAction(token, 'shortcutsSurface',
-        version >= 125 ? 7 : version >= 113 ? 6 : version >= 106 ? 5 : version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : 1);
+        version >= 113 ? 6 : version >= 106 ? 5 : version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : 1);
       if (legacyLanePanel) return bridge.androidGuidePanelAction(token, 'laneSurface', null);
     }).catch(() => {});
   }}>
