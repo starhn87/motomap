@@ -1153,9 +1153,9 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   }
 }
 
-- (void)setJunctionShortcutFrame:(CGRect)frame {
-  if (CGRectEqualToRect(_junctionShortcutFrame, frame)) return;
-  _junctionShortcutFrame = frame;
+- (void)setJunctionFuelShortcutFrame:(CGRect)frame {
+  if (CGRectEqualToRect(_junctionFuelShortcutFrame, frame)) return;
+  _junctionFuelShortcutFrame = frame;
   if (!CGRectIsEmpty(frame)) InstallJunctionLayout();
   [self layoutJunctionImage];
 }
@@ -1232,7 +1232,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   CGRect safe = UIEdgeInsetsInsetRect(self.bounds, self.guidanceSafeAreaInsets);
   CGRect turns = self.currentDirectionBacking.path ? CGPathGetBoundingBox(self.currentDirectionBacking.path) : CGRectNull;
   if (self.nextDirectionBacking.path) turns = CGRectUnion(turns, CGPathGetBoundingBox(self.nextDirectionBacking.path));
-  CGRect shortcuts = self.junctionShortcutFrame;
+  CGRect fuel = self.junctionFuelShortcutFrame;
   CGRect speed = CGRectNull;
   if (self.speedMeter.superview == self && !CGRectIsEmpty(self.speedMeter.frame)) speed = self.speedMeter.frame;
   if (self.speedLimitSign.superview == self && !CGRectIsEmpty(self.speedLimitSign.frame)) {
@@ -1241,7 +1241,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 
   CGFloat left = CGRectGetMinX(safe);
   if (!CGRectIsEmpty(turns)) left = MAX(left, CGRectGetMaxX(turns) + kJunctionToControlGap);
-  if (!CGRectIsEmpty(shortcuts)) left = MAX(left, CGRectGetMaxX(shortcuts) + kJunctionToControlGap);
+  if (!CGRectIsEmpty(fuel)) left = MAX(left, CGRectGetMaxX(fuel) + kJunctionToControlGap);
   CGFloat right = CGRectGetMinX(rail) - kJunctionToControlGap;
   if (!CGRectIsEmpty(speed)) right = MIN(right, CGRectGetMinX(speed) - kJunctionToControlGap);
   CGFloat top = MAX(CGRectGetMinY(natural), CGRectGetMinY(safe));
@@ -1271,10 +1271,10 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   CGRect closeFrame = [close isKindOfClass:UIButton.class] && !CGRectIsEmpty(close.bounds)
       ? [close convertRect:close.bounds toView:self] : CGRectNull;
   CGRect natural = CGRectOffset(CGRectUnion(imageFrame, closeFrame), -previous.x, -previous.y);
-  CGRect shortcuts = self.junctionShortcutFrame;
+  CGRect fuel = self.junctionFuelShortcutFrame;
   CGFloat shift = 0;
-  if (!CGRectIsEmpty(imageFrame) && !CGRectIsEmpty(shortcuts) && CGRectIntersectsRect(natural, shortcuts)) {
-    CGFloat desired = CGRectGetMaxY(shortcuts) + kJunctionToControlGap - CGRectGetMinY(natural);
+  if (!CGRectIsEmpty(imageFrame) && !CGRectIsEmpty(fuel) && CGRectIntersectsRect(natural, fuel)) {
+    CGFloat desired = CGRectGetMaxY(fuel) + kJunctionToControlGap - CGRectGetMinY(natural);
     CGFloat limit = self.compactLaneFooterTop > 0 ? self.compactLaneFooterTop : CGRectGetMaxY(self.bounds);
     if (CGRectGetMaxY(natural) + desired <= limit - kJunctionToControlGap) shift = desired;
   }

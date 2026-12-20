@@ -195,7 +195,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
     void (async () => {
       const version = bridge.bridgeVersion ?? 0;
       if (!menu && supportsShortcuts) await bridge.iosGuidePanelAction(token, 'shortcutsSurface',
-        version >= 125 ? 7 : version >= 113 ? 6 : version >= 106 ? 5 : version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : version >= 98 ? 1 : null);
+        version >= 113 ? 6 : version >= 106 ? 5 : version >= 101 ? 4 : version >= 100 ? 3 : version >= 99 ? 2 : version >= 98 ? 1 : null);
       await bridge.iosGuidePanelRendered(token, menu);
       if (!menu && legacyLanePanel) await bridge.iosGuidePanelAction(token, 'laneSurface', null);
     })().catch(() => {});

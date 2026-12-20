@@ -439,39 +439,6 @@ static CGRect JunctionArtworkFrame(UIView *view, KNNaviRouteView *routeView) {
   return [view convertRect:view.bounds toView:routeView];
 }
 
-static BOOL CheckWeatherShortcut(KNNaviBottomPanel *panel, UIView *host) {
-  NSString *token = [panel valueForKey:@"token"];
-  [KNNaviBottomPanel surfaceAction:token action:@"shortcutsSurface" value:@6];
-  [host layoutIfNeeded];
-  CGRect fuel = panel.fuelShortcutFrame;
-  if (CGRectIsEmpty(fuel)) return NO;
-  CGRect expected = panel.landscape ? CGRectOffset(fuel, 62, 0) : CGRectOffset(fuel, -54, 0);
-  CGPoint center = CGPointMake(CGRectGetMidX(expected), CGRectGetMidY(expected));
-  BOOL legacy = CGRectIsNull(panel.weatherShortcutFrame) && ![panel pointInside:center withEvent:nil];
-
-  [KNNaviBottomPanel surfaceAction:token action:@"shortcutsSurface" value:@7];
-  [host layoutIfNeeded];
-  BOOL supported = CGRectEqualToRect(panel.fuelShortcutFrame, fuel) &&
-      CGRectEqualToRect(panel.weatherShortcutFrame, expected) && [panel pointInside:center withEvent:nil];
-  CGPoint gap = panel.landscape ? CGPointMake(CGRectGetMinX(expected) - 3, center.y)
-                                : CGPointMake(CGRectGetMaxX(expected) + 3, center.y);
-  BOOL mapGetsGap = ![panel pointInside:gap withEvent:nil];
-  NSDictionary *normal = [panel valueForKey:@"state"];
-  NSMutableDictionary *busy = [normal mutableCopy];
-  busy[@"busy"] = @YES;
-  [panel updateState:busy];
-  BOOL disabled = CGRectEqualToRect(panel.weatherShortcutFrame, expected) && ![panel pointInside:center withEvent:nil];
-  [panel updateState:normal];
-
-  [KNNaviBottomPanel surfaceAction:token action:@"lookupOverlay" value:@3];
-  CGPoint mapPoint = CGPointMake(CGRectGetMidX(panel.bounds), CGRectGetMidY(panel.bounds));
-  BOOL opens = panel.lookupOpen && panel.lookupFullWidth && panel.lookupToBottom && [panel pointInside:mapPoint withEvent:nil];
-  [KNNaviBottomPanel surfaceAction:token action:@"lookupOverlay" value:@0];
-  [host layoutIfNeeded];
-  BOOL closes = !panel.lookupOpen && [panel pointInside:center withEvent:nil] && ![panel pointInside:mapPoint withEvent:nil];
-  return legacy && supported && mapGetsGap && disabled && opens && closes;
-}
-
 static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviBottomPanel *panel,
                                KNNaviTrafficBar *bar, KNLocation *location, void (^done)(NSDictionary *)) {
   Ivar popupField = class_getInstanceVariable(KNNaviView.class, "imgDirView");
@@ -484,7 +451,9 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
   }
   UIImageView *artwork = object_getIvar(popup, imageField);
   UIButton *close = object_getIvar(popup, closeField);
-  BOOL weatherShortcut = CheckWeatherShortcut(panel, host);
+  NSString *token = [panel valueForKey:@"token"];
+  [KNNaviBottomPanel surfaceAction:token action:@"shortcutsSurface" value:@6];
+  [host layoutIfNeeded];
   CGRect localFuel = panel.fuelShortcutFrame;
   if (CGRectIsEmpty(localFuel)) {
     done(@{@"passed":@NO, @"reason":@"fuel shortcut unavailable"});
@@ -520,8 +489,6 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
     BOOL railReserved = !CGRectIsEmpty(fullRail) && CGRectEqualToRect(shortRail, fullRail) &&
         CGRectGetMinY(railLayout) >= CGRectGetMaxY(popupInHost) + 8 - 0.5 &&
         CGRectGetMinY(fullRail) > CGRectGetMaxY(popupInHost);
-    CGRect weather = [panel convertRect:panel.weatherShortcutFrame toView:routeView];
-    BOOL weatherClear = !CGRectIsEmpty(weather) && !CGRectIntersectsRect(shiftedPopup, weather);
     BOOL gap = fabs(CGRectGetMinY(shiftedPopup) - CGRectGetMaxY(fuel) - 8) < 0.5;
     BOOL sameArtwork = artwork.image == fixture && CGRectEqualToRect(shiftedImage, original) &&
         CGRectEqualToRect(shiftedClose, originalClose);
@@ -531,11 +498,11 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
     [popup layoutIfNeeded];
     BOOL stable = CGRectEqualToRect(shiftedImage, JunctionArtworkFrame(artwork, routeView));
 
-    routeView.junctionShortcutFrame = CGRectOffset(fuel, -CGRectGetWidth(routeView.bounds), 0);
+    routeView.junctionFuelShortcutFrame = CGRectOffset(fuel, -CGRectGetWidth(routeView.bounds), 0);
     CGRect unshifted = CGRectUnion(JunctionArtworkFrame(artwork, routeView), JunctionArtworkFrame(close, routeView));
     BOOL nonoverlap = CGRectIntersectsRect(unshifted, fuel) &&
         CGRectGetMinY(unshifted) < CGRectGetMinY(originalPopup);
-    routeView.junctionShortcutFrame = fuel;
+    routeView.junctionFuelShortcutFrame = fuel;
     CGRect sameFuel = [panel convertRect:panel.fuelShortcutFrame toView:routeView];
     CGPoint fuelCenter = CGPointMake(CGRectGetMidX(localFuel), CGRectGetMidY(localFuel));
     BOOL fuelHit = CGRectEqualToRect(fuel, sameFuel) && [panel pointInside:fuelCenter withEvent:nil];
@@ -558,7 +525,7 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
       BOOL closed = popup.hidden || popup.alpha <= 0.01;
       BOOL railRestored = CGRectEqualToRect(bar.frame, fullRail);
       BOOL passed = hiddenBefore && noImageBefore && reservedBefore && gap && sameArtwork && stable && nonoverlap &&
-          fuelHit && disabledVisible && closeTouchable && closed && underFuel && railReserved && railRestored && weatherShortcut && weatherClear;
+          fuelHit && disabledVisible && closeTouchable && closed && underFuel && railReserved && railRestored;
       done(@{@"passed":@(passed), @"original":NSStringFromCGRect(originalPopup),
           @"shifted":NSStringFromCGRect(shiftedPopup), @"fuel":NSStringFromCGRect(fuel), @"unshifted":NSStringFromCGRect(unshifted),
           @"noImageBefore":@(noImageBefore), @"reservedBefore":@(reservedBefore),
@@ -566,8 +533,7 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
           @"fuelHit":@(fuelHit), @"disabledVisible":@(disabledVisible),
           @"underFuel":@(underFuel), @"railReserved":@(railReserved), @"railRestored":@(railRestored),
           @"fullRail":NSStringFromCGRect(fullRail), @"shortRail":NSStringFromCGRect(shortRail),
-          @"closeTouchable":@(closeTouchable), @"closed":@(closed),
-          @"weatherShortcut":@(weatherShortcut), @"weatherClear":@(weatherClear)});
+          @"closeTouchable":@(closeTouchable), @"closed":@(closed)});
     });
   });
 }
@@ -592,7 +558,6 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
     done(@{@"passed":@NO, @"reason":@"landscape SDK geometry unavailable"});
     return;
   }
-  BOOL weatherShortcut = CheckWeatherShortcut(panel, host);
   UIImageView *image = object_getIvar(popup, imageField);
   UIViewContentMode contentMode = image.contentMode;
   UIButton *close = object_getIvar(popup, closeField);
@@ -631,9 +596,6 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
     CGRect shown = bar.frame;
     CGRect imageFrame = JunctionArtworkFrame(image, routeView);
     CGRect closeFrame = JunctionArtworkFrame(close, routeView);
-    CGRect weather = [panel convertRect:panel.weatherShortcutFrame toView:routeView];
-    BOOL weatherClear = !CGRectIsEmpty(weather) && !CGRectIntersectsRect(imageFrame, weather) &&
-        !CGRectIntersectsRect(closeFrame, weather);
     BOOL geometry = !CGRectIsEmpty(initial) && !CGRectIsEmpty(reservedImage) && !CGRectIsEmpty(reservedClose) &&
         CGRectEqualToRect(drawingFrame, KNNaviTrafficBarDrawingFrame(expected)) && CGRectEqualToRect(drawingFrame, shown) &&
         CGRectEqualToRect(imageFrame, routeView.reservedJunctionArtworkFrame) &&
@@ -703,8 +665,7 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       BOOL closed = (popup.hidden || popup.alpha <= 0.01) && CGRectEqualToRect(bar.frame, drawingFrame);
       done(@{@"passed":@(blank && directionInsets && dockedFooter && geometry && closestToRail && vehicleSize && vehicleClear && vehicleGap && fixedPicture && speedStable && originalAspect && closeSizePreserved &&
-          twoDigitSpeedClear && speedClear && limitClear && closeTouchable && closed && weatherShortcut && weatherClear), @"blank":@(blank),
-          @"weatherShortcut":@(weatherShortcut), @"weatherClear":@(weatherClear),
+          twoDigitSpeedClear && speedClear && limitClear && closeTouchable && closed), @"blank":@(blank),
           @"dockedFooter":@(dockedFooter), @"directionInsets":@(directionInsets), @"initial":NSStringFromCGRect(initial), @"shown":NSStringFromCGRect(shown), @"closedFrame":NSStringFromCGRect(bar.frame),
           @"artwork":NSStringFromCGRect(imageFrame), @"close":NSStringFromCGRect(closeFrame), @"expected":NSStringFromCGRect(expected),
           @"geometry":@(geometry), @"vehicleSize":@(vehicleSize), @"vehicleClear":@(vehicleClear), @"marker":NSStringFromCGRect(marker),
