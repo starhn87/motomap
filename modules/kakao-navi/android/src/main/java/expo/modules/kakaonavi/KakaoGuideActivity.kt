@@ -710,9 +710,9 @@ internal class KakaoGuideController(
       junctionReservation(railSlot, occupiedRail, turn, railFuel, direction, vehicle, alignedLane, shortcuts)
     } else null
     // SDK의 이전 크기가 표시되기 전에 그림과 닫기 버튼을 함께 배치한다.
-    if (junctionPicture?.place(junction, hideWithoutSpace = landscape) == true) return@OnPreDrawListener false
+    if (junctionPicture?.place(junction) == true) return@OnPreDrawListener false
     if (rail != null && railSlot != null) {
-      val changed = layoutTrafficRail(rail, railSlot, railControls, junction?.railObstruction)
+      val changed = layoutTrafficRail(rail, railSlot, railControls, junction?.plan?.railObstruction)
       // SDK가 위치 콜백 뒤 레이아웃에서 바꾼 자차 이미지도 반영한다.
       val vehicleChanged = followTrafficVehicle(rail)
       if (changed || vehicleChanged) publishTraffic(rail)
@@ -874,7 +874,7 @@ internal class KakaoGuideController(
     vehicle: GuideScreenBounds?,
     lane: GuideScreenBounds?,
     shortcuts: GuideScreenBounds?,
-  ): GuideJunctionPlan? {
+  ): GuideJunctionPlacement? {
     val picture = junctionPicture ?: return null
     val parent = picture.parent ?: return null
     val viewport = visiblePictureBounds(parent) ?: return null
@@ -884,7 +884,7 @@ internal class KakaoGuideController(
     val clearance = dp(8).toFloat()
     if (!landscape) {
       val frame = portraitJunctionPicture(sdk, fuel, clearance)
-      return GuideJunctionPlan(frame, frame)
+      return GuideJunctionPlacement(GuideJunctionPlan(frame, frame))
     }
     // 가로 그림도 상태 표시줄 아래에서 하단 안내 바 위까지 같은 안전 영역을 쓴다.
     val footer = (panel as? MotoGuideRnPanel)?.landscapeFooterOcclusion ?: GUIDE_FOOTER_OCCLUSION_DP
@@ -894,7 +894,8 @@ internal class KakaoGuideController(
       visiblePictureBounds(view?.nextDirComponent), direction, vehicle, lane, shortcuts) +
         speedSigns.flatMap(::visibleSpeedSignBounds) +
         bottomOverlays.filterNot { it === laneGuide }.mapNotNull { visiblePictureBounds(it) }
-    return landscapeJunctionPicture(sdk, safe, occupiedRail, controls, clearance, picture.minimumArtworkSize())
+    return GuideJunctionPlacement(landscapeJunctionPicture(sdk, safe, occupiedRail, controls, clearance,
+      picture.minimumArtworkSize()))
   }
 
   private fun visibleSpeedNumberBounds(): GuideScreenBounds? {

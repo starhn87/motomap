@@ -69,6 +69,9 @@ internal data class GuideJunctionPlan(
   val artworkSize: GuidePictureSize? = null,
 )
 
+// 배치 자체가 없으면 SDK 표시를 유지한다. 배치 결과의 빈 계획만 공간 부족을 뜻한다.
+internal data class GuideJunctionPlacement(val plan: GuideJunctionPlan?)
+
 internal fun landscapeJunctionPicture(
   sdk: GuideScreenBounds,
   viewport: GuideScreenBounds,
@@ -280,10 +283,11 @@ internal class GuideJunctionPicture(private val popup: ViewGroup) {
 
   fun isShowingArtwork() = visibleImage() != null
 
-  fun place(plan: GuideJunctionPlan?, hideWithoutSpace: Boolean): Boolean {
+  fun place(placement: GuideJunctionPlacement?): Boolean {
     val card = visibleImage()?.parent as? View ?: return clear()
+    val plan = placement?.plan
     if (plan == null) {
-      if (!hideWithoutSpace) return clear()
+      if (placement == null) return clear()
       opacity.apply(popup, -opacity.base(popup))
       // 그릴 공간이 없는 그림의 닫기 버튼도 지도 터치를 가로채지 않게 한다.
       horizontal.apply(popup, ((parent?.width ?: 0) + popup.width).toFloat())
