@@ -44,8 +44,7 @@
 @property(nonatomic) CGFloat vehicleImageDiameter;
 @property(nonatomic, copy, nullable) NSArray<UIImage *> *resizedVehicleImages;
 @property(nonatomic) BOOL directionTransitionPending;
-@property(nonatomic, strong, nullable) NSObject *nextDirectionReturn;
-@property(nonatomic) BOOL nextDirectionFadePending;
+@property(nonatomic) CFTimeInterval nextDirectionRevealAt;
 @property(nonatomic, copy) NSString *lastBottomNotice;
 @property(nonatomic, weak) UIView *shiftedJunctionPopup;
 @property(nonatomic) CGPoint shiftedJunctionCenter;
@@ -134,18 +133,21 @@ static void MotoMapSpeedGPS(UIView *meter, SEL selector, KNGPSData *gps) {
   }
 }
 
+static const CFTimeInterval kCurrentDirectionDuration = .27;
+static const CFTimeInterval kNextDirectionRevealDelay = .205;
+static const CFTimeInterval kNextDirectionRevealDuration = .14;
+
 static void AnimateDirectionLayer(CALayer *layer, NSString *key, id from, id to) {
   if (!from || [from isEqual:to]) return;
   CABasicAnimation *animation = [CABasicAnimation animationWithKeyPath:key];
   animation.fromValue = from;
   animation.toValue = to;
-  animation.duration = .27;
+  animation.duration = kCurrentDirectionDuration;
   animation.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
   [layer addAnimation:animation forKey:key];
 }
 
 NSString *KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMeters) {
-  if (current >= KNRGCode_Direction_1 && current <= KNRGCode_Direction_12) return @"화살표 방향으로";
   if (current >= KNRGCode_RotaryDirection_1 && current <= KNRGCode_RotaryDirection_12) return @"로터리 통과";
   if (current >= KNRGCode_RoundaboutDirection_1 && current <= KNRGCode_RoundaboutDirection_12) return @"회전교차로 통과";
   switch (current) {
@@ -198,18 +200,45 @@ static CGSize LayoutPortraitSizedNextDirection(UIView *next) {
   return CGSizeMake(134 * scale, 44 * scale);
 }
 
-static NSString * const kNextDirectionFade = @"motomapNextDirectionFade";
+static NSString * const kNextDirectionReveal = @"motomapNextDirectionFade";
 
-static void CancelNextDirectionFade(KNNaviRouteView *view) {
-  view.nextDirectionFadePending = NO;
-  [view.nextDirView.layer removeAnimationForKey:kNextDirectionFade];
-  [view.nextDirectionBacking removeAnimationForKey:kNextDirectionFade];
+static void CancelNextDirectionReveal(KNNaviRouteView *view) {
+  [view.nextDirView.layer removeAnimationForKey:kNextDirectionReveal];
+  [view.nextDirectionBacking removeAnimationForKey:kNextDirectionReveal];
+}
+
+static void AnimateNextDirectionReveal(CALayer *layer, CFTimeInterval delay, CFTimeInterval remaining) {
+  CGFloat progress = MAX(0, 1 - (remaining - delay) / kNextDirectionRevealDuration);
+  CGFloat startY = -5 * (1 - progress);
+  CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+  CAKeyframeAnimation *slide = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.y"];
+  CAMediaTimingFunction *easeOut = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+  if (delay > 0) {
+    // 지연도 같은 애니메이션에 넣어 첫 프레임에서 카드 모양이 먼저 나타나지 않게 한다.
+    NSArray<NSNumber *> *times = @[@0, @(delay / remaining), @1];
+    fade.keyTimes = slide.keyTimes = times;
+    fade.values = @[@(progress), @(progress), @1];
+    slide.values = @[@(startY), @(startY), @0];
+    NSArray<CAMediaTimingFunction *> *timing = @[
+      [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear], easeOut
+    ];
+    fade.timingFunctions = slide.timingFunctions = timing;
+  } else {
+    fade.values = @[@(progress), @1];
+    slide.values = @[@(startY), @0];
+    fade.timingFunctions = slide.timingFunctions = @[easeOut];
+  }
+  fade.duration = slide.duration = remaining;
+  CAAnimationGroup *reveal = [CAAnimationGroup animation];
+  reveal.animations = @[fade, slide];
+  reveal.duration = remaining;
+  [layer addAnimation:reveal forKey:kNextDirectionReveal];
 }
 
 static void HideNextDirectionCard(KNNaviRouteView *view) {
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
-  CancelNextDirectionFade(view);
+  CancelNextDirectionReveal(view);
   view.nextDirView.alpha = 0;
   view.nextDirectionBacking.opacity = 0;
   [CATransaction commit];
@@ -220,7 +249,14 @@ static void MotoMapNextDirectionLayout(UIView *next, SEL selector) {
   if (![next.superview isKindOfClass:KNNaviRouteView.class]) return;
   KNNaviRouteView *view = (KNNaviRouteView *)next.superview;
   if (view.directionMask && view.curDirView.layer.mask == view.directionMask) {
-    if (view.mapDetached || view.nextDirectionReturn) HideNextDirectionCard(view);
+    if (view.mapDetached || view.directionTransitionPending) {
+      HideNextDirectionCard(view);
+    } else if (next.hidden) {
+      CancelNextDirectionReveal(view);
+      view.nextDirectionBacking.opacity = 0;
+    } else if (!view.nextDirectionBacking.opacity && !CGRectIsEmpty(next.frame)) {
+      [view.curDirView setNeedsLayout];
+    }
     if (CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds)) LayoutPortraitSizedNextDirection(next);
   }
   for (UIView *child in next.subviews) {
@@ -281,7 +317,9 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   UILabel *roadLabel = [road.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)road.subviews.firstObject : nil;
   if (!view.directionMask || banner.layer.mask != view.directionMask) return;
   view.directionTransitionPending = NO;
-  if (transition && !animate) view.nextDirectionReturn = nil;
+  if (transition) {
+    view.nextDirectionRevealAt = animate && !view.mapDetached ? CACurrentMediaTime() + kNextDirectionRevealDelay : 0;
+  }
 
   // 지도 둘러보기와 복귀에서 같은 윗선과 왼쪽 기준점을 사용한다.
   UIEdgeInsets safeInsets = view.guidanceSafeAreaInsets;
@@ -349,14 +387,13 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
 
   UIView *nextView = view.nextDirView;
   CGRect next = nextView.frame;
-  BOOL showNext = !browsing && !view.nextDirectionReturn;
-  BOOL joined = showNext && !nextView.hidden && !CGRectIsEmpty(next);
-  BOOL resized = !CGSizeEqualToSize(view.currentDirectionBacking.bounds.size, view.bounds.size);
-  BOOL fading = view.nextDirectionFadePending ||
-      (resized && [nextView.layer animationForKey:kNextDirectionFade]);
-  view.nextDirectionFadePending = NO;
-  BOOL fadeNext = joined && fading && !UIAccessibilityIsReduceMotionEnabled();
-  if (!joined || resized) CancelNextDirectionFade(view);
+  BOOL joined = !browsing && !nextView.hidden && !CGRectIsEmpty(next);
+  CFTimeInterval untilReveal = view.nextDirectionRevealAt - CACurrentMediaTime();
+  CFTimeInterval remaining = untilReveal + kNextDirectionRevealDuration;
+  if (UIAccessibilityIsReduceMotionEnabled() || remaining <= 0) {
+    view.nextDirectionRevealAt = 0;
+  }
+  if (!joined || !view.nextDirectionRevealAt) CancelNextDirectionReveal(view);
   CGRect card = CGRectMake(inset, top, width, bottom - top);
   view.directionMask.frame = card;
   view.directionMask.path = [UIBezierPath bezierPathWithRoundedRect:view.directionMask.bounds cornerRadius:radius].CGPath;
@@ -364,7 +401,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card));
     if (!CGRectEqualToRect(nextView.frame, next)) nextView.frame = next;
   }
-  nextView.alpha = showNext ? 1 : 0;
+  nextView.alpha = browsing ? 0 : 1;
 
   // 아래 카드의 배경만 위쪽으로 올려 겹치고, 다음 회전 아이콘과 거리 행은 가리지 않는다.
   UIBezierPath *currentShape = [UIBezierPath bezierPathWithRoundedRect:[banner convertRect:card toView:view] cornerRadius:radius];
@@ -381,15 +418,10 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     view.nextDirectionBacking.path = nextShape.CGPath;
     view.nextDirectionBacking.shadowPath = nextShape.CGPath;
     view.nextDirectionBacking.fillColor = [KNNaviTheme nextTurnColorForNight:view.nextDirView.isNight].CGColor;
-    if (fadeNext) {
-      // 내용을 담은 SDK 뷰와 배경·그림자에 같은 불투명도 전환을 적용한다.
-      CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-      fade.fromValue = @0;
-      fade.toValue = @1;
-      fade.duration = .14;
-      fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-      [nextView.layer addAnimation:fade forKey:kNextDirectionFade];
-      [view.nextDirectionBacking addAnimation:fade forKey:kNextDirectionFade];
+    if (view.nextDirectionRevealAt && ![nextView.layer animationForKey:kNextDirectionReveal]) {
+      CFTimeInterval delay = MAX(0, untilReveal);
+      AnimateNextDirectionReveal(nextView.layer, delay, remaining);
+      AnimateNextDirectionReveal(view.nextDirectionBacking, delay, remaining);
     }
   }
   view.directionShadow.frame = view.bounds;
@@ -406,21 +438,6 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
 
   if (animate) {
     [CATransaction begin];
-    NSObject *returnTransition = view.nextDirectionReturn;
-    if (returnTransition) {
-      __weak KNNaviRouteView *weakView = view;
-      // 현재 카드의 실제 전환이 끝난 뒤 최신 회전 정보로 다음 카드를 그린다.
-      [CATransaction setCompletionBlock:^{
-        KNNaviRouteView *liveView = weakView;
-        if (liveView.nextDirectionReturn != returnTransition) return;
-        liveView.nextDirectionReturn = nil;
-        if (liveView.window && !liveView.mapDetached && liveView.compactDrivingDirection &&
-            !liveView.curDirView.hidden && liveView.curDirView.layer.mask == liveView.directionMask) {
-          liveView.nextDirectionFadePending = YES;
-          [liveView.curDirView setNeedsLayout];
-        }
-      }];
-    }
     for (NSUInteger i = 0; i < layers.count; i++) {
       CALayer *layer = layers[i];
       NSDictionary *oldValues = previous[i];
@@ -854,13 +871,13 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   BOOL compact = view.compactDrivingDirection && view.directionMask &&
       view.curDirView.layer.mask == view.directionMask && !view.curDirView.hidden;
   if (view.mapDetached == detached) {
-    if (compact && (detached || view.nextDirectionReturn)) HideNextDirectionCard(view);
+    if (compact && detached) HideNextDirectionCard(view);
     return;
   }
   view.mapDetached = detached;
   view.directionTransitionPending = view.window && !UIAccessibilityIsReduceMotionEnabled();
-  view.nextDirectionReturn = compact && !detached && view.directionTransitionPending ? [NSObject new] : nil;
-  if (compact && (detached || view.nextDirectionReturn)) HideNextDirectionCard(view);
+  view.nextDirectionRevealAt = 0;
+  if (compact && (detached || view.directionTransitionPending)) HideNextDirectionCard(view);
   [view setNeedsLayout];
   if (view.onMapTrackingChanged) view.onMapTrackingChanged(detached);
 }
@@ -871,7 +888,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   [super didMoveToWindow];
   if (!self.window) {
     self.directionTransitionPending = NO;
-    self.nextDirectionReturn = nil;
+    self.nextDirectionRevealAt = 0;
     if (self.directionMask && self.curDirView.layer.mask == self.directionMask) HideNextDirectionCard(self);
   }
 }
@@ -887,6 +904,19 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     if (nextRemaining >= 0 && currentRemaining <= route.totalDist) gapMeters = currentRemaining - nextRemaining;
   }
   NSString *title = current ? KNNaviManeuverTitle(current.rgCode, next.rgCode, gapMeters) : nil;
+  if (current && !title) {
+    NSCharacterSet *space = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+    for (NSString *name in current.directionNames) {
+      NSString *sign = [name stringByTrimmingCharactersInSet:space];
+      if (!sign.length || [sign isEqualToString:@"-"]) continue;
+      title = [sign hasSuffix:@"방면"] ? sign : [sign stringByAppendingString:@" 방면"];
+      break;
+    }
+    if (!title) {
+      NSString *node = [current.nodeName stringByTrimmingCharactersInSet:space];
+      title = node.length && ![node isEqualToString:@"-"] ? node : @"경로 따라 진행";
+    }
+  }
   if (title == self.maneuverTitle || [title isEqualToString:self.maneuverTitle]) return;
   self.maneuverTitle = title;
   [self.curDirView setNeedsLayout];
@@ -1010,8 +1040,8 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     banner.layer.mask = nil;
     self.directionShadow.hidden = YES;
     self.directionTransitionPending = NO;
-    self.nextDirectionReturn = nil;
-    CancelNextDirectionFade(self);
+    self.nextDirectionRevealAt = 0;
+    CancelNextDirectionReveal(self);
     self.drivingManeuver.alpha = 0;
     self.browsingDistance.alpha = 0;
     self.browsingManeuver.alpha = 0;

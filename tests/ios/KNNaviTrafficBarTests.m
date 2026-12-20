@@ -257,6 +257,21 @@ static void CheckLaneDuringTrafficCorrection(UIWindow *window, void (^check)(BOO
   position.gpsOrigin.posTrust = YES;
   [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
   check([controller canShowLane], @"a new matched sample restores lane eligibility");
+  for (NSNumber *code in @[@(KNRGCode_UnderPath), @(KNRGCode_RightOverPathSide)]) {
+    turn.curDirection.rgCode = code.intValue;
+    [recommended setValue:@8 forKey:@"turnType"];
+    [controller guidance:(KNGuidance *)guidance didUpdateRouteGuide:(KNGuide_Route *)turn];
+    check([controller canShowLane], @"a verified SDK recommendation is allowed for an underpass or elevated side road");
+  }
+  [recommended setValue:@1 forKey:@"busType"];
+  check(![controller canShowLane], @"a recommendation for a bus lane is still rejected");
+  [recommended setValue:@0 forKey:@"busType"];
+  turn.curDirection.rgCode = KNRGCode_LeftTurn;
+  check(![controller canShowLane], @"a straight-only recommendation is not shown for a left turn");
+  [recommended setValue:@2 forKey:@"turnType"];
+  turn.lane.laneInfos = @[];
+  check(![controller canShowLane], @"the app does not invent missing SDK lanes");
+  turn.lane.laneInfos = @[recommended];
   turn.curDirection.location = (KNLocation *)[TrafficLocationProbe new];
   [controller guidance:(KNGuidance *)guidance didUpdateRouteGuide:(KNGuide_Route *)turn];
   check(![controller canShowLane], @"the lane and active turn must still end at the same route point");

@@ -1064,9 +1064,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   }
   for (KNLane_LaneInfo *info in lane.laneInfos) {
     if (!(hasSuggestion ? info.suggest > 0 : info.highlightType > 0)) continue;
-    if (!expectedHighlight || info.busType != 0 ||
-        (!hasSuggestion && info.highlightType != expectedHighlight) ||
-        !(info.turnType & (1 << (expectedHighlight - 1)))) return NO;
+    if (info.busType != 0) return NO;
+    // 앱이 방향을 확정할 수 없는 안내 코드는 같은 회전 지점의 SDK 추천을 사용한다.
+    if (expectedHighlight && ((!hasSuggestion && info.highlightType != expectedHighlight) ||
+        !(info.turnType & (1 << (expectedHighlight - 1))))) return NO;
   }
   return YES;
 }

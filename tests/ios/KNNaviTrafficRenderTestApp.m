@@ -687,17 +687,32 @@ static BOOL CheckManeuverTitles(void) {
       [KNNaviManeuverTitle(KNRGCode_LeftTurn, KNRGCode_RightTurn, 40) isEqualToString:@"좌회전"] &&
       [KNNaviManeuverTitle(KNRGCode_RightTurn, KNRGCode_Straight, 0) isEqualToString:@"우회전"] &&
       [KNNaviManeuverTitle(KNRGCode_OverPath, KNRGCode_Straight, 0) isEqualToString:@"고가차도 진입"] &&
+      [KNNaviManeuverTitle(KNRGCode_UnderPath, KNRGCode_Straight, 0) isEqualToString:@"지하차도 진입"] &&
       [KNNaviManeuverTitle(KNRGCode_UnderPathSide, KNRGCode_Straight, 0) isEqualToString:@"지하차도 옆길"] &&
       [KNNaviManeuverTitle(KNRGCode_Tunnel, KNRGCode_Straight, 0) isEqualToString:@"터널 진입"] &&
       [KNNaviManeuverTitle(KNRGCode_LeftTunnelSide, KNRGCode_Straight, 0) isEqualToString:@"터널 옆길"] &&
       [KNNaviManeuverTitle(KNRGCode_RightOverPathSide, KNRGCode_Straight, 0) isEqualToString:@"고가차도 옆길"] &&
       [KNNaviManeuverTitle(KNRGCode_LeftUnderPath, KNRGCode_Straight, 0) isEqualToString:@"지하차도 진입"] &&
-      [KNNaviManeuverTitle(KNRGCode_Direction_1, KNRGCode_Straight, 0) isEqualToString:@"화살표 방향으로"] &&
+      KNNaviManeuverTitle(KNRGCode_Direction_1, KNRGCode_Straight, 0) == nil &&
       [KNNaviManeuverTitle(KNRGCode_RotaryDirection_12, KNRGCode_Straight, 0) isEqualToString:@"로터리 통과"] &&
       [KNNaviManeuverTitle(KNRGCode_RoundaboutDirection_12, KNRGCode_Straight, 0) isEqualToString:@"회전교차로 통과"] &&
       [KNNaviManeuverTitle(KNRGCode_UTurn, KNRGCode_Straight, 0) isEqualToString:@"유턴"];
 }
 
+@interface ManeuverDirectionProbe : NSObject
+@property(nonatomic) KNRGCode rgCode;
+@property(nonatomic, copy) NSString *nodeName;
+@property(nonatomic, copy) NSArray<NSString *> *directionNames;
+@end
+@implementation ManeuverDirectionProbe @end
+
+@interface ManeuverGuideProbe : NSObject
+@property(nonatomic, strong) ManeuverDirectionProbe *curDirection;
+@property(nonatomic, strong) ManeuverDirectionProbe *nextDirection;
+@end
+@implementation ManeuverGuideProbe @end
+
+static NSDictionary *ManeuverTextChecks;
 static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   UIView *banner = routeView.curDirView;
   UIView *map = routeView.mapView.subviews.firstObject;
@@ -754,6 +769,27 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   if (savedDistance) label.attributedText = savedDistance;
   else label.text = savedText;
   [(id)road setText:roadName];
+  ManeuverGuideProbe *guide = [ManeuverGuideProbe new];
+  ManeuverDirectionProbe *direction = [ManeuverDirectionProbe new];
+  guide.curDirection = direction;
+  direction.rgCode = KNRGCode_Direction_2;
+  direction.nodeName = @"용비교";
+  direction.directionNames = @[@" ", @"성수대교 방면"];
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:nil];
+  [banner layoutIfNeeded];
+  NSString *sign = maneuver.text;
+  direction.directionNames = nil;
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:nil];
+  [banner layoutIfNeeded];
+  NSString *node = maneuver.text;
+  direction.nodeName = nil;
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:nil];
+  [banner layoutIfNeeded];
+  NSString *fallback = maneuver.text;
+  ManeuverTextChecks = @{@"sign":sign ?: @"", @"node":node ?: @"", @"fallback":fallback ?: @"",
+    @"longContentFits":@(longContentFits), @"compact":@(compact)};
+  longContentFits = longContentFits && [sign isEqualToString:@"성수대교 방면"] &&
+      [node isEqualToString:@"용비교"] && [fallback isEqualToString:@"경로 따라 진행"];
   [routeView setValue:originalManeuver forKey:@"maneuverTitle"];
 
   routeView.compactDrivingDirection = NO;
@@ -923,14 +959,19 @@ static void CheckNextTurnGhost(KNNaviRouteView *routeView, NSString *orientation
           CGFloat retryBackground = NextTurnPresentationOpacity(backing);
           BOOL retryOrdered = reduced ? retryContent > .99 && retryBackground > .99
                                       : retryContent < .01 && retryBackground < .01;
-          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 155 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 70 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
             CGFloat fadeContent = NextTurnPresentationOpacity(next.layer);
             CGFloat fadeBackground = NextTurnPresentationOpacity(backing);
             BOOL fadingTogether = fabs(fadeContent - fadeBackground) < .05 &&
                 (reduced ? fadeContent > .99 : fadeContent > .01 && fadeContent < .99);
             BOOL currentSettled = CGRectEqualToRect(tracking, (mask.presentationLayer ?: mask).frame);
             CFTimeInterval fadeDuration = [next.layer animationForKey:@"motomapNextDirectionFade"].duration;
-            BOOL expectedDuration = reduced ? fadeDuration == 0 : fabs(fadeDuration - .14) < .001;
+            BOOL expectedDuration = reduced ? fadeDuration == 0 : fadeDuration >= .31 && fadeDuration <= .35;
+            CGFloat contentLift = (next.layer.presentationLayer ?: next.layer).transform.m42;
+            CGFloat backingLift = (backing.presentationLayer ?: backing).transform.m42;
+            BOOL sharedMotion = reduced ? fabs(contentLift) < .01 && fabs(backingLift) < .01
+                : contentLift < -.1 && fabs(contentLift - backingLift) < .2;
+            BOOL overlapsCurrent = reduced ? currentSettled : !currentSettled;
             CaptureGuide(routeView, [@"next-turn-fade-" stringByAppendingFormat:@"%@.png", orientation]);
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 145 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
               BOOL restored = !routeView.mapDetached && !next.hidden && [distance isEqualToString:[(UILabel *)next.subviews.lastObject text]] &&
@@ -951,14 +992,14 @@ static void CheckNextTurnGhost(KNNaviRouteView *routeView, NSString *orientation
                 [routeView.curDirView layoutIfNeeded];
                 complete(@{@"passed":@(initiallyVisible && panDetached && zoomDetached && cleared && restored &&
                                           currentMotion && returnMotion && returnOrdered && retryOrdered && absent &&
-                                          fadingTogether && currentSettled && expectedDuration),
+                                          fadingTogether && overlapsCurrent && sharedMotion && expectedDuration),
                            @"initiallyVisible":@(initiallyVisible), @"panDetached":@(panDetached), @"zoomDetached":@(zoomDetached),
                            @"panContent":@(panContent), @"panBackground":@(panBackground),
                            @"zoomContent":@(zoomContent), @"zoomBackground":@(zoomBackground),
                            @"earlyContent":@(earlyContent), @"earlyBackground":@(earlyBackground), @"earlyCurrentSettled":@(earlySettled),
                            @"retryContent":@(retryContent), @"retryBackground":@(retryBackground),
                            @"fadeContent":@(fadeContent), @"fadeBackground":@(fadeBackground), @"fadeCurrentSettled":@(currentSettled),
-                           @"fadeDuration":@(fadeDuration), @"restored":@(restored), @"currentMotion":@(currentMotion),
+                           @"fadeDuration":@(fadeDuration), @"sharedMotion":@(sharedMotion), @"restored":@(restored), @"currentMotion":@(currentMotion),
                            @"absentNext":@(absent), @"returnMotion":@(returnMotion), @"reducedMotion":@(reduced)});
               });
             });
@@ -982,7 +1023,7 @@ static void BeginFollowReturn(KNNaviRouteView *routeView, dispatch_block_t start
 static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOOL)) {
   BeginFollowReturn(routeView, ^{
     BOOL reduced = UIAccessibilityIsReduceMotionEnabled();
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 330 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 252 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       UIView *next = routeView.nextDirView;
       CAShapeLayer *backing = [routeView valueForKey:@"nextDirectionBacking"];
       BOOL fading = [next.layer animationForKey:@"motomapNextDirectionFade"] != nil;
@@ -993,11 +1034,11 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
             ![next.layer animationForKey:@"motomapNextDirectionFade"];
         [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
         [routeView layoutIfNeeded];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 330 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 252 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
           BOOL retryFading = [next.layer animationForKey:@"motomapNextDirectionFade"] != nil;
           [routeView removeFromSuperview];
           dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 340 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-            complete(!routeView.window && ![routeView valueForKey:@"nextDirectionReturn"] &&
+            complete(!routeView.window &&
                 ![next.layer animationForKey:@"motomapNextDirectionFade"] && next.alpha == 0 && backing.opacity == 0 &&
                 cancelled && fading == !reduced && retryFading == !reduced);
           });
@@ -1101,6 +1142,7 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
   d[@"sdkVehicleColorMatched"]=@(colorMatched);
   d[@"sdkCompactLaneMatched"]=@(compactLane);
   d[@"sdkCompactDirectionMatched"]=@(compactDirection);
+  d[@"maneuverTextChecks"] = ManeuverTextChecks ?: @{};
   d[@"sdkNextTurnTextWhite"]=@(CheckNextDirectionColor(routeView));
   d[@"directionIconSize"]=NSStringFromCGSize(routeView.curDirView.subviews[1].frame.size);
   d[@"directionCard"]=NSStringFromCGRect(routeView.curDirView.layer.mask.frame);
@@ -1149,7 +1191,7 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
               UIWindowSceneGeometryPreferencesIOS *portrait = [[UIWindowSceneGeometryPreferencesIOS alloc]
                   initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
               BeginFollowReturn(routeView, ^{
-                d[@"rotatedDuringReturn"] = @([routeView valueForKey:@"nextDirectionReturn"] != nil);
+                d[@"rotatedDuringReturn"] = @([routeView.nextDirView.layer animationForKey:@"motomapNextDirectionFade"] != nil);
                 [self.window.windowScene requestGeometryUpdateWithPreferences:portrait errorHandler:^(NSError *error) {
                   d[@"portraitRotationError"] = @(error.code);
                 }];
