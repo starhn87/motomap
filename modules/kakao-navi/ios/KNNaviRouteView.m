@@ -44,6 +44,7 @@
 @property(nonatomic) CGFloat vehicleImageDiameter;
 @property(nonatomic, copy, nullable) NSArray<UIImage *> *resizedVehicleImages;
 @property(nonatomic) BOOL directionTransitionPending;
+@property(nonatomic, strong, nullable) NSObject *nextDirectionReturn;
 @property(nonatomic, copy) NSString *lastBottomNotice;
 @property(nonatomic, weak) UIView *shiftedJunctionPopup;
 @property(nonatomic) CGPoint shiftedJunctionCenter;
@@ -196,12 +197,22 @@ static CGSize LayoutPortraitSizedNextDirection(UIView *next) {
   return CGSizeMake(134 * scale, 44 * scale);
 }
 
+static void HideNextDirectionCard(KNNaviRouteView *view) {
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  view.nextDirView.alpha = 0;
+  view.nextDirectionBacking.opacity = 0;
+  [CATransaction commit];
+}
+
 static void MotoMapNextDirectionLayout(UIView *next, SEL selector) {
   ((void (*)(id, SEL))gOriginalNextDirectionLayout)(next, selector);
   if (![next.superview isKindOfClass:KNNaviRouteView.class]) return;
   KNNaviRouteView *view = (KNNaviRouteView *)next.superview;
-  if (view.directionMask && view.curDirView.layer.mask == view.directionMask &&
-      CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds)) LayoutPortraitSizedNextDirection(next);
+  if (view.directionMask && view.curDirView.layer.mask == view.directionMask) {
+    if (view.mapDetached || view.nextDirectionReturn) HideNextDirectionCard(view);
+    if (CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds)) LayoutPortraitSizedNextDirection(next);
+  }
   for (UIView *child in next.subviews) {
     if (![child isKindOfClass:UILabel.class]) continue;
     UILabel *label = (UILabel *)child;
@@ -231,15 +242,15 @@ static void LayoutBrowsingText(KNNaviRouteView *view, UIView *banner, CGRect row
 
 static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   KNNaviRouteView *view = [banner.superview isKindOfClass:KNNaviRouteView.class] ? (KNNaviRouteView *)banner.superview : nil;
-  BOOL animate = view.directionTransitionPending && banner == view.curDirView &&
+  BOOL transition = view.directionTransitionPending && banner == view.curDirView &&
       view.directionMask && banner.layer.mask == view.directionMask;
+  BOOL animate = transition && !UIAccessibilityIsReduceMotionEnabled();
   NSArray<CALayer *> *layers = nil;
   NSMutableArray<NSDictionary *> *previous = nil;
   id oldMaskPath = nil;
   id oldBackingPath = nil;
   if (animate) {
     previous = [NSMutableArray new];
-    // 다음 회전 카드의 내용과 그림자는 둘러보기 상태에 맞춰 즉시 전환한다.
     layers = [@[view.directionMask, view.currentDirectionBacking,
         view.drivingManeuver.layer, view.browsingDistance.layer, view.browsingManeuver.layer]
         arrayByAddingObjectsFromArray:[banner.subviews valueForKey:@"layer"]];
@@ -260,6 +271,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   UILabel *roadLabel = [road.subviews.firstObject isKindOfClass:UILabel.class] ? (UILabel *)road.subviews.firstObject : nil;
   if (!view.directionMask || banner.layer.mask != view.directionMask) return;
   view.directionTransitionPending = NO;
+  if (transition && !animate) view.nextDirectionReturn = nil;
 
   // 지도 둘러보기와 복귀에서 같은 윗선과 왼쪽 기준점을 사용한다.
   UIEdgeInsets safeInsets = view.guidanceSafeAreaInsets;
@@ -327,7 +339,8 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
 
   UIView *nextView = view.nextDirView;
   CGRect next = nextView.frame;
-  BOOL joined = !browsing && !nextView.hidden && !CGRectIsEmpty(next);
+  BOOL showNext = !browsing && !view.nextDirectionReturn;
+  BOOL joined = showNext && !nextView.hidden && !CGRectIsEmpty(next);
   CGRect card = CGRectMake(inset, top, width, bottom - top);
   view.directionMask.frame = card;
   view.directionMask.path = [UIBezierPath bezierPathWithRoundedRect:view.directionMask.bounds cornerRadius:radius].CGPath;
@@ -335,7 +348,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card));
     if (!CGRectEqualToRect(nextView.frame, next)) nextView.frame = next;
   }
-  nextView.alpha = browsing ? 0 : 1;
+  nextView.alpha = showNext ? 1 : 0;
 
   // 아래 카드의 배경만 위쪽으로 올려 겹치고, 다음 회전 아이콘과 거리 행은 가리지 않는다.
   UIBezierPath *currentShape = [UIBezierPath bezierPathWithRoundedRect:[banner convertRect:card toView:view] cornerRadius:radius];
@@ -366,6 +379,21 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   content[0].frame = background;
 
   if (animate) {
+    [CATransaction begin];
+    NSObject *returnTransition = view.nextDirectionReturn;
+    if (returnTransition) {
+      __weak KNNaviRouteView *weakView = view;
+      // 현재 카드의 실제 전환이 끝난 뒤 최신 회전 정보로 다음 카드를 그린다.
+      [CATransaction setCompletionBlock:^{
+        KNNaviRouteView *liveView = weakView;
+        if (liveView.nextDirectionReturn != returnTransition) return;
+        liveView.nextDirectionReturn = nil;
+        if (liveView.window && !liveView.mapDetached && liveView.compactDrivingDirection &&
+            !liveView.curDirView.hidden && liveView.curDirView.layer.mask == liveView.directionMask) {
+          [liveView.curDirView setNeedsLayout];
+        }
+      }];
+    }
     for (NSUInteger i = 0; i < layers.count; i++) {
       CALayer *layer = layers[i];
       NSDictionary *oldValues = previous[i];
@@ -374,6 +402,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     AnimateDirectionLayer(view.directionMask, @"path", oldMaskPath, (__bridge id)view.directionMask.path);
     AnimateDirectionLayer(view.currentDirectionBacking, @"path", oldBackingPath, (__bridge id)view.currentDirectionBacking.path);
     AnimateDirectionLayer(view.currentDirectionBacking, @"shadowPath", oldBackingPath, (__bridge id)view.currentDirectionBacking.shadowPath);
+    [CATransaction commit];
   }
 }
 
@@ -795,14 +824,29 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   ((void (*)(id, SEL, id, MapState))gOriginalMapState)(view, selector, map, state);
   if (map != view.mapView || state > MapState_CurPos) return;
   BOOL detached = state != MapState_None && state != MapState_CurPos;
-  if (view.mapDetached == detached) return;
+  BOOL compact = view.compactDrivingDirection && view.directionMask &&
+      view.curDirView.layer.mask == view.directionMask && !view.curDirView.hidden;
+  if (view.mapDetached == detached) {
+    if (compact && (detached || view.nextDirectionReturn)) HideNextDirectionCard(view);
+    return;
+  }
   view.mapDetached = detached;
   view.directionTransitionPending = view.window && !UIAccessibilityIsReduceMotionEnabled();
+  view.nextDirectionReturn = compact && !detached && view.directionTransitionPending ? [NSObject new] : nil;
+  if (compact && (detached || view.nextDirectionReturn)) HideNextDirectionCard(view);
   [view setNeedsLayout];
   if (view.onMapTrackingChanged) view.onMapTrackingChanged(detached);
 }
 
 @implementation KNNaviRouteView
+
+- (void)didMoveToWindow {
+  [super didMoveToWindow];
+  if (!self.window) {
+    self.directionTransitionPending = NO;
+    self.nextDirectionReturn = nil;
+  }
+}
 
 - (void)updateManeuverWithGuide:(KNGuide_Route *)guide route:(KNRoute *)route {
   KNDirection *current = guide.curDirection;
@@ -938,6 +982,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     banner.layer.mask = nil;
     self.directionShadow.hidden = YES;
     self.directionTransitionPending = NO;
+    self.nextDirectionReturn = nil;
     self.drivingManeuver.alpha = 0;
     self.browsingDistance.alpha = 0;
     self.browsingManeuver.alpha = 0;
