@@ -72,7 +72,8 @@ static IMP gOriginalLaneLayout;
 static const CGFloat kLaneArtworkHeight = 38;
 static const CGFloat kLaneToFooterGap = 12;
 static const uint8_t kLaneBackgroundAlpha = 230;
-static const uint8_t kLaneDividerMaxGray = 64;
+static const uint8_t kLaneDividerMaxChannel = 64;
+static const uint8_t kLaneDividerMaxChroma = 12;
 static const CGFloat kJunctionToControlGap = 8;
 static const CGFloat kLandscapeVehicleDiameter = 60;
 static Ivar gJunctionPopup;
@@ -436,8 +437,10 @@ static CGContextRef CreateLaneCanvas(size_t width, size_t height) {
 
 static BOOL IsLaneBackgroundRow(const uint8_t *row, size_t width) {
   for (size_t x = 0; x < width; x++, row += 4) {
-    // SDK가 그린 어두운 회색 구분선도 배경 여백에 포함한다.
-    if (row[0] > kLaneDividerMaxGray || row[0] != row[1] || row[0] != row[2]) return NO;
+    uint8_t brightest = MAX(row[0], MAX(row[1], row[2]));
+    uint8_t darkest = MIN(row[0], MIN(row[1], row[2]));
+    // 포켓 차선의 구분선에는 옅은 푸른색이 섞여 있어도 배경 여백으로 본다.
+    if (brightest > kLaneDividerMaxChannel || brightest - darkest > kLaneDividerMaxChroma) return NO;
   }
   return YES;
 }

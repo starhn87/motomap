@@ -259,6 +259,66 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMu
   return matches;
 }
 
+// 제보 화면에 나온 좌회전·직진·우회전 조합을 SDK가 직접 그린다.
+static BOOL CheckThreeLaneArrows(KNNaviRouteView *routeView, NSMutableArray *checks) {
+  Ivar laneField = class_getInstanceVariable(routeView.class, "laneView");
+  UIView *lane = laneField ? object_getIvar(routeView, laneField) : nil;
+  Ivar imageField = class_getInstanceVariable(lane.class, "laneView");
+  Ivar bitmapField = class_getInstanceVariable(lane.class, "laneImg");
+  if (!imageField || !bitmapField || routeView.compactLaneFooterTop <= 0) return NO;
+  UIImageView *laneImage = object_getIvar(lane, imageField);
+  UIImage *original = object_getIvar(lane, bitmapField);
+  UIImage *originalImage = laneImage.image;
+  NSNumber *originalWidth = [lane valueForKey:@"laneBgWidth"];
+  KNLane_LaneInfo *left = [KNLane_LaneInfo new];
+  [left setValue:@2 forKey:@"turnType"];
+  [left setValue:@2 forKey:@"highlightType"];
+  [left setValue:@1 forKey:@"suggest"];
+  KNLane_LaneInfo *straight = [KNLane_LaneInfo new];
+  [straight setValue:@8 forKey:@"turnType"];
+  KNLane_LaneInfo *right = [KNLane_LaneInfo new];
+  [right setValue:@32 forKey:@"turnType"];
+  BOOL matches = YES;
+  for (NSNumber *night in @[@NO, @YES]) {
+    for (NSNumber *pocket in @[@NO, @YES]) {
+      [right setValue:pocket forKey:@"pocketType"];
+      UIImage *source = [lane drawLanes:@[left, straight, right] type:0 nightMode:night.boolValue];
+      if (!source.CGImage) {
+        matches = NO;
+        continue;
+      }
+      object_setIvar(lane, bitmapField, source);
+      laneImage.image = source;
+      [lane layoutSubviews];
+      CGRect frame = [laneImage convertRect:laneImage.bounds toView:routeView];
+      UIImage *displayed = laneImage.image;
+      CGRect sourceArrow = LaneInkBounds(source, YES);
+      CGRect displayedArrow = LaneInkBounds(displayed, YES);
+      if (CGRectIsNull(sourceArrow) || CGRectIsNull(displayedArrow)) {
+        matches = NO;
+        continue;
+      }
+      CGFloat sourceScale = CGRectGetWidth(frame) / CGImageGetWidth(source.CGImage);
+      CGSize expected = CGSizeMake(CGRectGetWidth(sourceArrow) * sourceScale, CGRectGetHeight(sourceArrow) * sourceScale);
+      CGSize actual = CGSizeMake(CGRectGetWidth(displayedArrow) * CGRectGetWidth(frame) / CGImageGetWidth(displayed.CGImage),
+          CGRectGetHeight(displayedArrow) * CGRectGetHeight(frame) / CGImageGetHeight(displayed.CGImage));
+      CGFloat gap = routeView.compactLaneFooterTop - CGRectGetMaxY(frame);
+      BOOL matched = fabs(expected.width - actual.width) < 0.75 && fabs(expected.height - actual.height) < 0.75 &&
+          fabs(CGRectGetHeight(frame) - 38) < 0.5 && fabs(gap - 12) < 0.5 &&
+          LaneBottom(displayed, .2) == LaneBottom(displayed, .8);
+      [checks addObject:@{@"night":night, @"pocket":pocket, @"sourceWidth":@(expected.width),
+          @"sourceHeight":@(expected.height), @"displayWidth":@(actual.width), @"displayHeight":@(actual.height),
+          @"boxHeight":@(CGRectGetHeight(frame)), @"footerGap":@(gap), @"passed":@(matched)}];
+      matches = matches && matched;
+    }
+  }
+  object_setIvar(lane, bitmapField, original);
+  laneImage.image = originalImage;
+  [lane setValue:originalWidth forKey:@"laneBgWidth"];
+  [routeView setNeedsLayout];
+  return matches;
+}
+
 @interface KNImageDirection (SDKImageFixture)
 - (instancetype)initWithRgIdx:(int)index location:(KNLocation *)location directionImg:(UIImage *)image;
 @end
@@ -783,10 +843,13 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   KNNaviRouteView *routeView=[host valueForKey:@"naviView"];
   NSMutableArray *mixedLaneChecks = [NSMutableArray new];
   NSMutableArray *laneArtworkChecks = [NSMutableArray new];
+  NSMutableArray *portraitThreeLaneChecks = [NSMutableArray new];
   BOOL compactLane=CheckCompactLane(routeView, CGRectGetMaxY([panel frame])-KNNaviBottomCollapsedHeight,
                                    mixedLaneChecks, laneArtworkChecks);
+  compactLane = CheckThreeLaneArrows(routeView, portraitThreeLaneChecks) && compactLane;
   d[@"mixedLaneChecks"] = mixedLaneChecks;
   d[@"laneArtworkChecks"] = laneArtworkChecks;
+  d[@"portraitThreeLaneChecks"] = portraitThreeLaneChecks;
   BOOL compactDirection=CheckCompactDirection(routeView);
   d[@"sdkVehicleColorMatched"]=@(colorMatched);
   d[@"sdkCompactLaneMatched"]=@(compactLane);
@@ -817,6 +880,11 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
         d[@"landscapeRotationError"] = @(error.code);
       }];
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        NSMutableArray *landscapeThreeLaneChecks = [NSMutableArray new];
+        if (!CheckThreeLaneArrows(routeView, landscapeThreeLaneChecks) && [d[@"result"] isEqual:@"VISIBLE"]) {
+          d[@"result"] = @"LANDSCAPE_LANE_MISMATCH";
+        }
+        d[@"landscapeThreeLaneChecks"] = landscapeThreeLaneChecks;
         CheckLandscapeJunction(routeView, host.view, panel, bar, origin, ^(NSDictionary *landscape) {
           d[@"landscapeJunction"] = landscape;
           if (![landscape[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_JUNCTION_MISMATCH";
