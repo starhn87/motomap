@@ -347,6 +347,8 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
 @property(nonatomic, strong) KNNaviTrafficBar *trafficBar;
 @property(nonatomic, strong) KNGuide_Location *trafficLocationGuide;
 @property(nonatomic, strong) KNRoute *trafficMatchedRoute;
+@property(nonatomic, strong) KNGuide_Location *laneLocationGuide;
+@property(nonatomic, weak) KNRoute *laneMatchedRoute;
 @property(nonatomic, strong) KNGuide_Route *laneGuide;
 @property(nonatomic, weak) KNRoute *laneRoute;
 @property(nonatomic, strong) KNRoute *trafficRestartRoute;
@@ -912,8 +914,14 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   self.trafficMatchedRoute = nil;
 }
 
-- (void)resetTrafficBar {
+- (void)clearGuideLocations {
   [self clearTrafficLocation];
+  self.laneLocationGuide = nil;
+  self.laneMatchedRoute = nil;
+}
+
+- (void)resetTrafficBar {
+  [self clearGuideLocations];
   self.initialTrafficRoute = nil;
   self.trafficDisplayedRoute = nil;
   self.trafficReplacedRoute = nil;
@@ -922,13 +930,13 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 - (void)hideTrafficBarWhileInactive {
-  [self clearTrafficLocation];
+  [self clearGuideLocations];
   self.trafficBar.positionAvailable = NO;
   [self.trafficBar setVisible:NO animated:NO];
 }
 
 - (void)replaceTrafficRoute:(KNRoute *)previous withRoute:(KNRoute *)next {
-  [self clearTrafficLocation];
+  [self clearGuideLocations];
   self.laneGuide = nil;
   // 교체 콜백 직후에도 routesOnGuide가 직전 경로를 반환할 수 있다.
   if (next && next != previous) {
@@ -1017,15 +1025,18 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (BOOL)canShowLane {
   KNGuide_Route *guide = self.laneGuide;
   KNRoute *route = self.guidance.routesOnGuide.firstObject;
-  KNGuide_Location *position = self.trafficLocationGuide;
-  KNLane *lane = guide.lane;
-  KNLocation *origin = position.locationForPrimaryRoute;
-  KNDirection *turn = guide.curDirection;
-  if (!route || route != self.laneRoute || route != self.trafficMatchedRoute || route == self.trafficReplacedRoute ||
+  if (self.finished || self.preview || !self.viewIfLoaded.window || ![KNSDKBridge isLocationUseAllowed] ||
+      UIApplication.sharedApplication.applicationState != UIApplicationStateActive ||
+      !route || route != self.laneRoute || route != self.laneMatchedRoute || route == self.trafficReplacedRoute ||
       self.guidance.guideState != KNGuideState_OnRouteGuide || self.trafficRouteChanging || self.changingDestination ||
       self.arrivalRecovery.waiting || self.arrivalMessage || self.safetyScreenQuarantined || self.suspended ||
-      self.mapDetached || guide.hipassInfo || !lane.location || !turn.location || !origin ||
-      !position.gpsMatched.valid || ![self usableRecoveryGPS:position.gpsOrigin] ||
+      self.mapDetached || guide.hipassInfo) return NO;
+
+  KNLane *lane = guide.lane;
+  KNDirection *turn = guide.curDirection;
+  KNGuide_Location *position = self.laneLocationGuide;
+  KNLocation *origin = position.locationForPrimaryRoute;
+  if (!lane.location || !turn.location || !origin || !position.gpsMatched.valid || ![self usableRecoveryGPS:position.gpsOrigin] ||
       fabs(position.gpsOrigin.timestamp.timeIntervalSinceNow) >= 3 ||
       lane.laneInfos.count == 0 || lane.laneInfos.count > 10) return NO;
 
@@ -1113,7 +1124,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     if (remaining > 0) expiry = MIN(expiry, remaining);
   }
   if (showLane) {
-    expiry = MIN(expiry, 3 + self.trafficLocationGuide.gpsOrigin.timestamp.timeIntervalSinceNow);
+    expiry = MIN(expiry, 3 + self.laneLocationGuide.gpsOrigin.timestamp.timeIntervalSinceNow);
   }
   if ((!self.currentRoadAvailable || !freshName) && [self hasCurrentRegion]) {
     expiry = MIN(expiry, 120 + self.currentRegionAt.timeIntervalSinceNow);
@@ -1381,7 +1392,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (void)guidanceGuideStarted:(KNGuidance *)aGuidance {
   if (self.finished) return;
   self.trafficRouteChanging = NO;
-  [self clearTrafficLocation];
+  [self clearGuideLocations];
   // 경로 계산 중 기존 엔진의 자동 재탐색 완료는 편집 승인으로 취급하지 않는다.
   if (self.suspended && self.changingDestination && !self.resumeCommitting) {
     [self.naviView guidanceGuideStarted:aGuidance]; return;
@@ -1423,6 +1434,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)guidanceCheckingRouteChange:(KNGuidance *)aGuidance {
   self.trafficRouteChanging = YES;
+  [self clearGuideLocations];
   self.laneGuide = nil;
   [self.naviView guidanceCheckingRouteChange:aGuidance];
   [self updateBottomPanel];
@@ -1430,6 +1442,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)guidanceOutOfRoute:(KNGuidance *)aGuidance {
   self.trafficRouteChanging = YES;
+  [self clearGuideLocations];
   self.laneGuide = nil;
   [self.naviView guidanceOutOfRoute:aGuidance];
   [self updateBottomPanel];
@@ -1504,7 +1517,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (self.finished) return;
   // 이전 종료 콜백이 새 경로 시작 뒤 늦게 도착한 경우 현재 안내를 덮지 않는다.
   if (aGuidance.guideState == KNGuideState_OnRouteGuide) return;
-  [self clearTrafficLocation];
+  [self clearGuideLocations];
   // 미리보기는 실제 이동·복귀 경로가 없으므로 완료 시 닫고 안전운행 화면은 열지 않는다.
   if (self.preview) { [self finish]; return; }
   // SDK는 이 콜백 전에 경로를 지운다. 안전운행 UI로 전달하거나 옛 회전 안내를
@@ -1903,9 +1916,15 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)guidance:(KNGuidance *)aGuidance didUpdateLocation:(KNGuide_Location *)aLocationGuide {
   if (self.finished || ![KNSDKBridge isLocationUseAllowed]) return;
+  KNRoute *primaryRoute = aGuidance.routesOnGuide.firstObject;
   if (self.trafficBar) {
     self.trafficLocationGuide = aLocationGuide;
-    self.trafficMatchedRoute = aGuidance.routesOnGuide.firstObject;
+    self.trafficMatchedRoute = primaryRoute;
+  }
+  if (!self.preview && aGuidance == self.guidance) {
+    // 진행률 표시에서 뒤로 보정된 GPS를 버려도 차선은 최신 경로 매칭을 따로 검증한다.
+    self.laneLocationGuide = aLocationGuide;
+    self.laneMatchedRoute = primaryRoute;
   }
   [self.naviView guidance:aGuidance didUpdateLocation:aLocationGuide];
   [self updateCurrentLocationWithGuide:aLocationGuide];

@@ -14,6 +14,9 @@
 - (void)resetTrafficBar;
 - (void)pauseForInactive;
 - (void)updateBottomPanel;
+- (BOOL)canShowLane;
+- (void)guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)guide;
+- (void)guidance:(KNGuidance *)guidance didUpdateRouteGuide:(KNGuide_Route *)guide;
 - (void)naviViewDidUpdateUseDarkMode:(BOOL)darkMode;
 - (void)guidanceCheckingRouteChange:(KNGuidance *)guidance;
 - (void)guidanceOutOfRoute:(KNGuidance *)guidance;
@@ -29,6 +32,10 @@
 - (void)viewDidLayoutSubviews {}
 - (void)viewDidAppear:(BOOL)animated {}
 - (void)viewWillDisappear:(BOOL)animated {}
+@end
+@interface LaneControllerProbe : TrafficControllerProbe @end
+@implementation LaneControllerProbe
+- (void)updateCurrentLocationWithGuide:(KNGuide_Location *)guide {}
 @end
 @interface TrafficGPSProbe : NSObject
 @property(nonatomic) BOOL valid;
@@ -62,17 +69,32 @@
 @implementation TrafficRoadProbe @end
 @interface TrafficDirectionProbe : NSObject
 @property(nonatomic, strong) KNLocation *location;
+@property(nonatomic) KNRGCode rgCode;
 @end
 @implementation TrafficDirectionProbe @end
+@interface TrafficLaneProbe : NSObject
+@property(nonatomic, strong) KNLocation *location;
+@property(nonatomic, strong) NSArray<KNLane_LaneInfo *> *laneInfos;
+@end
+@implementation TrafficLaneProbe @end
+@interface TrafficRouteGuideProbe : NSObject
+@property(nonatomic, strong) TrafficDirectionProbe *curDirection;
+@property(nonatomic, strong) TrafficLaneProbe *lane;
+@property(nonatomic, strong) KNHipassInfo *hipassInfo;
+@end
+@implementation TrafficRouteGuideProbe @end
 @interface TrafficRouteProbe : NSObject
 @property(nonatomic) SInt32 remaining;
 @property(nonatomic) SInt32 totalOverride;
 @property(nonatomic) SInt32 originRemaining;
 @property(nonatomic, strong) KNLocation *origin;
 @property(nonatomic, strong) KNLocation *departureDirection;
+@property(nonatomic, strong) KNLocation *laneEnd;
+@property(nonatomic) SInt32 laneEndRemaining;
 @end
 @implementation TrafficRouteProbe
 - (SInt32)remainDistFromLocation:(KNLocation *)location {
+  if (self.laneEnd && location == self.laneEnd) return self.laneEndRemaining;
   if (location == self.departureDirection) return self.totalDist;
   return location == self.origin && self.originRemaining > 0 ? self.originRemaining : self.remaining;
 }
@@ -117,6 +139,7 @@
 @property(nonatomic) SInt32 lastOffset;
 @end
 @implementation TrafficLocationProbe
+- (BOOL)isSameToLocation:(KNLocation *)location { return (id)location == self; }
 - (instancetype)init { if ((self = [super init])) self.missingAt = -1; return self; }
 - (KNLocation *)locationAfterDist:(SInt32)distance {
   TrafficLocationProbe *root = self.root ?: self;
@@ -167,6 +190,81 @@ static uint32_t TrafficRGBAtPoint(KNNaviTrafficBar *bar, CGPoint point) {
 
 static uint32_t TrafficMarkerRGB(KNNaviTrafficBar *bar) {
   return TrafficRGBAtPoint(bar, CGPointMake(CGRectGetMidX(bar.bounds), floor([bar positionY])));
+}
+
+static void CheckLaneDuringTrafficCorrection(UIWindow *window, void (^check)(BOOL, NSString *)) {
+  LaneControllerProbe *controller = [LaneControllerProbe new];
+  [window.rootViewController addChildViewController:controller];
+  [window.rootViewController.view addSubview:controller.view];
+  [controller didMoveToParentViewController:window.rootViewController];
+  KNNaviTrafficBar *bar = [[KNNaviTrafficBar alloc] initWithFrame:CGRectMake(0, 0, 24, 200)];
+  [controller.view addSubview:bar];
+  [controller setValue:bar forKey:@"trafficBar"];
+
+  TrafficRouteProbe *route = [TrafficRouteProbe new];
+  route.remaining = 160;
+  route.totalOverride = 1200;
+  route.laneEnd = (KNLocation *)[TrafficLocationProbe new];
+  route.laneEndRemaining = 110;
+  TrafficGuidanceProbe *guidance = [TrafficGuidanceProbe new];
+  guidance.routesOnGuide = @[route];
+  guidance.guideState = KNGuideState_OnRouteGuide;
+  [controller setValue:guidance forKey:@"guidance"];
+
+  TrafficRouteGuideProbe *turn = [TrafficRouteGuideProbe new];
+  turn.curDirection = [TrafficDirectionProbe new];
+  turn.curDirection.location = route.laneEnd;
+  turn.curDirection.rgCode = KNRGCode_LeftTurn;
+  turn.lane = [TrafficLaneProbe new];
+  turn.lane.location = route.laneEnd;
+  KNLane_LaneInfo *recommended = [KNLane_LaneInfo new];
+  [recommended setValue:@2 forKey:@"turnType"];
+  [recommended setValue:@1 forKey:@"suggest"];
+  turn.lane.laneInfos = @[recommended];
+  [controller guidance:(KNGuidance *)guidance didUpdateRouteGuide:(KNGuide_Route *)turn];
+
+  TrafficGuideProbe *position = [TrafficGuideProbe new];
+  position.gpsOrigin = [TrafficGPSProbe new];
+  position.gpsOrigin.valid = YES;
+  position.gpsOrigin.posTrust = YES;
+  position.gpsOrigin.timestamp = [NSDate dateWithTimeIntervalSinceNow:-1];
+  position.gpsMatched = [TrafficGPSProbe new];
+  position.gpsMatched.valid = YES;
+  position.locationForPrimaryRoute = (KNLocation *)[TrafficLocationProbe new];
+  [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
+  check(bar.positionAvailable && [controller canShowLane], @"a fresh route match shows the lane before correction");
+  CGFloat verified = [bar positionY];
+
+  // 같은 교차로로 접근하는 GPS가 위치를 2m 뒤로 보정해도 차선 자체는 유효하다.
+  route.remaining += 2;
+  position.gpsOrigin.timestamp = NSDate.date;
+  [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
+  check(!bar.positionAvailable && [bar positionY] == verified, @"the traffic track keeps its last verified progress");
+  check([controller canShowLane], @"a verified lane survives a backward traffic progress correction");
+
+  // 차선 고유 검증은 새로 도착한 위치와 현재 회전 지점을 계속 확인한다.
+  position.gpsMatched.valid = NO;
+  [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
+  check(![controller canShowLane], @"a failed route match hides the lane");
+  position.gpsMatched.valid = YES;
+  position.gpsOrigin.timestamp = [NSDate dateWithTimeIntervalSinceNow:-4];
+  [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
+  check(![controller canShowLane], @"an expired lane GPS sample remains hidden");
+  position.gpsOrigin.timestamp = NSDate.date;
+  position.gpsOrigin.posTrust = NO;
+  [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
+  check(![controller canShowLane], @"untrusted raw GPS stays hidden even when mapped to the route");
+  position.gpsOrigin.posTrust = YES;
+  [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
+  check([controller canShowLane], @"a new matched sample restores lane eligibility");
+  turn.curDirection.location = (KNLocation *)[TrafficLocationProbe new];
+  [controller guidance:(KNGuidance *)guidance didUpdateRouteGuide:(KNGuide_Route *)turn];
+  check(![controller canShowLane], @"the lane and active turn must still end at the same route point");
+  [controller pauseForInactive];
+
+  [controller willMoveToParentViewController:nil];
+  [controller.view removeFromSuperview];
+  [controller removeFromParentViewController];
 }
 
 int RunKNNaviTrafficBarTests(UIWindow *window) {
@@ -621,6 +719,8 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check(TrafficMarkerRGB(activeBar) == 0xA1A1AA, @"GPS loss changes the drawn marker to gray");
   [KNSDKBridge setLocationUseAllowed:NO]; [controller refreshTrafficBar];
   check(activeBar.hidden && !activeBar.states.count, @"location suspension still removes route overview");
+  [KNSDKBridge setLocationUseAllowed:YES];
+  CheckLaneDuringTrafficCorrection(window, check);
   [KNSDKBridge setLocationUseAllowed:allowed];
   [controller willMoveToParentViewController:nil]; [controller.view removeFromSuperview]; [controller removeFromParentViewController];
 
