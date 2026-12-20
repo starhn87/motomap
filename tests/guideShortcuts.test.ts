@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { GuideLookupShortcut } from '@/components/navigation/GuideShortcuts';
+import type { GuideLookupShortcut, GuideScreenShortcut } from '@/components/navigation/GuideShortcuts';
 import { loadModule } from './helpers/loadModule';
 import { guideControlColor } from '@/components/navigation/guideControlColor';
 
@@ -104,6 +104,22 @@ test('기존 네이티브 브리지의 가로 단축 버튼은 기존 터치 영
   assert.equal(portraitFuelStyle(100).marginTop, undefined);
 });
 
+test('날씨 버튼은 세로에서 주유소와 나란히 배치하고 가로에서 한 줄에 둔다', () => {
+  const f = fixture(125);
+  const pressed: GuideScreenShortcut[] = [];
+  const props = { showWeather: true, onPress: (action: GuideScreenShortcut) => pressed.push(action) };
+  const fuelRow = f.render(props).props.children[1];
+  assert.equal(fuelRow.props.style.flexDirection, 'row');
+  const landscape = f.render({ ...props, horizontal: true }).props.children;
+  for (const surface of [fuelRow.props.children[0], landscape[2]]) {
+    assert.equal(surface.props.circleDiameter, 48);
+    const button = surface.props.children(true);
+    assert.equal(button.props.accessibilityLabel, '길안내 날씨');
+    button.props.onPress();
+  }
+  assert.deepEqual(pressed, ['weather', 'weather']);
+});
+
 test('길안내 메뉴가 열려도 두 바로가기는 제자리에 표시된다', () => {
   for (const horizontal of [false, true]) {
     const f = fixture();
@@ -125,18 +141,20 @@ test('길안내 메뉴가 열려도 두 바로가기는 제자리에 표시된�
 });
 
 test('길안내의 장소 검색과 주유소는 안내 위 패널에서 열고 취소한다', () => {
-  let mode: GuideLookupShortcut | null = null;
+  let mode: GuideScreenShortcut | null = null;
+  let bridgeVersion = 125;
   let legacy = false;
   const forwarded: GuideLookupShortcut[] = [];
   const inlineLookup: boolean[] = [];
   const { default: Shortcuts } = loadModule<{ default: (props: Record<string, unknown>) => Element }>(
     'components/navigation/GuideLookupShortcuts.tsx', {
       'react/jsx-runtime': { jsx, jsxs: jsx },
-      react: { useState: () => [mode, (value: GuideLookupShortcut | null) => { mode = value; }] },
+      react: { useState: () => [mode, (value: GuideScreenShortcut | null) => { mode = value; }] },
       'react-native': { StyleSheet: { absoluteFill: {} }, View: 'View' },
       './GuideShortcuts': { __esModule: true, default: 'Shortcuts' },
       './GuideLookupOverlay': { default: 'Overlay' },
-      '@/modules/kakao-navi': { supportsKakaoNaviFeature: () => !legacy },
+      './GuideWeatherOverlay': { default: 'WeatherOverlay' },
+      '@/modules/kakao-navi': { supportsKakaoNaviFeature: () => !legacy, getKakaoNaviCapabilities: () => ({ bridgeVersion }) },
     });
   const render = (horizontal = true) => Shortcuts({
     edgeInset: 12, horizontal, lookupLeftInset: 47, lookupRightInset: 9, lookupBottomInset: 20,
@@ -165,10 +183,102 @@ test('길안내의 장소 검색과 주유소는 안내 위 패널에서 열고 
   }
   assert.deepEqual(forwarded, []);
   assert.deepEqual(inlineLookup, [true, false, true, false]);
+  const buttons = () => render()[0].props.children[0];
+  assert.equal(buttons().props.showWeather, true);
+  buttons().props.onPress('weather');
+  assert.equal(render()[1], null);
+  assert.equal(render()[2].type, 'WeatherOverlay');
+  assert.equal(render()[2].props.inline, true);
+  render()[2].props.onDismiss();
+  assert.deepEqual(inlineLookup, [true, false, true, false, true, false]);
+  assert.deepEqual(forwarded, []);
+  bridgeVersion = 124;
+  assert.equal(buttons().props.showWeather, false);
+  buttons().props.onPress('weather');
+  assert.equal(render()[2], null);
   legacy = true;
   render()[0].props.children[0].props.onPress('search');
   assert.deepEqual(forwarded, ['search']);
   assert.equal(render()[1], null);
+});
+
+test('길안내 날씨는 동의와 최신 안내 위치가 있을 때만 반올림한 좌표를 조회한다', async () => {
+  let allowed = false;
+  let revision = 1;
+  let gpsRequests = 0;
+  let position: unknown;
+  let effect = () => {};
+  let weatherRequest: [number | null, number | null] = [null, null];
+  const { default: WeatherOverlay } = loadModule<{ default: (props: Record<string, unknown>) => Element }>(
+    'components/navigation/GuideWeatherOverlay.tsx', {
+      'react/jsx-runtime': { jsx, jsxs: jsx },
+      react: {
+        useEffect: (run: () => void) => { effect = run; },
+        useState: (initial: unknown) => initial === undefined
+          ? [position, (value: unknown) => { position = value; }] : [initial, () => {}],
+      },
+      'react-native': {
+        ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', ScrollView: 'ScrollView', View: 'View',
+        StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles },
+      },
+      '@expo/vector-icons/Ionicons': 'Ionicons',
+      '@tanstack/react-query': { QueryClientProvider: 'QueryClientProvider' },
+      'react-native-safe-area-context': { SafeAreaProvider: 'SafeAreaProvider' },
+      '@/components/map/WeatherSheet': { RidingWeatherDetails: 'RidingWeatherDetails' },
+      '@/components/ui/AppText': { Text: 'Text' },
+      '@/components/useColorScheme': { useColorScheme: () => 'light' },
+      '@/constants/Colors': { __esModule: true, default: { light: {} } },
+      '@/hooks/useProviderLocationAllowed': { useProviderLocationAllowed: (provider: string) => {
+        assert.equal(provider, 'kma');
+        return allowed;
+      } },
+      '@/hooks/useWeather': {
+        weatherGridCoordinate: (value: number | undefined) => value === undefined ? null : +value.toFixed(2),
+        useWeather: (latitude: number | null, longitude: number | null) => {
+          weatherRequest = [latitude, longitude];
+          return { data: {} };
+        },
+      },
+      '@/lib/queryClient': { queryClient: {} },
+      '@/modules/kakao-navi': { __esModule: true, default: { getGuideLookupContext: async (route: boolean) => {
+        assert.equal(route, false);
+        gpsRequests++;
+        return { location: { latitude: 37.551234, longitude: 126.912345 } };
+      } } },
+      '@/stores/useLocationPrivacyStore': { useLocationPrivacyStore: (select: (state: { revision: number }) => unknown) =>
+        select({ revision }) },
+      './GuideLookupSheet': { default: 'GuideLookupSheet' },
+    },
+  );
+  const sheet = WeatherOverlay({ inline: true, landscape: false }).props.children.props.children;
+  const content = sheet.props.children as Element;
+  assert.equal(typeof content.type, 'function');
+  const render = content.type as Exclude<Element['type'], string>;
+
+  render(content.props);
+  effect();
+  assert.equal(gpsRequests, 0);
+  assert.deepEqual(weatherRequest, [null, null]);
+
+  allowed = true;
+  render(content.props);
+  effect();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const rendered = render(content.props);
+  assert.equal(gpsRequests, 1);
+  assert.deepEqual(weatherRequest, [37.55, 126.91]);
+  const details = rendered.props.children[1].props.children;
+  assert.equal(details.type, 'RidingWeatherDetails');
+  assert.equal(details.props.locationLabel, '현재 위치');
+
+  const closing = render({ ...content.props, visible: false });
+  assert.equal(closing.props.children[1].props.children.type, 'RidingWeatherDetails');
+  effect();
+  assert.equal(gpsRequests, 1);
+
+  revision++;
+  render(content.props);
+  assert.deepEqual(weatherRequest, [null, null]);
 });
 
 test('안내 안에 붙는 검색·주유소 시트는 별도 모달을 띄우지 않는다', () => {

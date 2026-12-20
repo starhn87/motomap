@@ -95,7 +95,7 @@ export default function WeatherSheet({
   const bottomSheetRef = useRef<BottomSheet>(null);
   const didOpenRef = useRef(false);
   const insets = useSafeAreaInsets();
-  const { width, height, fontScale } = useWindowDimensions();
+  const { height } = useWindowDimensions();
   const [contentHeight, setContentHeight] = useState(0);
   const snapHeight = contentHeight > 0
     ? Math.min(Math.ceil(contentHeight) + WEATHER_SHEET_HANDLE_HEIGHT, Math.floor(height * 0.62))
@@ -123,6 +123,57 @@ export default function WeatherSheet({
     }
   };
 
+  const colors = Colors[useColorScheme() ?? 'light'];
+  // 시트 밖 영역 탭으로 닫기 — 살짝 어둡게 깔리는 백드롭
+  const renderBackdrop = useCallback(
+    (props: BottomSheetBackdropProps) => (
+      <BottomSheetBackdrop
+        {...props}
+        appearsOnIndex={0}
+        disappearsOnIndex={-1}
+        opacity={0.25}
+        pressBehavior="close"
+      />
+    ),
+    [],
+  );
+
+  return (
+    <BottomSheet
+      ref={bottomSheetRef}
+      index={-1}
+      snapPoints={[snapHeight]}
+      animateOnMount={false}
+      enableDynamicSizing={false}
+      enablePanDownToClose
+      onChange={handleSheetChange}
+      backdropComponent={renderBackdrop}
+      backgroundStyle={{
+        backgroundColor: colors.background,
+        borderRadius: 24,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: -4 },
+        shadowOpacity: 0.15,
+        shadowRadius: 12,
+        elevation: 8,
+      }}
+      handleIndicatorStyle={{ backgroundColor: colors.tabIconDefault }}>
+      <BottomSheetScrollView
+        contentContainerStyle={{ paddingBottom: insets.bottom + 6 }}
+        onContentSizeChange={(_width, height) => setContentHeight(height)}
+        showsVerticalScrollIndicator={false}>
+        <RidingWeatherDetails open={open} weather={weather} failed={failed} refreshing={refreshing}
+          onRetry={onRetry} latitude={latitude} longitude={longitude} />
+      </BottomSheetScrollView>
+    </BottomSheet>
+  );
+}
+
+export function RidingWeatherDetails({
+  open, weather, failed = false, refreshing = false, onRetry, latitude, longitude,
+  locationLabel = '현재 지도 위치',
+}: Omit<Props, 'onClose' | 'closeImmediately'> & { locationLabel?: string }) {
+  const { width, fontScale } = useWindowDimensions();
   const allowKakao = useProviderLocationAllowed('kakao');
   const allowAirKorea = useProviderLocationAllowed('airkorea');
   const { data: regionData } = useQuery({
@@ -165,20 +216,6 @@ export default function WeatherSheet({
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
 
-  // 시트 밖 영역 탭으로 닫기 — 살짝 어둡게 깔리는 백드롭
-  const renderBackdrop = useCallback(
-    (props: BottomSheetBackdropProps) => (
-      <BottomSheetBackdrop
-        {...props}
-        appearsOnIndex={0}
-        disappearsOnIndex={-1}
-        opacity={0.25}
-        pressBehavior="close"
-      />
-    ),
-    [],
-  );
-
   const airStat = (grade: number | null | undefined, value: number | null | undefined) =>
     grade != null
       ? {
@@ -215,206 +252,183 @@ export default function WeatherSheet({
   });
 
   return (
-    <BottomSheet
-      ref={bottomSheetRef}
-      index={-1}
-      snapPoints={[snapHeight]}
-      animateOnMount={false}
-      enableDynamicSizing={false}
-      enablePanDownToClose
-      onChange={handleSheetChange}
-      backdropComponent={renderBackdrop}
-      backgroundStyle={{
-        backgroundColor: colors.background,
-        borderRadius: 24,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: -4 },
-        shadowOpacity: 0.15,
-        shadowRadius: 12,
-        elevation: 8,
-      }}
-      handleIndicatorStyle={{ backgroundColor: colors.tabIconDefault }}>
-      <BottomSheetScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 6 }]}
-        onContentSizeChange={(_width, height) => setContentHeight(height)}
-        showsVerticalScrollIndicator={false}>
-        {/* 등급 헤더 */}
-        <View style={styles.gradeRow}>
-          <WeatherEmoji
-            emoji={weather.current.emoji}
-            size={40}
-            lineHeight={48}
-            sunriseSun
-          />
-          <View style={styles.gradeInfo}>
-            <View style={styles.gradeTitleRow}>
-              <Text style={[styles.gradeTitle, { color: failed ? colors.textSecondary : weather.gradeColor }]}>
-                {failed ? '이전 예보' : `라이딩 ${weather.grade}`}
-              </Text>
-              <Text style={[styles.gradeScore, { color: colors.textSecondary }]}>
-                {failed ? '이전 ' : ''}{weather.score}점
-              </Text>
-              {/* 발효 중인 특보 — 점수 줄 우측 끝. 조회가 늦어도 이 줄 높이는
-                  이미 있어서 나타날 때 레이아웃 시프트가 없다 */}
-              {topWarning && (
-                <Pressable
-                  accessibilityLabel="기상특보 상세 보기"
-                  accessibilityRole="button"
-                  onPress={() => setWarningDetailOpen(true)}
-                  hitSlop={8}
-                  style={({ pressed }) => [
-                    styles.warningChip,
-                    {
-                      backgroundColor:
-                        (topWarning.level === '경보' ? semantic.danger : semantic.warning) + '1A',
-                      opacity: pressed ? 0.65 : 1,
-                    },
-                  ]}>
-                  <Ionicons
-                    name="warning-outline"
-                    size={12}
-                    color={topWarning.level === '경보' ? semantic.danger : semantic.warning}
-                  />
-                  <Text
-                    style={[
-                      styles.warningText,
-                      { color: topWarning.level === '경보' ? semantic.danger : semantic.warning },
-                    ]}>
-                    {topWarning.type}
-                    {topWarning.level}
-                    {warnings.length > 1 ? ` +${warnings.length - 1}` : ''}
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-            {failed ? (
+    <View style={styles.content}>
+      {/* 등급 헤더 */}
+      <View style={styles.gradeRow}>
+        <WeatherEmoji
+          emoji={weather.current.emoji}
+          size={40}
+          lineHeight={48}
+          sunriseSun
+        />
+        <View style={styles.gradeInfo}>
+          <View style={styles.gradeTitleRow}>
+            <Text style={[styles.gradeTitle, { color: failed ? colors.textSecondary : weather.gradeColor }]}>
+              {failed ? '이전 예보' : `라이딩 ${weather.grade}`}
+            </Text>
+            <Text style={[styles.gradeScore, { color: colors.textSecondary }]}>
+              {failed ? '이전 ' : ''}{weather.score}점
+            </Text>
+            {/* 발효 중인 특보 — 점수 줄 우측 끝. 조회가 늦어도 이 줄 높이는
+                이미 있어서 나타날 때 레이아웃 시프트가 없다 */}
+            {topWarning && (
               <Pressable
+                accessibilityLabel="기상특보 상세 보기"
                 accessibilityRole="button"
-                accessibilityLabel="날씨 다시 확인"
-                accessibilityState={{ disabled: refreshing, busy: refreshing }}
-                disabled={refreshing}
-                onPress={onRetry}
-                style={({ pressed }) => ({ opacity: pressed || refreshing ? 0.65 : 1 })}>
-                <Text style={[styles.gradeComment, { color: colors.textSecondary }]}>갱신하지 못해 이전 예보를 표시해요.</Text>
-                <View style={{ alignSelf: 'flex-start' }}>
-                  <Text accessible={false} style={[styles.gradeComment, { color: colors.tint, opacity: refreshing ? 0 : 1 }]}>다시 시도</Text>
-                  {refreshing && <ActivityIndicator size="small" color={colors.tint} style={StyleSheet.absoluteFill} />}
-                </View>
+                onPress={() => setWarningDetailOpen(true)}
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.warningChip,
+                  {
+                    backgroundColor:
+                      (topWarning.level === '경보' ? semantic.danger : semantic.warning) + '1A',
+                    opacity: pressed ? 0.65 : 1,
+                  },
+                ]}>
+                <Ionicons
+                  name="warning-outline"
+                  size={12}
+                  color={topWarning.level === '경보' ? semantic.danger : semantic.warning}
+                />
+                <Text
+                  style={[
+                    styles.warningText,
+                    { color: topWarning.level === '경보' ? semantic.danger : semantic.warning },
+                  ]}>
+                  {topWarning.type}
+                  {topWarning.level}
+                  {warnings.length > 1 ? ` +${warnings.length - 1}` : ''}
+                </Text>
               </Pressable>
-            ) : (
-              <Text style={[styles.gradeComment, { color: colors.text }]}>{weather.comment}</Text>
             )}
           </View>
+          {failed ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="날씨 다시 확인"
+              accessibilityState={{ disabled: refreshing, busy: refreshing }}
+              disabled={refreshing}
+              onPress={onRetry}
+              style={({ pressed }) => ({ opacity: pressed || refreshing ? 0.65 : 1 })}>
+              <Text style={[styles.gradeComment, { color: colors.textSecondary }]}>갱신하지 못해 이전 예보를 표시해요.</Text>
+              <View style={{ alignSelf: 'flex-start' }}>
+                <Text accessible={false} style={[styles.gradeComment, { color: colors.tint, opacity: refreshing ? 0 : 1 }]}>다시 시도</Text>
+                {refreshing && <ActivityIndicator size="small" color={colors.tint} style={StyleSheet.absoluteFill} />}
+              </View>
+            </Pressable>
+          ) : (
+            <Text style={[styles.gradeComment, { color: colors.text }]}>{weather.comment}</Text>
+          )}
         </View>
+      </View>
 
-        <View style={[styles.currentConditions, { borderBottomColor: colors.border }]}>
-          <View style={[styles.primaryGroup, styles.temperatureGroup, daily && styles.beforeDailyGroup]}>
-            <View style={styles.primaryCondition}>
-              <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>기온</Text>
-              <Text style={[styles.primaryValue, { color: colors.text }]}>{weather.current.temp}°</Text>
-            </View>
-            <View style={styles.primaryCondition}>
-              <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>체감</Text>
-              {/* 32pt 줄의 기준선을 확보해 작은 체감 값도 같은 높이에 맞춘다. */}
-              <Text style={[styles.primaryValue, { color: colors.textSecondary }]}>
-                {'\u200B'}
-                <Text style={styles.secondaryValue}>{weather.current.feels}°</Text>
+      <View style={[styles.currentConditions, { borderBottomColor: colors.border }]}>
+        <View style={[styles.primaryGroup, styles.temperatureGroup, daily && styles.beforeDailyGroup]}>
+          <View style={styles.primaryCondition}>
+            <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>기온</Text>
+            <Text style={[styles.primaryValue, { color: colors.text }]}>{weather.current.temp}°</Text>
+          </View>
+          <View style={styles.primaryCondition}>
+            <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>체감</Text>
+            {/* 32pt 줄의 기준선을 확보해 작은 체감 값도 같은 높이에 맞춘다. */}
+            <Text style={[styles.primaryValue, { color: colors.textSecondary }]}>
+              {'\u200B'}
+              <Text style={styles.secondaryValue}>{weather.current.feels}°</Text>
+            </Text>
+          </View>
+        </View>
+        {daily && (
+          <View style={[styles.primaryGroup, styles.temperatureGroup]}>
+            {[{ label: '최저', value: daily.min }, { label: '최고', value: daily.max }].map((stat) => (
+              <View key={stat.label} style={styles.primaryCondition}>
+                <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>{stat.label}</Text>
+                <Text style={[styles.primaryValue, { color: colors.text }]}>{stat.value}°</Text>
+              </View>
+            ))}
+          </View>
+        )}
+        <View style={[styles.primaryGroup, styles.primaryCondition]}>
+          <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>강수확률</Text>
+          <Text style={[styles.primaryValue, { color: colors.text }]}>{weather.current.pop}%</Text>
+        </View>
+      </View>
+
+      <View style={styles.statsGrid}>
+        {statRows.map((row) => (
+          <View key={row[0].label} style={styles.statRow}>
+            {row.map((stat) => (
+              <View key={stat.label} style={styles.statCell}>
+                <Text style={[styles.statLabel, styles.statCentered, { color: colors.textSecondary }]}>{stat.label}</Text>
+                <View style={styles.statValues}>
+                  <Text style={[styles.statValue, { color: stat.color ?? colors.text }]}>{stat.text}</Text>
+                  {'sub' in stat && (
+                    <Text accessible={!!stat.sub} style={[styles.statSub, { color: colors.textSecondary }]}>{stat.sub ?? ' '}</Text>
+                  )}
+                </View>
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>
+
+      {/* 12시간 예보 — 본문 여백을 벗어나 좌우 8pt만 남기고 가로 스와이프 */}
+      <HourlyScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.hourlyScroll}
+        contentContainerStyle={styles.hourlyRow}>
+        {hourItems.map((item) =>
+          item.kind === 'hour' ? (
+            <View
+              key={item.h.at}
+              style={styles.hourCell}>
+              <Text style={[styles.hourLabel, { color: colors.textSecondary }]}>{item.h.hour}</Text>
+              <WeatherEmoji
+                emoji={item.h.emoji}
+                size={26}
+                lineHeight={31}
+                sunriseSun
+              />
+              <Text style={[styles.hourTemp, { color: colors.text }]}>{item.h.temp}°</Text>
+              {/* 강수확률 0%는 표기 자체를 비운다 (자리는 유지해 셀 높이 정렬) */}
+              <Text style={[styles.hourPop, { color: colors.tint }]}>
+                {item.h.pop > 0 ? `💧${item.h.pop}%` : ' '}
               </Text>
             </View>
-          </View>
-          {daily && (
-            <View style={[styles.primaryGroup, styles.temperatureGroup]}>
-              {[{ label: '최저', value: daily.min }, { label: '최고', value: daily.max }].map((stat) => (
-                <View key={stat.label} style={styles.primaryCondition}>
-                  <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>{stat.label}</Text>
-                  <Text style={[styles.primaryValue, { color: colors.text }]}>{stat.value}°</Text>
-                </View>
-              ))}
-            </View>
-          )}
-          <View style={[styles.primaryGroup, styles.primaryCondition]}>
-            <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>강수확률</Text>
-            <Text style={[styles.primaryValue, { color: colors.text }]}>{weather.current.pop}%</Text>
-          </View>
-        </View>
-
-        <View style={styles.statsGrid}>
-          {statRows.map((row) => (
-            <View key={row[0].label} style={styles.statRow}>
-              {row.map((stat) => (
-                <View key={stat.label} style={styles.statCell}>
-                  <Text style={[styles.statLabel, styles.statCentered, { color: colors.textSecondary }]}>{stat.label}</Text>
-                  <View style={styles.statValues}>
-                    <Text style={[styles.statValue, { color: stat.color ?? colors.text }]}>{stat.text}</Text>
-                    {'sub' in stat && (
-                      <Text accessible={!!stat.sub} style={[styles.statSub, { color: colors.textSecondary }]}>{stat.sub ?? ' '}</Text>
-                    )}
-                  </View>
-                </View>
-              ))}
-            </View>
-          ))}
-        </View>
-
-        {/* 12시간 예보 — 본문 여백을 벗어나 좌우 8pt만 남기고 가로 스와이프 */}
-        <HourlyScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.hourlyScroll}
-          contentContainerStyle={styles.hourlyRow}>
-          {hourItems.map((item) =>
-            item.kind === 'hour' ? (
-              <View
-                key={item.h.at}
-                style={styles.hourCell}>
-                <Text style={[styles.hourLabel, { color: colors.textSecondary }]}>{item.h.hour}</Text>
-                <WeatherEmoji
-                  emoji={item.h.emoji}
-                  size={26}
-                  lineHeight={31}
-                  sunriseSun
+          ) : (
+            <View
+              key={`${item.e.type}-${item.e.time}`}
+              style={styles.hourCell}>
+              <Text
+                style={[styles.hourLabel, styles.sunTime, { color: colors.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit>
+                {toShortTime(item.e.time)}
+              </Text>
+              <View style={styles.sunIcon}>
+                <SunGlyph
+                  type={item.e.type}
+                  lineColor={colors.textSecondary}
+                  arrowColor={colors.text}
                 />
-                <Text style={[styles.hourTemp, { color: colors.text }]}>{item.h.temp}°</Text>
-                {/* 강수확률 0%는 표기 자체를 비운다 (자리는 유지해 셀 높이 정렬) */}
-                <Text style={[styles.hourPop, { color: colors.tint }]}>
-                  {item.h.pop > 0 ? `💧${item.h.pop}%` : ' '}
-                </Text>
               </View>
-            ) : (
-              <View
-                key={`${item.e.type}-${item.e.time}`}
-                style={styles.hourCell}>
-                <Text
-                  style={[styles.hourLabel, styles.sunTime, { color: colors.text }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit>
-                  {toShortTime(item.e.time)}
-                </Text>
-                <View style={styles.sunIcon}>
-                  <SunGlyph
-                    type={item.e.type}
-                    lineColor={colors.textSecondary}
-                    arrowColor={colors.text}
-                  />
-                </View>
-                <Text style={[styles.hourTemp, { color: colors.text }]}>
-                  {item.e.type === 'sunrise' ? '일출' : '일몰'}
-                </Text>
-                <Text style={styles.hourPop}> </Text>
-              </View>
-            ),
-          )}
-        </HourlyScrollView>
+              <Text style={[styles.hourTemp, { color: colors.text }]}>
+                {item.e.type === 'sunrise' ? '일출' : '일몰'}
+              </Text>
+              <Text style={styles.hourPop}> </Text>
+            </View>
+          ),
+        )}
+      </HourlyScrollView>
 
-        <View style={styles.source}>
-          <Text style={[styles.footnote, { color: colors.textSecondary }]}>{region ?? '현재 지도 위치'} 기준</Text>
-          <Text style={[styles.footnote, { color: colors.textSecondary }]}>기상청 단기예보 / 에어코리아</Text>
-        </View>
-      </BottomSheetScrollView>
-      {warningDetailOpen && (
+      <View style={styles.source}>
+        <Text style={[styles.footnote, { color: colors.textSecondary }]}>{region ?? locationLabel} 기준</Text>
+        <Text style={[styles.footnote, { color: colors.textSecondary }]}>기상청 단기예보 / 에어코리아</Text>
+      </View>
+      {open && warningDetailOpen && warnings.length > 0 && (
         <WarningDetailModal warnings={warnings} onClose={() => setWarningDetailOpen(false)} />
       )}
-    </BottomSheet>
+    </View>
   );
 }
 
