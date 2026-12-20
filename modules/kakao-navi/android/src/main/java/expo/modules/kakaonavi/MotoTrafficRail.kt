@@ -15,6 +15,7 @@ import com.kakaomobility.knsdk.guidance.knguidance.common.KNLocation
 import com.kakaomobility.knsdk.map.uicustomsupport.renewal.theme.base.KNMapRouteTheme
 import com.kakaomobility.knsdk.trip.kntrip.knroute.KNRoute
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 internal fun remainingTrafficFraction(remaining: Int, total: Int, hasPosition: Boolean): Float =
@@ -123,7 +124,8 @@ internal class MotoTrafficRail(
 ) : View(context) {
   private val hiddenTranslation = 38 * resources.displayMetrics.density
   // 배치에 쓰는 트랙 높이와 중심은 그대로 두고, 위치 표식이 그려질 영역만 넓힌다.
-  val markerOutset = (2 * resources.displayMetrics.density).roundToInt()
+  // 픽셀 단위 여백은 올림해 양끝에서 원 테두리가 잘리지 않게 한다.
+  val markerOutset = ceil(2 * resources.displayMetrics.density).toInt()
   var drawNative = true
     set(value) {
       field = value
