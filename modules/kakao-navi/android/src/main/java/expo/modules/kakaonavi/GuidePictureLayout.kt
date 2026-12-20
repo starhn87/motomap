@@ -2,6 +2,7 @@ package expo.modules.kakaonavi
 
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import android.util.Property
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -192,8 +193,9 @@ private fun rightmostJunction(
 
 internal class GuideJunctionPicture(private val popup: ViewGroup) {
   val parent: View? get() = popup.parent as? View
-  private val horizontal = GuidePictureTranslation(horizontal = true)
+  private val horizontal = GuidePictureTranslation(View.TRANSLATION_X)
   private val vertical = GuidePictureTranslation()
+  private val depth = GuidePictureTranslation(View.TRANSLATION_Z)
   private val containerSize = GuidePictureLayoutChange()
   private val artworkSize = GuidePictureLayoutChange()
   private val closeMargins = GuidePictureLayoutChange(margins = true)
@@ -241,6 +243,17 @@ internal class GuideJunctionPicture(private val popup: ViewGroup) {
     }
     val resized = if (size == null) restoreSize() else resize(card, size)
     if (resized) return true
+    // SDK 지도에서만 앞으로 가져오므로 별도 호스트의 RN 시트는 계속 위에 놓인다.
+    (popup.parent as? ViewGroup)?.let { host ->
+      val baseline = depth.base(popup)
+      val ownZ = popup.elevation + baseline
+      var highest = Float.NEGATIVE_INFINITY
+      for (index in 0 until host.childCount) {
+        val sibling = host.getChildAt(index)
+        if (sibling !== popup && sibling.visibility == View.VISIBLE) highest = maxOf(highest, sibling.z)
+      }
+      depth.apply(popup, if (highest >= ownZ) highest - ownZ + 1f else 0f, baseline)
+    }
     // 예약한 위치에 그림과 닫기 버튼의 SDK 컨테이너를 함께 맞춘다.
     card.getLocationOnScreen(location)
     val x = horizontal.base(popup)
@@ -268,6 +281,7 @@ internal class GuideJunctionPicture(private val popup: ViewGroup) {
   fun clear(): Boolean {
     horizontal.clear()
     vertical.clear()
+    depth.clear()
     return restoreSize()
   }
 }
@@ -322,15 +336,15 @@ private class GuidePictureLayoutChange(private val margins: Boolean = false) {
 }
 
 // SDK가 다시 설정한 위치는 기준 위치로 사용하고, 마지막에 더한 이동만 회수한다.
-internal class GuidePictureTranslation(private val horizontal: Boolean = false) {
+internal class GuidePictureTranslation(private val property: Property<View, Float> = View.TRANSLATION_Y) {
   private var owner: View? = null
   private var appliedTranslation: Float = 0f
   private var baseline: Float = 0f
 
-  private fun translation(view: View) = if (horizontal) view.translationX else view.translationY
+  private fun translation(view: View) = property.get(view)
 
   private fun translate(view: View, value: Float) {
-    if (horizontal) view.translationX = value else view.translationY = value
+    property.set(view, value)
   }
 
   fun base(view: View): Float =

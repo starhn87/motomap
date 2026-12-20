@@ -41,6 +41,7 @@ internal class MotoGuideRnPanel(
   private var ready = false
   private var landscapeShortcutStep = 0
   private var twoShortcuts = false
+  private var weatherShortcutReady = false
   private var zoomSurfaceReady = false
   private var lookupFullWidth = false
   private var lookupToBottom = false
@@ -50,6 +51,8 @@ internal class MotoGuideRnPanel(
 
   val landscapeFooterOcclusion: Int
     get() = if (dockLandscapeFooter) GUIDE_DOCKED_FOOTER_HEIGHT_DP else GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP
+  val landscapeShortcutEnd: Int
+    get() = if (weatherShortcutReady) 184 else 122
   private var guideSoftInputMode: Int? = null
   private var previousSoftInputMode: Int? = null
   private var closed = false
@@ -57,6 +60,7 @@ internal class MotoGuideRnPanel(
   private var traffic: MotoTrafficSnapshot? = null
   private val overlayLocation = IntArray(2)
   private var fuelShortcut: View? = null
+  private var weatherShortcut: View? = null
   override var expanded = false
     private set
 
@@ -78,12 +82,19 @@ internal class MotoGuideRnPanel(
           kotlin.math.abs(x - chromeWidth / 2f) <= dp(68)
         fun inButton(left: Float, top: Float) = x >= left && x < left + dp(48) &&
           event.y >= top && event.y < top + dp(48)
+        fun inWeather(left: Float, top: Float): Boolean {
+          if (!weatherShortcutReady) return false
+          weatherShortcut = visibleShortcut("길안내 날씨", weatherShortcut)
+          val bounds = weatherShortcut?.let(::shortcutBounds) ?: return inButton(left, top)
+          return event.rawX >= bounds.left && event.rawX < bounds.right &&
+            event.rawY >= bounds.top && event.rawY < bounds.bottom
+        }
         val inShortcuts = shortcutsAvailable() && if (landscape) {
           val rowTop = chromeHeight - dp(footer + 8 + 48)
           val step = landscapeShortcutStep
           if (step > 0) {
             inButton(dp(12), rowTop) || inButton(dp(12 + step), rowTop) ||
-              (!twoShortcuts && inButton(dp(12 + 2 * step), rowTop))
+              (!twoShortcuts && inButton(dp(12 + 2 * step), rowTop)) || inWeather(dp(12 + 2 * step), rowTop)
           } else {
             inButton(dp(12), rowTop) || inButton(dp(66), rowTop) || inButton(dp(12), rowTop - dp(54))
           }
@@ -91,6 +102,7 @@ internal class MotoGuideRnPanel(
           val rightColumn = chromeWidth - dp(60)
           val top = portraitShortcutTop(browsing)
           inButton(rightColumn, top) || inButton(rightColumn, portraitFuelTop(browsing)) ||
+            inWeather(rightColumn - dp(54), portraitFuelTop(browsing)) ||
             (!twoShortcuts && inButton(rightColumn, top + dp(120)))
         }
         val zoomBottom = chromeHeight - dp(footer + 8)
@@ -142,9 +154,12 @@ internal class MotoGuideRnPanel(
     if (previousSoftInputMode != null) return
     when (action) {
       "shortcutsSurface" -> {
-        val stable = value == 5f || value == 6f
-        val footerChanged = dockLandscapeFooter != (value == 6f)
-        dockLandscapeFooter = value == 6f
+        val weather = value == 7f
+        val stable = value == 5f || value == 6f || weather
+        val dock = value == 6f || weather
+        val layoutChanged = dockLandscapeFooter != dock || weatherShortcutReady != weather
+        dockLandscapeFooter = dock
+        weatherShortcutReady = weather
         if (stable && !stableLookupHost) {
           stableLookupHost = true
           guideSoftInputMode = screen.window.attributes.softInputMode
@@ -154,11 +169,11 @@ internal class MotoGuideRnPanel(
         twoShortcuts = value == 3f || value == 4f || stable
         zoomSurfaceReady = value == 4f || stable
         landscapeShortcutStep = when (value) {
-          2f, 3f, 4f, 5f, 6f -> 62
+          2f, 3f, 4f, 5f, 6f, 7f -> 62
           1f -> 54
           else -> 0
         }
-        if (footerChanged) {
+        if (layoutChanged) {
           publish()
           root.invalidate()
         }
@@ -269,17 +284,25 @@ internal class MotoGuideRnPanel(
     val reservedBottom = if (zoomAvailable()) 84 + 104 else GUIDE_FOOTER_OCCLUSION_DP
     val bottomLimit = overlayLocation[1] + height - dp(reservedBottom + 8)
     // 세로 버튼이 이동하는 동안 실제 화면 좌표를 사용한다.
-    val button = visibleFuelShortcut()?.let { view ->
-      view.getLocationOnScreen(overlayLocation)
-      val x = overlayLocation[0].toFloat()
-      val y = overlayLocation[1].toFloat()
-      GuideScreenBounds(x, y, x + view.width, y + view.height)
-    } ?: GuideScreenBounds(left, top, left + size, top + size)
-    return GuideFuelButtonBounds(button, bottomLimit)
+    val fuel = GuideScreenBounds(left, top, left + size, top + size)
+    fuelShortcut = visibleShortcut("주변 주유소", fuelShortcut)
+    val fuelBounds = fuelShortcut?.let(::shortcutBounds) ?: fuel
+    val row = if (weatherShortcutReady) {
+      weatherShortcut = visibleShortcut("길안내 날씨", weatherShortcut)
+      val weatherBounds = weatherShortcut?.let(::shortcutBounds) ?: fuel.offset(-dp(54), 0f)
+      fuelBounds.union(weatherBounds)
+    } else fuelBounds
+    return GuideFuelButtonBounds(row, bottomLimit)
   }
 
-  private fun visibleFuelShortcut(): View? {
-    val label = "주변 주유소"
+  private fun shortcutBounds(view: View): GuideScreenBounds {
+    view.getLocationOnScreen(overlayLocation)
+    val x = overlayLocation[0].toFloat()
+    val y = overlayLocation[1].toFloat()
+    return GuideScreenBounds(x, y, x + view.width, y + view.height)
+  }
+
+  private fun visibleShortcut(label: String, current: View?): View? {
     fun matches(view: View) = view.isShown && view.width > 0 && view.height > 0 &&
       view.getTag(com.facebook.react.R.id.accessibility_label) == label
     fun find(view: View): View? {
@@ -290,9 +313,9 @@ internal class MotoGuideRnPanel(
       }
       return null
     }
-    fuelShortcut?.takeIf(::matches)?.let { return it }
+    current?.takeIf(::matches)?.let { return it }
     // Fabric은 접근성 라벨을 태그에 두므로 네이티브 contentDescription 검색에서 누락될 수 있다.
-    return find(overlay).also { fuelShortcut = it }
+    return find(overlay)
   }
 
   private fun snapshot() = Bundle().apply {
@@ -340,6 +363,7 @@ internal class MotoGuideRnPanel(
     root.clipToPadding = true
     ready = false
     fuelShortcut = null
+    weatherShortcut = null
     handler.removeCallbacks(timeout)
     surface?.let {
       it.stop()

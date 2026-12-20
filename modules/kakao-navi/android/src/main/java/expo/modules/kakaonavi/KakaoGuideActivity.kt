@@ -771,7 +771,7 @@ internal class KakaoGuideController(
       signTop + meterWidth + dp(16))
     val shortcuts = (panel as? MotoGuideRnPanel)?.let {
       val bottom = safe.bottom - dp(it.landscapeFooterOcclusion + 8)
-      GuideScreenBounds(safe.left + dp(12), bottom - dp(48), safe.left + dp(122), bottom)
+      GuideScreenBounds(safe.left + dp(12), bottom - dp(48), safe.left + dp(it.landscapeShortcutEnd), bottom)
     }
     val guideCards = listOfNotNull(visiblePictureBounds(turn), visiblePictureBounds(view?.nextDirComponent), shortcuts)
     val activeDirection = direction?.takeIf { directionPopup?.isShown == true }
