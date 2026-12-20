@@ -3,6 +3,7 @@
 #import "KNNaviTheme.h"
 #import "KNNaviTrafficBar.h"
 #import <KNSDK/KNComponentView.h>
+#import <KNSDK/KNLane.h>
 #import <KNSDK/KNMapView.h>
 #import <KNSDK/KNMapUserLocation.h>
 #import <KNSDK/KNGPSData.h>
@@ -70,7 +71,10 @@ static char kLanePixelLimitKey;
 static Ivar gLaneContainer;
 static Ivar gLaneImage;
 static Ivar gLaneHipass;
+static Ivar gLaneBackgroundWidth;
 static IMP gOriginalLaneLayout;
+typedef UIImage *(*SDKLaneDraw)(UIView *, SEL, NSArray<KNLane_LaneInfo *> *, NSUInteger, BOOL);
+static SDKLaneDraw gOriginalLaneDraw;
 static const CGFloat kLaneArtworkHeight = 38;
 static const CGFloat kLaneToFooterGap = 12;
 static const CGFloat kLaneArtworkEdgeGap = 8;
@@ -439,6 +443,59 @@ static CGContextRef CreateLaneCanvas(size_t width, size_t height) {
   return context;
 }
 
+static UIImage *JoinPocketLaneBitmaps(NSArray<UIImage *> *parts, UIImage *original) {
+  size_t height = CGImageGetHeight(original.CGImage), width = 0;
+  for (UIImage *part in parts) {
+    if (!part.CGImage || part.scale != original.scale || part.imageOrientation != UIImageOrientationUp ||
+        CGImageGetHeight(part.CGImage) != height) return original;
+    width += CGImageGetWidth(part.CGImage);
+  }
+  CGContextRef context = CreateLaneCanvas(width, height);
+  if (!context) return original;
+  CGContextSetBlendMode(context, kCGBlendModeCopy);
+  size_t x = 0;
+  for (UIImage *part in parts) {
+    size_t partWidth = CGImageGetWidth(part.CGImage);
+    CGContextDrawImage(context, CGRectMake(x, 0, partWidth, height), part.CGImage);
+    x += partWidth;
+  }
+  CGImageRef joined = CGBitmapContextCreateImage(context);
+  UIImage *result = joined ? [UIImage imageWithCGImage:joined scale:original.scale orientation:UIImageOrientationUp] : original;
+  if (joined) CGImageRelease(joined);
+  CGContextRelease(context);
+  return result;
+}
+
+static UIImage *MotoMapDrawPocketLanes(UIView *lane, SEL selector, NSArray<KNLane_LaneInfo *> *infos,
+                                      NSUInteger type, BOOL night) {
+  BOOL enteredHipass = object_getIvar(lane, gLaneHipass) != nil;
+  UIImage *original = gOriginalLaneDraw(lane, selector, infos, type, night);
+  if (infos.count != 10 || enteredHipass || !original.CGImage || original.imageOrientation != UIImageOrientationUp ||
+      ![lane.superview isKindOfClass:KNNaviRouteView.class] ||
+      !((KNNaviRouteView *)lane.superview).compactDrivingDirection || object_getIvar(lane, gLaneHipass)) return original;
+  for (KNLane_LaneInfo *info in infos) {
+    if (![info isKindOfClass:KNLane_LaneInfo.class] || info.pocketType <= 0) return original;
+  }
+  KNLane_LaneInfo *last = infos.lastObject;
+  if (last.suggest <= 0 && last.highlightType <= 0) return original;
+  // SDK는 포켓 차선이 길어지면 끝 화살표를 캔버스 밖에 그린다. 같은 순서와 옵션으로
+  // 짧게 나누어 SDK가 그린 비트맵을 이어 붙여 추천 방향과 색을 그대로 사용한다.
+  float *laneWidth = (float *)((uint8_t *)(__bridge void *)lane + ivar_getOffset(gLaneBackgroundWidth));
+  float originalWidth = *laneWidth;
+  NSMutableArray<UIImage *> *parts = [NSMutableArray new];
+  NSUInteger start = 0;
+  // 4개 이상이면 일부 방향이 다시 잘리므로 검증된 3개 이하의 단위로 전달한다.
+  for (; start < infos.count; start += 3) {
+    NSRange range = NSMakeRange(start, MIN(3, infos.count - start));
+    UIImage *part = gOriginalLaneDraw(lane, selector, [infos subarrayWithRange:range], type, night);
+    if (!part) break;
+    [parts addObject:part];
+  }
+  // 기존 SDK 거리 라벨과 배율 계산은 전체 차선의 폭을 계속 사용한다.
+  *laneWidth = originalWidth;
+  return start >= infos.count ? JoinPocketLaneBitmaps(parts, original) : original;
+}
+
 static BOOL IsLaneBackgroundRow(const uint8_t *row, size_t width) {
   for (size_t x = 0; x < width; x++, row += 4) {
     uint8_t brightest = MAX(row[0], MAX(row[1], row[2]));
@@ -658,6 +715,19 @@ static void InstallLaneLayout(void) {
     gLaneHipass = hipass;
     gOriginalLaneLayout = method_getImplementation(layout);
     method_setImplementation(layout, (IMP)MotoMapLaneLayout);
+    SEL draw = NSSelectorFromString(@"drawLanes:type:nightMode:");
+    Method drawMethod = class_getInstanceMethod(laneClass, draw);
+    Ivar width = class_getInstanceVariable(laneClass, "laneBgWidth");
+    if (!drawMethod || drawMethod == class_getInstanceMethod(class_getSuperclass(laneClass), draw) ||
+        !width || strcmp(ivar_getTypeEncoding(width), @encode(float)) != 0) return;
+    NSMethodSignature *signature = [NSMethodSignature signatureWithObjCTypes:method_getTypeEncoding(drawMethod)];
+    if (signature.numberOfArguments != 5 || strcmp(signature.methodReturnType, @encode(id)) != 0 ||
+        strcmp([signature getArgumentTypeAtIndex:2], @encode(id)) != 0 ||
+        strcmp([signature getArgumentTypeAtIndex:3], @encode(NSUInteger)) != 0 ||
+        strcmp([signature getArgumentTypeAtIndex:4], @encode(BOOL)) != 0) return;
+    gLaneBackgroundWidth = width;
+    gOriginalLaneDraw = (SDKLaneDraw)method_getImplementation(drawMethod);
+    method_setImplementation(drawMethod, (IMP)MotoMapDrawPocketLanes);
   });
 }
 

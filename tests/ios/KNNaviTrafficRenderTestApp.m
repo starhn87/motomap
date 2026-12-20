@@ -76,6 +76,12 @@ static BOOL CheckVehicleGPSColors(KNNaviViewController *host, KNNaviTrafficBar *
 @interface UIView (SDKLaneFixture)
 - (UIImage *)drawLanes:(NSArray<KNLane_LaneInfo *> *)lanes type:(NSInteger)type nightMode:(BOOL)night;
 @end
+@interface KNHipassInfo (SDKHipassFixture)
+- (instancetype)initWithRgIdx:(SInt32)index location:(KNLocation *)location
+                      gateInfo:(NSArray<NSNumber *> *)gateInfo gateImg:(UIImage *)gateImg;
+@end
+typedef UIImage *(*SDKLaneFixtureDraw)(UIView *, SEL, NSArray<KNLane_LaneInfo *> *, NSUInteger, BOOL);
+static SDKLaneFixtureDraw OriginalSDKLaneDraw;
 
 static NSInteger LaneBottom(UIImage *image, CGFloat fraction) {
   CGImageRef bitmap = image.CGImage;
@@ -325,6 +331,93 @@ static BOOL CheckSDKLaneArrows(KNNaviRouteView *routeView, NSMutableArray *check
       }
     }
   }
+  object_setIvar(lane, bitmapField, original);
+  laneImage.image = originalImage;
+  [lane setValue:originalWidth forKey:@"laneBgWidth"];
+  [routeView setNeedsLayout];
+  return matches;
+}
+
+static BOOL CheckTenPocketTail(KNNaviRouteView *routeView, NSMutableArray *checks) {
+  Ivar laneField = class_getInstanceVariable(routeView.class, "laneView");
+  UIView *lane = laneField ? object_getIvar(routeView, laneField) : nil;
+  Ivar imageField = class_getInstanceVariable(lane.class, "laneView");
+  Ivar bitmapField = class_getInstanceVariable(lane.class, "laneImg");
+  Ivar hipassField = class_getInstanceVariable(lane.class, "hipassInfo");
+  if (!imageField || !bitmapField || !hipassField || routeView.compactLaneFooterTop <= 0) return NO;
+  UIImageView *laneImage = object_getIvar(lane, imageField);
+  UIImage *original = object_getIvar(lane, bitmapField);
+  UIImage *originalImage = laneImage.image;
+  NSNumber *originalWidth = [lane valueForKey:@"laneBgWidth"];
+  NSMutableArray<KNLane_LaneInfo *> *lanes = [NSMutableArray new];
+  NSArray<NSNumber *> *directions = @[@4, @8, @16, @32];
+  for (NSUInteger index = 0; index < 10; index++) {
+    KNLane_LaneInfo *laneInfo = [KNLane_LaneInfo new];
+    [laneInfo setValue:directions[index % directions.count] forKey:@"turnType"];
+    [lanes addObject:laneInfo];
+  }
+  KNLane_LaneInfo *last = lanes.lastObject;
+  CGRect safe = UIEdgeInsetsInsetRect(routeView.bounds, routeView.guidanceSafeAreaInsets);
+  BOOL landscape = CGRectGetWidth(routeView.bounds) > CGRectGetHeight(routeView.bounds);
+  CGRect rail = KNNaviTrafficBarFrame(safe, CGRectGetMinY(safe), routeView.compactLaneFooterTop, landscape);
+  BOOL matches = YES;
+  for (NSNumber *pocket in @[@1, @2]) {
+    for (KNLane_LaneInfo *laneInfo in lanes) [laneInfo setValue:pocket forKey:@"pocketType"];
+    for (NSArray<NSNumber *> *turn in @[@[@2, @2], @[@8, @4], @[@32, @6], @[@42, @4]]) {
+      [last setValue:turn[0] forKey:@"turnType"];
+      [last setValue:turn[1] forKey:@"highlightType"];
+      [last setValue:@1 forKey:@"suggest"];
+      for (NSNumber *night in @[@NO, @YES]) {
+        UIImage *reference = [lane drawLanes:@[last] type:0 nightMode:night.boolValue];
+        UIImage *source = [lane drawLanes:lanes type:0 nightMode:night.boolValue];
+        if (!reference.CGImage || !source.CGImage) {
+          matches = NO;
+          continue;
+        }
+        object_setIvar(lane, bitmapField, source);
+        laneImage.image = source;
+        [lane layoutSubviews];
+        UIImage *displayed = laneImage.image;
+        CGRect frame = [laneImage convertRect:laneImage.bounds toView:routeView];
+        CGRect expected = LaneInkBounds(reference, YES);
+        CGRect actual = LaneInkBounds(displayed, YES);
+        CGFloat width = CGRectGetWidth(actual) * CGRectGetWidth(frame) / CGImageGetWidth(displayed.CGImage);
+        CGFloat height = CGRectGetHeight(actual) * CGRectGetHeight(frame) / CGImageGetHeight(displayed.CGImage);
+        CGFloat expectedWidth = CGRectGetWidth(expected) / reference.scale;
+        CGFloat expectedHeight = CGRectGetHeight(expected) / reference.scale;
+        BOOL intact = !CGRectIsNull(expected) && !CGRectIsNull(actual) &&
+            fabs(width - expectedWidth) < 0.75 && fabs(height - expectedHeight) < 0.75 &&
+            fabs(CGRectGetHeight(frame) - 38) < 0.5 &&
+            fabs(routeView.compactLaneFooterTop - CGRectGetMaxY(frame) - 12) < 0.5 &&
+            CGRectContainsRect(safe, frame) && !CGRectIntersectsRect(rail, frame);
+        [checks addObject:@{@"turn":turn[0], @"pocket":pocket, @"night":night, @"passed":@(intact),
+            @"expectedWidth":@(expectedWidth), @"expectedHeight":@(expectedHeight),
+            @"shownWidth":@(width), @"shownHeight":@(height)}];
+        matches = matches && intact;
+      }
+    }
+  }
+  UIImage *active = [lane drawLanes:lanes type:0 nightMode:NO];
+  BOOL compact = routeView.compactDrivingDirection;
+  SEL draw = @selector(drawLanes:type:nightMode:);
+  routeView.compactDrivingDirection = NO;
+  UIImage *preview = [lane drawLanes:lanes type:0 nightMode:NO];
+  UIImage *sdkPreview = OriginalSDKLaneDraw(lane, draw, lanes, 0, NO);
+  routeView.compactDrivingDirection = compact;
+  id originalHipass = object_getIvar(lane, hipassField);
+  KNHipassInfo *hipassInfo = [[KNHipassInfo alloc] initWithRgIdx:0 location:nil
+                                                       gateInfo:@[@NO, @YES, @YES] gateImg:nil];
+  object_setIvar(lane, hipassField, hipassInfo);
+  UIImage *hipass = [lane drawLanes:lanes type:0 nightMode:NO];
+  object_setIvar(lane, hipassField, hipassInfo);
+  UIImage *sdkHipass = OriginalSDKLaneDraw(lane, draw, lanes, 0, NO);
+  object_setIvar(lane, hipassField, originalHipass);
+  BOOL previewUsesSDK = [UIImagePNGRepresentation(preview) isEqualToData:UIImagePNGRepresentation(sdkPreview)];
+  BOOL hipassUsesSDK = hipassInfo && [UIImagePNGRepresentation(hipass) isEqualToData:UIImagePNGRepresentation(sdkHipass)];
+  BOOL stockScopes = !CGRectIsNull(LaneInkBounds(active, YES)) && previewUsesSDK && hipassUsesSDK;
+  [checks addObject:@{@"stockScopes":@(stockScopes), @"previewUsesSDK":@(previewUsesSDK),
+      @"hipassUsesSDK":@(hipassUsesSDK), @"passed":@(stockScopes)}];
+  matches = matches && stockScopes;
   object_setIvar(lane, bitmapField, original);
   laneImage.image = originalImage;
   [lane setValue:originalWidth forKey:@"laneBgWidth"];
@@ -792,6 +885,9 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
 }
 - (void)fail:(NSString *)phase code:(NSString *)code { [self write:@{@"result":@"ERROR",@"phase":phase,@"code":code?:@"unknown"} file:@"traffic-result.json"]; }
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+ Method sdkDraw = class_getInstanceMethod(NSClassFromString(@"KNLaneView"), @selector(drawLanes:type:nightMode:));
+ if (!sdkDraw) { [self fail:@"lane renderer" code:@"missing"]; return; }
+ OriginalSDKLaneDraw = (SDKLaneFixtureDraw)method_getImplementation(sdkDraw);
  self.window=[[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene]; self.window.rootViewController=[UIViewController new]; [self.window makeKeyAndVisible];
  NSDictionary *config=[NSDictionary dictionaryWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"ProbeConfig" ofType:@"plist"]];
  [KNSDKBridge setLocationUseAllowed:YES];
@@ -857,12 +953,15 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   NSMutableArray *mixedLaneChecks = [NSMutableArray new];
   NSMutableArray *laneArtworkChecks = [NSMutableArray new];
   NSMutableArray *portraitLaneScaleChecks = [NSMutableArray new];
+  NSMutableArray *portraitPocketTail = [NSMutableArray new];
   BOOL compactLane=CheckCompactLane(routeView, CGRectGetMaxY([panel frame])-KNNaviBottomCollapsedHeight,
                                    mixedLaneChecks, laneArtworkChecks);
   compactLane = CheckSDKLaneArrows(routeView, portraitLaneScaleChecks) && compactLane;
+  compactLane = CheckTenPocketTail(routeView, portraitPocketTail) && compactLane;
   d[@"mixedLaneChecks"] = mixedLaneChecks;
   d[@"laneArtworkChecks"] = laneArtworkChecks;
   d[@"portraitLaneScaleChecks"] = portraitLaneScaleChecks;
+  d[@"portraitPocketTail"] = portraitPocketTail;
   BOOL compactDirection=CheckCompactDirection(routeView);
   d[@"sdkVehicleColorMatched"]=@(colorMatched);
   d[@"sdkCompactLaneMatched"]=@(compactLane);
@@ -898,6 +997,11 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
           d[@"result"] = @"LANDSCAPE_LANE_MISMATCH";
         }
         d[@"landscapeLaneScaleChecks"] = landscapeLaneScaleChecks;
+        NSMutableArray *landscapePocketTail = [NSMutableArray new];
+        if (!CheckTenPocketTail(routeView, landscapePocketTail) && [d[@"result"] isEqual:@"VISIBLE"]) {
+          d[@"result"] = @"LANDSCAPE_POCKET_TAIL_MISMATCH";
+        }
+        d[@"landscapePocketTail"] = landscapePocketTail;
         CheckLandscapeJunction(routeView, host.view, panel, bar, origin, ^(NSDictionary *landscape) {
           d[@"landscapeJunction"] = landscape;
           if (![landscape[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_JUNCTION_MISMATCH";
