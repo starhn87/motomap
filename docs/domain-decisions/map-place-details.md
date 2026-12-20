@@ -2579,7 +2579,7 @@ Android 홈 지도에서 등록 장소의 선택을 다른 등록 장소로 직�
 ## MAP-088 — 길안내 중 현재 위치의 날씨를 조회한다
 
 - 날짜: 2026-12-20
-- 상태: 활성
+- 상태: 대체됨(NAV-164)
 - 관련: `GuideShortcuts.tsx`, `GuideWeatherOverlay.tsx`, `WeatherSheet.tsx`
 
 길안내 화면의 날씨 버튼은 현재 안내를 유지하면서 지도 홈과 같은 예보 항목을 보여준다.
