@@ -110,7 +110,7 @@ abstract class MotomapSystemBarsVisitor implements AsmClassVisitorFactory<Instru
     }
 }
 
-// 카카오 SDK는 주행 상태로 복귀할 때만 지도 카메라를 즉시 이동한다.
+// SDK의 복귀와 버튼 줌은 목표 좌표·배율은 그대로 사용하고 카메라 이동만 부드럽게 한다.
 abstract class MotomapGuideRecenterVisitor implements AsmClassVisitorFactory<InstrumentationParameters.None> {
     private static final String MAP_COMPONENT = 'com.kakaomobility.knsdk.ui.component.KNComponentMapView'
     private static final String MAP_API = 'com/kakaomobility/knsdk/map/knmapview/idl/KNMapViewApi'
@@ -123,20 +123,23 @@ abstract class MotomapGuideRecenterVisitor implements AsmClassVisitorFactory<Ins
 
     @Override
     ClassVisitor createClassVisitor(ClassContext context, ClassVisitor nextVisitor) {
-        int[] replacements = new int[1]
+        int[] replacements = new int[3]
         return new ClassVisitor(Opcodes.ASM9, nextVisitor) {
 
             @Override
             MethodVisitor visitMethod(int access, String method, String desc, String signature, String[] exceptions) {
                 MethodVisitor nextMethod = super.visitMethod(access, method, desc, signature, exceptions)
-                if (nextMethod == null || method != 'a' || desc != '(L' + MAP_COMPONENT.replace('.', '/') + ';FZJZI)V') return nextMethod
+                int cameraAction = method == 'a' && desc == '(L' + MAP_COMPONENT.replace('.', '/') + ';FZJZI)V' ? 0 :
+                    method == 'zoomIn' && desc == '()V' ? 1 : method == 'zoomOut' && desc == '()V' ? 2 : -1
+                if (nextMethod == null || cameraAction < 0) return nextMethod
+                String bridge = cameraAction == 0 ? 'MotoGuideRecenter' : 'MotoGuideZoom'
                 return new MethodVisitor(Opcodes.ASM9, nextMethod) {
                     @Override
                     void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
                         if (opcode == Opcodes.INVOKEINTERFACE && owner == MAP_API &&
                                 name == 'moveCamera' && descriptor == '(' + CAMERA_UPDATE + 'ZZ)V') {
-                            replacements[0]++
-                            super.visitMethodInsn(Opcodes.INVOKESTATIC, 'expo/modules/kakaonavi/MotoGuideRecenter',
+                            replacements[cameraAction]++
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, 'expo/modules/kakaonavi/' + bridge,
                                 'moveCamera', '(L' + MAP_API + ';' + CAMERA_UPDATE + 'ZZ)V', false)
                             return
                         }
@@ -147,7 +150,7 @@ abstract class MotomapGuideRecenterVisitor implements AsmClassVisitorFactory<Ins
 
             @Override
             void visitEnd() {
-                if (replacements[0] != 1) throw new GradleException('카카오내비 복귀 카메라 호출 위치를 확인해 주세요.')
+                if (replacements.any { it != 1 }) throw new GradleException('카카오내비 복귀·줌 카메라 호출 위치를 확인해 주세요.')
                 super.visitEnd()
             }
         }

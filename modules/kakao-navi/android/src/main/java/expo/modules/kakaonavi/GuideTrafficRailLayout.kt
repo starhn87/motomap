@@ -1,15 +1,19 @@
 package expo.modules.kakaonavi
 
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 // 자차 표식이 짧은 막대 가운데에 있어도 위아래에 색이 남도록 트랙을 늘린다.
 internal fun trafficRailTrackInset(height: Float, density: Float): Float =
   ((height - 30f * density) / 2f).coerceIn(density, 11f * density)
 
-internal fun trafficRailTopInset(statusHeight: Int, landscape: Boolean, density: Float): Int {
-  // 가로에서도 루트 패딩 아래에 남아 있는 상태 표시줄을 피한다.
-  val belowStatus = statusHeight + (8 * density).roundToInt()
-  return if (landscape) belowStatus else maxOf((16 * density).roundToInt(), belowStatus)
+internal fun trafficRailTopInset(rootPaddingTop: Int, statusTop: Int, landscape: Boolean, density: Float): Int {
+  if (landscape) {
+    // 상태 표시줄/컷아웃과 루트 패딩은 같은 원점에서 비교한다. 자차 원의 2dp 돌출도 확보한다.
+    return maxOf(rootPaddingTop + ceil(2 * density).toInt(), statusTop + (4 * density).roundToInt())
+  }
+  val statusBelowPadding = (statusTop - rootPaddingTop).coerceAtLeast(0)
+  return rootPaddingTop + maxOf((16 * density).roundToInt(), statusBelowPadding + (8 * density).roundToInt())
 }
 
 internal fun trafficRailHeight(

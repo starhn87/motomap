@@ -57,6 +57,7 @@ import com.kakaomobility.knsdk.common.gps.KNGPSData
 import com.kakaomobility.knsdk.common.gps.KNGPSReceiver
 import com.kakaomobility.knsdk.common.objects.KNError
 import com.kakaomobility.knsdk.common.objects.KNPOI
+import com.kakaomobility.knsdk.common.util.IntPoint
 import com.kakaomobility.knsdk.guidance.knguidance.KNGuideRouteChangeReason
 import com.kakaomobility.knsdk.guidance.knguidance.KNGuideState
 import com.kakaomobility.knsdk.guidance.knguidance.KNGuidance
@@ -136,18 +137,19 @@ private class TurnCardBackground {
 }
 
 private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop: Float) : View(context) {
-  private data class Element(val view: View, val x: Float, val y: Float, val size: Float)
+  private data class Element(val view: View, val x: Float, val y: Float, val width: Float, val height: Int, val size: Float)
   private data class Frame(val bounds: Rect, val elements: List<Element>)
-  private class ElementMotion(from: Element, to: Element) {
+  private class ElementMotion(from: Element, private val to: Element) {
     private val view = to.view
     private val horizontal = from.x - to.x
     private val vertical = from.y - to.y
-    private val scale = (from.size / to.size - 1f).coerceIn(-.6f, 1f)
+    private val scale = from.size / to.size
     private val pivotX = view.pivotX
     private val pivotY = view.pivotY
     private val roadLabel = view.id == NaviResources.id.cur_direction_marquee_name ||
       view.id == NaviResources.id.cur_direction_name
-    private val alpha = view.alpha
+    val right get() = to.x + view.translationX + to.width * view.scaleX
+    val bottom get() = to.y + view.translationY + to.height * view.scaleY
 
     init {
       view.pivotX = 0f
@@ -155,16 +157,23 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     }
 
     fun update(remaining: Float) {
-      view.translationX = horizontal * remaining
-      view.translationY = vertical * remaining
-      val factor = 1f + scale * remaining
+      // 동작 문구는 거리 줄의 오른쪽으로 이동한 뒤 올라간다. 복귀는 역순이다.
+      val acrossRows = roadLabel && horizontal * vertical < 0f
+      val first = (2f * remaining - 1f).coerceAtLeast(0f)
+      val last = (2f * remaining).coerceAtMost(1f)
+      if (acrossRows && horizontal < 0f) {
+        view.translationX = horizontal * first
+        view.translationY = vertical * last
+      } else if (acrossRows) {
+        view.translationX = horizontal * last
+        view.translationY = vertical * first
+      } else {
+        view.translationX = horizontal * remaining
+        view.translationY = vertical * remaining
+      }
+      val factor = 1f + (scale - 1f) * remaining
       view.scaleX = factor
       view.scaleY = factor
-      if (roadLabel) {
-        // 회전 문구가 거리 줄을 가로지르는 동안 글자가 겹치지 않게 한다.
-        val opacity = ((abs(remaining - .5f) - .24f) / .16f).coerceIn(0f, 1f)
-        view.alpha = alpha * opacity
-      }
     }
 
     fun finish() {
@@ -176,7 +185,6 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
 
   private val main = Rect()
   private val next = Rect()
-  private val clip = Rect()
   private val mainShape = Path()
   private val nextShape = Path()
   private val silhouette = Path()
@@ -197,6 +205,7 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
   private var outgoing: Frame? = null
   private var incoming: Frame? = null
   private var progress = 0f
+  private var movingElements = emptyList<ElementMotion>()
   private var motion: ValueAnimator? = null
 
   init {
@@ -211,15 +220,14 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     val from = outgoing
     val to = incoming
     val mainChanged = if (from != null && to != null) {
-      val right = interpolate(from.bounds.right, to.bounds.right)
-      val bottom = interpolate(from.bounds.bottom, to.bounds.bottom)
+      // 움직이는 글자까지 카드 배경 안에 담고, 카드 크기로 글자를 자르지 않는다.
+      val right = maxOf(interpolate(from.bounds.right, to.bounds.right),
+        to.bounds.left + ceil(movingElements.maxOfOrNull { it.right } ?: 0f).toInt())
+      val bottom = maxOf(interpolate(from.bounds.bottom, to.bounds.bottom),
+        to.bounds.top + ceil(movingElements.maxOfOrNull { it.bottom } ?: 0f).toInt())
       val changed = main.left != to.bounds.left || main.top != to.bounds.top ||
         main.right != right || main.bottom != bottom
       main.set(to.bounds.left, to.bounds.top, right, bottom)
-      if (changed && mainView != null) {
-        clip.set(0, 0, main.width(), main.height())
-        mainView.clipBounds = clip
-      }
       changed
     } else main.readBounds(mainView)
     nextView?.let { view ->
@@ -228,7 +236,7 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     }
     val nextChanged = next.readBounds(nextView)
     val height = if (from != null && to != null) {
-      maxOf(from.bounds.bottom, to.bounds.bottom) + (nextView?.height ?: 0) + extraHeight
+      maxOf(from.bounds.bottom, to.bounds.bottom, main.bottom) + (nextView?.height ?: 0) + extraHeight
     } else {
       maxOf(main.bottom, next.bottom) + extraHeight
     }
@@ -272,24 +280,31 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
     }
     val to = capture(turn)
     incoming = to
-    val elements = to.elements.mapNotNull { target ->
+    movingElements = to.elements.mapNotNull { target ->
       from.elements.firstOrNull { it.view.id == target.view.id }?.let { ElementMotion(it, target) }
     }
+    val content = turn.findViewById<ViewGroup>(NaviResources.id.cur_direction_layout)
+    // SDK의 새 레이아웃으로 옮긴 요소가 이전 자리에서도 그려질 수 있도록 한다.
+    val cardGroups = listOfNotNull(turn as? ViewGroup, content)
+    val clipChildren = (cardGroups + listOfNotNull(turn.parent as? ViewGroup)).filter { it.clipChildren }
+    val clipPadding = cardGroups.filter { it.clipToPadding }
+    clipChildren.forEach { it.clipChildren = false }
+    clipPadding.forEach { it.clipToPadding = false }
     progress = 0f
-    val savedClip = turn.clipBounds
-    clip.set(0, 0, from.bounds.width(), from.bounds.height())
-    turn.clipBounds = clip
+    movingElements.forEach { it.update(1f) }
     motion = ValueAnimator.ofFloat(0f, 1f).apply {
       duration = 270
       interpolator = AccelerateDecelerateInterpolator()
       addUpdateListener {
         progress = it.animatedFraction
-        elements.forEach { element -> element.update(1f - progress) }
+        movingElements.forEach { element -> element.update(1f - progress) }
         invalidate()
       }
       doOnEnd {
-        elements.forEach { it.finish() }
-        turn.clipBounds = savedClip
+        movingElements.forEach { it.finish() }
+        movingElements = emptyList()
+        clipChildren.forEach { it.clipChildren = true }
+        clipPadding.forEach { it.clipToPadding = true }
         outgoing = null
         incoming = null
         motion = null
@@ -317,12 +332,21 @@ private class TurnCardShadow(context: Context, radius: Float, blur: Float, drop:
       ).mapNotNull { id ->
         val child = group.findViewById<View>(id)?.takeIf { it.visibility == VISIBLE && it.height > 0 }
           ?: return@mapNotNull null
-        val size = when {
-          child is TextView && id != NaviResources.id.cur_direction_name -> child.textSize
-          id == NaviResources.id.cur_direction_img -> child.height.toFloat()
+        val text = child as? TextView
+        val layout = text?.layout
+        val right = if (text != null && layout != null && layout.lineCount > 0) {
+          text.compoundPaddingLeft + layout.getLineRight(0) + text.compoundPaddingRight
+        } else {
+          child.width.toFloat()
+        }
+        val x = group.left + child.x
+        val y = group.top + child.y
+        val size = when (id) {
+          NaviResources.id.cur_direction_distance, NaviResources.id.cur_direction_unit -> text?.textSize ?: 1f
+          NaviResources.id.cur_direction_img -> child.height.toFloat()
           else -> 1f
         }
-        Element(child, group.left + child.x, group.top + child.y, size * child.scaleY)
+        Element(child, x, y, right, child.height, size.coerceAtLeast(1f) * child.scaleY)
       }
     }.orEmpty()
     val bounds = visible?.let(::Rect) ?: Rect(turn.left, turn.top, turn.right, turn.bottom)
@@ -482,6 +506,7 @@ internal class KakaoGuideController(
   private var trafficRestartRoute: KNRoute? = null
   private var viewState = KNNaviViewState.NONE
   private var directionStatusInset: Int? = null
+  private var guideStatusTop: Int? = null
   private val currentTurnBackground = TurnCardBackground()
   private val nextTurnBackground = TurnCardBackground()
   private var turnCardShadow: TurnCardShadow? = null
@@ -1146,6 +1171,7 @@ internal class KakaoGuideController(
     guideRoot = root
     viewState = KNNaviViewState.NONE
     directionStatusInset = null
+    guideStatusTop = null
     speedLabel = naviView.speedComponent.findViewById(NaviResources.id.speed_meter)
     speedSigns = listOfNotNull(
       naviView.findViewById<View>(NaviResources.id.component_sign_first),
@@ -1230,6 +1256,7 @@ internal class KakaoGuideController(
       val statusTop = insets.getInsetsIgnoringVisibility(
         WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout(),
       ).top
+      guideStatusTop = statusTop
       // SDK가 기본 상태 표시줄 높이를 이미 확보하므로 컷아웃 등으로 늘어난 차이만 적용한다.
       val extraTop = (statusTop - naviView.statusbarHeight).coerceAtLeast(0) + dp(8)
       target.setPadding(bars.left, extraTop, bars.right, bars.bottom)
@@ -1258,7 +1285,14 @@ internal class KakaoGuideController(
     val guideMap = naviView.mapComponent.mapView
     traffic?.followMapTheme(guideMap.getNight())
     guideMap.setOnTouchListener { _, event ->
-      if (event.actionMasked == MotionEvent.ACTION_DOWN && cancelRecenter()) updatePanel()
+      if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+        MotoGuideZoom.stopBeforeNewMotion(guideMap)?.let { zoom ->
+          // 다음 줌 버튼도 취소된 목표가 아니라 실제 화면 배율에서 시작한다.
+          val point = IntPoint(event.x.roundToInt(), event.y.roundToInt())
+          naviView.mapComponent.onZoomingEnded(guideMap, point, zoom)
+        }
+        if (cancelRecenter()) updatePanel()
+      }
       if (event.actionMasked != MotionEvent.ACTION_UP || !guideMap.usePanningGesture) {
         return@setOnTouchListener false
       }
@@ -1371,11 +1405,11 @@ internal class KakaoGuideController(
     val root = guideRoot ?: return null
     val landscape = root.width > root.height
     val bottom = trafficRailBottomInset(rail, landscape)
-    val statusHeight = directionStatusInset ?: view?.statusbarHeight ?: 0
-    val top = trafficRailTopInset(statusHeight, landscape, application.resources.displayMetrics.density)
+    val statusTop = guideStatusTop ?: (root.paddingTop + (view?.statusbarHeight ?: 0))
+    val top = trafficRailTopInset(root.paddingTop, statusTop, landscape, application.resources.displayMetrics.density)
     root.getLocationOnScreen(pictureLocation)
     val screenRight = (pictureLocation[0] + root.width - root.paddingRight - dp(TRAFFIC_RAIL_SIDE_INSET_DP)).toFloat()
-    val screenTop = pictureLocation[1] + root.paddingTop + top
+    val screenTop = pictureLocation[1] + top
     val screenBottom = pictureLocation[1] + root.height - root.paddingBottom - bottom
     return GuideScreenBounds(screenRight - dp(TRAFFIC_RAIL_WIDTH_DP), screenTop.toFloat(), screenRight, screenBottom.toFloat())
   }
@@ -1533,12 +1567,14 @@ internal class KakaoGuideController(
     if (recentering) return
     val naviView = view ?: return
     val delegate = naviView.findViewById<KNComponentCurPositionView>(NaviResources.id.component_cur_position)?.delegate ?: return
+    val map = naviView.mapComponent.mapView
+    MotoGuideZoom.stopBeforeNewMotion(map)
     recentering = true
     updatePanel()
     handler.postDelayed(recenterTrackingTimeout, 500L)
     try {
       if (ValueAnimator.areAnimatorsEnabled()) {
-        MotoGuideRecenter.animate(naviView.mapComponent.mapView, delegate::curPositionViewToCurLocation)
+        MotoGuideRecenter.animate(map, delegate::curPositionViewToCurLocation)
       } else {
         delegate.curPositionViewToCurLocation()
       }

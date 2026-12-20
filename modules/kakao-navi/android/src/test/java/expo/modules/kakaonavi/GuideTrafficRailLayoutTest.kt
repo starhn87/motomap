@@ -95,14 +95,15 @@ class GuideTrafficRailLayoutTest {
   }
 
   @Test
-  fun landscapeRailStartsBelowTheSplitStatusInset() {
-    val rootPaddingTop = 13
-    val statusBelowPadding = 37
+  fun landscapeRailStartsBelowTheStatusInsetWithoutAddingRootPaddingTwice() {
     val density = 1.5f
-    val top = rootPaddingTop + trafficRailTopInset(statusBelowPadding, true, density)
+    val top = trafficRailTopInset(rootPaddingTop = 13, statusTop = 50, landscape = true, density)
     val slot = GuideScreenBounds(760f, top.toFloat(), 796f, 370f)
     val height = trafficRailHeight(slot, emptyList(), null, density)
-    assertEquals(62, slot.bottom.toInt() - height)
+    assertEquals(56, slot.bottom.toInt() - height)
+    assertEquals(16, trafficRailTopInset(rootPaddingTop = 13, statusTop = 0, landscape = true, density))
+    assertEquals(62, trafficRailTopInset(rootPaddingTop = 13, statusTop = 50, landscape = false, density))
+    assertEquals(37, trafficRailTopInset(rootPaddingTop = 13, statusTop = 0, landscape = false, density))
   }
 
   @Test
