@@ -565,6 +565,8 @@ internal class KakaoGuideController(
   private val directionTranslation = GuidePictureTranslation()
   private val directionHorizontal = GuidePictureTranslation(View.TRANSLATION_X)
   private val directionOpacity = GuidePictureTranslation(View.ALPHA)
+  private val directionScaleX = GuidePictureTranslation(View.SCALE_X)
+  private val directionScaleY = GuidePictureTranslation(View.SCALE_Y)
   private val laneHorizontal = GuidePictureTranslation(View.TRANSLATION_X)
   private val pictureLocation = IntArray(2)
   private var laneGuide: View? = null
@@ -751,7 +753,7 @@ internal class KakaoGuideController(
       if (animation is AlphaAnimation && animation.repeatCount == Animation.INFINITE) content.clearAnimation()
     }
     if (viewport != null && vehicle != null) {
-      val artwork = directionPictureBounds(popup)
+      val artwork = landscapeDirectionBounds(popup)
       val current = visiblePictureBounds(turn)
       val nextCard = view?.nextDirComponent?.takeIf { routeLaneGuide?.nextDirection != null }
       val next = visiblePictureBounds(nextCard)
@@ -763,20 +765,26 @@ internal class KakaoGuideController(
       val safe = viewport.copy(left = viewport.left + dp(12),
         top = maxOf(viewport.top, (guideStatusTop ?: 0).toFloat()) + dp(8),
         bottom = viewport.bottom - dp(footer + 8))
-      val frame = artwork?.let {
-        landscapeManeuverFrame(it, safe, vehicle, row, lane, listOfNotNull(current, next, shortcuts), dp(8).toFloat())
+      val plan = artwork?.let {
+        val natural = GuideScreenBounds(0f, 0f, (it.right - it.left) / popup.scaleX, (it.bottom - it.top) / popup.scaleY)
+        landscapeManeuverPlan(natural, safe, vehicle, row, lane, listOfNotNull(current, next, shortcuts), dp(8).toFloat())
       }
-      if (frame != null && artwork != null) {
+      if (plan != null) {
         directionOpacity.clear()
-        directionHorizontal.moveBy(popup, frame.left - artwork.left)
-        directionTranslation.moveBy(popup, frame.top - artwork.top)
-        return frame
+        directionScaleX.apply(popup, plan.scale - directionScaleX.base(popup))
+        directionScaleY.apply(popup, plan.scale - directionScaleY.base(popup))
+        val scaled = landscapeDirectionBounds(popup) ?: return null
+        directionHorizontal.moveBy(popup, (plan.frame.left - scaled.left).roundToInt().toFloat())
+        directionTranslation.moveBy(popup, (plan.frame.top - scaled.top).roundToInt().toFloat())
+        return plan.frame
       }
       directionOpacity.apply(popup, -directionOpacity.base(popup))
       return null
     }
     directionOpacity.clear()
     directionHorizontal.clear()
+    directionScaleX.clear()
+    directionScaleY.clear()
     val parent = popup.parent as? View ?: return null
     val offset = (directionPopupTop(parent.height) - popup.top).toFloat()
     val fuel = (panel as? MotoGuideRnPanel)?.portraitFuelBounds()
@@ -789,6 +797,29 @@ internal class KakaoGuideController(
     directionTranslation.clear()
     directionHorizontal.clear()
     directionOpacity.clear()
+    directionScaleX.clear()
+    directionScaleY.clear()
+  }
+
+  private fun landscapeDirectionBounds(popup: ViewGroup): GuideScreenBounds? {
+    fun bounds(child: View?, left: Float, right: Float): GuideScreenBounds? {
+      val frame = visiblePictureBounds(child) ?: return null
+      return GuideScreenBounds(frame.left + left * popup.scaleX, frame.top, frame.left + right * popup.scaleX,
+        frame.top + (frame.bottom - frame.top) * popup.scaleY)
+    }
+    val image = popup.findViewById<View>(NaviResources.id.cur_direction_img_layout)
+    val icon = bounds(image, 0f, image?.width?.toFloat() ?: 0f)
+    val text = popup.findViewById<TextView>(NaviResources.id.cur_direction_popup_distance)
+      ?.takeUnless { it.text.isNullOrBlank() }
+    val label = text?.let {
+      val line = it.layout?.takeIf { layout -> layout.lineCount > 0 }
+      val padding = dp(4)
+      val left = if (line == null) 0f else (it.totalPaddingLeft + line.getLineLeft(0) - padding).coerceAtLeast(0f)
+      val right = if (line == null) it.width.toFloat()
+        else (it.totalPaddingLeft + line.getLineRight(0) + padding).coerceAtMost(it.width.toFloat())
+      bounds(it, left, right)
+    }
+    return if (icon != null && label != null) icon.union(label) else icon ?: label
   }
 
   private fun landscapeLookupBounds(viewport: GuideScreenBounds): GuideScreenBounds? {

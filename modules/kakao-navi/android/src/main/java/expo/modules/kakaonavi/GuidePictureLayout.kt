@@ -212,7 +212,9 @@ internal fun landscapeLaneOffset(
     else ((minimum + maximum) / 2f).roundToInt().toFloat()
 }
 
-internal fun landscapeManeuverFrame(
+internal data class GuideManeuverPlan(val frame: GuideScreenBounds, val scale: Float)
+
+internal fun landscapeManeuverPlan(
   artwork: GuideScreenBounds,
   viewport: GuideScreenBounds,
   vehicle: GuideScreenBounds,
@@ -220,17 +222,23 @@ internal fun landscapeManeuverFrame(
   lane: GuideScreenBounds?,
   cards: List<GuideScreenBounds>,
   clearance: Float,
-): GuideScreenBounds? {
-  val height = artwork.bottom - artwork.top
-  val area = viewport.copy(right = minOf(viewport.right, vehicle.left - clearance),
-    bottom = minOf(viewport.bottom, lane?.let { it.top - clearance } ?: viewport.bottom))
-  val top = (rowCenter - height / 2f).roundToInt().toFloat()
-  val source = artwork.offset(0f, top - artwork.top)
-  // 좁은 화면에서는 같은 행을 우선하고, 카드와 떨어진 바로 아래 공간을 사용한다.
-  if (top >= area.top && top + height <= area.bottom) {
-    rightmostJunction(source, area.copy(top = top, bottom = top + height), cards, clearance)?.let { return it }
+): GuideManeuverPlan? {
+  val area = viewport.copy(right = minOf(viewport.right, vehicle.left - clearance))
+  val obstacles = cards + listOfNotNull(lane)
+  val scales = floatArrayOf(1f, .86f, .75f)
+  // 다음 카드와 같은 행을 우선하며, 공간이 부족하면 화살표와 거리를 같은 비율로 줄인다.
+  for (sameRow in listOf(true, false)) {
+    for (scale in scales) {
+      val width = ceil((artwork.right - artwork.left) * scale)
+      val height = ceil((artwork.bottom - artwork.top) * scale)
+      val top = (rowCenter - height / 2f).roundToInt().toFloat()
+      val row = if (sameRow) area.copy(top = top, bottom = top + height) else area
+      if (row.top < area.top || row.bottom > area.bottom || row.right - row.left < width) continue
+      val source = GuideScreenBounds(0f, top, width, top + height)
+      rightmostJunction(source, row, obstacles, clearance)?.let { return GuideManeuverPlan(it, scale) }
+    }
   }
-  return rightmostJunction(source, area, cards, clearance)
+  return null
 }
 
 internal class GuideJunctionPicture(private val popup: ViewGroup) {

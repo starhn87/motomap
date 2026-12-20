@@ -151,23 +151,25 @@ class GuidePictureLayoutTest {
     val next = GuideScreenBounds(40f, 123f, 180f, 167f)
     val lane = GuideScreenBounds(336f, 233f, 523f, 297f)
     val expected = GuideScreenBounds(260f, 85f, 390f, 205f)
-    assertEquals(expected, landscapeManeuverFrame(arrowAndDistance, viewport, vehicle, next.centerY, lane,
-      listOf(current, next), 8f))
-    assertEquals(expected, landscapeManeuverFrame(arrowAndDistance, viewport, vehicle, current.bottom + 22f, lane,
-      listOf(current), 8f))
+    assertEquals(expected, landscapeManeuverPlan(arrowAndDistance, viewport, vehicle, next.centerY, lane,
+      listOf(current, next), 8f)?.frame)
+    assertEquals(expected, landscapeManeuverPlan(arrowAndDistance, viewport, vehicle, current.bottom + 22f, lane,
+      listOf(current), 8f)?.frame)
   }
 
   @Test
-  fun maneuverMovesBelowTheCardsWhenTheCutoutLeavesNoRoomOnTheSameRow() {
-    val artwork = GuideScreenBounds(380f, 142f, 520f, 262f)
-    val viewport = GuideScreenBounds(58f, 28f, 620f, 360f)
-    val vehicle = GuideScreenBounds(350f, 169f, 406f, 225f)
-    val current = GuideScreenBounds(58f, 34f, 270f, 112f)
-    val next = GuideScreenBounds(58f, 112f, 194f, 156f)
-    val lane = GuideScreenBounds(300f, 245f, 530f, 309f)
-    val controls = listOf(current, next)
-    assertEquals(GuideScreenBounds(202f, 120f, 342f, 240f),
-      landscapeManeuverFrame(artwork, viewport, vehicle, next.centerY, lane.copy(top = 250f), controls, 8f))
-    assertNull(landscapeManeuverFrame(artwork, viewport, vehicle, next.centerY, lane, controls, 8f))
+  fun maneuverScalesUniformlyWhenTheCutoutRestrictsTheNextCardRow() {
+    val artwork = GuideScreenBounds(0f, 0f, 296f, 359f)
+    val viewport = GuideScreenBounds(36f, 114f, 1668f, 747f)
+    val vehicle = GuideScreenBounds(957f, 390f, 1131f, 564f)
+    val current = GuideScreenBounds(36f, 126f, 672f, 386f)
+    val next = GuideScreenBounds(36f, 386f, 456f, 518f)
+    val lane = GuideScreenBounds(795f, 543f, 1228f, 735f)
+    val shortcuts = GuideScreenBounds(36f, 603f, 366f, 747f)
+    val controls = listOf(current, next, shortcuts)
+    val plan = landscapeManeuverPlan(artwork, viewport, vehicle, next.centerY, lane, controls, 24f)!!
+    assertEquals(.86f, plan.scale, 0f)
+    assertEquals(GuideScreenBounds(516f, 410f, 771f, 719f), plan.frame)
+    assertNull(landscapeManeuverPlan(artwork, viewport.copy(left = 750f), vehicle, next.centerY, lane, controls, 24f))
   }
 }
