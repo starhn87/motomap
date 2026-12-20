@@ -70,8 +70,9 @@ static Ivar gLaneImage;
 static Ivar gLaneHipass;
 static IMP gOriginalLaneLayout;
 static const CGFloat kLaneArtworkHeight = 38;
-static const CGFloat kLaneToFooterGap = 20;
+static const CGFloat kLaneToFooterGap = 12;
 static const uint8_t kLaneBackgroundAlpha = 230;
+static const uint8_t kLaneDividerMaxGray = 64;
 static const CGFloat kJunctionToControlGap = 8;
 static const CGFloat kLandscapeVehicleDiameter = 60;
 static Ivar gJunctionPopup;
@@ -435,7 +436,8 @@ static CGContextRef CreateLaneCanvas(size_t width, size_t height) {
 
 static BOOL IsLaneBackgroundRow(const uint8_t *row, size_t width) {
   for (size_t x = 0; x < width; x++, row += 4) {
-    if (row[0] || row[1] || row[2] || row[3] > kLaneBackgroundAlpha) return NO;
+    // SDK가 그린 어두운 회색 구분선도 배경 여백에 포함한다.
+    if (row[0] > kLaneDividerMaxGray || row[0] != row[1] || row[0] != row[2]) return NO;
   }
   return YES;
 }
@@ -453,8 +455,9 @@ static CGImageRef CropLaneBackground(CGImageRef source, size_t canvasHeight) {
   CGContextRelease(inspection);
   size_t artworkHeight = height - top - bottom;
   if (artworkHeight == 0 || artworkHeight > canvasHeight) return NULL;
-  // 검정 배경 행을 덜고 유색 도형을 원본 픽셀 크기로 새 영역 중앙에 배치한다.
-  return CGImageCreateWithImageInRect(source, CGRectMake(0, top, width, artworkHeight));
+  // 여유 공간만큼 여백을 대칭으로 남겨 화살표 가장자리의 반투명 픽셀도 보존한다.
+  size_t padding = MIN(MIN(top, bottom), (canvasHeight - artworkHeight) / 2);
+  return CGImageCreateWithImageInRect(source, CGRectMake(0, top - padding, width, artworkHeight + 2 * padding));
 }
 
 static UIImage *FitLaneArtwork(UIImage *image, size_t canvasHeight) {

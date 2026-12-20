@@ -97,7 +97,7 @@ static NSInteger LaneBottom(UIImage *image, CGFloat fraction) {
   return edge;
 }
 
-static CGRect BlueLaneBounds(UIImage *image) {
+static CGRect LaneInkBounds(UIImage *image, BOOL highlighted) {
   CGImageRef bitmap = image.CGImage;
   if (!bitmap) return CGRectNull;
   size_t width = CGImageGetWidth(bitmap), height = CGImageGetHeight(bitmap);
@@ -112,7 +112,7 @@ static CGRect BlueLaneBounds(UIImage *image) {
   for (size_t y = 0; y < height; y++) {
     for (size_t x = 0; x < width; x++) {
       const uint8_t *pixel = rgba + (y * width + x) * 4;
-      if (pixel[2] <= pixel[0] + 128) continue;
+      if (highlighted ? MAX(pixel[0], MAX(pixel[1], pixel[2])) < 150 : pixel[2] <= pixel[0] + 128) continue;
       left = MIN(left, x);
       top = MIN(top, y);
       right = MAX(right, x);
@@ -156,7 +156,7 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMu
     CGFloat gap = footerTop - CGRectGetMaxY(frame);
     CALayer *mask = laneImage.layer.mask;
     UIImage *displayed = laneImage.image;
-    CGRect ink = BlueLaneBounds(displayed);
+    CGRect ink = LaneInkBounds(displayed, NO);
     if (CGRectIsNull(ink)) return NO;
     CGFloat sx = CGRectGetWidth(frame) / CGImageGetWidth(displayed.CGImage);
     CGFloat sy = displayedHeight / CGImageGetHeight(displayed.CGImage);
@@ -170,7 +170,7 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMu
         @"sourceMargins":@[@(top), @(bottom)],
         @"boxHeight":@(displayedHeight), @"inkHeight":@(CGRectGetHeight(ink) * sy),
         @"xScale":@(xScale), @"yScale":@(yScale), @"centered":@(centered), @"footerGap":@(gap)}];
-    if (fabs(displayedHeight - 38) >= 0.5 || fabs(gap - 20) >= 0.5 || !centered ||
+    if (fabs(displayedHeight - 38) >= 0.5 || fabs(gap - 12) >= 0.5 || !centered ||
         fabs(xScale - expectedScale) >= 0.012 || fabs(yScale - expectedScale) >= 0.012 ||
         !CGRectEqualToRect(mask.frame, laneImage.bounds) || fabs(mask.cornerRadius * lane.transform.d - 8) >= 0.5) {
       NSLog(@"FAIL lane image or mask %.0fpt displayed %.1fpt scale %.3f/%.3f expected %.3f gap %.1fpt",
@@ -204,6 +204,52 @@ static BOOL CheckCompactLane(KNNaviRouteView *routeView, CGFloat footerTop, NSMu
     if (sdkLeft < 0 || sdkRight < 0 || labs(sdkLeft - sdkRight) < 2 || left != right || !cached || !restored) {
       NSLog(@"FAIL mixed lane bottom SDK %ld/%ld displayed %ld/%ld (night=%@)", sdkLeft, sdkRight, left, right, night);
       matches = NO;
+    }
+  }
+  NSMutableArray<KNLane_LaneInfo *> *standard = [NSMutableArray array];
+  for (NSNumber *turn in @[@3, @2, @8, @32]) {
+    KNLane_LaneInfo *info = [KNLane_LaneInfo new];
+    [info setValue:turn forKey:@"turnType"];
+    if (turn.intValue == 32) {
+      [info setValue:@6 forKey:@"highlightType"];
+      [info setValue:@1 forKey:@"suggest"];
+    }
+    [standard addObject:info];
+  }
+  for (NSNumber *night in @[@NO, @YES]) {
+    UIImage *sdk = [lane drawLanes:standard type:0 nightMode:night.boolValue];
+    if (!sdk.CGImage) return NO;
+    for (NSNumber *dividers in @[@NO, @YES]) {
+      CGSize size = sdk.size;
+      UIImage *source = !dividers.boolValue ? sdk : [[[UIGraphicsImageRenderer alloc] initWithSize:size]
+          imageWithActions:^(UIGraphicsImageRendererContext *context) {
+            [sdk drawAtPoint:CGPointZero];
+            // 제보 화면처럼 구분선이 그림 위아래 여백까지 있는 일반 차선을 재현한다.
+            [[UIColor colorWithWhite:.22 alpha:1] setFill];
+            for (NSUInteger index = 1; index < standard.count; index++) {
+              CGFloat x = size.width * index / standard.count;
+              for (CGFloat y = 0; y < size.height; y += 4) {
+                UIRectFill(CGRectMake(x, y, 1, MIN(2, size.height - y)));
+              }
+            }
+          }];
+      [lane setValue:@(source.size.width) forKey:@"laneBgWidth"];
+      object_setIvar(lane, bitmapField, source);
+      laneImage.image = source;
+      [lane layoutSubviews];
+      CGRect frame = [laneImage convertRect:laneImage.bounds toView:routeView];
+      UIImage *displayed = laneImage.image;
+      CGRect sourceArrow = LaneInkBounds(source, YES);
+      CGRect displayedArrow = LaneInkBounds(displayed, YES);
+      if (CGRectIsNull(sourceArrow) || CGRectIsNull(displayedArrow)) return NO;
+      CGFloat originalHeight = CGRectGetHeight(sourceArrow) * CGRectGetWidth(frame) / CGImageGetWidth(source.CGImage);
+      CGFloat displayedHeight = CGRectGetHeight(displayedArrow) * CGRectGetHeight(frame) / CGImageGetHeight(displayed.CGImage);
+      CGFloat gap = footerTop - CGRectGetMaxY(frame);
+      [artworkChecks addObject:@{@"sdkStandard":@YES, @"night":night, @"dividers":dividers,
+          @"boxHeight":@(CGRectGetHeight(frame)), @"footerGap":@(gap),
+          @"sourceArrowPt":@(originalHeight), @"displayedArrowPt":@(displayedHeight)}];
+      if (fabs(originalHeight - displayedHeight) >= 0.75 || fabs(gap - 12) >= 0.5 ||
+          fabs(CGRectGetHeight(frame) - 38) >= 0.5) matches = NO;
     }
   }
   object_setIvar(lane, bitmapField, original);
