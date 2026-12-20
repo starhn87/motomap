@@ -858,7 +858,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (routeView) {
     routeView.compactLaneFooterTop = self.preview || !self.bottomPanel
         ? 0 : guideFooterBottom - self.bottomPanel.collapsedHeight;
-    [self updateJunctionFuelShortcutFrame];
+    [self updateJunctionShortcutFrame];
   }
   self.menuBackdrop.frame = self.view.bounds;
   UIView *sheet = self.bottomPanel.menuView;
@@ -901,12 +901,12 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self refreshTrafficBar];
 }
 
-- (void)updateJunctionFuelShortcutFrame {
+- (void)updateJunctionShortcutFrame {
   if (self.preview || !self.bottomPanel || ![self.naviView isKindOfClass:KNNaviRouteView.class]) return;
   KNNaviRouteView *routeView = (KNNaviRouteView *)self.naviView;
-  CGRect fuel = self.bottomPanel.fuelShortcutFrame;
-  routeView.junctionFuelShortcutFrame = CGRectIsEmpty(fuel)
-      ? CGRectNull : [self.bottomPanel convertRect:fuel toView:routeView];
+  CGRect shortcuts = CGRectUnion(self.bottomPanel.fuelShortcutFrame, self.bottomPanel.weatherShortcutFrame);
+  routeView.junctionShortcutFrame = CGRectIsEmpty(shortcuts)
+      ? CGRectNull : [self.bottomPanel convertRect:shortcuts toView:routeView];
 }
 
 - (void)clearTrafficLocation {
@@ -1115,7 +1115,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     [routeView updateManeuverWithGuide:currentGuide ? self.laneGuide : nil route:primary];
   }
   [self.bottomPanel updateState:state];
-  [self updateJunctionFuelShortcutFrame];
+  [self updateJunctionShortcutFrame];
   // SDK 콜백이 끊겨도 마지막 위치 문자열이 화면에 무기한 남지 않게 한다.
   NSTimeInterval expiry = DBL_MAX;
   for (NSDate *timestamp in @[self.currentLocationGPSAt ?: NSDate.distantPast,

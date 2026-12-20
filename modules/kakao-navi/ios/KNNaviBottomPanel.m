@@ -24,6 +24,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 @property(nonatomic, readwrite) BOOL dockLandscapeFooter;
 @property(nonatomic) CGFloat landscapeShortcutStep;
 @property(nonatomic) BOOL twoShortcuts;
+@property(nonatomic) BOOL weatherShortcutReady;
 @property(nonatomic) BOOL zoomSurfaceReady;
 @property(nonatomic, strong, nullable) UIView *footer;
 @property(nonatomic, strong) UIView *menuView;
@@ -77,19 +78,22 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
   KNNaviBottomPanel *panel = [panels objectForKey:token];
   if (!panel || panel.failed) return;
   if ([action isEqualToString:@"shortcutsSurface"]) {
-    BOOL dock = [value isEqualToNumber:@6];
+    BOOL weather = [value isEqualToNumber:@7];
+    BOOL dock = weather || [value isEqualToNumber:@6];
     BOOL stable = dock || [value isEqualToNumber:@5];
     BOOL zoom = stable || [value isEqualToNumber:@4];
     BOOL two = zoom || [value isEqualToNumber:@3];
     CGFloat step = (two || [value isEqualToNumber:@2]) ? 62 : ([value isEqualToNumber:@1] ? kShortcutStep : 0);
     if (!panel.shortcutsReady || panel.landscapeShortcutStep != step || panel.twoShortcuts != two ||
-        panel.zoomSurfaceReady != zoom || panel.stableLookupHost != stable || panel.dockLandscapeFooter != dock) {
+        panel.zoomSurfaceReady != zoom || panel.stableLookupHost != stable || panel.dockLandscapeFooter != dock ||
+        panel.weatherShortcutReady != weather) {
       panel.shortcutsReady = YES;
       panel.landscapeShortcutStep = step;
       panel.twoShortcuts = two;
       panel.zoomSurfaceReady = zoom;
       panel.stableLookupHost = stable;
       panel.dockLandscapeFooter = dock;
+      panel.weatherShortcutReady = weather;
       [panel publishHeight];
       [panel publish];
     }
@@ -443,6 +447,16 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   return [self fuelShortcutFrameInChrome:chrome];
 }
 
+- (CGRect)weatherShortcutFrameRelativeToFuel:(CGRect)fuel {
+  if (!self.weatherShortcutReady || CGRectIsEmpty(fuel)) return CGRectNull;
+  return self.landscape ? CGRectOffset(fuel, self.landscapeShortcutStep, 0)
+                        : CGRectOffset(fuel, -kShortcutStep, 0);
+}
+
+- (CGRect)weatherShortcutFrame {
+  return [self weatherShortcutFrameRelativeToFuel:self.fuelShortcutFrame];
+}
+
 - (CGRect)portraitLastShortcutFrame {
   if (self.landscape) return CGRectNull;
   CGRect fuel = self.fuelShortcutFrame;
@@ -468,11 +482,12 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
     CGRect first = self.landscape ? CGRectMake(0, rowTop - (step > 0 ? 0 : kShortcutStep), kShortcutSize, kShortcutSize)
                                   : CGRectMake(column, top, kShortcutSize, kShortcutSize);
     CGRect second = [self fuelShortcutFrameInChrome:(CGRect){CGPointZero, chrome.size}];
+    CGRect weather = [self weatherShortcutFrameRelativeToFuel:second];
     CGRect third = self.landscape ? CGRectMake(step > 0 ? 2 * step : kShortcutStep, rowTop, kShortcutSize, kShortcutSize)
                                   : CGRectMake(column, top + 120, kShortcutSize, kShortcutSize);
     BOOL shortcut = !self.expanded && [self showsShortcuts] && ![self.state[@"busy"] boolValue] && !self.state[@"status"] &&
         (CGRectContainsPoint(first, point) || CGRectContainsPoint(second, point) ||
-         (!self.twoShortcuts && CGRectContainsPoint(third, point)));
+         CGRectContainsPoint(weather, point) || (!self.twoShortcuts && CGRectContainsPoint(third, point)));
     CGFloat zoomBottom = barTop - 8;
     BOOL zoom = self.ready && !self.failed && self.zoomSurfaceReady && !self.expanded && [self.state[@"showZoom"] boolValue] &&
         (CGRectContainsPoint(CGRectMake(column, zoomBottom - 104, 48, 48), point) ||

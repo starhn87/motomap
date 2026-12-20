@@ -11,7 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^onBottomNotice)(NSString *message);
 @property(nonatomic) BOOL compactDrivingDirection;
 @property(nonatomic) CGFloat compactLaneFooterTop;
-@property(nonatomic) CGRect junctionFuelShortcutFrame;
+@property(nonatomic) CGRect junctionShortcutFrame;
 @property(nonatomic) CGRect junctionRailFrame;
 @property(nonatomic, readonly) CGRect reservedJunctionArtworkFrame;
 @property(nonatomic, readonly) CGRect reservedJunctionCloseFrame;
