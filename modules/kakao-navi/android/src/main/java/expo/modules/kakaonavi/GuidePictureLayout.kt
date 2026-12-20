@@ -61,45 +61,50 @@ internal fun portraitJunctionPicture(
   return sdk
 }
 
+internal data class GuidePictureSize(val width: Int, val height: Int)
+
 internal data class GuideJunctionPlan(
   val frame: GuideScreenBounds,
-  val railObstruction: GuideScreenBounds?,
-  val artworkSize: Int? = null,
+  val railObstruction: GuideScreenBounds? = null,
+  val artworkSize: GuidePictureSize? = null,
 )
 
-internal fun sizedLandscapeJunction(
+internal fun landscapeJunctionPicture(
   sdk: GuideScreenBounds,
   viewport: GuideScreenBounds,
-  rail: GuideScreenBounds,
-  speedLeft: Float,
-  obstacles: List<GuideScreenBounds>,
+  rail: GuideScreenBounds?,
+  visibleObstacles: List<GuideScreenBounds>,
   clearance: Float,
-  minimumSize: Int,
+  minimum: GuidePictureSize,
 ): GuideJunctionPlan? {
-  val right = floor(minOf(viewport.right, rail.left, speedLeft) - clearance)
-  val originalSize = (sdk.right - sdk.left).toInt()
-  val maximumSize = minOf(originalSize.toFloat(), right - viewport.left)
-  val bottom = minOf(viewport.bottom, rail.bottom)
-  val rows = listOf(ceil(viewport.top), sdk.top) + obstacles.map { ceil(it.bottom + clearance) }
-  var bestTop = 0f
-  var bestSize = 0
-  for (top in rows) {
-    if (top < viewport.top) continue
-    var available = minOf(maximumSize, bottom - top)
-    for (obstacle in obstacles) {
-      if (right <= obstacle.left - clearance || top >= obstacle.bottom + clearance) continue
-      // 오른쪽 끝을 고정한 상태에서 각 요소의 오른쪽 또는 위쪽에 들어갈 수 있는 크기다.
-      available = minOf(available, maxOf(right - obstacle.right - clearance, obstacle.top - top - clearance))
-    }
-    val size = floor(available).toInt()
-    if (size > bestSize || (size == bestSize && abs(sdk.top - top) < abs(sdk.top - bestTop))) {
-      bestSize = size
-      bestTop = top
+  // 그림은 막대 프레임만 피하므로 막대 위아래의 빈 높이도 사용할 수 있다.
+  val obstacles = visibleObstacles + listOfNotNull(rail)
+  rightmostJunction(sdk, viewport, obstacles, clearance)?.let { return GuideJunctionPlan(it) }
+
+  val width = (sdk.right - sdk.left).toInt()
+  val height = (sdk.bottom - sdk.top).toInt()
+  if (width < minimum.width || height < minimum.height) return null
+  val longEdge = maxOf(width, height)
+  var low = ceil(maxOf(minimum.width.toFloat() / width, minimum.height.toFloat() / height) * longEdge).toInt()
+  var high = longEdge - 1
+  var best: GuideJunctionPlan? = null
+  // 같은 종횡비에서 작은 그림이 들어가면 그보다 큰 그림까지의 경계를 탐색할 수 있다.
+  while (low <= high) {
+    val edge = (low + high) / 2
+    val size = GuidePictureSize(
+      (width.toFloat() * edge / longEdge).roundToInt(),
+      (height.toFloat() * edge / longEdge).roundToInt(),
+    )
+    val source = sdk.copy(right = sdk.left + size.width, bottom = sdk.top + size.height)
+    val frame = rightmostJunction(source, viewport, obstacles, clearance)
+    if (frame == null) {
+      high = edge - 1
+    } else {
+      best = GuideJunctionPlan(frame, artworkSize = size)
+      low = edge + 1
     }
   }
-  if (bestSize < minimumSize) return null
-  val frame = GuideScreenBounds(right - bestSize, bestTop, right, bestTop + bestSize)
-  return GuideJunctionPlan(frame, null, bestSize.takeIf { it < originalSize })
+  return best
 }
 
 internal class JunctionVehicleFootprint {
@@ -136,30 +141,6 @@ internal class JunctionVehicleFootprint {
   fun clear() {
     bitmap = null
   }
-}
-
-internal fun landscapeJunctionPicture(
-  sdk: GuideScreenBounds,
-  viewport: GuideScreenBounds,
-  rail: GuideScreenBounds,
-  possibleObstacles: List<GuideScreenBounds>,
-  visibleObstacles: List<GuideScreenBounds>,
-  clearance: Float,
-): GuideJunctionPlan {
-  val drawableArea = viewport.copy(bottom = minOf(viewport.bottom, rail.bottom))
-  val fullRail = rail.copy(top = drawableArea.top)
-  val fitsBesideFullRail = rightmostJunction(sdk, drawableArea, possibleObstacles + fullRail, clearance)
-  val reserved = if (fitsBesideFullRail == null) sdk else null
-  val protectedRail = if (reserved == null) fullRail else rail.copy(top = maxOf(rail.top, reserved.bottom + clearance))
-  val railBounds = protectedRail.takeIf { it.bottom > it.top }
-  val liveControls = visibleObstacles + listOfNotNull(railBounds)
-  val frame = rightmostJunction(sdk, drawableArea, liveControls, clearance)
-    ?: rightmostJunction(sdk, drawableArea, visibleObstacles + listOfNotNull(railBounds?.let {
-      GuideScreenBounds(it.left - clearance, it.top - clearance, it.right + clearance, it.bottom + clearance)
-    }), 0f)
-    ?: fitsBesideFullRail
-    ?: sdk
-  return GuideJunctionPlan(frame, reserved)
 }
 
 private fun rightmostJunction(
@@ -246,52 +227,72 @@ internal class GuideJunctionPicture(private val popup: ViewGroup) {
   private val horizontal = GuidePictureTranslation(View.TRANSLATION_X)
   private val vertical = GuidePictureTranslation()
   private val depth = GuidePictureTranslation(View.TRANSLATION_Z)
+  private val opacity = GuidePictureTranslation(View.ALPHA)
   private val containerSize = GuidePictureLayoutChange()
   private val artworkSize = GuidePictureLayoutChange()
   private val closeMargins = GuidePictureLayoutChange(margins = true)
   private val location = IntArray(2)
 
-  fun minimumArtworkSize(): Int {
+  private val container: ViewGroup?
+    get() = popup.findViewById(NaviResources.id.popup_info_constraint_layout)
+
+  fun minimumArtworkSize(): GuidePictureSize {
     val resources = popup.resources
-    val edge = resources.getDimensionPixelSize(NaviResources.dimen.size_0_5)
-    return resources.getDimensionPixelSize(NaviResources.dimen.size_60) + 2 * edge
+    val close = popup.findViewById<View>(NaviResources.id.img_direction_btn_close)
+    val card = close?.parent as? View
+    val edge = resources.getDimensionPixelSize(NaviResources.dimen.size_0_5) * 2
+    val width = close?.layoutParams?.width?.takeIf { it > 0 } ?: resources.getDimensionPixelSize(NaviResources.dimen.size_60)
+    val height = close?.layoutParams?.height?.takeIf { it > 0 } ?: resources.getDimensionPixelSize(NaviResources.dimen.size_40)
+    return GuidePictureSize(width + (card?.let { it.paddingLeft + it.paddingRight } ?: edge),
+      height + (card?.let { it.paddingTop + it.paddingBottom } ?: edge))
   }
 
-  fun sdkBounds(turn: View, viewport: GuideScreenBounds): GuideScreenBounds? {
+  fun sdkBounds(turn: View, viewport: GuideScreenBounds, landscape: Boolean): GuideScreenBounds? {
     val parent = parent ?: return null
     val params = popup.layoutParams as? ConstraintLayout.LayoutParams ?: return null
     val resources = popup.resources
-    // KNSDK의 초기화·밀도 변경과 같은 크기를 숨겨진 상태에서도 계산한다.
-    val size = junctionPictureSize(
+    // 세로 예약은 숨겨진 그림의 SDK 초기화 규칙을 사용한다.
+    val predicted = junctionPictureSize(
       (resources.configuration.smallestScreenWidthDp * resources.displayMetrics.density).toInt(),
       resources.getDimensionPixelSize(NaviResources.dimen.size_224),
       resources.getDimensionPixelSize(NaviResources.dimen.size_270),
       resources.getDimensionPixelSize(NaviResources.dimen.size_136),
     )
+    val original = container?.takeIf { landscape }?.let(containerSize::original)
+    val width = original?.first?.takeIf { it > 0 } ?: predicted
+    val height = original?.second?.takeIf { it > 0 } ?: predicted
     val left = if (params.endToEnd == ConstraintLayout.LayoutParams.PARENT_ID &&
       parent.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
       viewport.left + parent.paddingLeft + params.marginEnd
     } else viewport.right - parent.paddingRight -
-        (if (params.endToEnd == ConstraintLayout.LayoutParams.PARENT_ID) params.marginEnd else params.rightMargin) - size
+        (if (params.endToEnd == ConstraintLayout.LayoutParams.PARENT_ID) params.marginEnd else params.rightMargin) - width
     // SDK 상태 바 여백은 그림 컨테이너를 감싸는 첫 자식에 적용된다.
     val topMargin = params.topMargin + (popup.getChildAt(0)?.paddingTop ?: 0)
     val top = viewport.top + topMargin + if (params.topToBottom == turn.id) turn.bottom else parent.paddingTop
-    return GuideScreenBounds(left, top, left + size, top + size)
+    return GuideScreenBounds(left, top, left + width, top + height)
   }
 
-  fun place(bounds: GuideScreenBounds?, size: Int? = null): Boolean {
-    if (bounds == null || !popup.isShown || popup.alpha <= 0f) {
-      return clear()
+  private fun visibleImage(): ImageView? =
+    popup.findViewById<ImageView>(NaviResources.id.img_direction_image)?.takeIf {
+      popup.isShown && opacity.base(popup) > 0f && it.isShown && it.alpha > 0f &&
+        (it.drawable != null || it.background is BitmapDrawable)
     }
-    val image = popup.findViewById<ImageView>(NaviResources.id.img_direction_image)
-    val card = image?.parent as? View
-    // SDK는 교차로 비트맵을 ImageView의 이미지 대신 배경에 넣기도 한다.
-    if (image?.isShown != true || image.alpha <= 0f ||
-      (image.drawable == null && image.background !is BitmapDrawable) ||
-      card == null || card.width <= 0 || card.height <= 0) {
-      return clear()
+
+  fun isShowingArtwork() = visibleImage() != null
+
+  fun place(plan: GuideJunctionPlan?, hideWithoutSpace: Boolean): Boolean {
+    val card = visibleImage()?.parent as? View ?: return clear()
+    if (plan == null) {
+      if (!hideWithoutSpace) return clear()
+      opacity.apply(popup, -opacity.base(popup))
+      // 그릴 공간이 없는 그림의 닫기 버튼도 지도 터치를 가로채지 않게 한다.
+      horizontal.apply(popup, ((parent?.width ?: 0) + popup.width).toFloat())
+      return false
     }
-    val resized = if (size == null) restoreSize() else resize(card, size)
+    if (card.width <= 0 || card.height <= 0) return false
+    opacity.clear()
+    val bounds = plan.frame
+    val resized = plan.artworkSize?.let { resize(card, it) } ?: restoreSize()
     if (resized) return true
     // SDK 지도에서만 앞으로 가져오므로 별도 호스트의 RN 시트는 계속 위에 놓인다.
     (popup.parent as? ViewGroup)?.let { host ->
@@ -313,16 +314,16 @@ internal class GuideJunctionPicture(private val popup: ViewGroup) {
     return false
   }
 
-  private fun resize(card: View, size: Int): Boolean {
-    val container = popup.findViewById<ViewGroup>(NaviResources.id.popup_info_constraint_layout) ?: return false
+  private fun resize(card: View, size: GuidePictureSize): Boolean {
+    val container = container ?: return false
     val artwork = generateSequence(card) { it.parent as? View }.firstOrNull { it.parent === container } ?: return false
     val close = card.findViewById<View>(NaviResources.id.img_direction_btn_close) ?: return false
     val params = close.layoutParams as? ViewGroup.MarginLayoutParams ?: return false
     val baseline = closeMargins.original(close)
     // SDK 닫기 버튼의 크기는 유지하고 공간이 모자랄 때만 끝 여백을 줄인다.
-    val end = minOf(baseline.first, (size - card.paddingStart - card.paddingEnd - params.width).coerceAtLeast(0))
-    val bottom = minOf(baseline.second, (size - card.paddingTop - card.paddingBottom - params.height).coerceAtLeast(0))
-    return containerSize.apply(container, size, size) or artworkSize.apply(artwork, size, size) or
+    val end = minOf(baseline.first, (size.width - card.paddingStart - card.paddingEnd - params.width).coerceAtLeast(0))
+    val bottom = minOf(baseline.second, (size.height - card.paddingTop - card.paddingBottom - params.height).coerceAtLeast(0))
+    return containerSize.apply(container, size.width, size.height) or artworkSize.apply(artwork, size.width, size.height) or
       closeMargins.apply(close, end, bottom)
   }
 
@@ -332,6 +333,7 @@ internal class GuideJunctionPicture(private val popup: ViewGroup) {
     horizontal.clear()
     vertical.clear()
     depth.clear()
+    opacity.clear()
     return restoreSize()
   }
 }

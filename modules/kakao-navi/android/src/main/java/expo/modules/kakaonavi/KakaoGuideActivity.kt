@@ -33,6 +33,7 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
@@ -673,7 +674,7 @@ internal class KakaoGuideController(
     val rail = traffic
     val railSlot = rail?.let(::trafficRailSlot)
     val viewport = visiblePictureBounds(naviView)?.takeIf { landscape }
-    val vehicle = viewport?.let { junctionVehicleBounds(project = true) }
+    val vehicle = viewport?.let { junctionVehicleBounds() }
     val shortcuts = viewport?.let(::landscapeLookupBounds)
     val alignedLane = if (viewport != null && vehicle != null) {
       layoutLandscapeLane(lane, viewport, vehicle.centerX, shortcuts, railSlot)
@@ -690,20 +691,28 @@ internal class KakaoGuideController(
     } else {
       updateDirectionPopup(turn, railFuel, viewport, vehicle, alignedLane, shortcuts)
     }
-    val junction = if (railSlot != null && turn != null) junctionReservation(railSlot, turn, railFuel, direction, vehicle) else null
+    val railControls = listOfNotNull(
+      railFuel?.button,
+      visiblePictureBounds(turn?.takeIf { showTurn }),
+      visiblePictureBounds(naviView?.nextDirComponent?.takeIf { showTurn && !isBrowsingMap() }),
+      visiblePictureBounds(naviView?.speedComponent),
+      visiblePictureBounds(speedSigns.getOrNull(0)),
+      visiblePictureBounds(speedSigns.getOrNull(1)),
+      direction,
+    )
+    val junction = if (railSlot != null && turn != null) {
+      val railHeight = trafficRailHeight(railSlot, railControls, null, application.resources.displayMetrics.density)
+      val occupiedRail = railSlot.takeIf { railHeight > 0 }?.let {
+        val markerOutset = rail?.markerOutset ?: 0
+        it.copy(left = it.left - markerOutset, top = it.bottom - railHeight - markerOutset,
+          right = it.right + markerOutset, bottom = it.bottom + markerOutset)
+      }
+      junctionReservation(railSlot, occupiedRail, turn, railFuel, direction, vehicle, alignedLane, shortcuts)
+    } else null
     // SDK의 이전 크기가 표시되기 전에 그림과 닫기 버튼을 함께 배치한다.
-    if (junctionPicture?.place(junction?.frame, junction?.artworkSize) == true) return@OnPreDrawListener false
+    if (junctionPicture?.place(junction, hideWithoutSpace = landscape) == true) return@OnPreDrawListener false
     if (rail != null && railSlot != null) {
-      val controls = listOfNotNull(
-        railFuel?.button,
-        visiblePictureBounds(turn?.takeIf { showTurn }),
-        visiblePictureBounds(naviView?.nextDirComponent?.takeIf { showTurn && !isBrowsingMap() }),
-        visiblePictureBounds(naviView?.speedComponent),
-        visiblePictureBounds(speedSigns.getOrNull(0)),
-        visiblePictureBounds(speedSigns.getOrNull(1)),
-        direction,
-      )
-      val changed = layoutTrafficRail(rail, railSlot, controls, junction?.railObstruction)
+      val changed = layoutTrafficRail(rail, railSlot, railControls, junction?.railObstruction)
       // SDK가 위치 콜백 뒤 레이아웃에서 바꾼 자차 이미지도 반영한다.
       val vehicleChanged = followTrafficVehicle(rail)
       if (changed || vehicleChanged) publishTraffic(rail)
@@ -858,60 +867,62 @@ internal class KakaoGuideController(
 
   private fun junctionReservation(
     rail: GuideScreenBounds,
+    occupiedRail: GuideScreenBounds?,
     turn: View,
     fuel: GuideFuelButtonBounds?,
     direction: GuideScreenBounds?,
-    vehicleProjection: GuideScreenBounds?,
+    vehicle: GuideScreenBounds?,
+    lane: GuideScreenBounds?,
+    shortcuts: GuideScreenBounds?,
   ): GuideJunctionPlan? {
     val picture = junctionPicture ?: return null
     val parent = picture.parent ?: return null
     val viewport = visiblePictureBounds(parent) ?: return null
-    val sdk = picture.sdkBounds(turn, viewport) ?: return null
+    val landscape = parent.width > parent.height
+    if (landscape && !picture.isShowingArtwork()) return null
+    val sdk = picture.sdkBounds(turn, viewport, landscape) ?: return null
     val clearance = dp(8).toFloat()
-    if (parent.width <= parent.height) {
+    if (!landscape) {
       val frame = portraitJunctionPicture(sdk, fuel, clearance)
       return GuideJunctionPlan(frame, frame)
     }
-    // 가로 그림도 같은 화면 원점에서 상태 표시줄 아래의 경로 막대 시작점을 따른다.
+    // 가로 그림도 상태 표시줄 아래에서 하단 안내 바 위까지 같은 안전 영역을 쓴다.
+    val footer = (panel as? MotoGuideRnPanel)?.landscapeFooterOcclusion ?: GUIDE_FOOTER_OCCLUSION_DP
     val safe = GuideScreenBounds(viewport.left + parent.paddingLeft, maxOf(viewport.top + parent.paddingTop, rail.top),
-      viewport.right - parent.paddingRight, viewport.bottom - parent.paddingBottom)
-    val speed = visiblePictureBounds(view?.speedComponent)
-    val meterWidth = parent.resources.getDimensionPixelSize(NaviResources.dimen.size_86)
-    val meterRight = safe.right - dp(44)
-    val meterTop = viewport.top + (directionStatusInset ?: view?.statusbarHeight ?: 0) + dp(24)
-    val meterBottom = speed?.bottom ?: (meterTop + dp(48))
-    val meter = speed ?: GuideScreenBounds(meterRight - meterWidth, meterTop, meterRight, meterBottom)
-    // 가로 그림은 속도 숫자나 표지의 현재 표시 여부와 무관하게 같은 폭을 예약한다.
-    val signTop = meterBottom + dp(8)
-    val possibleSigns = GuideScreenBounds(meterRight - 2 * meterWidth - dp(8), signTop, meterRight,
-      signTop + meterWidth + dp(16))
-    val shortcuts = landscapeLookupBounds(safe)
-    val guideCards = listOfNotNull(visiblePictureBounds(turn), visiblePictureBounds(view?.nextDirComponent), shortcuts)
-    val activeDirection = direction?.takeIf { directionPopup?.isShown == true }
-    val vehicleAnchor = junctionVehicleBounds(project = false)
-    val scaled = sizedLandscapeJunction(
-      sdk, safe, rail, possibleSigns.left,
-      guideCards + listOfNotNull(activeDirection, vehicleAnchor, vehicleProjection),
-      clearance, picture.minimumArtworkSize(),
-    )
-    if (scaled != null) return scaled
+      viewport.right - parent.paddingRight, viewport.bottom - parent.paddingBottom - dp(footer) - clearance)
+    val controls = listOfNotNull(visibleSpeedNumberBounds(), visiblePictureBounds(turn),
+      visiblePictureBounds(view?.nextDirComponent), direction, vehicle, lane, shortcuts) +
+        speedSigns.flatMap(::visibleSpeedSignBounds) +
+        bottomOverlays.filterNot { it === laneGuide }.mapNotNull { visiblePictureBounds(it) }
+    return landscapeJunctionPicture(sdk, safe, occupiedRail, controls, clearance, picture.minimumArtworkSize())
+  }
 
-    val common = guideCards + listOfNotNull(meter, possibleSigns, activeDirection)
-    return landscapeJunctionPicture(
-      sdk, safe, rail,
-      common + listOfNotNull(vehicleAnchor),
-      common + listOfNotNull(vehicleProjection),
-      clearance,
+  private fun visibleSpeedNumberBounds(): GuideScreenBounds? {
+    val label = speedLabel ?: return null
+    val frame = visiblePictureBounds(label) ?: return null
+    val line = label.layout?.takeIf { it.lineCount > 0 } ?: return frame
+    val outline = dp(5)
+    return GuideScreenBounds(
+      maxOf(frame.left, frame.left + label.totalPaddingLeft + line.getLineLeft(0) - outline),
+      maxOf(frame.top, frame.top + label.totalPaddingTop + line.getLineTop(0) - outline),
+      minOf(frame.right, frame.left + label.totalPaddingLeft + line.getLineRight(0) + outline),
+      minOf(frame.bottom, frame.top + label.totalPaddingTop + line.getLineBottom(0) + outline),
     )
   }
 
-  private fun junctionVehicleBounds(project: Boolean): GuideScreenBounds? {
+  private fun visibleSpeedSignBounds(sign: View): List<GuideScreenBounds> {
+    if (!sign.isShown || sign.alpha <= 0f) return emptyList()
+    val image = sign.findViewById<ImageView>(NaviResources.id.sign_main_img)?.takeIf { it.drawable != null }
+    return listOfNotNull(visiblePictureBounds(image), visiblePictureBounds(sign.findViewById(NaviResources.id.sign_auxiliary)))
+  }
+
+  private fun junctionVehicleBounds(): GuideScreenBounds? {
     val map = view?.mapComponent?.mapView ?: return null
     val viewport = visiblePictureBounds(map) ?: return null
     val vehicle = map.userLocation
     val radius = junctionVehicleFootprint.radius(vehicle?.icon, dp(80), dp(92)) * vehicleScale.scale()
     val anchor = map.anchor
-    val projected = if (project && vehicle?.isVisible == true) {
+    val projected = if (vehicle?.isVisible == true) {
       map.katecToScreen(vehicle.coordinate).takeIf { it.x > 0 && it.x < map.width && it.y > 0 && it.y < map.height }
     } else null
     val offset = vehicle?.pixelOffset
