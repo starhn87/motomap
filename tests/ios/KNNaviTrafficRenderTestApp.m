@@ -923,32 +923,44 @@ static void CheckNextTurnGhost(KNNaviRouteView *routeView, NSString *orientation
           CGFloat retryBackground = NextTurnPresentationOpacity(backing);
           BOOL retryOrdered = reduced ? retryContent > .99 && retryBackground > .99
                                       : retryContent < .01 && retryBackground < .01;
-          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 165 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-            BOOL restored = !routeView.mapDetached && !next.hidden && [distance isEqualToString:[(UILabel *)next.subviews.lastObject text]] &&
-                NextTurnPresentationOpacity(next.layer) > .99 && NextTurnPresentationOpacity(backing) > .99 &&
-                backing.path && backing.shadowPath && CGRectEqualToRect(tracking, (mask.presentationLayer ?: mask).frame);
-            CaptureGuide(routeView, [@"next-turn-return-settled-" stringByAppendingFormat:@"%@.png", orientation]);
-            BOOL cleared = panContent < .01 && panBackground < .01 && zoomContent < .01 && zoomBackground < .01;
-            [routeView naviMapView:routeView.mapView mapState:MapState_Panning];
-            [routeView layoutIfNeeded];
-            [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
-            // SDK가 다음 회전을 표시하지 않는 입력을 재현한다.
-            next.hidden = YES;
-            [routeView layoutIfNeeded];
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 340 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-              BOOL absent = NextTurnPresentationOpacity(next.layer) < .01 && NextTurnPresentationOpacity(backing) < .01;
-              next.hidden = NO;
-              [routeView.curDirView setNeedsLayout];
-              [routeView.curDirView layoutIfNeeded];
-              complete(@{@"passed":@(initiallyVisible && panDetached && zoomDetached && cleared && restored &&
-                                        currentMotion && returnMotion && returnOrdered && retryOrdered && absent),
-                         @"initiallyVisible":@(initiallyVisible), @"panDetached":@(panDetached), @"zoomDetached":@(zoomDetached),
-                         @"panContent":@(panContent), @"panBackground":@(panBackground),
-                         @"zoomContent":@(zoomContent), @"zoomBackground":@(zoomBackground),
-                         @"earlyContent":@(earlyContent), @"earlyBackground":@(earlyBackground), @"earlyCurrentSettled":@(earlySettled),
-                         @"retryContent":@(retryContent), @"retryBackground":@(retryBackground),
-                         @"restored":@(restored), @"currentMotion":@(currentMotion), @"absentNext":@(absent),
-                         @"returnMotion":@(returnMotion), @"reducedMotion":@(reduced)});
+          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 155 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            CGFloat fadeContent = NextTurnPresentationOpacity(next.layer);
+            CGFloat fadeBackground = NextTurnPresentationOpacity(backing);
+            BOOL fadingTogether = fabs(fadeContent - fadeBackground) < .05 &&
+                (reduced ? fadeContent > .99 : fadeContent > .01 && fadeContent < .99);
+            BOOL currentSettled = CGRectEqualToRect(tracking, (mask.presentationLayer ?: mask).frame);
+            CFTimeInterval fadeDuration = [next.layer animationForKey:@"motomapNextDirectionFade"].duration;
+            BOOL expectedDuration = reduced ? fadeDuration == 0 : fabs(fadeDuration - .14) < .001;
+            CaptureGuide(routeView, [@"next-turn-fade-" stringByAppendingFormat:@"%@.png", orientation]);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 145 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+              BOOL restored = !routeView.mapDetached && !next.hidden && [distance isEqualToString:[(UILabel *)next.subviews.lastObject text]] &&
+                  NextTurnPresentationOpacity(next.layer) > .99 && NextTurnPresentationOpacity(backing) > .99 &&
+                  backing.path && backing.shadowPath && CGRectEqualToRect(tracking, (mask.presentationLayer ?: mask).frame);
+              CaptureGuide(routeView, [@"next-turn-return-settled-" stringByAppendingFormat:@"%@.png", orientation]);
+              BOOL cleared = panContent < .01 && panBackground < .01 && zoomContent < .01 && zoomBackground < .01;
+              [routeView naviMapView:routeView.mapView mapState:MapState_Panning];
+              [routeView layoutIfNeeded];
+              [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
+              // SDK가 다음 회전을 표시하지 않는 입력을 재현한다.
+              next.hidden = YES;
+              [routeView layoutIfNeeded];
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 460 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                BOOL absent = NextTurnPresentationOpacity(next.layer) < .01 && NextTurnPresentationOpacity(backing) < .01;
+                next.hidden = NO;
+                [routeView.curDirView setNeedsLayout];
+                [routeView.curDirView layoutIfNeeded];
+                complete(@{@"passed":@(initiallyVisible && panDetached && zoomDetached && cleared && restored &&
+                                          currentMotion && returnMotion && returnOrdered && retryOrdered && absent &&
+                                          fadingTogether && currentSettled && expectedDuration),
+                           @"initiallyVisible":@(initiallyVisible), @"panDetached":@(panDetached), @"zoomDetached":@(zoomDetached),
+                           @"panContent":@(panContent), @"panBackground":@(panBackground),
+                           @"zoomContent":@(zoomContent), @"zoomBackground":@(zoomBackground),
+                           @"earlyContent":@(earlyContent), @"earlyBackground":@(earlyBackground), @"earlyCurrentSettled":@(earlySettled),
+                           @"retryContent":@(retryContent), @"retryBackground":@(retryBackground),
+                           @"fadeContent":@(fadeContent), @"fadeBackground":@(fadeBackground), @"fadeCurrentSettled":@(currentSettled),
+                           @"fadeDuration":@(fadeDuration), @"restored":@(restored), @"currentMotion":@(currentMotion),
+                           @"absentNext":@(absent), @"returnMotion":@(returnMotion), @"reducedMotion":@(reduced)});
+              });
             });
           });
         });
@@ -970,12 +982,27 @@ static void BeginFollowReturn(KNNaviRouteView *routeView, dispatch_block_t start
 static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOOL)) {
   BeginFollowReturn(routeView, ^{
     BOOL reduced = UIAccessibilityIsReduceMotionEnabled();
-    BOOL pending = [routeView valueForKey:@"nextDirectionReturn"] != nil;
-    [routeView removeFromSuperview];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 340 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 330 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      UIView *next = routeView.nextDirView;
       CAShapeLayer *backing = [routeView valueForKey:@"nextDirectionBacking"];
-      complete(!routeView.window && ![routeView valueForKey:@"nextDirectionReturn"] &&
-          (reduced ? !pending : pending && backing.opacity == 0 && routeView.nextDirView.alpha == 0));
+      BOOL fading = [next.layer animationForKey:@"motomapNextDirectionFade"] != nil;
+      [routeView naviMapView:routeView.mapView mapState:MapState_Zoom];
+      [routeView layoutIfNeeded];
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 45 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        BOOL cancelled = NextTurnPresentationOpacity(next.layer) < .01 && NextTurnPresentationOpacity(backing) < .01 &&
+            ![next.layer animationForKey:@"motomapNextDirectionFade"];
+        [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
+        [routeView layoutIfNeeded];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 330 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+          BOOL retryFading = [next.layer animationForKey:@"motomapNextDirectionFade"] != nil;
+          [routeView removeFromSuperview];
+          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 340 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            complete(!routeView.window && ![routeView valueForKey:@"nextDirectionReturn"] &&
+                ![next.layer animationForKey:@"motomapNextDirectionFade"] && next.alpha == 0 && backing.opacity == 0 &&
+                cancelled && fading == !reduced && retryFading == !reduced);
+          });
+        });
+      });
     });
   });
 }

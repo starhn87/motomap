@@ -45,6 +45,7 @@
 @property(nonatomic, copy, nullable) NSArray<UIImage *> *resizedVehicleImages;
 @property(nonatomic) BOOL directionTransitionPending;
 @property(nonatomic, strong, nullable) NSObject *nextDirectionReturn;
+@property(nonatomic) BOOL nextDirectionFadePending;
 @property(nonatomic, copy) NSString *lastBottomNotice;
 @property(nonatomic, weak) UIView *shiftedJunctionPopup;
 @property(nonatomic) CGPoint shiftedJunctionCenter;
@@ -197,9 +198,18 @@ static CGSize LayoutPortraitSizedNextDirection(UIView *next) {
   return CGSizeMake(134 * scale, 44 * scale);
 }
 
+static NSString * const kNextDirectionFade = @"motomapNextDirectionFade";
+
+static void CancelNextDirectionFade(KNNaviRouteView *view) {
+  view.nextDirectionFadePending = NO;
+  [view.nextDirView.layer removeAnimationForKey:kNextDirectionFade];
+  [view.nextDirectionBacking removeAnimationForKey:kNextDirectionFade];
+}
+
 static void HideNextDirectionCard(KNNaviRouteView *view) {
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
+  CancelNextDirectionFade(view);
   view.nextDirView.alpha = 0;
   view.nextDirectionBacking.opacity = 0;
   [CATransaction commit];
@@ -341,6 +351,12 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   CGRect next = nextView.frame;
   BOOL showNext = !browsing && !view.nextDirectionReturn;
   BOOL joined = showNext && !nextView.hidden && !CGRectIsEmpty(next);
+  BOOL resized = !CGSizeEqualToSize(view.currentDirectionBacking.bounds.size, view.bounds.size);
+  BOOL fading = view.nextDirectionFadePending ||
+      (resized && [nextView.layer animationForKey:kNextDirectionFade]);
+  view.nextDirectionFadePending = NO;
+  BOOL fadeNext = joined && fading && !UIAccessibilityIsReduceMotionEnabled();
+  if (!joined || resized) CancelNextDirectionFade(view);
   CGRect card = CGRectMake(inset, top, width, bottom - top);
   view.directionMask.frame = card;
   view.directionMask.path = [UIBezierPath bezierPathWithRoundedRect:view.directionMask.bounds cornerRadius:radius].CGPath;
@@ -365,6 +381,16 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     view.nextDirectionBacking.path = nextShape.CGPath;
     view.nextDirectionBacking.shadowPath = nextShape.CGPath;
     view.nextDirectionBacking.fillColor = [KNNaviTheme nextTurnColorForNight:view.nextDirView.isNight].CGColor;
+    if (fadeNext) {
+      // 내용을 담은 SDK 뷰와 배경·그림자에 같은 불투명도 전환을 적용한다.
+      CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+      fade.fromValue = @0;
+      fade.toValue = @1;
+      fade.duration = .14;
+      fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+      [nextView.layer addAnimation:fade forKey:kNextDirectionFade];
+      [view.nextDirectionBacking addAnimation:fade forKey:kNextDirectionFade];
+    }
   }
   view.directionShadow.frame = view.bounds;
   view.currentDirectionBacking.frame = view.bounds;
@@ -390,6 +416,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
         liveView.nextDirectionReturn = nil;
         if (liveView.window && !liveView.mapDetached && liveView.compactDrivingDirection &&
             !liveView.curDirView.hidden && liveView.curDirView.layer.mask == liveView.directionMask) {
+          liveView.nextDirectionFadePending = YES;
           [liveView.curDirView setNeedsLayout];
         }
       }];
@@ -845,6 +872,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   if (!self.window) {
     self.directionTransitionPending = NO;
     self.nextDirectionReturn = nil;
+    if (self.directionMask && self.curDirView.layer.mask == self.directionMask) HideNextDirectionCard(self);
   }
 }
 
@@ -983,6 +1011,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     self.directionShadow.hidden = YES;
     self.directionTransitionPending = NO;
     self.nextDirectionReturn = nil;
+    CancelNextDirectionFade(self);
     self.drivingManeuver.alpha = 0;
     self.browsingDistance.alpha = 0;
     self.browsingManeuver.alpha = 0;
