@@ -63,6 +63,7 @@
 @property(nonatomic, strong) KNNaviHiddenViews *centerTurnLock;
 @property(nonatomic) CGRect landscapeCenterTurnFrame;
 @property(nonatomic) CGFloat landscapeLaneVehicleX;
+@property(nonatomic) BOOL landscapeAlignmentPending;
 @property(nonatomic, readwrite) CGRect reservedJunctionArtworkFrame;
 @property(nonatomic, readwrite) CGRect reservedJunctionCloseFrame;
 - (void)restoreLandscapeMapTransform;
@@ -70,6 +71,7 @@
 - (void)layoutJunctionImage;
 - (void)restoreCenterTurnTransform;
 - (void)layoutLandscapeCenterTurn;
+- (void)scheduleLandscapeAlignment;
 - (CGRect)landscapeJunctionVehicleFrame;
 @end
 
@@ -1210,6 +1212,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     UIView *lane = object_getIvar(self, gLaneContainer);
     if ([lane isKindOfClass:UIView.class]) [lane setNeedsLayout];
   }
+  [self scheduleLandscapeAlignment];
 }
 
 - (void)restoreCenterTurnTransform {
@@ -1587,17 +1590,32 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   [self setNeedsLayout];
 }
 
+- (void)scheduleLandscapeAlignment {
+  if (self.landscapeAlignmentPending || !self.window || self.compactLaneFooterTop <= 0 || self.mapDetached ||
+      CGRectGetWidth(self.bounds) <= CGRectGetHeight(self.bounds)) return;
+  self.landscapeAlignmentPending = YES;
+  __weak KNNaviRouteView *weakView = self;
+  // SDK 지도의 회전·위치 반영이 끝난 차례에 투영을 다시 읽고, 상위 뷰는 재배치하지 않는다.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    KNNaviRouteView *view = weakView;
+    if (view.window && view.compactLaneFooterTop > 0 && !view.mapDetached &&
+        CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds)) {
+      [view layoutLandscapeCenterTurn];
+      CGRect vehicle = ProjectedGuideVehicle(view);
+      if (!CGRectIsEmpty(vehicle) && (!isfinite(view.landscapeLaneVehicleX) ||
+          fabs(CGRectGetMidX(vehicle) - view.landscapeLaneVehicleX) >= .5) && gLaneContainer) {
+        UIView *lane = object_getIvar(view, gLaneContainer);
+        [lane setNeedsLayout];
+        [lane layoutIfNeeded];
+      }
+    }
+    view.landscapeAlignmentPending = NO;
+  });
+}
+
 - (void)guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)location {
   [super guidance:guidance didUpdateLocation:location];
-  if (self.compactLaneFooterTop <= 0 || self.mapDetached ||
-      CGRectGetWidth(self.bounds) <= CGRectGetHeight(self.bounds)) return;
-  [self layoutLandscapeCenterTurn];
-  CGRect vehicle = ProjectedGuideVehicle(self);
-  if (!CGRectIsEmpty(vehicle) && (!isfinite(self.landscapeLaneVehicleX) ||
-      fabs(CGRectGetMidX(vehicle) - self.landscapeLaneVehicleX) >= .5) && gLaneContainer) {
-    UIView *lane = object_getIvar(self, gLaneContainer);
-    [lane setNeedsLayout];
-  }
+  [self scheduleLandscapeAlignment];
 }
 
 - (void)guidanceRouteChanged:(KNGuidance *)guidance {
