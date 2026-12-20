@@ -66,6 +66,7 @@
 @implementation NextTurnProbe
 @end
 @interface SessionViewProbe : UIView
+@property(nonatomic, copy) void (^applyDestination)(KNTrip *);
 @property(nonatomic) NSUInteger safetyTransitions;
 @property(nonatomic, strong) UIView *curDirView;
 @property(nonatomic, strong) UIView *nextDirView;
@@ -79,6 +80,9 @@
 - (void)guidanceGuideStarted:(id)guidance {}
 - (void)resumeRouteModeForPreview:(BOOL)preview {}
 - (void)guidance:(KNGuidance *)guidance routeUnchangedWithError:(KNError *)error {}
+- (void)guideNewDestinations:(KNTrip *)trip priority:(KNRoutePriority)priority avoidOptions:(SInt32)avoidOptions {
+  if (self.applyDestination) self.applyDestination(trip);
+}
 @end
 @interface MapActionProbe : NSObject
 @property(nonatomic) NSUInteger calls;
@@ -200,15 +204,112 @@
 @property(nonatomic, strong) ResumeGPSManagerProbe *sharedGpsManager;
 @property(nonatomic) NSUInteger tripCalls;
 @property(nonatomic) IntPoint origin;
+@property(nonatomic, strong) KNTrip *preparedTrip;
 @end
 @implementation ResumeSDKProbe
 - (IntPoint)convertWGS84ToKATECWithLongitude:(double)lng latitude:(double)lat { return (IntPoint){300000,400000}; }
 - (DoublePoint)convertKATECToWGS84WithX:(SInt32)x y:(SInt32)y { return (DoublePoint){127,37.5}; }
 - (void)makeTripWithStart:(KNPOI *)start goal:(KNPOI *)goal vias:(NSArray *)vias completion:(void (^)(KNError *, KNTrip *))completion {
   self.tripCalls++; self.origin = start.pos;
-  completion(nil,nil);
+  completion(nil,self.preparedTrip);
 }
 @end
+
+@interface ResumePreparedTripProbe : PreviewTripProbe
+@property(nonatomic, strong) KNRouteConfiguration *routeConfig;
+@property(nonatomic) NSUInteger routeRequests;
+@property(nonatomic, copy) NSArray<KNRoute *> *routes;
+@end
+@implementation ResumePreparedTripProbe
+- (void)routeWithPriority:(KNRoutePriority)priority avoidOptions:(SInt32)avoidOptions
+               completion:(void (^)(KNError *, NSArray<KNRoute *> *))completion {
+  self.routeRequests++;
+  completion(nil,self.routes);
+}
+@end
+
+void RunKNNaviResumeRouteTests(void (^completion)(int)) {
+  BOOL previouslyAllowed=[KNSDKBridge isLocationUseAllowed];
+  [KNSDKBridge setLocationUseAllowed:YES];
+
+  ResumeSDKProbe *sdk=[ResumeSDKProbe new];
+  sdk.sharedGpsManager=[ResumeGPSManagerProbe new];
+  GPSProbe *fresh=[GPSProbe new];
+  fresh.valid=YES;
+  fresh.timestamp=NSDate.date;
+  fresh.pos=DoublePointMake(300000,400000);
+  sdk.sharedGpsManager.recentGpsData=fresh;
+
+  SessionControllerProbe *controller=[SessionControllerProbe new];
+  PreviewTripProbe *old=[PreviewTripProbe new];
+  old.goal=[[KNPOI alloc] initWithName:@"기존 목적지" pos:IntPointMake(301000,400000)];
+  PreviewGuidanceProbe *guidance=[PreviewGuidanceProbe new];
+  guidance.trip=old;
+  guidance.guideState=KNGuideState_OnRouteGuide;
+  [controller setValue:old forKey:@"trip"];
+  [controller setValue:guidance forKey:@"guidance"];
+  SessionViewProbe *view=[SessionViewProbe new];
+  controller.naviView=(id)view;
+  ResumePreparedTripProbe *replacement=[ResumePreparedTripProbe new];
+  replacement.goal=[[KNPOI alloc] initWithName:@"새 목적지" pos:IntPointMake(300000,400000)];
+  replacement.routes=@[];
+  sdk.preparedTrip=(id)replacement;
+
+  Method shared=class_getClassMethod(KNSDK.class,@selector(sharedInstance));
+  IMP original=method_getImplementation(shared);
+  IMP mock=imp_implementationWithBlock(^id(id instance) { return sdk; });
+  method_setImplementation(shared,mock);
+  __block BOOL finished=NO;
+  void (^finish)(int)=^(int failures) {
+    if (finished) return;
+    finished=YES;
+    view.applyDestination=nil;
+    [controller setValue:@YES forKey:@"finished"];
+    controller.onResumeError=nil;
+    method_setImplementation(shared,original);
+    imp_removeBlock(mock);
+    [KNSDKBridge setLocationUseAllowed:previouslyAllowed];
+    completion(failures);
+  };
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+    if (!finished) { NSLog(@"FAIL destination preflight did not settle"); finish(1); }
+  });
+  view.applyDestination=^(KNTrip *trip) {
+    NSLog(@"FAIL destination with no route reached the active guide");
+    finish(1);
+  };
+  [KNNaviPresenter openGuidePreviewForController:controller gps:nil completion:^(NSDictionary *snapshot, NSString *message) {
+    if (!snapshot || message) { finish(1); return; }
+    NSInteger token=[snapshot[@"token"] integerValue];
+    [KNNaviPresenter resumeGuide:token toLng:127 lat:37.5 name:@"새 목적지" vias:@[] priority:0
+      completion:^(NSDictionary *result, NSError *error) {
+        if (finished) return;
+        if (result || ![error.domain isEqualToString:@"E_KNSDK_RESUME_TRIP_UNKNOWN"] ||
+            replacement.routeRequests!=1 || [controller valueForKey:@"trip"]!=old ||
+            [[controller valueForKey:@"changingDestination"] boolValue]) {
+          NSLog(@"FAIL destination preflight rejected without preserving the old trip");
+          finish(1);
+          return;
+        }
+        replacement.routes=@[(id)[NSObject new]];
+        view.applyDestination=^(KNTrip *trip) {
+          if ([controller valueForKey:@"trip"]!=old || trip!=(id)replacement) {
+            NSLog(@"FAIL destination changed before the SDK acknowledgement");
+            finish(1);
+            return;
+          }
+          guidance.trip=replacement;
+          [controller guidanceGuideStarted:(id)guidance];
+        };
+        [KNNaviPresenter resumeGuide:token toLng:127 lat:37.5 name:@"새 목적지" vias:@[] priority:0
+          completion:^(NSDictionary *retried, NSError *retryError) {
+            BOOL valid=retried && !retryError && replacement.routeRequests==2 && [controller valueForKey:@"trip"]==replacement;
+            if (!valid) NSLog(@"FAIL destination retry acknowledgement");
+            finish(valid ? 0 : 1);
+          }];
+      }];
+  }];
+}
 
 @interface KNNaviManualPositionRequest : NSObject
 + (BOOL)isUsableLocation:(CLLocation *)location;

@@ -2,6 +2,7 @@
 #import "KNNaviAudioFocus.h"
 
 extern int RunKNNaviSessionTests(void);
+extern void RunKNNaviResumeRouteTests(void (^completion)(int));
 extern int RunKNNaviArrivalPromptTests(void);
 extern int RunKNNaviTrafficBarTests(UIWindow *window);
 extern void RunKNNaviArrivalPresentationTests(UIWindow *window, void (^completion)(int));
@@ -24,16 +25,18 @@ extern void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int));
   if(self.ran)return;self.ran=YES;
   dispatch_async(dispatch_get_main_queue(), ^{
     int failures = RunKNNaviSessionTests()+RunKNNaviPoiSheetTests()+RunKNNaviArrivalPromptTests()+RunKNNaviTrafficBarTests(self.window);
+    RunKNNaviResumeRouteTests(^(int resumeFailures) {
     RunKNNaviBottomTests(self.window, ^(int bottomFailures) {
     RunKNNaviHazardSheetTests(self.window, ^(int hazardFailures) {
     RunKNNaviGasTests(self.window, ^(int gasFailures) {
     RunKNNaviArrivalPresentationTests(self.window, ^(int arrivalFailures) {
-    int total = failures + bottomFailures + hazardFailures + gasFailures + arrivalFailures;
+    int total = failures + resumeFailures + bottomFailures + hazardFailures + gasFailures + arrivalFailures;
     NSString *result = [NSString stringWithFormat:@"NAV_SESSION_RESULT failures=%d done=1\n", total];
     NSString *path = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject
         stringByAppendingPathComponent:@"session-result.txt"];
     [result writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
     NSLog(@"%@", result);
+    });
     });
     });
     });

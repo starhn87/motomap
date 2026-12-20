@@ -13,6 +13,7 @@
 @interface KNNaviRouteView (TrafficRenderMapState)
 - (void)naviMapView:(KNNaviMapView *)mapView mapState:(MapState)state;
 - (void)layoutJunctionImage;
+- (CGRect)landscapeJunctionArtwork:(CGRect)natural close:(CGRect)close vehicle:(CGRect)vehicle;
 @end
 @interface UIView (TrafficRenderSpeed)
 - (void)setCurGPSData:(KNGPSData *)gps;
@@ -288,6 +289,10 @@ static BOOL CheckSDKLaneArrows(KNNaviRouteView *routeView, NSMutableArray *check
   CGRect safe = UIEdgeInsetsInsetRect(routeView.bounds, routeView.guidanceSafeAreaInsets);
   BOOL landscape = CGRectGetWidth(routeView.bounds) > CGRectGetHeight(routeView.bounds);
   CGRect rail = KNNaviTrafficBarFrame(safe, CGRectGetMinY(safe), routeView.compactLaneFooterTop, landscape);
+  KNMapView *map = (KNMapView *)routeView.mapView.subviews.firstObject;
+  FloatPoint vehicleLocation = map.userLocation.coordinate;
+  CGPoint projected = [map convertPoint:[map katecToScreen:vehicleLocation] toView:routeView];
+  BOOL checkVehicle = landscape && (vehicleLocation.x || vehicleLocation.y) && isfinite(projected.x);
   BOOL matches = YES;
   for (NSArray<NSNumber *> *placement in @[@[@3, @0], @[@8, @0], @[@8, @4], @[@8, @7], @[@12, @11]]) {
     NSMutableArray<KNLane_LaneInfo *> *lanes = [NSMutableArray new];
@@ -320,13 +325,16 @@ static BOOL CheckSDKLaneArrows(KNNaviRouteView *routeView, NSMutableArray *check
         CGFloat gap = routeView.compactLaneFooterTop - CGRectGetMaxY(frame);
         BOOL visible = CGRectContainsRect(safe, frame) && !CGRectIntersectsRect(rail, frame) &&
             (!lane.clipsToBounds || CGRectContainsRect(lane.bounds, laneImage.frame));
-        BOOL matched = fabs(expected.width - actual.width) < 0.75 && fabs(expected.height - actual.height) < 0.75 &&
+        BOOL centered = !checkVehicle || fabs(CGRectGetMidX(frame) - projected.x) < 0.75;
+        BOOL matched = centered && fabs(expected.width - actual.width) < 0.75 && fabs(expected.height - actual.height) < 0.75 &&
             fabs(CGRectGetHeight(frame) - 38) < 0.5 && fabs(gap - 12) < 0.5 &&
             visible && LaneBottom(displayed, .2) == LaneBottom(displayed, .8);
         [checks addObject:@{@"laneCount":placement[0], @"position":placement[1], @"visible":@(visible),
             @"night":night, @"pocket":pocket, @"sourceWidth":@(expected.width),
             @"sourceHeight":@(expected.height), @"displayWidth":@(actual.width), @"displayHeight":@(actual.height),
-            @"boxHeight":@(CGRectGetHeight(frame)), @"footerGap":@(gap), @"passed":@(matched)}];
+            @"boxHeight":@(CGRectGetHeight(frame)), @"footerGap":@(gap), @"centerX":@(CGRectGetMidX(frame)),
+            @"checkedVehicleCenter":@(checkVehicle), @"vehicleX":@(isfinite(projected.x) ? projected.x : 0),
+            @"centered":@(centered), @"passed":@(matched)}];
         matches = matches && matched;
       }
     }
@@ -498,11 +506,11 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
     [popup layoutIfNeeded];
     BOOL stable = CGRectEqualToRect(shiftedImage, JunctionArtworkFrame(artwork, routeView));
 
-    routeView.junctionFuelShortcutFrame = CGRectOffset(fuel, -CGRectGetWidth(routeView.bounds), 0);
+    routeView.junctionShortcutFrame = CGRectOffset(fuel, -CGRectGetWidth(routeView.bounds), 0);
     CGRect unshifted = CGRectUnion(JunctionArtworkFrame(artwork, routeView), JunctionArtworkFrame(close, routeView));
     BOOL nonoverlap = CGRectIntersectsRect(unshifted, fuel) &&
         CGRectGetMinY(unshifted) < CGRectGetMinY(originalPopup);
-    routeView.junctionFuelShortcutFrame = fuel;
+    routeView.junctionShortcutFrame = fuel;
     CGRect sameFuel = [panel convertRect:panel.fuelShortcutFrame toView:routeView];
     CGPoint fuelCenter = CGPointMake(CGRectGetMidX(localFuel), CGRectGetMidY(localFuel));
     BOOL fuelHit = CGRectEqualToRect(fuel, sameFuel) && [panel pointInside:fuelCenter withEvent:nil];
@@ -538,6 +546,55 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
   });
 }
 
+static NSDictionary *CheckLandscapeCenterTurn(KNNaviRouteView *view) {
+  Ivar centerField = class_getInstanceVariable(KNNaviView.class, "centerDirectionView");
+  UIView *center = centerField ? object_getIvar(view, centerField) : nil;
+  Ivar arrowField = class_getInstanceVariable(center.class, "curRgImgView");
+  Ivar distanceField = class_getInstanceVariable(center.class, "distLabel");
+  if (!arrowField || !distanceField || center.superview != view) return @{@"passed":@NO};
+  UIView *arrow = object_getIvar(center, arrowField);
+  UIView *distance = object_getIvar(center, distanceField);
+  [center setNeedsLayout];
+  [center layoutIfNeeded];
+  [view setNeedsLayout];
+  [view layoutIfNeeded];
+
+  KNMapView *map = (KNMapView *)view.mapView.subviews.firstObject;
+  KNMapUserLocation *vehicle = map.userLocation;
+  CGPoint projected = [map katecToScreen:vehicle.coordinate];
+  CGSize icon = vehicle.icon.size;
+  CGRect car = [map convertRect:CGRectMake(projected.x - icon.width / 2, projected.y - icon.height / 2,
+                                          icon.width, icon.height) toView:view];
+  CGRect group = CGRectUnion([arrow.layer convertRect:arrow.layer.bounds toLayer:view.layer], [distance.layer convertRect:distance.layer.bounds toLayer:view.layer]);
+  CAShapeLayer *nextBacking = [view valueForKey:@"nextDirectionBacking"];
+  UIView *nextIcon = view.nextDirView.subviews.firstObject;
+  CGFloat nextY = [nextIcon convertPoint:CGPointMake(CGRectGetMidX(nextIcon.bounds), CGRectGetMidY(nextIcon.bounds))
+                                  toView:view].y;
+  BOOL nextVisible = nextBacking.opacity > 0 && nextBacking.path && !view.nextDirView.hidden;
+  BOOL sameRow = !nextVisible || fabs(CGRectGetMidY(group) - nextY) < 0.75;
+  CGRect safe = UIEdgeInsetsInsetRect(view.bounds, view.guidanceSafeAreaInsets);
+  BOOL noOverlap = !CGRectIsEmpty(group) && !CGRectIsEmpty(car) && CGRectContainsRect(safe, group) &&
+      CGRectGetMaxX(group) <= CGRectGetMinX(car) - 7.5 &&
+      CGRectGetMaxY(group) <= view.compactLaneFooterTop - 50 &&
+      (!nextVisible || !CGRectIntersectsRect(group, CGPathGetBoundingBox(nextBacking.path)));
+  BOOL transformed = !CATransform3DIsIdentity(center.layer.sublayerTransform);
+  BOOL hidden = view.nextDirView.hidden;
+  view.nextDirView.hidden = YES;
+  [view setNeedsLayout];
+  [view layoutIfNeeded];
+  CGRect alone = CGRectUnion([arrow.layer convertRect:arrow.layer.bounds toLayer:view.layer], [distance.layer convertRect:distance.layer.bounds toLayer:view.layer]);
+  BOOL fallback = !CGRectIsEmpty(alone) && CGRectContainsRect(safe, alone) &&
+      CGRectGetMaxX(alone) <= CGRectGetMinX(car) - 7.5 &&
+      CGRectGetMaxY(alone) <= view.compactLaneFooterTop - 50;
+  view.nextDirView.hidden = hidden;
+  [view setNeedsLayout];
+  [view layoutIfNeeded];
+  return @{@"passed":@(sameRow && noOverlap && transformed && fallback),
+      @"sameRow":@(sameRow), @"nextVisible":@(nextVisible), @"noOverlap":@(noOverlap),
+      @"transformed":@(transformed), @"withoutNext":@(fallback), @"car":NSStringFromCGRect(car),
+      @"turnGroup":NSStringFromCGRect(group), @"alone":NSStringFromCGRect(alone), @"nextY":@(nextY)};
+}
+
 static BOOL CheckDirectionCardInsets(KNNaviRouteView *routeView) {
   UIView *banner = routeView.curDirView;
   CALayer *mask = banner.layer.mask;
@@ -546,6 +603,77 @@ static BOOL CheckDirectionCardInsets(KNNaviRouteView *routeView) {
   UIEdgeInsets safe = routeView.guidanceSafeAreaInsets;
   return fabs(CGRectGetMinX(card) - safe.left - 12) < 1 &&
       fabs(CGRectGetMinY(card) - safe.top - 12) < 1;
+}
+
+static NSDictionary *CheckCurrentDirectionPadding(KNNaviRouteView *routeView) {
+  UIView *banner = routeView.curDirView;
+  if (banner.subviews.count < 3 || !banner.layer.mask) return @{@"passed": @NO};
+  UIView *icon = banner.subviews[1];
+  CGRect content = icon.hidden || icon.alpha <= 0 ? CGRectNull : icon.frame;
+  NSArray<UILabel *> *labels = routeView.mapDetached
+      ? @[[routeView valueForKey:@"browsingDistance"], [routeView valueForKey:@"browsingManeuver"]]
+      : @[(UILabel *)banner.subviews[2], [routeView valueForKey:@"drivingManeuver"]];
+  for (UILabel *label in labels) {
+    if (label.hidden || label.alpha <= 0 || !label.text.length || CGRectIsEmpty(label.bounds)) continue;
+    CGRect text = CGRectIntersection(label.bounds, [label textRectForBounds:label.bounds limitedToNumberOfLines:1]);
+    if (CGRectIsEmpty(text)) continue;
+    text.origin.y = CGRectGetMidY(label.bounds) - CGRectGetHeight(text) / 2;
+    content = CGRectUnion(content, [label convertRect:text toView:banner]);
+  }
+  CGRect card = banner.layer.mask.frame;
+  if (CGRectIsEmpty(content) || CGRectIsEmpty(card)) return @{@"passed": @NO};
+  CGFloat top = CGRectGetMinY(content) - CGRectGetMinY(card);
+  CGFloat bottom = CGRectGetMaxY(card) - CGRectGetMaxY(content);
+  BOOL joined = routeView.mapDetached || routeView.nextDirView.hidden ||
+      fabs(CGRectGetMinY(routeView.nextDirView.frame) - CGRectGetMaxY(card)) < 1;
+  return @{@"passed": @(top >= 0 && bottom >= 0 && fabs(top - bottom) < 1 && joined && CheckDirectionCardInsets(routeView)),
+           @"top": @(top), @"bottom": @(bottom), @"height": @(CGRectGetHeight(card)), @"joined": @(joined)};
+}
+
+static NSDictionary *CheckLandscapeJunctionSizePriority(void) {
+  KNNaviRouteView *view = [[KNNaviRouteView alloc] initWithFrame:CGRectMake(0, 0, 560, 320)];
+  view.junctionRailFrame = CGRectMake(530, 8, 24, 294);
+  view.compactLaneFooterTop = 310;
+  CAShapeLayer *turns = [CAShapeLayer layer];
+  CGRect turn = CGRectMake(115, 0, 250, 94);
+  turns.path = [UIBezierPath bezierPathWithRect:turn].CGPath;
+  [view setValue:turns forKey:@"currentDirectionBacking"];
+
+  CGRect native = CGRectMake(290, 8, 180, 180);
+  CGRect button = CGRectMake(412, 142, 50, 38);
+  CGRect vehicle = CGRectMake(320, 32, 60, 60);
+  CGRect result = [view landscapeJunctionArtwork:native close:button vehicle:vehicle];
+  BOOL keepsSize = CGRectEqualToRect((CGRect){CGPointZero, result.size}, (CGRect){CGPointZero, native.size});
+  BOOL avoids = !CGRectIsEmpty(result) &&
+      !CGRectIntersectsRect(result, CGRectInset(turn, -8, -8)) &&
+      !CGRectIntersectsRect(result, CGRectInset(vehicle, -8, -8)) &&
+      !CGRectIntersectsRect(result, CGRectInset(view.junctionRailFrame, -8, -8)) &&
+      CGRectGetMaxY(result) <= view.compactLaneFooterTop - 8;
+
+  CGRect blockingColumn = CGRectMake(0, 0, 200, 320);
+  turns.path = [UIBezierPath bezierPathWithRect:blockingColumn].CGPath;
+  view.junctionRailFrame = CGRectMake(400, 8, 24, 294);
+  CGRect large = CGRectMake(200, 8, 240, 240);
+  CGRect small = [view landscapeJunctionArtwork:large close:CGRectMake(382, 202, 50, 38) vehicle:CGRectNull];
+  BOOL shrinksToAvailable = fabs(CGRectGetWidth(small) - 182) < 0.1 &&
+      fabs(CGRectGetHeight(small) - CGRectGetWidth(small)) < 0.1;
+
+  turns.path = [UIBezierPath bezierPathWithRect:CGRectMake(0, 0, 290, 320)].CGPath;
+  view.junctionRailFrame = CGRectMake(400, 230, 24, 72);
+  CGRect aboveRail = [view landscapeJunctionArtwork:native close:button vehicle:CGRectNull];
+  BOOL usesRailGap = CGSizeEqualToSize(aboveRail.size, native.size) &&
+      CGRectGetMaxY(aboveRail) <= 220 && CGRectGetMaxX(aboveRail) > 400;
+  view.junctionRailFrame = CGRectZero;
+  CGRect withoutRail = [view landscapeJunctionArtwork:native close:button vehicle:CGRectNull];
+  BOOL fitsWithoutRail = CGSizeEqualToSize(withoutRail.size, native.size) && CGRectGetMaxX(withoutRail) == 560;
+  view.compactLaneFooterTop = 30;
+  BOOL tooShortForClose = CGRectIsNull([view landscapeJunctionArtwork:native close:button vehicle:CGRectNull]);
+
+  return @{@"passed":@(keepsSize && avoids && shrinksToAvailable && usesRailGap && fitsWithoutRail && tooShortForClose),
+     @"natural":NSStringFromCGRect(native), @"openPocket":NSStringFromCGRect(result),
+     @"keepsSize":@(keepsSize), @"clearance":@(avoids), @"small":NSStringFromCGRect(small),
+     @"shrinksToAvailable":@(shrinksToAvailable), @"aboveRail":NSStringFromCGRect(aboveRail),
+     @"usesRailGap":@(usesRailGap), @"fitsWithoutRail":@(fitsWithoutRail), @"tooShortForClose":@(tooShortForClose)};
 }
 
 static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNNaviBottomPanel *panel,
@@ -582,8 +710,6 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
   CGPoint speedAnchor = routeView.landscapeSpeedAnchor;
   CGRect safe = UIEdgeInsetsInsetRect(host.bounds, routeView.guidanceSafeAreaInsets);
   CGRect expected = KNNaviTrafficBarFrame(safe, CGRectGetMinY(safe), CGRectGetMaxY(initial) + 8, YES);
-  expected = KNNaviTrafficBarFrameAvoiding(expected, [routeView convertRect:reservedImage toView:host]);
-  expected = KNNaviTrafficBarFrameAvoiding(expected, [routeView convertRect:reservedClose toView:host]);
   CGSize size = CGSizeMake(180, 300);
   UIImage *fixture = [[[UIGraphicsImageRenderer alloc] initWithSize:size]
       imageWithActions:^(UIGraphicsImageRendererContext *context) {
@@ -611,11 +737,14 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
     BOOL vehicleClear = vehicle.isVisible && CGRectGetWidth(marker) > 0 &&
         !CGRectIntersectsRect(marker, imageFrame) && !CGRectIntersectsRect(marker, closeFrame);
     BOOL limitHidden = limit.hidden;
-    CGRect speedReserve = CGRectUnion(meter.frame, limit.frame);
-    CGFloat pictureRight = MIN(CGRectGetMinX(initial), CGRectGetMinX(speedReserve)) - 8;
-    BOOL closestToRail = fabs(CGRectGetMaxX(imageFrame) - pictureRight) < 0.5;
-    BOOL vehicleGap = CGRectGetMinX(imageFrame) >= CGRectGetMaxX(marker) + 8 - 0.5 ||
-        CGRectGetMaxY(imageFrame) <= CGRectGetMinY(marker) - 8 + 0.5;
+    BOOL insideSafeArea = CGRectContainsRect(safe, imageFrame) && CGRectContainsRect(imageFrame, closeFrame) &&
+        CGRectGetMaxY(imageFrame) <= routeView.compactLaneFooterTop - 8 + .1;
+    BOOL railGap = !CGRectIntersectsRect(imageFrame, CGRectInset(drawingFrame, -7.9, -7.9));
+    BOOL vehicleGap = !CGRectIntersectsRect(imageFrame, CGRectInset(marker, -7.9, -7.9));
+    CAShapeLayer *current = [routeView valueForKey:@"currentDirectionBacking"];
+    CAShapeLayer *next = [routeView valueForKey:@"nextDirectionBacking"];
+    BOOL turnClear = (!current.path || !CGRectIntersectsRect(imageFrame, CGRectInset(CGPathGetBoundingBox(current.path), -7.9, -7.9))) &&
+        (!next.opacity || !next.path || !CGRectIntersectsRect(imageFrame, CGRectInset(CGPathGetBoundingBox(next.path), -7.9, -7.9)));
     CGSize nativeSize = [[routeView valueForKey:@"nativeJunctionArtwork"] CGRectValue].size;
     BOOL originalAspect = image.contentMode == contentMode && nativeSize.height > 0 &&
         fabs(CGRectGetWidth(imageFrame) - CGRectGetHeight(imageFrame) * nativeSize.width / nativeSize.height) < 0.5;
@@ -639,41 +768,53 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
     valid.probeValid = YES;
     valid.probeSpeed = 25;
     [meter setCurGPSData:valid];
+    [routeView layoutJunctionImage];
     CGRect withTwoDigits = JunctionArtworkFrame(image, routeView);
     BOOL twoDigitSpeedClear = [label.text isEqualToString:@"25"] &&
-        CGRectGetMaxX(withTwoDigits) <= CGRectGetMidX(meter.frame) -
-            CGRectGetWidth([label textRectForBounds:label.bounds limitedToNumberOfLines:1]) / 2 - 2;
+        !CGRectIntersectsRect(withTwoDigits, CGRectInset(meter.frame, -7.9, -7.9));
     ProbeSpeedGPS *tripleDigit = [ProbeSpeedGPS new];
     tripleDigit.probeTimestamp = [NSDate date];
     tripleDigit.probeValid = YES;
     tripleDigit.probeSpeed = 105;
     [meter setCurGPSData:tripleDigit];
+    [routeView layoutJunctionImage];
     CGRect withSpeed = JunctionArtworkFrame(image, routeView);
-    CGFloat speedLeft = CGRectGetMidX(meter.frame) -
-        CGRectGetWidth([label textRectForBounds:label.bounds limitedToNumberOfLines:1]) / 2;
-    BOOL speedClear = [label.text isEqualToString:@"105"] && CGRectGetMaxX(withSpeed) <= speedLeft - 2 &&
+    BOOL speedClear = [label.text isEqualToString:@"105"] &&
+        !CGRectIntersectsRect(withSpeed, CGRectInset(meter.frame, -7.9, -7.9)) &&
         CGRectEqualToRect(bar.frame, drawingFrame);
     limit.hidden = NO;
     [routeView layoutJunctionImage];
     CGRect withLimit = JunctionArtworkFrame(image, routeView);
-    BOOL limitClear = !CGRectIsEmpty(limit.frame) && !CGRectIntersectsRect(withLimit, limit.frame) &&
+    BOOL limitClear = !CGRectIsEmpty(limit.frame) &&
+        !CGRectIntersectsRect(withLimit, CGRectInset(limit.frame, -7.9, -7.9)) &&
         CGRectEqualToRect(bar.frame, drawingFrame);
     BOOL fixedPicture = CGRectEqualToRect(imageFrame, withTwoDigits) && CGRectEqualToRect(imageFrame, withSpeed) &&
-        CGRectEqualToRect(imageFrame, withLimit) && CGRectEqualToRect(closeFrame, JunctionArtworkFrame(close, routeView));
+        (CGRectIntersectsRect(imageFrame, CGRectInset(limit.frame, -8, -8)) || CGRectEqualToRect(imageFrame, withLimit));
     limit.hidden = limitHidden;
+    CGFloat normalFooter = routeView.compactLaneFooterTop;
+    routeView.compactLaneFooterTop = CGRectGetMinY(safe) + 20;
+    [routeView layoutJunctionImage];
+    BOOL suppressesWhenTooSmall = popup.hidden;
+    routeView.compactLaneFooterTop = normalFooter;
+    [routeView layoutJunctionImage];
+    BOOL recoversWhenRoomReturns = !popup.hidden && !CGRectIsEmpty(routeView.reservedJunctionArtworkFrame) &&
+        CGSizeEqualToSize(closeFrame.size, JunctionArtworkFrame(close, routeView).size);
     [close sendActionsForControlEvents:UIControlEventTouchUpInside];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       BOOL closed = (popup.hidden || popup.alpha <= 0.01) && CGRectEqualToRect(bar.frame, drawingFrame);
-      done(@{@"passed":@(blank && directionInsets && dockedFooter && geometry && closestToRail && vehicleSize && vehicleClear && vehicleGap && fixedPicture && speedStable && originalAspect && closeSizePreserved &&
-          twoDigitSpeedClear && speedClear && limitClear && closeTouchable && closed), @"blank":@(blank),
+      done(@{@"passed":@(blank && directionInsets && dockedFooter && geometry && insideSafeArea && railGap && turnClear && vehicleSize && vehicleClear && vehicleGap && fixedPicture && speedStable && originalAspect && closeSizePreserved &&
+          twoDigitSpeedClear && speedClear && limitClear && closeTouchable && closed && suppressesWhenTooSmall && recoversWhenRoomReturns), @"blank":@(blank),
           @"dockedFooter":@(dockedFooter), @"directionInsets":@(directionInsets), @"initial":NSStringFromCGRect(initial), @"shown":NSStringFromCGRect(shown), @"closedFrame":NSStringFromCGRect(bar.frame),
           @"artwork":NSStringFromCGRect(imageFrame), @"close":NSStringFromCGRect(closeFrame), @"expected":NSStringFromCGRect(expected),
           @"geometry":@(geometry), @"vehicleSize":@(vehicleSize), @"vehicleClear":@(vehicleClear), @"marker":NSStringFromCGRect(marker),
           @"withTwoDigits":NSStringFromCGRect(withTwoDigits), @"withSpeed":NSStringFromCGRect(withSpeed),
-          @"withLimit":NSStringFromCGRect(withLimit), @"vehicleGap":@(vehicleGap), @"closestToRail":@(closestToRail), @"fixedPicture":@(fixedPicture),
+          @"withLimit":NSStringFromCGRect(withLimit), @"vehicleGap":@(vehicleGap), @"insideSafeArea":@(insideSafeArea),
+          @"railGap":@(railGap), @"turnClear":@(turnClear), @"fixedPicture":@(fixedPicture),
+          @"nativeSize":NSStringFromCGSize(nativeSize),
           @"originalAspect":@(originalAspect), @"closeSizePreserved":@(closeSizePreserved),
           @"twoDigitSpeedClear":@(twoDigitSpeedClear), @"speedClear":@(speedClear), @"limitClear":@(limitClear), @"speedStable":@(speedStable), @"speedAnchor":NSStringFromCGPoint(speedAnchor),
-          @"closeTouchable":@(closeTouchable), @"closed":@(closed)});
+          @"closeTouchable":@(closeTouchable), @"closed":@(closed),
+          @"suppressesWhenTooSmall":@(suppressesWhenTooSmall), @"recoversWhenRoomReturns":@(recoversWhenRoomReturns)});
     });
   });
 }
@@ -736,7 +877,8 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   CGPoint mapPoint = CGPointMake(screenWidth - 20, statusHeight + 30);
   UIView *hit = [routeView hitTest:mapPoint withEvent:nil];
   CGFloat expectedWidth = MIN(212, screenWidth - 44);
-  BOOL compact = CheckDirectionCardInsets(routeView) &&
+  NSDictionary *padding = CheckCurrentDirectionPadding(routeView);
+  BOOL compact = [padding[@"passed"] boolValue] &&
       fabs(CGRectGetWidth(card) - expectedWidth) < 1 &&
       fabs(CGRectGetMinX(content[1].frame) - CGRectGetMinX(card) - 18) < 1 &&
       fabs(CGRectGetMinY(map.frame) - statusHeight) < 1 &&
@@ -758,12 +900,16 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   [banner setNeedsLayout];
   [banner layoutIfNeeded];
   maneuverFrame = [maneuver.superview convertRect:maneuver.frame toView:banner];
-  BOOL longContentFits = [label.text isEqualToString:@"1234.5km"] && label.adjustsFontSizeToFitWidth &&
+  NSDictionary *longPadding = CheckCurrentDirectionPadding(routeView);
+  BOOL longContentFits = [longPadding[@"passed"] boolValue] &&
+      [label.text isEqualToString:@"1234.5km"] && label.adjustsFontSizeToFitWidth &&
       ceil(label.attributedText.size.width * label.minimumScaleFactor) <= CGRectGetWidth(label.bounds) &&
       fabs(CGRectGetWidth(mask.frame) - expectedWidth) < 1 &&
       CGRectContainsRect(mask.frame, label.frame) && CGRectContainsRect(mask.frame, maneuverFrame) &&
       [maneuver.text isEqualToString:@"직진 후 우회전"] && road.alpha == 0 && maneuver.numberOfLines == 1 &&
       maneuver.adjustsFontSizeToFitWidth &&
+      fabs(maneuver.font.pointSize * maneuver.minimumScaleFactor - 16) < .01 &&
+      maneuver.lineBreakMode == NSLineBreakByTruncatingTail &&
       ceil([maneuver.text sizeWithAttributes:@{NSFontAttributeName:maneuver.font}].width * maneuver.minimumScaleFactor) <=
           CGRectGetWidth(maneuver.bounds);
   if (savedDistance) label.attributedText = savedDistance;
@@ -786,9 +932,15 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:nil];
   [banner layoutIfNeeded];
   NSString *fallback = maneuver.text;
+  [routeView setValue:nil forKey:@"maneuverTitle"];
+  [banner setNeedsLayout];
+  [banner layoutIfNeeded];
+  NSDictionary *withoutManeuverPadding = CheckCurrentDirectionPadding(routeView);
+  BOOL withoutManeuver = !maneuver.alpha && [withoutManeuverPadding[@"passed"] boolValue];
   ManeuverTextChecks = @{@"sign":sign ?: @"", @"node":node ?: @"", @"fallback":fallback ?: @"",
-    @"longContentFits":@(longContentFits), @"compact":@(compact)};
-  longContentFits = longContentFits && [sign isEqualToString:@"성수대교 방면"] &&
+    @"longContentFits":@(longContentFits), @"compact":@(compact), @"padding":padding,
+    @"longPadding":longPadding, @"withoutManeuverPadding":withoutManeuverPadding};
+  longContentFits = longContentFits && withoutManeuver && [sign isEqualToString:@"성수대교 방면"] &&
       [node isEqualToString:@"용비교"] && [fallback isEqualToString:@"경로 따라 진행"];
   [routeView setValue:originalManeuver forKey:@"maneuverTitle"];
 
@@ -863,13 +1015,15 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   [routeView naviMapView:routeView.mapView mapState:MapState_Panning];
   [routeView layoutIfNeeded];
   CGRect browsing = mask.frame;
+  NSDictionary *browsingPadding = CheckCurrentDirectionPadding(routeView);
   UILabel *browsingDistance = [routeView respondsToSelector:NSSelectorFromString(@"browsingDistance")]
       ? [routeView valueForKey:@"browsingDistance"] : nil;
   UILabel *browsingManeuver = [routeView valueForKey:@"browsingManeuver"];
   UIFont *numberFont = browsingDistance.attributedText.length ?
       [browsingDistance.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] : nil;
   BOOL typography = browsingDistance.alpha == 1 && browsingManeuver.alpha == 1 &&
-      numberFont.pointSize == 32 && browsingManeuver.font.pointSize == 23 &&
+      numberFont.pointSize == 32 && browsingManeuver.font.pointSize == 23 && fabs(browsingManeuver.font.pointSize * browsingManeuver.minimumScaleFactor - 16) < .01
+        && browsingManeuver.lineBreakMode == NSLineBreakByTruncatingTail &&
       browsingManeuver.text.length > 0 &&
       fabs(CGRectGetMidY(browsingDistance.frame) - CGRectGetMidY(browsingManeuver.frame)) < 1 &&
       fabs(CGRectGetMidY([browsingDistance.superview convertRect:browsingDistance.frame toView:banner]) -
@@ -877,7 +1031,7 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
   BOOL expanded = routeView.mapDetached && banner.layer.mask == mask &&
       CGPointEqualToPoint(tracking.origin, browsing.origin) &&
       fabs(CGRectGetWidth(browsing) - CGRectGetWidth(banner.bounds) + 24) < 1 &&
-      fabs(CGRectGetHeight(browsing) - 52) < 1 &&
+      [browsingPadding[@"passed"] boolValue] &&
       CGRectGetMinY(map.frame) == mapTop;
   BOOL expandMotion = UIAccessibilityIsReduceMotionEnabled() || [mask animationForKey:@"bounds"].duration == .27;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
@@ -902,7 +1056,7 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       NSDictionary *checks = @{@"expanded": @(expanded), @"followed": @(followed),
         @"expandMotion": @(expandMotion), @"returnMotion": @(returnMotion), @"typography": @(typography),
-        @"compassHidden": @(compassHidden)};
+        @"compassHidden": @(compassHidden), @"padding": browsingPadding};
       complete(expanded && followed && expandMotion && returnMotion && typography && compassHidden, checks);
     });
   });
@@ -919,11 +1073,13 @@ static void CheckNextTurnGhost(KNNaviRouteView *routeView, NSString *orientation
   CAShapeLayer *mask = (CAShapeLayer *)routeView.curDirView.layer.mask;
   NSString *distance = [(UILabel *)next.subviews.lastObject text];
   CGRect tracking = mask.frame;
+  NSDictionary *trackingPadding = CheckCurrentDirectionPadding(routeView);
   BOOL initiallyVisible = !next.hidden && next.alpha == 1 && backing.opacity == 1 &&
       backing.path && backing.shadowPath && distance.length > 0;
   BOOL reduced = UIAccessibilityIsReduceMotionEnabled();
   [routeView naviMapView:routeView.mapView mapState:MapState_Panning];
   [routeView layoutIfNeeded];
+  NSDictionary *panPadding = CheckCurrentDirectionPadding(routeView);
   BOOL currentMotion = reduced ? [mask animationForKey:@"bounds"] == nil
                                : [mask animationForKey:@"bounds"].duration == .27;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 65 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
@@ -977,6 +1133,9 @@ static void CheckNextTurnGhost(KNNaviRouteView *routeView, NSString *orientation
               BOOL restored = !routeView.mapDetached && !next.hidden && [distance isEqualToString:[(UILabel *)next.subviews.lastObject text]] &&
                   NextTurnPresentationOpacity(next.layer) > .99 && NextTurnPresentationOpacity(backing) > .99 &&
                   backing.path && backing.shadowPath && CGRectEqualToRect(tracking, (mask.presentationLayer ?: mask).frame);
+              NSDictionary *restoredPadding = CheckCurrentDirectionPadding(routeView);
+              BOOL balanced = [trackingPadding[@"passed"] boolValue] && [panPadding[@"passed"] boolValue] &&
+                  [restoredPadding[@"passed"] boolValue];
               CaptureGuide(routeView, [@"next-turn-return-settled-" stringByAppendingFormat:@"%@.png", orientation]);
               BOOL cleared = panContent < .01 && panBackground < .01 && zoomContent < .01 && zoomBackground < .01;
               [routeView naviMapView:routeView.mapView mapState:MapState_Panning];
@@ -992,7 +1151,8 @@ static void CheckNextTurnGhost(KNNaviRouteView *routeView, NSString *orientation
                 [routeView.curDirView layoutIfNeeded];
                 complete(@{@"passed":@(initiallyVisible && panDetached && zoomDetached && cleared && restored &&
                                           currentMotion && returnMotion && returnOrdered && retryOrdered && absent &&
-                                          fadingTogether && overlapsCurrent && sharedMotion && expectedDuration),
+                                          fadingTogether && overlapsCurrent && sharedMotion && expectedDuration && balanced),
+                           @"trackingPadding":trackingPadding, @"panPadding":panPadding, @"restoredPadding":restoredPadding,
                            @"initiallyVisible":@(initiallyVisible), @"panDetached":@(panDetached), @"zoomDetached":@(zoomDetached),
                            @"panContent":@(panContent), @"panBackground":@(panBackground),
                            @"zoomContent":@(zoomContent), @"zoomBackground":@(zoomBackground),
@@ -1150,6 +1310,9 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
   d[@"directionManeuver"] = maneuver.text ?: @"";
   d[@"maneuverTitlesMatched"] = @(CheckManeuverTitles());
   d[@"result"]=visible?(colorMatched?(compactLane?@"VISIBLE":@"LANE_MISMATCH"):@"COLOR_MISMATCH"):@"INVISIBLE";
+  NSDictionary *sizePriority = CheckLandscapeJunctionSizePriority();
+  d[@"landscapeJunctionSizePriority"] = sizePriority;
+  if (![sizePriority[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_JUNCTION_SIZE_MISMATCH";
   if (visible && colorMatched && compactLane && (!compactDirection || ![d[@"maneuverTitlesMatched"] boolValue])) d[@"result"]=@"DIRECTION_MISMATCH";
   CheckDirectionBrowsing(routeView, ^(BOOL directionBrowsing, NSDictionary *browsingChecks) {
     d[@"sdkDirectionBrowsingMatched"] = @(directionBrowsing);
@@ -1182,6 +1345,11 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
             d[@"result"] = @"LANDSCAPE_POCKET_TAIL_MISMATCH";
           }
           d[@"landscapePocketTail"] = landscapePocketTail;
+          NSDictionary *centerTurn = CheckLandscapeCenterTurn(routeView);
+          d[@"landscapeCenterTurn"] = centerTurn;
+          if (![centerTurn[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {
+            d[@"result"] = @"LANDSCAPE_CENTER_TURN_MISMATCH";
+          }
           CheckNextTurnGhost(routeView, @"landscape", ^(NSDictionary *landscapeGhost) {
             d[@"landscapeNextTurn"] = landscapeGhost;
             if (![landscapeGhost[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"NEXT_TURN_GHOST";

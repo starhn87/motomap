@@ -40,7 +40,7 @@ class GuideTrafficRailLayoutTest {
       GuideScreenBounds(776f, 0f, 1000f, 400f),
     )
     val area = GuideScreenBounds(0f, 8f, 1000f, 400f)
-    val shifted = landscapeJunctionPicture(sdk, area, rn, controls, controls, 8f)
+    val shifted = landscapeJunctionPicture(sdk, area, rn, controls, 8f, GuidePictureSize(62, 42))!!
     assertEquals(GuideScreenBounds(309f, 8f, 533f, 232f), shifted.frame)
     val speedSign = GuideScreenBounds(776f, 28f, 956f, 158f)
     assertEquals(320, height(rn, speedSign, shifted.railObstruction))
@@ -48,7 +48,7 @@ class GuideTrafficRailLayoutTest {
   }
 
   @Test
-  fun narrowLandscapeKeepsTheSdkPictureAndReservesTheShortRail() {
+  fun narrowLandscapeResizesThePictureToKeepBothRailVariantsStable() {
     val rn = GuideScreenBounds(584f, 8f, 608f, 288f)
     val native = rn.copy(bottom = 276f)
     val sdk = GuideScreenBounds(396f, 8f, 620f, 232f)
@@ -57,11 +57,11 @@ class GuideTrafficRailLayoutTest {
       GuideScreenBounds(396f, 0f, 620f, 360f),
     )
     val area = GuideScreenBounds(0f, 8f, 620f, 360f)
-    val picture = landscapeJunctionPicture(sdk, area, rn, controls, controls, 8f)
-    assertEquals(sdk, picture.frame)
-    assertEquals(sdk, picture.railObstruction)
-    assertEquals(48, height(rn, picture = picture.railObstruction))
-    assertEquals(36, height(native, picture = picture.railObstruction))
+    val picture = landscapeJunctionPicture(sdk, area, rn, controls, 8f, GuidePictureSize(62, 42))!!
+    assertEquals(GuideScreenBounds(232f, 8f, 388f, 164f), picture.frame)
+    assertEquals(GuidePictureSize(156, 156), picture.artworkSize)
+    assertEquals(280, height(rn, picture = picture.railObstruction))
+    assertEquals(268, height(native, picture = picture.railObstruction))
   }
 
   @Test

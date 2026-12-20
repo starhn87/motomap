@@ -443,6 +443,15 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   return [self fuelShortcutFrameInChrome:chrome];
 }
 
+- (CGRect)junctionShortcutFrame {
+  CGRect fuel = self.fuelShortcutFrame;
+  if (!self.landscape || CGRectIsEmpty(fuel)) return fuel;
+  CGFloat step = self.landscapeShortcutStep;
+  CGRect search = CGRectOffset(fuel, -step, step > 0 ? 0 : -kShortcutStep);
+  CGRect controls = CGRectUnion(search, fuel);
+  return self.twoShortcuts ? controls : CGRectUnion(controls, CGRectOffset(fuel, step > 0 ? step : kShortcutStep, 0));
+}
+
 - (CGRect)portraitLastShortcutFrame {
   if (self.landscape) return CGRectNull;
   CGRect fuel = self.fuelShortcutFrame;

@@ -858,7 +858,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (routeView) {
     routeView.compactLaneFooterTop = self.preview || !self.bottomPanel
         ? 0 : guideFooterBottom - self.bottomPanel.collapsedHeight;
-    [self updateJunctionFuelShortcutFrame];
+    [self updateJunctionShortcutFrame];
   }
   self.menuBackdrop.frame = self.view.bounds;
   UIView *sheet = self.bottomPanel.menuView;
@@ -901,12 +901,12 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self refreshTrafficBar];
 }
 
-- (void)updateJunctionFuelShortcutFrame {
+- (void)updateJunctionShortcutFrame {
   if (self.preview || !self.bottomPanel || ![self.naviView isKindOfClass:KNNaviRouteView.class]) return;
   KNNaviRouteView *routeView = (KNNaviRouteView *)self.naviView;
-  CGRect fuel = self.bottomPanel.fuelShortcutFrame;
-  routeView.junctionFuelShortcutFrame = CGRectIsEmpty(fuel)
-      ? CGRectNull : [self.bottomPanel convertRect:fuel toView:routeView];
+  CGRect controls = self.bottomPanel.junctionShortcutFrame;
+  routeView.junctionShortcutFrame = CGRectIsEmpty(controls)
+      ? CGRectNull : [self.bottomPanel convertRect:controls toView:routeView];
 }
 
 - (void)clearTrafficLocation {
@@ -1115,7 +1115,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     [routeView updateManeuverWithGuide:currentGuide ? self.laneGuide : nil route:primary];
   }
   [self.bottomPanel updateState:state];
-  [self updateJunctionFuelShortcutFrame];
+  [self updateJunctionShortcutFrame];
   // SDK 콜백이 끊겨도 마지막 위치 문자열이 화면에 무기한 남지 않게 한다.
   NSTimeInterval expiry = DBL_MAX;
   for (NSDate *timestamp in @[self.currentLocationGPSAt ?: NSDate.distantPast,
@@ -2336,18 +2336,39 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 + (void)prepareResumeTripFor:(KNNaviViewController *)vc generation:(NSUInteger)generation
                     origin:(KNPOI *)origin goal:(KNPOI *)goal vias:(NSArray<NSNumber *> *)vias
+                  priority:(KNRoutePriority)priority
                 completion:(void (^)(KNTrip *, NSArray<NSNumber *> *, NSError *))completion {
   NSArray *filtered = KNNaviRemainingVias(vias, vc.previewRemainingVias, KNNaviNewPassedVias(vc.previewPassedVias,[self passedPointsFor:vc]));
+  BOOL (^isCurrent)(void) = ^BOOL {
+    return !vc.finished && vc.suspended && generation == vc.routeRequestGeneration && [KNSDKBridge isLocationUseAllowed];
+  };
   [[KNSDK sharedInstance] makeTripWithStart:origin goal:goal vias:[KNSDKBridge viasFromFlat:filtered] completion:^(KNError *error, KNTrip *trip) {
     dispatch_async(dispatch_get_main_queue(), ^{
-      if (vc.finished || !vc.suspended || generation != vc.routeRequestGeneration || ![KNSDKBridge isLocationUseAllowed]) return;
-      if (error || !trip) { completion(nil,filtered,ManualRerouteError(@"TRIP", error, @"경로를 만들지 못했어요.")); return; }
-      NSArray *latest = KNNaviRemainingVias(vias, vc.previewRemainingVias, KNNaviNewPassedVias(vc.previewPassedVias,[self passedPointsFor:vc]));
-      if (![latest isEqual:filtered]) {
-        // 경로 계산 중 통과한 경유지까지 제외한다. 배열이 줄어드는 경우만 재시도한다.
-        [self prepareResumeTripFor:vc generation:generation origin:origin goal:goal vias:vias completion:completion]; return;
+      if (!isCurrent()) return;
+      if (error || !trip) {
+        completion(nil,filtered,ManualRerouteError(@"TRIP", error, @"경로를 만들지 못했어요."));
+        return;
       }
-      completion(trip,filtered,nil);
+      // Trip이 만들어져도 경로가 없을 수 있고, 이때 SDK 적용 콜백이 오지 않을 수 있다.
+      trip.routeConfig = [[KNRouteConfiguration alloc] initWithCarType:KNCarType_Bike];
+      [trip routeWithPriority:priority avoidOptions:KNRouteAvoidOption_None
+                  completion:^(KNError *routeError, NSArray<KNRoute *> *routes) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+          if (!isCurrent()) return;
+          NSArray *latest = KNNaviRemainingVias(vias, vc.previewRemainingVias, KNNaviNewPassedVias(vc.previewPassedVias,[self passedPointsFor:vc]));
+          if (![latest isEqual:filtered]) {
+            // 미리 계산하는 동안 통과한 경유지도 제외한다.
+            [self prepareResumeTripFor:vc generation:generation origin:origin goal:goal vias:vias
+                              priority:priority completion:completion];
+            return;
+          }
+          if (routeError || !routes.count) {
+            completion(nil,filtered,ManualRerouteError(@"TRIP", routeError, @"경로를 찾지 못했어요."));
+            return;
+          }
+          completion(trip,filtered,nil);
+        });
+      }];
     });
   }];
 }
@@ -2380,10 +2401,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     KNPOI *origin = [[KNPOI alloc] initWithName:@"현재 위치" pos:start];
     IntPoint pos = [sdk convertWGS84ToKATECWithLongitude:lng latitude:lat];
     KNPOI *goal = [[KNPOI alloc] initWithName:name pos:pos];
-    [self prepareResumeTripFor:vc generation:generation origin:origin goal:goal vias:vias completion:^(KNTrip *trip, NSArray<NSNumber *> *appliedVias, NSError *error) {
+    [self prepareResumeTripFor:vc generation:generation origin:origin goal:goal vias:vias
+                      priority:(KNRoutePriority)priority completion:^(KNTrip *trip, NSArray<NSNumber *> *appliedVias, NSError *error) {
       if (vc.finished || !vc.suspended || generation != vc.routeRequestGeneration || ![KNSDKBridge isLocationUseAllowed]) return;
       if (error || !trip) { vc.changingDestination = NO; vc.onResumeError = nil; done(nil,error ?: ManualRerouteError(@"TRIP", nil, @"경로를 만들지 못했어요.")); return; }
-      trip.routeConfig = [[KNRouteConfiguration alloc] initWithCarType:KNCarType_Bike];
       NSArray *passedPoints = [self passedPointsFor:vc];
       vc.resumeCommitting = YES;
       vc.pendingDestinationTrip = trip; vc.pendingDestinationPriority = (KNRoutePriority)priority;
