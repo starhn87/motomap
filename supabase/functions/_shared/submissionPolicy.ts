@@ -4,7 +4,7 @@
  * 사람용 원문은 docs/submission-approval-policy.md다. 기준을 바꿀 때는 문서와 이 파일의
  * 버전·규칙 ID·판정 경계를 같은 커밋에서 함께 바꾼다.
  */
-export const SUBMISSION_POLICY_VERSION = '2026-08-24.4';
+export const SUBMISSION_POLICY_VERSION = '2026-12-20.1';
 
 export const SUBMISSION_POLICY_RULE_IDS = [
   'COMMON-IDENTITY',
@@ -54,12 +54,12 @@ export const SUBMISSION_POLICY_PROMPT = `제보 승인 기준 버전 ${SUBMISSIO
 장소 기준
 - PLACE-PARKING-ACCESS: 모든 등록 장소는 오토바이로 합법적으로 접근할 수 있고 예상 이용 방식에
   맞게 무리 없이 세울 수 있어야 한다. 바이크 전용 구역, 평탄하고 합법적인 실사용 주차 공간,
-  바이크 영업용 진입·보관 공간, 캠핑 사이트·전망 정차면처럼 카테고리에 맞는 공간 중 하나와
+  바이크 영업용 진입·보관 공간, 전망 정차면처럼 카테고리에 맞는 공간 중 하나와
   안전한 진입·이탈 동선을 확인한다. 갓길·보도·비공식 틈은 인정하지 않고 불확실하면 uncertain이다.
 - PLACE-VALUE-BIKE-SPECIALTY: 정비소·용품점·딜러·바이크 테마 카페처럼 사업·서비스·공간의
   핵심이 바이크와 직접 연결된다. 공식 정보나 운영자 확인으로 현재 특화 요소를 확인한다.
-- PLACE-VALUE-RIDE-UTILITY: 휴게소·뷰포인트·캠핑·세차·희소 주유소처럼 라이딩 중 필요한 휴식,
-  경관, 숙박, 세차, 주유 기능을 구체적으로 제공한다. 기능·라이딩 동선·카테고리 이용 조건이
+- PLACE-VALUE-RIDE-UTILITY: 휴게소·뷰포인트·세차·희소 주유소처럼 라이딩 중 필요한 휴식,
+  경관, 세차, 주유 기능을 구체적으로 제공한다. 기능·라이딩 동선·카테고리 이용 조건이
   확인되면 라이더 콘텐츠 2개를 별도로 요구하지 않는다.
 - PLACE-VALUE-RIDER-DESTINATION: 음식점·일반 카페처럼 업태는 바이크와 무관하지만 운영자가
   현재 현장을 직접 확인했거나, 구체적인 최근 라이더 이용 근거 1개 이상에서 목적지·집결지로
@@ -80,9 +80,8 @@ export const SUBMISSION_POLICY_PROMPT = `제보 승인 기준 버전 ${SUBMISSIO
   PLACE-VALUE-RIDE-UTILITY다. 갓길·사유지·통제 구간만으로 접근하면 reject한다.
 - PLACE-CAR-WASH: 이륜차 이용 허용과 안전한 공간·설비가 확인되면 PLACE-VALUE-RIDE-UTILITY다.
   금지가 확인되면 reject하고 확인할 수 없으면 uncertain이다.
-- PLACE-CAMPING: 바이크가 배정된 사이트까지 진입해 안이나 바로 옆에 주차할 수 있는 오토캠핑은
-  PLACE-VALUE-RIDE-UTILITY다. 별도 주차장에서 짐을 옮기는 일반 야영장, 글램핑·카라반 전용
-  시설은 reject하고, 사이트 진입 여부를 확인할 수 없으면 uncertain이다.
+- PLACE-CAMPING: 캠핑은 등록 카테고리에서 제외됐다. 야영장·오토캠핑장·글램핑·카라반
+  시설을 등록하려는 제보는 reject한다.
 
 라이딩 추천 제안 기준
 - GUIDE-PLACE-IDENTITY: 대표 목적지는 정확히 하나이고 모든 선택 장소가 실제 동일한 장소인지

@@ -17,9 +17,7 @@ export const CATEGORIES: Record<PlaceCategory, CategoryInfo> = {
   car_wash: { label: '세차', color: '#14B8A6' },
 };
 
-export const CATEGORY_LIST = Object.entries(CATEGORIES).map(
-  ([key, value]) => ({
-    key: key as PlaceCategory,
-    ...value,
-  })
-);
+// 과거 기록은 기존 카테고리로 읽되, 캠핑을 새로 선택할 수 없게 한다.
+export const CATEGORY_LIST = Object.entries(CATEGORIES)
+  .filter(([key]) => key !== 'camping')
+  .map(([key, value]) => ({ key: key as PlaceCategory, ...value }));

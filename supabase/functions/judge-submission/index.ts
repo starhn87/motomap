@@ -456,18 +456,12 @@ async function judge(table: string, record: Record<string, unknown>): Promise<{ 
       if (hoursEvidence) evidenceParts.push('영업시간 대조(참고): ' + hoursEvidence);
     }
 
-    const categoryResearch = record.category === 'camping'
-      ? '특히 운영자·공공기관·공식 예약 페이지에서 바이크나 차량이 배정 사이트까지 진입해 ' +
-        '사이트 안 또는 바로 옆에 주차하는 오토캠핑인지 확인하라. 별도 주차장에서 짐을 옮기는 ' +
-        '일반 야영장이라면 그 사실을 명시하라.'
-      : '카테고리에 맞는 라이더 특화 가치와 오토바이의 안전한 진입·주차 근거를 확인하라.';
-
     // 웹 조사 — 제보 텍스트에 근거가 없어도 유명 라이더 스팟은 여기서 드러난다
     const web = await webResearch(
       `한국의 장소 "${record.name}" (주소: ${record.address ?? '?'}) 이(가) 오토바이 라이더들에게 ` +
       `알려진 곳인지 웹에서 조사하라. "${record.name} 바이크", "${record.name} 오토바이", "${record.name} 라이더" 등으로 검색해 ` +
       `운영자·공공기관·공식 브랜드처럼 현재성이 있는 출처를 우선하고, 라이더 커뮤니티·블로그·후기의 ` +
-      `언급 여부도 확인하라. ${categoryResearch} 같은 주소의 장소에서 확인한 대표 메뉴나 시설 특징도 조사하고, 출처와 함께 한국어 3~5문장으로 요약하라. ` +
+      `언급 여부도 확인하라. 카테고리에 맞는 라이더 특화 가치와 안전한 진입·주차 근거를 확인하라. 같은 주소의 장소에서 확인한 대표 메뉴나 시설 특징도 조사하고, 출처와 함께 한국어 3~5문장으로 요약하라. ` +
       `근거가 없으면 "라이더 관련 언급을 찾지 못함"이라고 명시하라.`,
     ).catch((e) => `(웹 조사 실패: ${String(e).slice(0, 120)})`);
     evidenceParts.push('웹 조사: ' + web);
