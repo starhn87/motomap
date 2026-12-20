@@ -57,11 +57,20 @@
 @property(nonatomic) CGRect nativeJunctionArtwork;
 @property(nonatomic) CGRect nativeJunctionClose;
 @property(nonatomic) BOOL layingOutSDK;
+@property(nonatomic) CATransform3D centerTurnTransform;
+@property(nonatomic) CATransform3D centerTurnSDKTransform;
+@property(nonatomic) BOOL centerTurnAdjusted;
+@property(nonatomic, strong) KNNaviHiddenViews *centerTurnLock;
+@property(nonatomic) CGRect landscapeCenterTurnFrame;
+@property(nonatomic) CGFloat landscapeLaneVehicleX;
 @property(nonatomic, readwrite) CGRect reservedJunctionArtworkFrame;
 @property(nonatomic, readwrite) CGRect reservedJunctionCloseFrame;
 - (void)restoreLandscapeMapTransform;
 - (void)updateVehicleImageDiameter:(CGFloat)diameter;
 - (void)layoutJunctionImage;
+- (void)restoreCenterTurnTransform;
+- (void)layoutLandscapeCenterTurn;
+- (CGRect)landscapeJunctionVehicleFrame;
 @end
 
 static char kBottomNoticeContext;
@@ -690,6 +699,20 @@ static UIImage *CompactLaneGaps(UIImage *image, size_t pixelLimit) {
   return result;
 }
 
+// 지도 확대를 포함한 SDK 자차의 실제 화면 좌표를 각 안내 요소에서 공통으로 사용한다.
+static CGRect ProjectedGuideVehicle(KNNaviRouteView *view) {
+  KNMapView *map = (KNMapView *)view.mapView.subviews.firstObject;
+  if (![map isKindOfClass:KNMapView.class]) return CGRectNull;
+  KNMapUserLocation *vehicle = map.userLocation;
+  FloatPoint location = vehicle.coordinate;
+  if (!location.x && !location.y) return CGRectNull;
+  CGPoint center = [map katecToScreen:location];
+  CGSize size = vehicle.icon ? vehicle.icon.size : view.vehicleImages.firstObject.size;
+  if (!isfinite(center.x) || !isfinite(center.y) || size.width <= 0 || size.height <= 0) return CGRectNull;
+  CGRect icon = CGRectMake(center.x - size.width / 2, center.y - size.height / 2, size.width, size.height);
+  return [map convertRect:icon toView:view];
+}
+
 static CGRect LaneArtworkViewport(KNNaviRouteView *routeView, CGFloat footerTop) {
   CGRect safe = UIEdgeInsetsInsetRect(routeView.bounds, routeView.guidanceSafeAreaInsets);
   CGRect viewport = CGRectInset(safe, kLaneArtworkEdgeGap, 0);
@@ -730,6 +753,19 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
     UIImage *source = image.image == bitmaps.lastObject ? bitmaps.firstObject : image.image;
     CGRect viewport = LaneArtworkViewport(routeView, footerTop);
     CGFloat availableWidth = CGRectGetWidth(viewport);
+    CGFloat vehicleX = NAN;
+    if (CGRectGetWidth(routeView.bounds) > CGRectGetHeight(routeView.bounds)) {
+      CGRect vehicle = ProjectedGuideVehicle(routeView);
+      if (!CGRectIsEmpty(vehicle)) {
+        CGFloat center = CGRectGetMidX(vehicle);
+        CGFloat centeredWidth = 2 * MIN(center - CGRectGetMinX(viewport), CGRectGetMaxX(viewport) - center);
+        if (centeredWidth >= kLaneArtworkHeight) {
+          vehicleX = center;
+          availableWidth = MIN(availableWidth, centeredWidth);
+        }
+      }
+    }
+    routeView.landscapeLaneVehicleX = vehicleX;
     if (source.CGImage && !CGRectIsEmpty(viewport) && isfinite(availableWidth)) {
       size_t pixelLimit = (size_t)MAX(1, MIN(CGImageGetWidth(source.CGImage), floor(availableWidth * source.scale)));
       NSNumber *lastLimit = objc_getAssociatedObject(image, &kLanePixelLimitKey);
@@ -745,8 +781,9 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
       if (image.image != bitmaps.lastObject) image.image = bitmaps.lastObject;
       CGFloat displayWidth = MIN(CGImageGetWidth(image.image.CGImage), pixelLimit) / source.scale;
       CGRect shown = [lane convertRect:frame toView:routeView];
+      CGFloat preferredX = isfinite(vehicleX) ? vehicleX : CGRectGetMidX(shown);
       CGFloat centerX = MAX(CGRectGetMinX(viewport) + displayWidth / 2,
-          MIN(CGRectGetMidX(shown), CGRectGetMaxX(viewport) - displayWidth / 2));
+          MIN(preferredX, CGRectGetMaxX(viewport) - displayWidth / 2));
       CGFloat localCenter = [lane convertPoint:CGPointMake(centerX, CGRectGetMidY(shown)) fromView:routeView].x;
       frame.size.width = displayWidth / scale;
       frame.origin.x = localCenter - CGRectGetWidth(frame) / 2;
@@ -771,6 +808,27 @@ static Ivar SDKObjectIvar(Class cls, const char *name) {
   Ivar ivar = class_getInstanceVariable(cls, name);
   const char *type = ivar ? ivar_getTypeEncoding(ivar) : NULL;
   return type && type[0] == '@' ? ivar : NULL;
+}
+
+static UIView *SDKCenterTurn(KNNaviRouteView *view, CGRect *contentBounds) {
+  static Ivar centerField, arrowField, distanceField;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    Class centerClass = NSClassFromString(@"KNCenterDirectionView");
+    if (![centerClass isSubclassOfClass:UIView.class]) return;
+    centerField = SDKObjectIvar(KNNaviView.class, "centerDirectionView");
+    arrowField = SDKObjectIvar(centerClass, "curRgImgView");
+    distanceField = SDKObjectIvar(centerClass, "distLabel");
+  });
+  UIView *center = centerField ? object_getIvar(view, centerField) : nil;
+  if (center.superview != view) return nil;
+  if (!contentBounds) return center;
+  UIView *arrow = arrowField ? object_getIvar(center, arrowField) : nil;
+  UIView *distance = distanceField ? object_getIvar(center, distanceField) : nil;
+  if (arrow.superview != center || distance.superview != center ||
+      CGRectIsEmpty(arrow.frame) || CGRectIsEmpty(distance.frame)) return nil;
+  *contentBounds = CGRectUnion(arrow.frame, distance.frame);
+  return center;
 }
 
 static void InstallLaneLayout(void) {
@@ -1146,11 +1204,123 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     if (popup.superview == self) [popup layoutIfNeeded];
   }
   self.layingOutSDK = NO;
+  [self layoutLandscapeCenterTurn];
   [self layoutJunctionImage];
   if (gLaneContainer && self.compactLaneFooterTop > 0) {
     UIView *lane = object_getIvar(self, gLaneContainer);
     if ([lane isKindOfClass:UIView.class]) [lane setNeedsLayout];
   }
+}
+
+- (void)restoreCenterTurnTransform {
+  if (!self.centerTurnAdjusted) return;
+  UIView *center = SDKCenterTurn(self, NULL);
+  if (center && CATransform3DEqualToTransform(center.layer.sublayerTransform, self.centerTurnTransform)) {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    center.layer.sublayerTransform = self.centerTurnSDKTransform;
+    [CATransaction commit];
+  }
+  self.centerTurnAdjusted = NO;
+}
+
+- (void)layoutLandscapeCenterTurn {
+  self.landscapeCenterTurnFrame = CGRectNull;
+  if (self.compactLaneFooterTop <= 0 || !self.compactDrivingDirection || self.mapDetached ||
+      CGRectGetWidth(self.bounds) <= CGRectGetHeight(self.bounds)) {
+    [self restoreCenterTurnTransform];
+    [self.centerTurnLock restore];
+    return;
+  }
+
+  CGRect vehicle = ProjectedGuideVehicle(self);
+  if (CGRectIsEmpty(vehicle)) vehicle = [self landscapeJunctionVehicleFrame];
+  CGRect children = CGRectNull;
+  UIView *center = SDKCenterTurn(self, &children);
+  CGPathRef currentPath = self.currentDirectionBacking.path;
+  if (!center || !currentPath || CGRectIsEmpty(vehicle)) {
+    [self restoreCenterTurnTransform];
+    [self.centerTurnLock restore];
+    return;
+  }
+
+  CGRect current = CGPathGetBoundingBox(currentPath);
+  UIView *nextIcon = self.nextDirView.subviews.firstObject;
+  CGRect next = self.nextDirectionBacking.opacity > 0 && self.nextDirectionBacking.path
+      ? CGPathGetBoundingBox(self.nextDirectionBacking.path) : CGRectNull;
+  CGFloat rowY = !CGRectIsEmpty(next) && !CGRectIsEmpty(nextIcon.bounds)
+      ? [nextIcon convertPoint:CGPointMake(CGRectGetMidX(nextIcon.bounds), CGRectGetMidY(nextIcon.bounds))
+                     toView:self].y
+      : CGRectGetMaxY(current) + 22;
+  CGRect safe = UIEdgeInsetsInsetRect(self.bounds, self.guidanceSafeAreaInsets);
+  CGFloat top = CGRectGetMinY(safe) + kJunctionToControlGap;
+  CGFloat bottom = MIN(CGRectGetMaxY(safe), self.compactLaneFooterTop - kLaneToFooterGap - kLaneArtworkHeight)
+      - kJunctionToControlGap;
+  CGFloat right = MIN(CGRectGetMinX(vehicle), CGRectGetMaxX(safe)) - kJunctionToControlGap;
+  CGFloat left = CGRectGetMinX(safe) + kJunctionToControlGap;
+  CATransform3D sdk = self.centerTurnAdjusted && CATransform3DEqualToTransform(center.layer.sublayerTransform, self.centerTurnTransform)
+      ? self.centerTurnSDKTransform : center.layer.sublayerTransform;
+  if (!CATransform3DIsIdentity(sdk) || center.clipsToBounds) {
+    [self restoreCenterTurnTransform];
+    [self.centerTurnLock restore];
+    return;
+  }
+  CGRect original = [center convertRect:children toView:self];
+  CGFloat width = CGRectGetWidth(original);
+  CGFloat height = CGRectGetHeight(original);
+  if (width <= 0 || height <= 0) {
+    [self restoreCenterTurnTransform];
+    [self.centerTurnLock restore];
+    return;
+  }
+  CGRect band = CGRectMake(CGRectGetMinX(safe), rowY - height / 2, CGRectGetWidth(safe), height);
+  if (CGRectIntersectsRect(band, current)) left = MAX(left, CGRectGetMaxX(current) + kJunctionToControlGap);
+  if (CGRectIntersectsRect(band, next)) left = MAX(left, CGRectGetMaxX(next) + kJunctionToControlGap);
+
+  CGFloat scale = MIN(1, MIN((right - left) / width, 2 * MIN(rowY - top, bottom - rowY) / height));
+  if (scale < .65) {
+    // 같은 행이 지나치게 좁으면 카드 아래의 안전한 공간에 원래 비율로 표시한다.
+    top = MAX(top, CGRectGetMaxY(CGRectUnion(current, next)) + kJunctionToControlGap);
+    left = CGRectGetMinX(safe) + kJunctionToControlGap;
+    scale = MIN(1, MIN((right - left) / width, (bottom - top) / height));
+    rowY = top + height * scale / 2;
+  }
+  if (scale <= 0) {
+    [self restoreCenterTurnTransform];
+    UIView *lane = gLaneContainer ? object_getIvar(self, gLaneContainer) : nil;
+    UIImageView *image = lane && gLaneImage ? object_getIvar(lane, gLaneImage) : nil;
+    BOOL visible = lane && !lane.hidden && lane.alpha > .01 && !image.hidden && image.image != nil;
+    if (visible && CGRectIntersectsRect([center convertRect:children toView:self],
+                                      [image convertRect:image.bounds toView:self])) {
+      if (!self.centerTurnLock) self.centerTurnLock = [KNNaviHiddenViews new];
+      [self.centerTurnLock hideView:center];
+    } else {
+      [self.centerTurnLock restore];
+    }
+    return;
+  }
+
+  [self.centerTurnLock restore];
+  CGRect reserved = CGRectMake(right - width * scale, rowY - height * scale / 2, width * scale, height * scale);
+  CGPoint target = [self convertPoint:CGPointMake(CGRectGetMidX(reserved), CGRectGetMidY(reserved)) toView:center];
+  CGRect bounds = center.bounds;
+  CGPoint anchor = CGPointMake(CGRectGetMinX(bounds) + CGRectGetWidth(bounds) * center.layer.anchorPoint.x,
+                               CGRectGetMinY(bounds) + CGRectGetHeight(bounds) * center.layer.anchorPoint.y);
+  CGAffineTransform transform = CGAffineTransformMake(scale, 0, 0, scale,
+      target.x - anchor.x - (CGRectGetMidX(children) - anchor.x) * scale,
+      target.y - anchor.y - (CGRectGetMidY(children) - anchor.y) * scale);
+  CATransform3D layout = CATransform3DMakeAffineTransform(transform);
+  if (!CATransform3DEqualToTransform(center.layer.sublayerTransform, layout)) {
+    // SDK가 다음 프레임에도 부모 뷰를 배치하므로 렌더링 레이어의 자식만 함께 이동한다.
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    center.layer.sublayerTransform = layout;
+    [CATransaction commit];
+  }
+  self.centerTurnTransform = layout;
+  self.centerTurnSDKTransform = sdk;
+  self.centerTurnAdjusted = YES;
+  self.landscapeCenterTurnFrame = reserved;
 }
 
 - (void)setJunctionFuelShortcutFrame:(CGRect)frame {
@@ -1208,20 +1378,18 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 }
 
 - (CGRect)landscapeJunctionVehicleFrame {
+  CGRect projected = ProjectedGuideVehicle(self);
+  if (!CGRectIsEmpty(projected)) return CGRectInset(projected, -2, -2);
   UIView *mapView = self.mapView.subviews.firstObject;
   if (![mapView isKindOfClass:KNMapView.class]) return CGRectNull;
   KNMapView *map = (KNMapView *)mapView;
   KNMapUserLocation *vehicle = map.userLocation;
-  FloatPoint location = vehicle.coordinate;
-  CGPoint center = (location.x || location.y) ? [map katecToScreen:location] : CGPointMake(NAN, NAN);
   CGSize icon = vehicle.icon ? vehicle.icon.size : self.vehicleImages.firstObject.size;
-  if (!isfinite(center.x) || !isfinite(center.y)) {
-    // 안내가 시작되기 전에는 실제 자차 좌표가 없어 카메라 앵커 주변을 넉넉히 확보한다.
-    FloatPoint anchor = map.anchor;
-    if (!anchor.x && !anchor.y) { anchor.x = 0.5; anchor.y = 0.5; }
-    center = CGPointMake(CGRectGetMinX(map.bounds) + CGRectGetWidth(map.bounds) * anchor.x + icon.width / 2,
-                         CGRectGetMinY(map.bounds) + CGRectGetHeight(map.bounds) * anchor.y);
-  }
+  // 안내가 시작되기 전에는 실제 자차 좌표가 없어 카메라 앵커 주변을 넉넉히 확보한다.
+  FloatPoint anchor = map.anchor;
+  if (!anchor.x && !anchor.y) { anchor.x = 0.5; anchor.y = 0.5; }
+  CGPoint center = CGPointMake(CGRectGetMinX(map.bounds) + CGRectGetWidth(map.bounds) * anchor.x + icon.width / 2,
+                               CGRectGetMinY(map.bounds) + CGRectGetHeight(map.bounds) * anchor.y);
   CGRect body = CGRectMake(center.x - icon.width / 2, center.y - icon.height / 2, icon.width, icon.height);
   return CGRectInset([map convertRect:body toView:self], -2, -2);
 }
@@ -1241,6 +1409,9 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 
   CGFloat left = CGRectGetMinX(safe);
   if (!CGRectIsEmpty(turns)) left = MAX(left, CGRectGetMaxX(turns) + kJunctionToControlGap);
+  if (!CGRectIsEmpty(self.landscapeCenterTurnFrame)) {
+    left = MAX(left, CGRectGetMaxX(self.landscapeCenterTurnFrame) + kJunctionToControlGap);
+  }
   if (!CGRectIsEmpty(fuel)) left = MAX(left, CGRectGetMaxX(fuel) + kJunctionToControlGap);
   CGFloat right = CGRectGetMinX(rail) - kJunctionToControlGap;
   if (!CGRectIsEmpty(speed)) right = MIN(right, CGRectGetMinX(speed) - kJunctionToControlGap);
@@ -1414,6 +1585,19 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   _compactLaneFooterTop = compactLaneFooterTop;
   if (compactLaneFooterTop > 0) InstallLaneLayout();
   [self setNeedsLayout];
+}
+
+- (void)guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)location {
+  [super guidance:guidance didUpdateLocation:location];
+  if (self.compactLaneFooterTop <= 0 || self.mapDetached ||
+      CGRectGetWidth(self.bounds) <= CGRectGetHeight(self.bounds)) return;
+  [self layoutLandscapeCenterTurn];
+  CGRect vehicle = ProjectedGuideVehicle(self);
+  if (!CGRectIsEmpty(vehicle) && (!isfinite(self.landscapeLaneVehicleX) ||
+      fabs(CGRectGetMidX(vehicle) - self.landscapeLaneVehicleX) >= .5) && gLaneContainer) {
+    UIView *lane = object_getIvar(self, gLaneContainer);
+    [lane setNeedsLayout];
+  }
 }
 
 - (void)guidanceRouteChanged:(KNGuidance *)guidance {

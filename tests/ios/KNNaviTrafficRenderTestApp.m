@@ -288,6 +288,10 @@ static BOOL CheckSDKLaneArrows(KNNaviRouteView *routeView, NSMutableArray *check
   CGRect safe = UIEdgeInsetsInsetRect(routeView.bounds, routeView.guidanceSafeAreaInsets);
   BOOL landscape = CGRectGetWidth(routeView.bounds) > CGRectGetHeight(routeView.bounds);
   CGRect rail = KNNaviTrafficBarFrame(safe, CGRectGetMinY(safe), routeView.compactLaneFooterTop, landscape);
+  KNMapView *map = (KNMapView *)routeView.mapView.subviews.firstObject;
+  FloatPoint vehicleLocation = map.userLocation.coordinate;
+  CGPoint projected = [map convertPoint:[map katecToScreen:vehicleLocation] toView:routeView];
+  BOOL checkVehicle = landscape && (vehicleLocation.x || vehicleLocation.y) && isfinite(projected.x);
   BOOL matches = YES;
   for (NSArray<NSNumber *> *placement in @[@[@3, @0], @[@8, @0], @[@8, @4], @[@8, @7], @[@12, @11]]) {
     NSMutableArray<KNLane_LaneInfo *> *lanes = [NSMutableArray new];
@@ -320,13 +324,16 @@ static BOOL CheckSDKLaneArrows(KNNaviRouteView *routeView, NSMutableArray *check
         CGFloat gap = routeView.compactLaneFooterTop - CGRectGetMaxY(frame);
         BOOL visible = CGRectContainsRect(safe, frame) && !CGRectIntersectsRect(rail, frame) &&
             (!lane.clipsToBounds || CGRectContainsRect(lane.bounds, laneImage.frame));
-        BOOL matched = fabs(expected.width - actual.width) < 0.75 && fabs(expected.height - actual.height) < 0.75 &&
+        BOOL centered = !checkVehicle || fabs(CGRectGetMidX(frame) - projected.x) < 0.75;
+        BOOL matched = centered && fabs(expected.width - actual.width) < 0.75 && fabs(expected.height - actual.height) < 0.75 &&
             fabs(CGRectGetHeight(frame) - 38) < 0.5 && fabs(gap - 12) < 0.5 &&
             visible && LaneBottom(displayed, .2) == LaneBottom(displayed, .8);
         [checks addObject:@{@"laneCount":placement[0], @"position":placement[1], @"visible":@(visible),
             @"night":night, @"pocket":pocket, @"sourceWidth":@(expected.width),
             @"sourceHeight":@(expected.height), @"displayWidth":@(actual.width), @"displayHeight":@(actual.height),
-            @"boxHeight":@(CGRectGetHeight(frame)), @"footerGap":@(gap), @"passed":@(matched)}];
+            @"boxHeight":@(CGRectGetHeight(frame)), @"footerGap":@(gap), @"centerX":@(CGRectGetMidX(frame)),
+            @"checkedVehicleCenter":@(checkVehicle), @"vehicleX":@(isfinite(projected.x) ? projected.x : 0),
+            @"centered":@(centered), @"passed":@(matched)}];
         matches = matches && matched;
       }
     }
@@ -536,6 +543,55 @@ static void CheckJunctionImage(KNNaviRouteView *routeView, UIView *host, KNNaviB
           @"closeTouchable":@(closeTouchable), @"closed":@(closed)});
     });
   });
+}
+
+static NSDictionary *CheckLandscapeCenterTurn(KNNaviRouteView *view) {
+  Ivar centerField = class_getInstanceVariable(KNNaviView.class, "centerDirectionView");
+  UIView *center = centerField ? object_getIvar(view, centerField) : nil;
+  Ivar arrowField = class_getInstanceVariable(center.class, "curRgImgView");
+  Ivar distanceField = class_getInstanceVariable(center.class, "distLabel");
+  if (!arrowField || !distanceField || center.superview != view) return @{@"passed":@NO};
+  UIView *arrow = object_getIvar(center, arrowField);
+  UIView *distance = object_getIvar(center, distanceField);
+  [center setNeedsLayout];
+  [center layoutIfNeeded];
+  [view setNeedsLayout];
+  [view layoutIfNeeded];
+
+  KNMapView *map = (KNMapView *)view.mapView.subviews.firstObject;
+  KNMapUserLocation *vehicle = map.userLocation;
+  CGPoint projected = [map katecToScreen:vehicle.coordinate];
+  CGSize icon = vehicle.icon.size;
+  CGRect car = [map convertRect:CGRectMake(projected.x - icon.width / 2, projected.y - icon.height / 2,
+                                          icon.width, icon.height) toView:view];
+  CGRect group = CGRectUnion([arrow.layer convertRect:arrow.layer.bounds toLayer:view.layer], [distance.layer convertRect:distance.layer.bounds toLayer:view.layer]);
+  CAShapeLayer *nextBacking = [view valueForKey:@"nextDirectionBacking"];
+  UIView *nextIcon = view.nextDirView.subviews.firstObject;
+  CGFloat nextY = [nextIcon convertPoint:CGPointMake(CGRectGetMidX(nextIcon.bounds), CGRectGetMidY(nextIcon.bounds))
+                                  toView:view].y;
+  BOOL nextVisible = nextBacking.opacity > 0 && nextBacking.path && !view.nextDirView.hidden;
+  BOOL sameRow = !nextVisible || fabs(CGRectGetMidY(group) - nextY) < 0.75;
+  CGRect safe = UIEdgeInsetsInsetRect(view.bounds, view.guidanceSafeAreaInsets);
+  BOOL noOverlap = !CGRectIsEmpty(group) && !CGRectIsEmpty(car) && CGRectContainsRect(safe, group) &&
+      CGRectGetMaxX(group) <= CGRectGetMinX(car) - 7.5 &&
+      CGRectGetMaxY(group) <= view.compactLaneFooterTop - 50 &&
+      (!nextVisible || !CGRectIntersectsRect(group, CGPathGetBoundingBox(nextBacking.path)));
+  BOOL transformed = !CATransform3DIsIdentity(center.layer.sublayerTransform);
+  BOOL hidden = view.nextDirView.hidden;
+  view.nextDirView.hidden = YES;
+  [view setNeedsLayout];
+  [view layoutIfNeeded];
+  CGRect alone = CGRectUnion([arrow.layer convertRect:arrow.layer.bounds toLayer:view.layer], [distance.layer convertRect:distance.layer.bounds toLayer:view.layer]);
+  BOOL fallback = !CGRectIsEmpty(alone) && CGRectContainsRect(safe, alone) &&
+      CGRectGetMaxX(alone) <= CGRectGetMinX(car) - 7.5 &&
+      CGRectGetMaxY(alone) <= view.compactLaneFooterTop - 50;
+  view.nextDirView.hidden = hidden;
+  [view setNeedsLayout];
+  [view layoutIfNeeded];
+  return @{@"passed":@(sameRow && noOverlap && transformed && fallback),
+      @"sameRow":@(sameRow), @"nextVisible":@(nextVisible), @"noOverlap":@(noOverlap),
+      @"transformed":@(transformed), @"withoutNext":@(fallback), @"car":NSStringFromCGRect(car),
+      @"turnGroup":NSStringFromCGRect(group), @"alone":NSStringFromCGRect(alone), @"nextY":@(nextY)};
 }
 
 static BOOL CheckDirectionCardInsets(KNNaviRouteView *routeView) {
@@ -1182,6 +1238,11 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
             d[@"result"] = @"LANDSCAPE_POCKET_TAIL_MISMATCH";
           }
           d[@"landscapePocketTail"] = landscapePocketTail;
+          NSDictionary *centerTurn = CheckLandscapeCenterTurn(routeView);
+          d[@"landscapeCenterTurn"] = centerTurn;
+          if (![centerTurn[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {
+            d[@"result"] = @"LANDSCAPE_CENTER_TURN_MISMATCH";
+          }
           CheckNextTurnGhost(routeView, @"landscape", ^(NSDictionary *landscapeGhost) {
             d[@"landscapeNextTurn"] = landscapeGhost;
             if (![landscapeGhost[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"NEXT_TURN_GHOST";
