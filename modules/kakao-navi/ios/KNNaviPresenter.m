@@ -1394,8 +1394,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (self.finished) return;
   self.trafficRouteChanging = NO;
   [self clearGuideLocations];
-  // 경로 계산 중 기존 엔진의 자동 재탐색 완료는 편집 승인으로 취급하지 않는다.
-  if (self.suspended && self.changingDestination && !self.resumeCommitting) {
+  // 기존 경로의 자동 재탐색 완료가 적용 요청 뒤에 와도, 새 Trip을 올린 시작 신호만 승인한다.
+  if (self.suspended && self.changingDestination &&
+      (!self.resumeCommitting || aGuidance.trip != self.pendingDestinationTrip)) {
     [self.naviView guidanceGuideStarted:aGuidance]; return;
   }
   if (self.pendingDestinationTrip || self.arrivalRecovery.waiting) self.trafficRestartRoute = aGuidance.routesOnGuide.firstObject;

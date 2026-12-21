@@ -298,12 +298,21 @@ void RunKNNaviResumeRouteTests(void (^completion)(int)) {
             finish(1);
             return;
           }
+          // 이전 안내의 시작 신호가 새 경로 적용 요청 뒤에 도착할 수 있다.
+          [controller guidanceGuideStarted:(id)guidance];
+          if (finished || [controller valueForKey:@"trip"] != old ||
+              ![[controller valueForKey:@"resumeCommitting"] boolValue]) {
+            NSLog(@"FAIL old guidance start settled the destination change");
+            finish(1);
+            return;
+          }
           guidance.trip=replacement;
           [controller guidanceGuideStarted:(id)guidance];
         };
         [KNNaviPresenter resumeGuide:token toLng:127 lat:37.5 name:@"새 목적지" vias:@[] priority:0
           completion:^(NSDictionary *retried, NSError *retryError) {
-            BOOL valid=retried && !retryError && replacement.routeRequests==2 && [controller valueForKey:@"trip"]==replacement;
+            BOOL valid=retried && !retryError && replacement.routeRequests==2 &&
+                guidance.trip == replacement && [controller valueForKey:@"trip"] == replacement;
             if (!valid) NSLog(@"FAIL destination retry acknowledgement");
             finish(valid ? 0 : 1);
           }];
