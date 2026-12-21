@@ -1112,7 +1112,7 @@ internal class KakaoGuideController(
       val child = content.findViewById<View>(id)
       if (title != null || child == null) opacity.clear() else opacity.apply(child, -opacity.base(child))
     }
-    val text = title ?: "안내대로 계속"
+    val text = title ?: "안내대로"
     val size = if (isBrowsingMap()) 23 else 17
     val metrics = label.resources.displayMetrics
     val maximum = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size.toFloat(), metrics).roundToInt()
