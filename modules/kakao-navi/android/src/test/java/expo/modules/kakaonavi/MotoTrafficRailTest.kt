@@ -51,6 +51,15 @@ class MotoTrafficRailTest {
   }
 
   @Test
+  fun returningRailKeepsPreviousGpsColorOnlyWhenBothSdkSignalsAreMissing() {
+    assertEquals(true, trafficVehicleGps(null, false, previousGps = true, returning = true))
+    assertEquals(false, trafficVehicleGps(null, false, previousGps = true, returning = false))
+    assertEquals(false, trafficVehicleGps(false, true, previousGps = true, returning = true))
+    assertEquals(false, trafficVehicleGps(null, false, previousGps = false, returning = true))
+    assertEquals(true, trafficVehicleGps(null, true, previousGps = false, returning = true))
+  }
+
+  @Test
   fun progressIsScaledToEntireRoute() {
     assertEquals(1f, remainingTrafficFraction(4000, 4000, true), 0f)
     assertEquals(0.75f, remainingTrafficFraction(3000, 4000, true), 0f)

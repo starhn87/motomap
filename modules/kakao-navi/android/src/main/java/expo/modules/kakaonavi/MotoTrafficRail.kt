@@ -55,6 +55,10 @@ internal class TrafficRailProgress {
 
 private val vehicleGpsOn = 0xFF22C55E.toInt()
 private val vehicleGpsOff = 0xFFA1A1AA.toInt()
+internal const val TRAFFIC_RAIL_VISIBILITY_MS = 220L
+
+internal fun trafficVehicleGps(iconGps: Boolean?, matchedGps: Boolean, previousGps: Boolean, returning: Boolean): Boolean =
+  iconGps ?: (matchedGps || (returning && previousGps))
 
 internal fun vehicleGpsDisplay(width: Int, height: Int, readPixel: (Int, Int) -> Int): Boolean? {
   // HDPI/XHDPI 주·야간 및 이륜차 이미지 모두 상단 원의 같은 위치에 상태색이 있다.
@@ -175,14 +179,14 @@ internal class MotoTrafficRail(
     return true
   }
 
-  fun followVehicleImage(image: Bitmap?, sdkGpsAvailable: Boolean): Boolean {
+  fun followVehicleImage(image: Bitmap?, sdkGpsAvailable: Boolean, returning: Boolean = false): Boolean {
     if (vehicleImage !== image) {
       vehicleImage = image
       vehicleImageGps = image?.takeUnless { it.isRecycled || it.config == Bitmap.Config.HARDWARE }?.let {
         vehicleGpsDisplay(it.width, it.height, it::getPixel)
       }
     }
-    val next = vehicleImageGps ?: sdkGpsAvailable
+    val next = trafficVehicleGps(vehicleImageGps, sdkGpsAvailable, gpsAvailable, returning)
     if (gpsAvailable == next) return false
     gpsAvailable = next
     updateDescription()
@@ -269,7 +273,7 @@ internal class MotoTrafficRail(
     val targetAlpha = if (show) 1f else 0f
     val targetX = if (show) 0f else hiddenTranslation
     if (ValueAnimator.areAnimatorsEnabled()) {
-      animate().alpha(targetAlpha).translationX(targetX).setDuration(220).start()
+      animate().alpha(targetAlpha).translationX(targetX).setDuration(TRAFFIC_RAIL_VISIBILITY_MS).start()
     } else {
       alpha = targetAlpha
       translationX = targetX

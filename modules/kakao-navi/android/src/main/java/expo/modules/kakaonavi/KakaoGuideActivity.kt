@@ -580,6 +580,11 @@ internal class KakaoGuideController(
   private var installed = false
   private var view: KNNaviView? = null
   private var recentering = false
+  private var returningTraffic = false
+  private val finishTrafficReturn = Runnable {
+    returningTraffic = false
+    updateTraffic()
+  }
   private val recenterTrackingTimeout = Runnable {
     if (cancelRecenter()) updatePanel()
   }
@@ -1618,6 +1623,7 @@ internal class KakaoGuideController(
     return rail.followVehicleImage(
       map?.mapView?.userLocation?.icon,
       map?.locationGuide?.gpsMatched?.valid == true,
+      returningTraffic,
     )
   }
 
@@ -1805,10 +1811,15 @@ internal class KakaoGuideController(
     val map = naviView.mapComponent.mapView
     MotoGuideZoom.stopBeforeNewMotion(map)
     recentering = true
+    val animate = ValueAnimator.areAnimatorsEnabled()
+    // 복귀 중 SDK가 자차 이미지를 잠깐 비우면 막대가 나타나는 동안 확인된 색을 유지한다.
+    handler.removeCallbacks(finishTrafficReturn)
+    returningTraffic = animate
+    if (animate) handler.postDelayed(finishTrafficReturn, TRAFFIC_RAIL_VISIBILITY_MS)
     updatePanel()
     handler.postDelayed(recenterTrackingTimeout, 500L)
     try {
-      if (ValueAnimator.areAnimatorsEnabled()) {
+      if (animate) {
         MotoGuideRecenter.animate(map, delegate::curPositionViewToCurLocation)
       } else {
         delegate.curPositionViewToCurLocation()
@@ -2283,6 +2294,8 @@ internal class KakaoGuideController(
 
   private fun destroyView() {
     cancelRecenter()
+    handler.removeCallbacks(finishTrafficReturn)
+    returningTraffic = false
     arrivalPrompt?.dismiss()
     guideRoot?.viewTreeObserver?.removeOnPreDrawListener(keepNativeControlsHidden)
     vehicleScale.update(null)
