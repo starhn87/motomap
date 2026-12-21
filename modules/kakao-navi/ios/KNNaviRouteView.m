@@ -33,6 +33,7 @@
 @property(nonatomic, strong) CAShapeLayer *nextDirectionBacking;
 @property(nonatomic, strong) CAShapeLayer *currentDirectionBacking;
 @property(nonatomic, copy) NSString *maneuverTitle;
+@property(nonatomic, strong) KNNaviHiddenViews *directionIconLock;
 @property(nonatomic, strong) UILabel *drivingManeuver;
 @property(nonatomic, strong) UILabel *browsingDistance;
 @property(nonatomic, strong) UILabel *browsingManeuver;
@@ -264,7 +265,7 @@ static void MotoMapNextDirectionLayout(UIView *next, SEL selector) {
   if (![next.superview isKindOfClass:KNNaviRouteView.class]) return;
   KNNaviRouteView *view = (KNNaviRouteView *)next.superview;
   if (view.directionMask && view.curDirView.layer.mask == view.directionMask) {
-    if (view.mapDetached || view.directionTransitionPending) {
+    if (view.mapDetached || view.directionTransitionPending || !view.maneuverTitle.length) {
       HideNextDirectionCard(view);
     } else if (next.hidden) {
       CancelNextDirectionReveal(view);
@@ -378,37 +379,46 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   maneuverFrame.origin.x = CGRectGetMinX(distanceFrame);
   maneuverFrame.origin.y = MAX(CGRectGetMaxY(distanceFrame), CGRectGetMinY(maneuverFrame));
   maneuverFrame.size.height = ceil(maneuverFont.lineHeight + 4);
-  NSString *maneuver = view.maneuverTitle ?: @"";
-  BOOL hasManeuver = maneuver.length > 0;
+  BOOL pending = !view.maneuverTitle.length;
+  NSString *maneuver = pending ? @"경로 확인 중" : view.maneuverTitle;
   UILabel *visibleDistance = browsing ? view.browsingDistance : distance;
   UILabel *visibleManeuver = browsing ? view.browsingManeuver : view.drivingManeuver;
+  const CGFloat rowHeight = 52;
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
-  distance.alpha = browsing ? 0 : 1;
+  distance.alpha = browsing || pending ? 0 : 1;
   road.alpha = 0;
-  view.drivingManeuver.alpha = !browsing && hasManeuver ? 1 : 0;
-  view.browsingDistance.alpha = browsing ? 1 : 0;
+  view.drivingManeuver.alpha = browsing ? 0 : 1;
+  view.browsingDistance.alpha = browsing && !pending ? 1 : 0;
   view.browsingManeuver.alpha = browsing ? 1 : 0;
-  if (browsing) {
-    const CGFloat rowHeight = 52;
+  if (!browsing) {
+    visibleManeuver.font = maneuverFont;
+    visibleManeuver.minimumScaleFactor = kManeuverMinimumFontSize / maneuverFont.pointSize;
+    visibleManeuver.textColor = UIColor.whiteColor;
+  }
+  if (pending) {
+    // 새 지시가 확인되기 전에는 SDK가 남긴 이전 화살표와 거리를 함께 가린다.
+    if (!view.directionIconLock) view.directionIconLock = [KNNaviHiddenViews new];
+    [view.directionIconLock hideView:icon];
+    maneuverFrame = CGRectMake(inset + padding, top, MAX(0, width - 2 * padding), rowHeight);
+  } else if (browsing) {
+    [view.directionIconLock restore];
     iconFrame.origin.y = top + (rowHeight - CGRectGetHeight(iconFrame)) / 2;
     CGFloat rowStart = CGRectGetMaxX(iconFrame) + 10;
     CGRect row = CGRectMake(rowStart, top, MAX(0, right - rowStart), rowHeight);
     LayoutBrowsingText(view, banner, row, distance, maneuver);
   } else {
+    [view.directionIconLock restore];
     distanceFrame.size.width = MAX(0, right - CGRectGetMinX(distanceFrame));
     distance.adjustsFontSizeToFitWidth = YES;
     CGFloat distanceWidth = MAX(1, ceil(distance.attributedText.size.width));
     distance.minimumScaleFactor = MIN(.5, MAX(.01, (CGRectGetWidth(distanceFrame) - 1) / distanceWidth));
     distance.frame = distanceFrame;
-    if (hasManeuver) {
-      maneuverFrame.size.width = MAX(0, right - CGRectGetMinX(maneuverFrame));
-      view.drivingManeuver.font = maneuverFont;
-      view.drivingManeuver.minimumScaleFactor = kManeuverMinimumFontSize / maneuverFont.pointSize;
-      view.drivingManeuver.textColor = UIColor.whiteColor;
-      if (![view.drivingManeuver.text isEqualToString:maneuver]) view.drivingManeuver.text = maneuver;
-      view.drivingManeuver.frame = [banner convertRect:maneuverFrame toView:view.drivingManeuver.superview];
-    }
+    maneuverFrame.size.width = MAX(0, right - CGRectGetMinX(maneuverFrame));
+  }
+  if (!browsing || pending) {
+    if (![visibleManeuver.text isEqualToString:maneuver]) visibleManeuver.text = maneuver;
+    visibleManeuver.frame = [banner convertRect:maneuverFrame toView:visibleManeuver.superview];
   }
   icon.frame = iconFrame;
   CGRect contentFrame = icon.hidden || icon.alpha <= 0 || CGRectIsEmpty(iconFrame) ? CGRectNull : iconFrame;
@@ -420,7 +430,8 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
 
   UIView *nextView = view.nextDirView;
   CGRect next = nextView.frame;
-  BOOL joined = !browsing && !nextView.hidden && !CGRectIsEmpty(next);
+  BOOL showNext = !browsing && !pending && !banner.hidden && banner.alpha > 0;
+  BOOL joined = showNext && !nextView.hidden && !CGRectIsEmpty(next);
   CFTimeInterval untilReveal = view.nextDirectionRevealAt - CACurrentMediaTime();
   CFTimeInterval remaining = untilReveal + kNextDirectionRevealDuration;
   if (UIAccessibilityIsReduceMotionEnabled() || remaining <= 0) {
@@ -434,7 +445,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card));
     if (!CGRectEqualToRect(nextView.frame, next)) nextView.frame = next;
   }
-  nextView.alpha = browsing ? 0 : 1;
+  nextView.alpha = showNext ? 1 : 0;
 
   // 아래 카드의 배경만 위쪽으로 올려 겹치고, 다음 회전 아이콘과 거리 행은 가리지 않는다.
   UIBezierPath *currentShape = [UIBezierPath bezierPathWithRoundedRect:[banner convertRect:card toView:view] cornerRadius:radius];
@@ -458,6 +469,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     }
   }
   view.directionShadow.frame = view.bounds;
+  view.currentDirectionBacking.opacity = banner.hidden ? 0 : banner.alpha;
   view.currentDirectionBacking.frame = view.bounds;
   view.currentDirectionBacking.path = currentShape.CGPath;
   view.currentDirectionBacking.shadowPath = currentShape.CGPath;
@@ -1121,6 +1133,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   if (!compact && !wasCompact) return;
   self.directionStatusBackground.hidden = !compact;
   if (!compact) {
+    [self.directionIconLock restore];
     banner.layer.mask = nil;
     self.directionShadow.hidden = YES;
     self.directionTransitionPending = NO;

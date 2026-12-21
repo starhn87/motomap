@@ -630,6 +630,46 @@ static NSDictionary *CheckCurrentDirectionPadding(KNNaviRouteView *routeView) {
            @"top": @(top), @"bottom": @(bottom), @"height": @(CGRectGetHeight(card)), @"joined": @(joined)};
 }
 
+static NSDictionary *CheckUnconfirmedDirection(KNNaviRouteView *view, NSString *capture) {
+  UIView *banner = view.curDirView;
+  if (banner.subviews.count < 3 || !banner.layer.mask) return @{@"passed": @NO};
+  NSString *saved = [view valueForKey:@"maneuverTitle"];
+  UIView *icon = banner.subviews[1];
+  BOOL iconWasHidden = icon.hidden;
+  UIView *distance = banner.subviews[2];
+  UILabel *status = [view valueForKey:view.mapDetached ? @"browsingManeuver" : @"drivingManeuver"];
+  UIView *browsingDistance = [view valueForKey:@"browsingDistance"];
+  CAShapeLayer *next = [view valueForKey:@"nextDirectionBacking"];
+  CAShapeLayer *backing = [view valueForKey:@"currentDirectionBacking"];
+  CALayer *shadow = backing.superlayer;
+
+  [view updateManeuverWithGuide:nil route:nil];
+  [banner setNeedsLayout];
+  [banner layoutIfNeeded];
+  CGRect title = [status convertRect:status.bounds toView:banner];
+  BOOL showsStatus = status.alpha == 1 && [status.text isEqualToString:@"경로 확인 중"] &&
+      !CGRectIsEmpty(title) && CGRectContainsRect(banner.layer.mask.frame, title);
+  BOOL hidesPrevious = (icon.hidden || icon.alpha == 0) && distance.alpha == 0 &&
+      browsingDistance.alpha == 0 && view.nextDirView.alpha == 0 && next.opacity == 0;
+  CaptureGuide(view, capture);
+
+  CGFloat savedAlpha = banner.alpha;
+  banner.alpha = 0;
+  [banner setNeedsLayout];
+  [banner layoutIfNeeded];
+  BOOL hidesBackingWithBanner = shadow.hidden || shadow.opacity == 0 || backing.hidden || backing.opacity == 0;
+  banner.alpha = savedAlpha;
+  [view setValue:saved forKey:@"maneuverTitle"];
+  [banner setNeedsLayout];
+  [banner layoutIfNeeded];
+  BOOL restoresDirection = !saved.length ||
+      ([status.text isEqualToString:saved] && status.alpha == 1 && icon.hidden == iconWasHidden);
+  return @{@"passed": @(showsStatus && hidesPrevious && hidesBackingWithBanner && restoresDirection),
+           @"showsStatus": @(showsStatus), @"hidesPrevious": @(hidesPrevious),
+           @"hidesBackingWithBanner": @(hidesBackingWithBanner),
+           @"restoresDirection": @(restoresDirection), @"restoredTitle": status.text ?: @""};
+}
+
 static NSDictionary *CheckLandscapeJunctionSizePriority(void) {
   KNNaviRouteView *view = [[KNNaviRouteView alloc] initWithFrame:CGRectMake(0, 0, 560, 320)];
   view.junctionRailFrame = CGRectMake(530, 8, 24, 294);
@@ -932,15 +972,11 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:nil];
   [banner layoutIfNeeded];
   NSString *fallback = maneuver.text;
-  [routeView setValue:nil forKey:@"maneuverTitle"];
-  [banner setNeedsLayout];
-  [banner layoutIfNeeded];
-  NSDictionary *withoutManeuverPadding = CheckCurrentDirectionPadding(routeView);
-  BOOL withoutManeuver = !maneuver.alpha && [withoutManeuverPadding[@"passed"] boolValue];
+  NSDictionary *pending = CheckUnconfirmedDirection(routeView, @"current-turn-pending-portrait.png");
   ManeuverTextChecks = @{@"sign":sign ?: @"", @"node":node ?: @"", @"fallback":fallback ?: @"",
     @"longContentFits":@(longContentFits), @"compact":@(compact), @"padding":padding,
-    @"longPadding":longPadding, @"withoutManeuverPadding":withoutManeuverPadding};
-  longContentFits = longContentFits && withoutManeuver && [sign isEqualToString:@"성수대교 방면"] &&
+    @"longPadding":longPadding, @"pending":pending};
+  longContentFits = longContentFits && [pending[@"passed"] boolValue] && [sign isEqualToString:@"성수대교 방면"] &&
       [node isEqualToString:@"용비교"] && [fallback isEqualToString:@"경로 따라 진행"];
   [routeView setValue:originalManeuver forKey:@"maneuverTitle"];
 
@@ -1046,6 +1082,7 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
     compass.hidden = NO;
     BOOL compassHidden = compass && compass.hidden;
     CaptureGuide(routeView, @"traffic-browsing.png");
+    NSDictionary *pending = CheckUnconfirmedDirection(routeView, @"current-turn-pending-browsing.png");
     [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
     [routeView layoutIfNeeded];
     BOOL followed = !routeView.mapDetached && banner.layer.mask == mask &&
@@ -1056,8 +1093,8 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       NSDictionary *checks = @{@"expanded": @(expanded), @"followed": @(followed),
         @"expandMotion": @(expandMotion), @"returnMotion": @(returnMotion), @"typography": @(typography),
-        @"compassHidden": @(compassHidden), @"padding": browsingPadding};
-      complete(expanded && followed && expandMotion && returnMotion && typography && compassHidden, checks);
+        @"compassHidden": @(compassHidden), @"padding": browsingPadding, @"pending":pending};
+      complete(expanded && followed && expandMotion && returnMotion && typography && compassHidden && [pending[@"passed"] boolValue], checks);
     });
   });
 }
@@ -1349,6 +1386,11 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
           d[@"landscapeCenterTurn"] = centerTurn;
           if (![centerTurn[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {
             d[@"result"] = @"LANDSCAPE_CENTER_TURN_MISMATCH";
+          }
+          NSDictionary *pending = CheckUnconfirmedDirection(routeView, @"current-turn-pending-landscape.png");
+          d[@"landscapeCurrentTurnPending"] = pending;
+          if (![pending[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {
+            d[@"result"] = @"LANDSCAPE_CURRENT_TURN_PENDING_MISMATCH";
           }
           CheckNextTurnGhost(routeView, @"landscape", ^(NSDictionary *landscapeGhost) {
             d[@"landscapeNextTurn"] = landscapeGhost;
