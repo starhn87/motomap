@@ -118,7 +118,7 @@ function TrafficRail({ traffic, expanded, reducedMotion, bottom, right }: {
   const { visible } = traffic;
   const progress = useSharedValue(traffic.fraction);
   const opacity = useSharedValue(0);
-  const lastProgress = useRef({ fraction: traffic.fraction, verified: false });
+  const lastProgress = useRef({ fraction: traffic.fraction, verified: false, visible: false });
   const lastProfile = useRef<Traffic | null>(null);
   const [previous, setPrevious] = useState<Traffic | null>(null);
   // 짧은 막대에서 자차 표식의 위아래로 트랙 색이 남도록 한다.
@@ -128,13 +128,14 @@ function TrafficRail({ traffic, expanded, reducedMotion, bottom, right }: {
 
   useEffect(() => {
     const previous = lastProgress.current;
-    if (traffic.fraction !== previous.fraction) {
-      progress.value = previous.verified && !reducedMotion
+    if (visible && (!previous.visible || traffic.fraction !== previous.fraction)) {
+      // 복귀할 때는 숨겨 둔 동안의 이동을 다시 재생하지 않는다.
+      progress.value = previous.visible && previous.verified && !reducedMotion
         ? withTiming(traffic.fraction, { duration: 300, easing: Easing.out(Easing.cubic) })
         : traffic.fraction;
     }
-    lastProgress.current = { fraction: traffic.fraction, verified: traffic.hasVerifiedPosition ?? traffic.positioned };
-  }, [progress, traffic.fraction, traffic.positioned, traffic.hasVerifiedPosition, reducedMotion]);
+    lastProgress.current = { fraction: traffic.fraction, verified: traffic.hasVerifiedPosition ?? traffic.positioned, visible };
+  }, [progress, traffic.fraction, traffic.positioned, traffic.hasVerifiedPosition, reducedMotion, visible]);
 
   useEffect(() => {
     const target = visible ? 1 : 0;

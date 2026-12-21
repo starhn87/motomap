@@ -16,6 +16,17 @@ internal fun trafficRailTopInset(rootPaddingTop: Int, statusTop: Int, landscape:
   return rootPaddingTop + maxOf((16 * density).roundToInt(), statusBelowPadding + (8 * density).roundToInt())
 }
 
+internal fun reservePortraitTrafficPicture(
+  slot: GuideScreenBounds,
+  previous: GuideScreenBounds?,
+  current: GuideScreenBounds,
+  density: Float,
+): GuideScreenBounds {
+  // 같은 화면의 더 넓은 그림 영역을 유지하되 그 아래에 막대가 들어갈 때만 적용한다.
+  val minimum = (32 * density).roundToInt() + (8 * density).roundToInt()
+  return previous?.takeIf { it.bottom > current.bottom && it.bottom <= slot.bottom - minimum } ?: current
+}
+
 internal fun trafficRailHeight(
   slot: GuideScreenBounds,
   controls: List<GuideScreenBounds>,

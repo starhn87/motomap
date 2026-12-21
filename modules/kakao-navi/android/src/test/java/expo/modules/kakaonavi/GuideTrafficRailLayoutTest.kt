@@ -30,6 +30,45 @@ class GuideTrafficRailLayoutTest {
   }
 
   @Test
+  fun portraitRailCanReserveTheFullShortcutTravelWhileThePictureFollowsTheButton() {
+    val sdk = GuideScreenBounds(136f, 104f, 360f, 328f)
+    val browsingFuel = fuel.offset(0f, 54f)
+    val fullTravel = fuel.union(browsingFuel)
+    val reservedPicture = portraitJunctionPicture(sdk, GuideFuelButtonBounds(fullTravel, portrait.bottom), 8f, reserveForRail = true)
+    val reservedHeight = height(portrait, browsingFuel, reservedPicture)
+
+    assertEquals(232, reservedHeight)
+    for (offset in listOf(0f, 27f, 54f)) {
+      val button = fuel.offset(0f, offset)
+      val drawing = portraitJunctionPicture(sdk, GuideFuelButtonBounds(button, portrait.bottom), 8f)
+      assertEquals(true, drawing.bottom <= reservedPicture.bottom)
+      assertEquals(reservedHeight, height(portrait, button, reservedPicture))
+    }
+  }
+
+  @Test
+  fun reservesAPictureThatFitsWhileTheShortcutIsMovingInAShortViewport() {
+    val sdk = GuideScreenBounds(136f, 104f, 360f, 328f)
+    val midTransition = fuel.offset(0f, 16f)
+    val fullTravel = fuel.union(fuel.offset(0f, 54f))
+    val limit = 360f
+    val drawing = portraitJunctionPicture(sdk, GuideFuelButtonBounds(midTransition, limit), 8f)
+    val reservation = portraitJunctionPicture(sdk, GuideFuelButtonBounds(fullTravel, limit), 8f, reserveForRail = true)
+    assertEquals(358f, drawing.bottom, 0f)
+    assertEquals(limit, reservation.bottom, 0f)
+  }
+
+  @Test
+  fun keepsPortraitFrameWhenTheSdkPictureAnchorMovesWithTheTurnCard() {
+    val picture = GuideScreenBounds(136f, 130f, 360f, 354f)
+    val raised = picture.offset(0f, -19f)
+    val reserved = reservePortraitTrafficPicture(portrait, picture, raised, 1f)
+    assertEquals(picture, reserved)
+    assertEquals(height(portrait, picture = picture), height(portrait, picture = reserved))
+    assertEquals(raised, reservePortraitTrafficPicture(portrait.copy(bottom = 380f), picture, raised, 1f))
+  }
+
+  @Test
   fun wideLandscapeFitsThePictureBesideOtherGuidanceAndKeepsTheWholeRail() {
     val rn = GuideScreenBounds(964f, 8f, 988f, 328f)
     val native = rn.copy(bottom = 316f)

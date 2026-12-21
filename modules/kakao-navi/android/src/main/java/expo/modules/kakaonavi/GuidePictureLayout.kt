@@ -50,11 +50,14 @@ internal fun portraitJunctionPicture(
   sdk: GuideScreenBounds,
   fuel: GuideFuelButtonBounds?,
   clearance: Float,
+  reserveForRail: Boolean = false,
 ): GuideScreenBounds {
   if (fuel != null) {
     val button = fuel.button
     if (sdk.left < button.right && sdk.right > button.left && sdk.bottom > button.top) {
       val offset = ceil(button.bottom + clearance - sdk.top)
+      // 중간 프레임에만 그림이 들어가는 좁은 화면도 그 아래를 비워 둔다.
+      if (reserveForRail) return sdk.offset(0f, minOf(offset, floor(fuel.pictureBottomLimit - sdk.bottom)).coerceAtLeast(0f))
       if (offset > 0f && sdk.bottom + offset <= fuel.pictureBottomLimit) return sdk.offset(0f, offset)
     }
   }

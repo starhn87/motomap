@@ -257,24 +257,26 @@ internal class MotoGuideRnPanel(
 
   private fun portraitFuelTop(browsing: Boolean) = portraitShortcutTop(browsing) + dp(if (twoShortcuts) 54 else 66)
 
-  fun portraitFuelBounds(includeCovered: Boolean = false): GuideFuelButtonBounds? {
+  fun portraitFuelBounds(includeCovered: Boolean = false, reserveRailSpace: Boolean = false): GuideFuelButtonBounds? {
     if (!ready || state["canRouteEdit"] != true || (!includeCovered && (expanded || previousSoftInputMode != null))) return null
     val width = overlay.width - if (stableLookupHost) root.paddingLeft + root.paddingRight else 0
     val height = overlay.height - if (stableLookupHost) root.paddingBottom else 0
     if (width <= 0 || width > height) return null
     overlay.getLocationOnScreen(overlayLocation)
     val left = overlayLocation[0] + (if (stableLookupHost) root.paddingLeft else 0) + width - dp(60)
-    val top = overlayLocation[1] + portraitFuelTop(state["showRecenter"] == true)
+    val top = overlayLocation[1] + portraitFuelTop(!reserveRailSpace && state["showRecenter"] == true)
     val size = dp(48)
-    val reservedBottom = if (zoomAvailable()) 84 + 104 else GUIDE_FOOTER_OCCLUSION_DP
+    val bottom = if (reserveRailSpace) overlayLocation[1] + portraitFuelTop(true) + size else top + size
+    val reservedBottom = if (!reserveRailSpace && zoomAvailable()) 84 + 104 else GUIDE_FOOTER_OCCLUSION_DP
     val bottomLimit = overlayLocation[1] + height - dp(reservedBottom + 8)
-    // 세로 버튼이 이동하는 동안 실제 화면 좌표를 사용한다.
-    val button = visibleFuelShortcut()?.let { view ->
+    // 조작 영역은 실제 버튼을 따르며, 막대에는 버튼이 가장 내려오는 자리까지 비워 둔다.
+    val shortcut = if (reserveRailSpace) null else visibleFuelShortcut()
+    val button = shortcut?.let { view ->
       view.getLocationOnScreen(overlayLocation)
       val x = overlayLocation[0].toFloat()
       val y = overlayLocation[1].toFloat()
       GuideScreenBounds(x, y, x + view.width, y + view.height)
-    } ?: GuideScreenBounds(left, top, left + size, top + size)
+    } ?: GuideScreenBounds(left, top, left + size, bottom)
     return GuideFuelButtonBounds(button, bottomLimit)
   }
 
