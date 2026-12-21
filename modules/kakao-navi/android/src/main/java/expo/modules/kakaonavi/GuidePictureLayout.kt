@@ -50,14 +50,11 @@ internal fun portraitJunctionPicture(
   sdk: GuideScreenBounds,
   fuel: GuideFuelButtonBounds?,
   clearance: Float,
-  reserveForRail: Boolean = false,
 ): GuideScreenBounds {
   if (fuel != null) {
     val button = fuel.button
     if (sdk.left < button.right && sdk.right > button.left && sdk.bottom > button.top) {
       val offset = ceil(button.bottom + clearance - sdk.top)
-      // 중간 프레임에만 그림이 들어가는 좁은 화면도 그 아래를 비워 둔다.
-      if (reserveForRail) return sdk.offset(0f, minOf(offset, floor(fuel.pictureBottomLimit - sdk.bottom)).coerceAtLeast(0f))
       if (offset > 0f && sdk.bottom + offset <= fuel.pictureBottomLimit) return sdk.offset(0f, offset)
     }
   }
@@ -73,7 +70,26 @@ internal data class GuideJunctionPlan(
 )
 
 // 배치 자체가 없으면 SDK 표시를 유지한다. 배치 결과의 빈 계획만 공간 부족을 뜻한다.
-internal data class GuideJunctionPlacement(val plan: GuideJunctionPlan?)
+internal data class GuideJunctionPlacement(
+  val plan: GuideJunctionPlan?,
+  val railObstruction: GuideScreenBounds? = plan?.railObstruction,
+)
+
+internal fun placePortraitJunctionBesideRail(
+  preferred: GuideScreenBounds,
+  viewport: GuideScreenBounds,
+  rail: GuideScreenBounds?,
+  controls: List<GuideScreenBounds>,
+  clearance: Float,
+  minimum: GuidePictureSize,
+): GuideJunctionPlan? {
+  fun overlaps(other: GuideScreenBounds) =
+    preferred.intersectsRow(other) && preferred.left < other.right && preferred.right > other.left
+
+  // 정상 위치에 들어가는 그림은 이동시키지 않는다.
+  if (rail?.let(::overlaps) != true && controls.none(::overlaps)) return GuideJunctionPlan(preferred)
+  return landscapeJunctionPicture(preferred, viewport, rail, controls, clearance, minimum)
+}
 
 internal fun landscapeJunctionPicture(
   sdk: GuideScreenBounds,

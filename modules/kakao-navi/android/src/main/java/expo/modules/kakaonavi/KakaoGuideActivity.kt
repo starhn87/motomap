@@ -720,7 +720,8 @@ internal class KakaoGuideController(
     val landscape = naviView != null && naviView.width > naviView.height
     vehicleScale.update(naviView?.takeIf { landscape }?.mapComponent?.mapView?.userLocation)
     val fuel = rnPanel?.portraitFuelBounds(includeCovered = true)
-    val railFuel = rnPanel?.portraitFuelBounds(includeCovered = true, reserveRailSpace = true)
+    val fuelTravel = rnPanel?.portraitFuelBounds(includeCovered = true, reserveTravel = true)
+    val driveFuel = if (isBrowsingMap()) rnPanel?.portraitFuelBounds(includeCovered = true, drivingPosition = true) else fuel
     val rail = traffic
     val railSlot = rail?.let(::trafficRailSlot)
     val viewport = visiblePictureBounds(naviView)?.takeIf { landscape }
@@ -742,13 +743,13 @@ internal class KakaoGuideController(
       updateDirectionPopup(turn, fuel, viewport, vehicle, alignedLane, shortcuts)
     }
     val railControls = listOfNotNull(
-      railFuel?.button,
+      fuelTravel?.button,
       visibleTurnCardBounds(turn?.takeIf { showTurn }),
       visiblePictureBounds(naviView?.nextDirComponent?.takeIf { showTurn && !isBrowsingMap() }),
       visiblePictureBounds(naviView?.speedComponent),
       visiblePictureBounds(speedSigns.getOrNull(0)),
       visiblePictureBounds(speedSigns.getOrNull(1)),
-      if (!landscape && showTurn) turn?.let { directionPopupReservation(it, railFuel) } else direction,
+      if (!landscape && showTurn) turn?.let { directionPopupReservation(it, driveFuel) } else direction,
     )
     // 화면 크기가 같으면 둘러보기와 복귀 중에 직전 주행 프레임을 그대로 쓴다.
     val keepRailLayout = railSlot != null && railSlot == trafficLayoutSlot && (rail?.layoutParams?.height ?: 0) > 0 &&
@@ -762,13 +763,14 @@ internal class KakaoGuideController(
         it.copy(left = it.left - markerOutset, top = it.bottom - railHeight - markerOutset,
           right = it.right + markerOutset, bottom = it.bottom + markerOutset)
       }
-      junctionReservation(railSlot, occupiedRail, turn, fuel, railFuel, direction, vehicle, alignedLane, shortcuts)
+      val pictureObstacle = occupiedRail?.takeIf { landscape || keepRailLayout }
+      junctionReservation(railSlot, pictureObstacle, turn, fuel, driveFuel, direction, vehicle, alignedLane, shortcuts)
     } else null
     // SDK의 이전 크기가 표시되기 전에 그림과 닫기 버튼을 함께 배치한다.
     if (junctionPicture?.place(junction) == true) return@OnPreDrawListener false
     val initialTurnLayoutPending = trafficLayoutSlot == null && showTurn && turn != null && turn.height <= 0
     if (rail != null && railSlot != null && !initialTurnLayoutPending) {
-      val changed = !keepRailLayout && layoutTrafficRail(rail, railSlot, railControls, junction?.plan?.railObstruction)
+      val changed = !keepRailLayout && layoutTrafficRail(rail, railSlot, railControls, junction?.railObstruction)
       // SDK가 위치 콜백 뒤 레이아웃에서 바꾼 자차 이미지도 반영한다.
       val vehicleChanged = followTrafficVehicle(rail)
       if (changed || vehicleChanged) publishTraffic(rail)
@@ -926,7 +928,7 @@ internal class KakaoGuideController(
     occupiedRail: GuideScreenBounds?,
     turn: View,
     fuel: GuideFuelButtonBounds?,
-    railFuel: GuideFuelButtonBounds?,
+    driveFuel: GuideFuelButtonBounds?,
     direction: GuideScreenBounds?,
     vehicle: GuideScreenBounds?,
     lane: GuideScreenBounds?,
@@ -940,12 +942,20 @@ internal class KakaoGuideController(
     val sdk = picture.sdkBounds(turn, viewport, landscape) ?: return null
     val clearance = dp(8).toFloat()
     if (!landscape) {
-      val frame = portraitJunctionPicture(sdk, fuel, clearance)
-      val reservation = portraitJunctionPicture(sdk, railFuel, clearance, reserveForRail = true)
-      val previous = portraitTrafficPicture.takeIf { trafficLayoutSlot == rail }
+      val preferred = portraitJunctionPicture(sdk, fuel, clearance)
+      val reservation = portraitJunctionPicture(sdk, driveFuel, clearance)
+      val previous = portraitTrafficPicture.takeIf { driveFuel == null && trafficLayoutSlot == rail }
       val reserved = reservePortraitTrafficPicture(rail, previous, reservation, application.resources.displayMetrics.density)
       portraitTrafficPicture = reserved
-      return GuideJunctionPlacement(GuideJunctionPlan(frame, reserved))
+      if (!picture.isShowingArtwork()) return GuideJunctionPlacement(GuideJunctionPlan(preferred), reserved)
+      val bottom = fuel?.pictureBottomLimit ?: rail.bottom
+      val safe = viewport.copy(left = viewport.left + parent.paddingLeft, top = maxOf(viewport.top + parent.paddingTop, rail.top),
+        right = viewport.right - parent.paddingRight, bottom = if (occupiedRail == null) minOf(bottom, reserved.bottom) else bottom)
+      // 막대가 오른쪽에서 들어오는 범위까지 그림과 닫기 버튼을 피한다.
+      val sweptRail = occupiedRail?.copy(right = viewport.right)
+      val plan = placePortraitJunctionBesideRail(preferred, safe, sweptRail, listOfNotNull(fuel?.button), clearance,
+        picture.minimumArtworkSize())
+      return GuideJunctionPlacement(plan, reserved)
     }
     // 가로 그림도 상태 표시줄 아래에서 하단 안내 바 위까지 같은 안전 영역을 쓴다.
     val footer = (panel as? MotoGuideRnPanel)?.landscapeFooterOcclusion ?: GUIDE_FOOTER_OCCLUSION_DP

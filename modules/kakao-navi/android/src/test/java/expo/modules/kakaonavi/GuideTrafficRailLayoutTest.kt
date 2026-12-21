@@ -30,32 +30,36 @@ class GuideTrafficRailLayoutTest {
   }
 
   @Test
-  fun portraitRailCanReserveTheFullShortcutTravelWhileThePictureFollowsTheButton() {
+  fun portraitRailKeepsDrivingHeightAsTheShortcutAndPictureMove() {
     val sdk = GuideScreenBounds(136f, 104f, 360f, 328f)
-    val browsingFuel = fuel.offset(0f, 54f)
-    val fullTravel = fuel.union(browsingFuel)
-    val reservedPicture = portraitJunctionPicture(sdk, GuideFuelButtonBounds(fullTravel, portrait.bottom), 8f, reserveForRail = true)
-    val reservedHeight = height(portrait, browsingFuel, reservedPicture)
-
-    assertEquals(232, reservedHeight)
+    val reservedPicture = portraitJunctionPicture(sdk, GuideFuelButtonBounds(fuel, portrait.bottom), 8f)
+    val railHeight = height(portrait, fuel, reservedPicture)
+    val area = GuideScreenBounds(0f, 16f, 360f, portrait.bottom)
+    val rail = portrait.copy(top = portrait.bottom - railHeight, right = area.right)
+    val fullTravel = fuel.union(fuel.offset(0f, 54f))
+    assertEquals(286, railHeight)
+    assertEquals(railHeight, height(portrait, fullTravel, reservedPicture))
     for (offset in listOf(0f, 27f, 54f)) {
       val button = fuel.offset(0f, offset)
-      val drawing = portraitJunctionPicture(sdk, GuideFuelButtonBounds(button, portrait.bottom), 8f)
-      assertEquals(true, drawing.bottom <= reservedPicture.bottom)
-      assertEquals(reservedHeight, height(portrait, button, reservedPicture))
+      val preferred = portraitJunctionPicture(sdk, GuideFuelButtonBounds(button, portrait.bottom), 8f)
+      val drawing = placePortraitJunctionBesideRail(preferred, area, rail, listOf(button), 8f, GuidePictureSize(64, 44))!!
+      assertEquals(null, drawing.artworkSize)
+      assertEquals(true, drawing.frame.right + 8f <= rail.left || drawing.frame.bottom + 8f <= rail.top)
+      assertEquals(railHeight, height(portrait, button, reservedPicture))
     }
   }
 
   @Test
-  fun reservesAPictureThatFitsWhileTheShortcutIsMovingInAShortViewport() {
+  fun keepsTheDrivingReservationInAShortViewportWhereThePictureCannotFollowTheShortcut() {
     val sdk = GuideScreenBounds(136f, 104f, 360f, 328f)
     val midTransition = fuel.offset(0f, 16f)
-    val fullTravel = fuel.union(fuel.offset(0f, 54f))
     val limit = 360f
     val drawing = portraitJunctionPicture(sdk, GuideFuelButtonBounds(midTransition, limit), 8f)
-    val reservation = portraitJunctionPicture(sdk, GuideFuelButtonBounds(fullTravel, limit), 8f, reserveForRail = true)
+    val reservation = portraitJunctionPicture(sdk, GuideFuelButtonBounds(fuel, limit), 8f)
+    val browsing = portraitJunctionPicture(sdk, GuideFuelButtonBounds(fuel.offset(0f, 54f), limit), 8f)
     assertEquals(358f, drawing.bottom, 0f)
-    assertEquals(limit, reservation.bottom, 0f)
+    assertEquals(342f, reservation.bottom, 0f)
+    assertEquals(sdk, browsing)
   }
 
   @Test
@@ -66,6 +70,32 @@ class GuideTrafficRailLayoutTest {
     assertEquals(picture, reserved)
     assertEquals(height(portrait, picture = picture), height(portrait, picture = reserved))
     assertEquals(raised, reservePortraitTrafficPicture(portrait.copy(bottom = 380f), picture, raised, 1f))
+  }
+
+  @Test
+  fun portraitPictureUsesItsOriginalSizeWhenItMovesBesideTheReturningRail() {
+    val screen = GuideScreenBounds(0f, 50f, 411f, 805f)
+    val rail = GuideScreenBounds(373f, 450f, 411f, 805f)
+    val fuel = GuideScreenBounds(351f, 182f, 399f, 230f)
+    val picture = GuideScreenBounds(141f, 238f, 411f, 508f)
+    val plan = placePortraitJunctionBesideRail(picture, screen, rail, listOf(fuel), 8f, GuidePictureSize(64, 44))!!
+
+    assertEquals(GuideScreenBounds(95f, 238f, 365f, 508f), plan.frame)
+    assertEquals(null, plan.artworkSize)
+    val aboveRail = picture.offset(0f, -70f)
+    assertEquals(aboveRail, placePortraitJunctionBesideRail(aboveRail, screen, rail, emptyList(), 8f, GuidePictureSize(64, 44))?.frame)
+  }
+
+  @Test
+  fun portraitPictureShrinksOnlyWhenItsOriginalSizeCannotFitBesideTheRailAndButton() {
+    val screen = GuideScreenBounds(0f, 80f, 260f, 360f)
+    val rail = GuideScreenBounds(222f, 110f, 260f, 360f)
+    val fuel = GuideScreenBounds(200f, 65f, 248f, 113f)
+    val picture = GuideScreenBounds(0f, 115f, 260f, 375f)
+    val plan = placePortraitJunctionBesideRail(picture, screen, rail, listOf(fuel), 8f, GuidePictureSize(64, 44))!!
+
+    assertEquals(GuidePictureSize(214, 214), plan.artworkSize)
+    assertEquals(GuideScreenBounds(0f, 121f, 214f, 335f), plan.frame)
   }
 
   @Test
