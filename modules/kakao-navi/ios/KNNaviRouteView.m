@@ -380,7 +380,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   maneuverFrame.origin.y = MAX(CGRectGetMaxY(distanceFrame), CGRectGetMinY(maneuverFrame));
   maneuverFrame.size.height = ceil(maneuverFont.lineHeight + 4);
   BOOL pending = !view.maneuverTitle.length;
-  NSString *maneuver = pending ? @"경로 따라 진행" : view.maneuverTitle;
+  NSString *maneuver = pending ? @"다음 안내 준비 중" : view.maneuverTitle;
   UILabel *visibleDistance = browsing ? view.browsingDistance : distance;
   UILabel *visibleManeuver = browsing ? view.browsingManeuver : view.drivingManeuver;
   const CGFloat rowHeight = 52;
