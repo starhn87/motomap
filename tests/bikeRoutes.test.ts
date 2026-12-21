@@ -12,7 +12,8 @@ class LocationUsageLimitError extends Error {}
 const route: BikeRoute = { distance: 1200, duration: 100, polyline: [127, 37, 128, 38] };
 
 // 실제 훅의 effect·상태를 실행한다. 자동화 SDK·서버·계정 데이터는 사용하지 않는다.
-function setup(request: (vias: number[], priority: RoutePriority) => Promise<BikeRoute>, course = true, allowed = true, os = 'ios') {
+function setup(request: (vias: number[], priority: RoutePriority) => Promise<BikeRoute>, course = true, allowed = true, os = 'ios',
+  options: Partial<Parameters<typeof useBikeRoutes>[0]> = {}) {
   const provider = loadModule<typeof Provider>('lib/providerErrors.ts', {});
   const errors = loadModule<typeof Errors>('lib/kakaoRouteErrors.ts', { '@/lib/providerErrors': provider });
   const values: unknown[] = [];
@@ -84,6 +85,7 @@ function setup(request: (vias: number[], priority: RoutePriority) => Promise<Bik
     start: [127, 37], startName: null,
     goal: { longitude: 128, latitude: 38, name: '테스트 목적지' },
     userVias: [], courseVias: course ? [127.1, 37.1, 127.2, 37.2] : [], isCourseMode: course,
+    ...options,
   };
   const render = () => {
     stateIndex = effectIndex = 0;
@@ -137,6 +139,32 @@ test('경유지 단절 20412는 축소 후 성공한 실제 경유지를 유지�
   assert.equal(view.route?.distance, route.distance);
   assert.equal(view.activeVias?.length, 2);
   assert.equal(view.routeError, null);
+  hook.unmount();
+});
+
+test('안내 중 편집한 경유지는 20412 실패와 재시도에서도 생략하지 않는다', async () => {
+  const requested: number[][] = [];
+  let connected = false;
+  const via = { name: '테스트 경유지', longitude: 127.1, latitude: 37.1 };
+  const expected = [via.longitude, via.latitude];
+  const hook = setup(async (vias) => {
+    requested.push(vias);
+    if (vias.length && !connected) throw { code: 'E_KNSDK_ROUTE_20412' };
+    return route;
+  }, false, true, 'ios', { userVias: [via], preserveVias: true });
+
+  const failed = await hook.settle();
+  assert.deepEqual(requested, [expected]);
+  assert.equal(failed.route, undefined);
+  assert.ok(failed.routeError);
+
+  connected = true;
+  failed.retryRoute();
+  hook.render();
+  const retried = await hook.settle();
+  assert.deepEqual(requested.slice(0, 2), [expected, expected]);
+  assert.deepEqual(retried.activeVias, expected);
+  assert.equal(retried.route?.distance, route.distance);
   hook.unmount();
 });
 

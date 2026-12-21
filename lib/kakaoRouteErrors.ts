@@ -50,7 +50,7 @@ export function friendlyRouteError(error: unknown, knCode?: string | null): stri
   // 원문/좌표를 읽지 않고 재안내에서 정의한 단계 코드만 안내한다.
   if (rawCode === 'E_KNSDK_RESUME_GPS') return '현재 위치를 확인하지 못했어요. GPS 수신 후 다시 시도해 주세요.';
   if (rawCode === 'E_KNSDK_RESUME_STATE') return '안내 상태가 변경됐어요. 기존 길안내로 돌아가 다시 선택해 주세요.';
-  if (rawCode === 'E_KNSDK_RESUME_TIMEOUT') return '경로 변경 시간이 초과됐어요. 기존 길안내로 돌아가 다시 시도해 주세요.';
+  if (rawCode === 'E_KNSDK_RESUME_TIMEOUT') return '경로 변경 시간이 초과됐어요. 잠시 후 다시 시도해 주세요.';
   if (rawCode === 'E_KNSDK_RESUME_CANCELLED') return '경로 변경을 취소했어요.';
   if (rawCode === 'E_KNSDK_RESUME_UNAVAILABLE') return '이번 버전에서는 안내 중 경로 변경을 지원하지 않아요.';
   const code = knCode ? Number(knCode) : routeErrorCode(error);
@@ -66,10 +66,10 @@ export function friendlyRouteError(error: unknown, knCode?: string | null): stri
   if (failure.vendorCode === 'UNSUPPORTED') return '이 기기에서는 앱 내 길안내를 지원하지 않습니다.';
   if (failure.kind === 'configuration' || failure.kind === 'rate_limited') return friendlyProviderError(failure);
   if (typeof rawCode === 'string' && /^E_KNSDK_RESUME_TRIP_(?:[CG]\d{3}|\d{5}|UNKNOWN)$/.test(rawCode)) {
-    return '새 경로를 만들지 못했어요. 기존 길안내로 돌아가 다시 시도해 주세요.';
+    return '새 경로를 만들지 못했어요. 경유지나 목적지를 다시 선택해 주세요.';
   }
   if (typeof rawCode === 'string' && /^E_KNSDK_RESUME_APPLY_(?:[CG]\d{3}|\d{5}|UNKNOWN)$/.test(rawCode)) {
-    return '새 경로를 안내에 적용하지 못했어요. 기존 길안내로 돌아가 다시 시도해 주세요.';
+    return '새 경로를 안내에 적용하지 못했어요. 지금 화면에서 다시 시도해 주세요.';
   }
   return '잠시 후 다시 시도해 주세요. 계속 안 된다면 지도로 돌아가 다른 경로를 선택해 주세요.';
 }

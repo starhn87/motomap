@@ -218,6 +218,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
     flatVias,
     resetRoutes,
   } = useBikeRoutes({ start, startName, goal, userVias, courseVias, isCourseMode,
+    preserveVias: !!continuation,
     enabled: isFocused && !starting && !guideStarted });
 
   const appliedPreviewDestination = useRef<NaviRouteParams['previewDestination']>(undefined);
@@ -463,8 +464,12 @@ function NaviContent({ initial, continuation, previewDestination }: {
       // 살아남아 안내 종료 후 지도 위에 비쳤다(실측). replace 로 스택에서 뗀다.
       if (Platform.OS !== 'android') router.replace('/');
     });
-    // 경로 탐색 실패 시 시작 스피너만 되돌린다 (토스트는 전역 리스너가 띄운다)
-    const failed = KakaoNavi.addListener('onGuideFailed', () => { startingRef.current = false; setStarting(false); });
+    // 경로 편집의 잠금은 해당 resumeGuide 요청이 끝날 때만 푼다.
+    const failed = KakaoNavi.addListener('onGuideFailed', () => {
+      if (continuationRef.current) return;
+      startingRef.current = false;
+      setStarting(false);
+    });
     return () => {
       started.remove();
       failed.remove();
@@ -551,10 +556,25 @@ function NaviContent({ initial, continuation, previewDestination }: {
     if (context) {
       const usedVias = activeVias ?? flatVias;
       const previous = useGuideSession.getState();
+      let failed = false;
+      const handleResumeFailure = (error: unknown) => {
+        if (failed || resumedRef.current) return;
+        failed = true;
+        startingRef.current = false;
+        setStarting(false);
+        const current = useGuideSession.getState();
+        if (current.goal && current.preview?.snapshot.token === context.snapshot.token && !current.preview.returnPending) {
+          toast.error('경로를 변경할 수 없습니다', friendlyRouteError(error));
+        }
+      };
       void withLocationUse('navigation', 'kakao', async () => {
         const applied = await KakaoNavi.resumeGuide(
           context.snapshot.token, goal.longitude, goal.latitude, goal.name, usedVias, priority,
-        );
+        ).catch((error) => {
+          // 실패도 확인자료의 결과 갱신을 기다리지 않고 편집 화면에 반영한다.
+          handleResumeFailure(error);
+          throw error;
+        });
         const current = useGuideSession.getState();
         if (!current.goal || current.preview?.snapshot.token !== context.snapshot.token) { startingRef.current = false; setStarting(false); return; }
         // 위치 이용 감사 RPC의 후처리를 기다리지 않고 엔진 적용 ack 즉시 맥락을 맞춘다.
@@ -564,10 +584,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
         resumedRef.current = true;
         setGuideStarted(true);
         current.requestGuideReturn(context.snapshot.token);
-      }).catch((error) => {
-        startingRef.current = false; setStarting(false);
-        toast.error('경로를 변경할 수 없습니다', friendlyRouteError(error));
-      });
+      }).catch(handleResumeFailure);
       return;
     }
     // 계측은 실제 시작 신호(onGuideStarted)에서 찍는다 — 여기서 찍으면 경로

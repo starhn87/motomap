@@ -38,12 +38,14 @@ export function useBikeRoutes(args: {
   /** 코스 안내의 경유지 [lng,lat,...] — 지오메트리라 편집 대상이 아니다 */
   courseVias: number[];
   isCourseMode: boolean;
+  /** 안내 중 편집에서 사용자가 확인한 경유지는 경로 오류가 나도 생략하지 않는다. */
+  preserveVias?: boolean;
   /** 화면이 가려지거나 안내 시작 중이면 비교 요청을 중지한다. */
   enabled?: boolean;
 }) {
   const useRestPreview = Platform.OS === 'android';
   const privacyRevision = useLocationPrivacyStore((s) => s.revision);
-  const { start, startName, goal, userVias, courseVias, isCourseMode, enabled = true } = args;
+  const { start, startName, goal, userVias, courseVias, isCourseMode, preserveVias = false, enabled = true } = args;
 
   const [priority, setPriority] = useState<RoutePriority>(0);
   const [routes, setRoutes] = useState<Partial<Record<RoutePriority, RouteOption>>>({});
@@ -64,7 +66,7 @@ export function useBikeRoutes(args: {
   const effVias = courseOnly ? flatVias.slice(2) : flatVias;
   // 비교하는 옵션이 같은 입력에서 나온 것인지도 확인한다. 입력 변경 직후의
   // 렌더에서도 이전 좌표·동의 상태의 경로를 안내 시작에 사용하지 않는다.
-  const context = JSON.stringify([effStart, goal.longitude, goal.latitude, effVias, privacyRevision]);
+  const context = JSON.stringify([effStart, goal.longitude, goal.latitude, effVias, privacyRevision, preserveVias]);
   const allowed = providerLocationAllowed('kakao');
   const option = allowed && routes[priority]?.context === context ? routes[priority] : undefined;
   const route = option?.route;
@@ -103,8 +105,7 @@ export function useBikeRoutes(args: {
   };
 
   // 선택 경로 우선, 이후 비교 옵션을 순차 확보한다(옵션별 경로·경유지 캐시).
-  // 20412 는 경유지 좌표가 도로에 스냅되지 않는 경우라, 경유지를
-  // [전체 → 코스 출발지만 → 없음] 순으로 줄여가며 재시도한다.
+  // 안내 중 편집한 경유지는 그대로 두고, 기존 일반 미리보기에서는 20412에 한해 줄여서 재시도한다.
   useEffect(() => {
     if (!allowed) {
       if (Object.keys(routes).length) setRoutes({});
@@ -141,7 +142,7 @@ export function useBikeRoutes(args: {
       // 같은 샘플러를 쓴다. 20413(도로 자체가 안 이어짐)은 경유지를 줄여도
       // 소용없으니 바로 중단한다.
       const viaPairs = pairsFromFlat(requestVias);
-      const ladder = [viaPairs.length, 12, 5, 1, 0]
+      const ladder = preserveVias ? [requestVias] : [viaPairs.length, 12, 5, 1, 0]
         .filter((n, i, arr) => n <= viaPairs.length && arr.indexOf(n) === i)
         .map((n) => (n === 0 ? [] : sampleWaypoints(viaPairs, n).flat()));
 
@@ -183,7 +184,7 @@ export function useBikeRoutes(args: {
       if (cancelled) return;
 
       // 현재 위치 출발이 막힌 코스 안내는 코스 출발지 기준으로 재시도
-      if (!courseOnly && isCourseMode && !Object.values(routes).some((entry) => entry?.context === context) && flatVias.length >= 2 && canFallbackToCourseStart(lastErr)) {
+      if (!preserveVias && !courseOnly && isCourseMode && !Object.values(routes).some((entry) => entry?.context === context) && flatVias.length >= 2 && canFallbackToCourseStart(lastErr)) {
         setRoutes({});
         setTraffic({});
         setCourseOnly(true);

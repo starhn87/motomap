@@ -32,6 +32,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
   let selectedPriority = 0;
   const params: Record<string, string> = os === 'android' || liveIOS ? {} : { resume: '7' };
   let kakaoAllowed = true;
+  let holdFailedAudit = false;
   const listeners: Record<string, () => void> = {};
   let resolveResume!: (value: any) => void, rejectResume!: (error: Error) => void, rejectStart!: (error: Error) => void, finishAudit!: () => void;
   const native = {
@@ -65,7 +66,16 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     'react-native-reanimated': { runOnJS: (fn: any) => fn, useSharedValue: (value: any) => react.useRef({ value }).current },
     'expo-location': { requestForegroundPermissionsAsync: async () => ({ status: 'granted' }), getCurrentPositionAsync: async () => { calls.gpsAttempts++; throw Error('GPS unavailable'); }, Accuracy: { Balanced: 3 } },
     '@/stores/useLocationPrivacyStore': { providerLocationAllowed: () => kakaoAllowed, useLocationPrivacyStore: (s: any) => s({ revision: 0 }),
-      async withLocationUse(_purpose: any, _provider: any, work: any) { await work(); await new Promise<void>((resolve) => { finishAudit = resolve; }); } },
+      async withLocationUse(_purpose: any, _provider: any, work: any) {
+        const waitForAudit = () => new Promise<void>((resolve) => { finishAudit = resolve; });
+        try {
+          await work();
+        } catch (error) {
+          if (holdFailedAudit) await waitForAudit();
+          throw error;
+        }
+        await waitForAudit();
+      } },
     '@/lib/guideSession': { useGuideSession: useSession }, '@/lib/guidePreview': previewHelpers,
     '@/lib/naviParams': { ...naviParams, parseNaviParams() { return { goal, start: noGPS ? null : [127, 37.4], startName: null, userVias: [], courseVias: [] }; } },
     '@/lib/navigation': {}, '@/lib/mapFocus': { hasMapOverlayInStack: () => false },
@@ -109,6 +119,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
   return { calls, store, start, render, settle, flush, selectGoal, params, listeners, nodes: () => nodes(tree), cancel: () => nodes(tree).find(n => n.type === '@/components/search/PointSearchModal')!.props.onClose(),
     applied: () => resolveResume({ vias: [], passedVias: [] }),
     failed: () => rejectResume(new Error('no route')), startRejected: () => rejectStart(new Error('no route')), finishAudit: () => finishAudit?.(),
+    holdFailedAudit: () => { holdFailedAudit = true; },
     revokeKakao: () => { kakaoAllowed = false; },
     unmount: () => effects.forEach((effect) => effect?.cleanup?.()) };
 }
@@ -231,6 +242,23 @@ test('경로 변경 실패는 기존 세션을 보존하고 다시 선택할 수
   assert.equal(f.calls.errors.length, 1);
 });
 
+test('경로 변경 실패는 위치 확인자료 후처리 중에도 재시도할 수 있고, 늦은 실패는 재시도를 해제하지 않는다', async () => {
+  const f = setup();
+  f.holdFailedAudit();
+  f.start(); f.render();
+  f.failed(); await f.flush();
+  assert.equal(f.store.goal.placeId, 'original');
+  assert.equal(f.calls.blocked, false);
+  assert.equal(f.calls.errors.length, 1);
+
+  f.start(); f.render();
+  assert.equal(f.calls.resumed.length, 2);
+  f.finishAudit(); await f.flush();
+  assert.equal(f.calls.blocked, true);
+  assert.equal(f.calls.errors.length, 1);
+  f.unmount();
+});
+
 test('위치 철회/종료 뒤 늦은 ack로 세션을 되살리지 않는다', async () => {
   const f = setup(); f.start(); f.store.goal = null; f.store.preview = null; f.applied(); await f.flush();
   assert.equal(f.store.goal, null);
@@ -241,6 +269,27 @@ test('위치 철회/종료 뒤 늦은 ack로 세션을 되살리지 않는다', 
 test('같은 프레임에 연속 시작해도 native 변경 요청은 한 번만 보낸다', () => {
   const f = setup(); f.start(); f.start();
   assert.equal(f.calls.resumed.length, 1);
+});
+
+test('새 안내 실패 이벤트는 적용 중인 경로 변경을 다시 시작할 수 있게 풀지 않는다', async () => {
+  const f = setup();
+  f.selectGoal();
+  f.start(); f.render();
+  f.listeners.onGuideFailed();
+  f.render();
+  f.start();
+  assert.equal(f.calls.resumed.length, 1);
+  assert.equal(f.calls.blocked, true);
+
+  f.failed(); await f.flush();
+  assert.equal(f.store.goal.placeId, 'original');
+  assert.equal(f.calls.blocked, false);
+  f.start();
+  assert.equal(f.calls.resumed.length, 2);
+  f.applied(); await f.flush();
+  assert.equal(f.store.goal.placeId, 'new');
+  f.finishAudit(); await f.flush();
+  f.unmount();
 });
 
 
