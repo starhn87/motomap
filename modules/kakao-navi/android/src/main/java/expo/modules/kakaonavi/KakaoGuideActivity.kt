@@ -1271,6 +1271,7 @@ internal class KakaoGuideController(
   private var activePriority = KNRoutePriority.KNRoutePriority_Recommand
   private var previewToken: Int? = null
   private var previewPassed = emptyList<KNPOI>()
+  private var previewRemaining = emptyList<KNPOI>()
   private var previousPassed = emptyList<KNPOI>()
   private var pendingEdit: GuideEdit? = null
   private val editRouteTimeout = Runnable { rejectEdit("E_KNSDK_RESUME_TIMEOUT") }
@@ -2070,6 +2071,7 @@ internal class KakaoGuideController(
       mapOf("longitude" to wgs.x, "latitude" to wgs.y)
     }
     previewPassed = passedVias()
+    previewRemaining = vias
     previewToken = token
     updatePanel()
     if (!awaitPresentation) {
@@ -2112,6 +2114,7 @@ internal class KakaoGuideController(
     if (parked || host?.isFinishing != false) main.startActivity(current.guideIntent(main))
     previewToken = null
     previewPassed = emptyList()
+    previewRemaining = emptyList()
     updatePanel()
     return true
   }
@@ -2124,23 +2127,27 @@ internal class KakaoGuideController(
     if (ended || !parked || previewToken != token || pendingEdit != null || engine == null) {
       throw CodedException("E_KNSDK_RESUME_STATE", "안내 상태가 변경됐어요.", null)
     }
-    val passed = passedVias()
-    val newlyPassed = passed.drop(previewPassed.size).toMutableList()
-    val selected = vias.chunked(2).filter { pair ->
-      val position = poi("", pair[0], pair[1]).pos
-      val matched = newlyPassed.indexOfFirst { hypot((it.pos.x - position.x).toDouble(), (it.pos.y - position.y).toDouble()) < 5 }
-      if (matched >= 0) newlyPassed.removeAt(matched)
-      matched < 0
-    }
-    val nativeVias = selected.mapIndexed { index, pair -> poi("경유지 ${index + 1}", pair[0], pair[1]) }.toMutableList()
-    val edit = GuideEdit(priority, selected.flatten(), passed, completion)
+    val chosenPairs = vias.chunked(2)
+    val chosenPoints = chosenPairs.map { pair -> poi("", pair[0], pair[1]).pos }
+    val originalRemaining = previewRemaining.map { it.pos }
+    val originalPassed = previewPassed.map { it.pos }
+    fun remainingIndices(passed: List<KNPOI>) =
+      guideEditViaIndices(chosenPoints, originalRemaining, originalPassed, passed.map { it.pos })
+
+    val edit = GuideEdit(priority, completion)
     pendingEdit = edit
     refreshing = true
     updatePanel()
 
     handler.postDelayed(editRouteTimeout, 25_000)
-    requestEditOrigin(edit) { origin ->
-      KNSDK.makeTripWithStart(origin, poi(name, lng, lat), nativeVias.ifEmpty { null }) { error, next ->
+    val destination = poi(name, lng, lat)
+    fun prepare(origin: KNPOI) {
+      val selected = remainingIndices(passedVias())
+      val nativeVias = selected.mapIndexed { index, chosen ->
+        val pos = chosenPoints[chosen]
+        KNPOI("경유지 ${index + 1}", pos.x, pos.y)
+      }.toMutableList()
+      KNSDK.makeTripWithStart(origin, destination, nativeVias.ifEmpty { null }) { error, next ->
         onMain {
           if (ended || pendingEdit !== edit) return@onMain
           if (error != null || next == null) {
@@ -2151,10 +2158,16 @@ internal class KakaoGuideController(
           next.routeWithPriority(priority, avoidOptions) { routeError, routes ->
             onMain {
               if (ended || pendingEdit !== edit) return@onMain
-              if (routeError != null || routes.isNullOrEmpty()) {
+              val passed = passedVias()
+              if (remainingIndices(passed) != selected) {
+                // 경로를 계산하는 동안 기존 안내에서 통과한 경유지는 최신 출발점에서 다시 계산한다.
+                requestEditOrigin(edit, ::prepare)
+              } else if (routeError != null || routes.isNullOrEmpty()) {
                 rejectEdit("E_KNSDK_RESUME_TRIP_${routeError?.code ?: "UNKNOWN"}")
               } else {
                 handler.removeCallbacks(editRouteTimeout)
+                edit.vias = selected.flatMap(chosenPairs::get)
+                edit.passed = passed
                 edit.trip = next
                 // 활성 엔진에서 initWithGuidance는 뷰만 연결하고 새 Trip을 시작하지 않는다.
                 engine.startWithTrip(next, priority, avoidOptions)
@@ -2164,6 +2177,7 @@ internal class KakaoGuideController(
         }
       }
     }
+    requestEditOrigin(edit, ::prepare)
   }
 
   private fun latestManualGps(): KNGPSData? {
@@ -2210,7 +2224,9 @@ internal class KakaoGuideController(
   private fun confirmEdit(engine: KNGuidance) {
     val edit = pendingEdit ?: return
     val trip = edit.trip ?: return
-    if (engine.trip?.transId != trip.transId) return
+    if (engine.trip !== trip || engine.guideState != KNGuideState.KNGuideState_OnRouteGuide ||
+      engine.routesOnGuide.isNullOrEmpty()
+    ) return
     if (guideTrip?.goal?.pos != trip.goal.pos) arrivalRecorded = false
     guideTrip = trip
     previousPassed = edit.passed
@@ -2235,10 +2251,10 @@ internal class KakaoGuideController(
 
   private class GuideEdit(
     val priority: KNRoutePriority,
-    val vias: List<Double>,
-    val passed: List<KNPOI>,
     val completion: Promise,
   ) {
+    var vias = emptyList<Double>()
+    var passed = emptyList<KNPOI>()
     var trip: KNTrip? = null
     var gpsCancellation: CancellationTokenSource? = null
   }
@@ -2463,7 +2479,7 @@ internal class KakaoGuideController(
   override fun guidanceRouteUnchangedWithError(guidance: KNGuidance, error: KNError) {
     awaitingUnchangedTrafficRoute = false
     if (!started) fail(error)
-    else if (pendingEdit?.trip != null) {
+    else if (pendingEdit?.trip?.let { it === guidance.trip && guidance.routesOnGuide.isNullOrEmpty() } == true) {
       rejectEdit("E_KNSDK_RESUME_APPLY_${error.code}")
       if (arrival == null) guideTrip?.let { guidance.startWithTrip(it, activePriority, avoidOptions) }
     } else if (arrival != null) recoveryFailed()
@@ -2491,7 +2507,6 @@ internal class KakaoGuideController(
     replaceTrafficRoute(fromRoute, toRoute)
     refreshing = false
     manualRefresh = false
-    confirmEdit(guidance)
     view?.guidanceRouteChanged(guidance)
     updatePanel()
   }
