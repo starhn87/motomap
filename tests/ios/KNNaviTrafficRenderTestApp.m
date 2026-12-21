@@ -647,7 +647,7 @@ static NSDictionary *CheckUnconfirmedDirection(KNNaviRouteView *view, NSString *
   [banner setNeedsLayout];
   [banner layoutIfNeeded];
   CGRect title = [status convertRect:status.bounds toView:banner];
-  BOOL showsStatus = status.alpha == 1 && [status.text isEqualToString:@"다음 안내 준비 중"] &&
+  BOOL showsStatus = status.alpha == 1 && [status.text isEqualToString:@"안내대로 계속"] &&
       !CGRectIsEmpty(title) && CGRectContainsRect(banner.layer.mask.frame, title);
   BOOL hidesPrevious = (icon.hidden || icon.alpha == 0) && distance.alpha == 0 &&
       browsingDistance.alpha == 0 && view.nextDirView.alpha == 0 && next.opacity == 0;
