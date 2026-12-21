@@ -18,6 +18,16 @@
 - (void)naviMode:(NSUInteger)mode;
 @end
 
+// 고정된 SDK의 경로 참조를 읽는다. 다른 경로의 위치도 남은 거리 계산에서 양수를 반환할 수 있다.
+@interface KNLocation (MotoMapRouteIdentity)
+@property(nonatomic, readonly, nullable) KNRoute *route;
+@end
+
+static BOOL DirectionBelongsToRoute(KNDirection *direction, KNRoute *route) {
+  KNLocation *location = direction.location;
+  return route && [location respondsToSelector:@selector(route)] && location.route == route;
+}
+
 @interface KNNaviRouteView ()
 @property(nonatomic, readwrite) BOOL didBlockSafetyMode;
 @property(nonatomic, readwrite) BOOL mapDetached;
@@ -990,10 +1000,11 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 
 - (void)updateManeuverWithGuide:(KNGuide_Route *)guide route:(KNRoute *)route {
   KNDirection *current = guide.curDirection;
+  if (!DirectionBelongsToRoute(current, route)) current = nil;
   KNDirection *next = guide.nextDirection;
   NSInteger gapMeters = 0;
-  if (route && current && current.rgCode == KNRGCode_Straight && next && next.rgCode == KNRGCode_RightTurn &&
-      current.location && next.location) {
+  if (current && current.rgCode == KNRGCode_Straight && next.rgCode == KNRGCode_RightTurn &&
+      DirectionBelongsToRoute(next, route)) {
     NSInteger currentRemaining = [route remainDistFromLocation:current.location];
     NSInteger nextRemaining = [route remainDistFromLocation:next.location];
     if (nextRemaining >= 0 && currentRemaining <= route.totalDist) gapMeters = currentRemaining - nextRemaining;

@@ -882,6 +882,7 @@ static BOOL CheckManeuverTitles(void) {
 
 @interface ManeuverDirectionProbe : NSObject
 @property(nonatomic) KNRGCode rgCode;
+@property(nonatomic, strong) KNLocation *location;
 @property(nonatomic, copy) NSString *nodeName;
 @property(nonatomic, copy) NSArray<NSString *> *directionNames;
 @end
@@ -894,7 +895,7 @@ static BOOL CheckManeuverTitles(void) {
 @implementation ManeuverGuideProbe @end
 
 static NSDictionary *ManeuverTextChecks;
-static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
+static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KNRoute *otherRoute) {
   UIView *banner = routeView.curDirView;
   UIView *map = routeView.mapView.subviews.firstObject;
   NSArray<UIView *> *content = banner.subviews;
@@ -958,25 +959,68 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView) {
   ManeuverGuideProbe *guide = [ManeuverGuideProbe new];
   ManeuverDirectionProbe *direction = [ManeuverDirectionProbe new];
   guide.curDirection = direction;
+  KNLocation *origin = route.mainRoadList.firstObject.fromLocation;
+  KNLocation *foreignOrigin = otherRoute.mainRoadList.firstObject.fromLocation;
+  direction.location = origin;
   direction.rgCode = KNRGCode_Direction_2;
   direction.nodeName = @"용비교";
   direction.directionNames = @[@" ", @"성수대교 방면"];
-  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:nil];
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:route];
   [banner layoutIfNeeded];
   NSString *sign = maneuver.text;
   direction.directionNames = nil;
-  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:nil];
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:route];
   [banner layoutIfNeeded];
   NSString *node = maneuver.text;
   direction.nodeName = nil;
-  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:nil];
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:route];
   [banner layoutIfNeeded];
   NSString *fallback = maneuver.text;
   NSDictionary *pending = CheckUnconfirmedDirection(routeView, @"current-turn-pending-portrait.png");
+  direction.rgCode = KNRGCode_Straight;
+  direction.location = foreignOrigin;
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:route];
+  [banner layoutIfNeeded];
+  NSString *stale = maneuver.text;
+  BOOL staleControlsHidden = (content[1].hidden || content[1].alpha == 0) && label.alpha == 0;
+  NSInteger foreignRemaining = foreignOrigin ? [route remainDistFromLocation:foreignOrigin] : -1;
+  direction.location = [origin locationAfterDist:(SInt32)MAX(0, route.totalDist - 55)];
+  ManeuverDirectionProbe *next = [ManeuverDirectionProbe new];
+  next.rgCode = KNRGCode_RightTurn;
+  next.location = [direction.location locationAfterDist:40];
+  guide.nextDirection = next;
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:route];
+  [banner layoutIfNeeded];
+  NSString *combined = maneuver.text;
+  next.location = foreignOrigin;
+  NSInteger foreignGap = direction.location ? [route remainDistFromLocation:direction.location] - foreignRemaining : 0;
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:route];
+  [banner layoutIfNeeded];
+  NSString *foreignNext = maneuver.text;
+  guide.nextDirection = nil;
+  NSMutableDictionary *routeTitles = [NSMutableDictionary new];
+  for (KNDirection *sdkDirection in route.mainDirectionList) {
+    if (sdkDirection.rgCode != KNRGCode_Start && sdkDirection.rgCode != KNRGCode_Goal &&
+        sdkDirection.rgCode != KNRGCode_RightTurn && sdkDirection.rgCode != KNRGCode_LeftTurn) continue;
+    guide.curDirection = (ManeuverDirectionProbe *)sdkDirection;
+    [routeView updateManeuverWithGuide:(KNGuide_Route *)guide route:route];
+    [banner layoutIfNeeded];
+    if (maneuver.text) routeTitles[@(sdkDirection.rgCode).stringValue] = maneuver.text;
+  }
+  BOOL regularTurn = [routeTitles[@(KNRGCode_LeftTurn).stringValue] isEqualToString:@"좌회전"] ||
+      [routeTitles[@(KNRGCode_RightTurn).stringValue] isEqualToString:@"우회전"];
+  BOOL routeMatched = origin && foreignOrigin && otherRoute != route && staleControlsHidden && regularTurn &&
+      foreignRemaining >= 0 && foreignGap > 0 && foreignGap <= 80 &&
+      [stale isEqualToString:@"안내대로"] && [combined isEqualToString:@"직진 후 우회전"] &&
+      [foreignNext isEqualToString:@"직진"] && [routeTitles[@(KNRGCode_Start).stringValue] isEqualToString:@"출발"] &&
+      [routeTitles[@(KNRGCode_Goal).stringValue] isEqualToString:@"도착"];
   ManeuverTextChecks = @{@"sign":sign ?: @"", @"node":node ?: @"", @"fallback":fallback ?: @"",
     @"longContentFits":@(longContentFits), @"compact":@(compact), @"padding":padding,
-    @"longPadding":longPadding, @"pending":pending};
-  longContentFits = longContentFits && [pending[@"passed"] boolValue] && [sign isEqualToString:@"성수대교 방면"] &&
+    @"longPadding":longPadding, @"pending":pending, @"routeMatched": @(routeMatched),
+    @"stale":stale ?: @"", @"staleControlsHidden":@(staleControlsHidden), @"combined":combined ?: @"",
+    @"foreignNext":foreignNext ?: @"", @"routeTitles":routeTitles,
+    @"foreignRemaining":@(foreignRemaining), @"foreignGap": @(foreignGap)};
+  longContentFits = longContentFits && routeMatched && [pending[@"passed"] boolValue] && [sign isEqualToString:@"성수대교 방면"] &&
       [node isEqualToString:@"용비교"] && [fallback isEqualToString:@"경로 따라 진행"];
   [routeView setValue:originalManeuver forKey:@"maneuverTitle"];
 
@@ -1249,6 +1293,7 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
 @property(nonatomic,strong) UIWindow *window;
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic) NSInteger samples;
+@property(nonatomic, strong) KNRoute *otherRoute;
 @end
 @implementation ProbeScene
 - (void)write:(NSDictionary *)value file:(NSString *)file {
@@ -1288,7 +1333,17 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
      StationaryTrafficController *host=[StationaryTrafficController new];
      [host setValue:trip forKey:@"trip"]; [host setValue:@NO forKey:@"preview"];
      self.window.rootViewController=host; [self.window makeKeyAndVisible];
-     self.timer=[NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer){[self sample];}];
+     [sdk makeTripWithStart:destination goal:origin vias:nil completion:^(KNError *otherError, KNTrip *otherTrip) {
+       if (otherError || !otherTrip) { [self fail:@"reverse trip" code:[KNSDKBridge errorCodeOf:otherError]]; return; }
+       otherTrip.routeConfig = [[KNRouteConfiguration alloc] initWithCarType:KNCarType_Bike];
+       [otherTrip routeWithPriority:KNRoutePriority_Recommand avoidOptions:KNRouteAvoidOption_None completion:^(KNError *reverseError, NSArray<KNRoute *> *reverseRoutes) {
+         dispatch_async(dispatch_get_main_queue(), ^{
+           if (reverseError || !reverseRoutes.count) { [self fail:@"reverse route" code:[KNSDKBridge errorCodeOf:reverseError]]; return; }
+           self.otherRoute = reverseRoutes.firstObject;
+           self.timer=[NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer){[self sample];}];
+         });
+       }];
+     }];
     });
    }];
   }];
@@ -1335,7 +1390,7 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
   d[@"laneArtworkChecks"] = laneArtworkChecks;
   d[@"portraitLaneScaleChecks"] = portraitLaneScaleChecks;
   d[@"portraitPocketTail"] = portraitPocketTail;
-  BOOL compactDirection=CheckCompactDirection(routeView);
+  BOOL compactDirection=CheckCompactDirection(routeView, route, self.otherRoute);
   d[@"sdkVehicleColorMatched"]=@(colorMatched);
   d[@"sdkCompactLaneMatched"]=@(compactLane);
   d[@"sdkCompactDirectionMatched"]=@(compactDirection);
