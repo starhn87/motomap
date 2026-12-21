@@ -45,6 +45,7 @@ class GuideTrafficRailLayoutTest {
       val drawing = placePortraitJunctionBesideRail(preferred, area, rail, listOf(button), 8f, GuidePictureSize(64, 44))!!
       assertEquals(null, drawing.artworkSize)
       assertEquals(true, drawing.frame.right + 8f <= rail.left || drawing.frame.bottom + 8f <= rail.top)
+      assertEquals(true, drawing.frame.right + 8f <= button.left || drawing.frame.top >= button.bottom + 8f)
       assertEquals(railHeight, height(portrait, button, reservedPicture))
     }
   }

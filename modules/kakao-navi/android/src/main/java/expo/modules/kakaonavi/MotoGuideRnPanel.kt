@@ -261,6 +261,7 @@ internal class MotoGuideRnPanel(
     includeCovered: Boolean = false,
     reserveTravel: Boolean = false,
     drivingPosition: Boolean = false,
+    requireVisibleShortcut: Boolean = false,
   ): GuideFuelButtonBounds? {
     if (!ready || state["canRouteEdit"] != true || (!includeCovered && (expanded || previousSoftInputMode != null))) return null
     val width = overlay.width - if (stableLookupHost) root.paddingLeft + root.paddingRight else 0
@@ -275,6 +276,7 @@ internal class MotoGuideRnPanel(
     val bottomLimit = overlayLocation[1] + height - dp(reservedBottom + 8)
     // 조작 영역은 실제 버튼을 따르며, 막대에는 버튼이 가장 내려오는 자리까지 비워 둔다.
     val shortcut = if (reserveTravel || drivingPosition) null else visibleFuelShortcut()
+    if (requireVisibleShortcut && shortcut == null) return null
     val button = shortcut?.let { view ->
       view.getLocationOnScreen(overlayLocation)
       val x = overlayLocation[0].toFloat()
