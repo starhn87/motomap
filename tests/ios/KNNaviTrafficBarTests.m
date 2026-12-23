@@ -432,7 +432,7 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   [controller guidanceGuideStarted:sdk];
   [view.history removeAllObjects];
   move(ManeuverPosition(route, 3600, @"강남대로"));
-  expect(@[@"강남대로 따라 진행"], @"a matched road name is shown while the turn is missing");
+  expect(@[follow], @"a known road name is not added while the turn is missing");
   guidance.routeGuide = guideFor(left);
   [controller guidance:sdk didUpdateRoutes:@[(KNRoute *)route] multiRouteInfo:nil];
   check((id)view.card.direction == left && [[view valueForKey:@"nextDirectionUnconfirmed"] boolValue],
@@ -486,7 +486,7 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   keepRoute(passed);
   guidance.routeGuide = guideFor(passed.mainDirectionList[0]);
   move(ManeuverPosition(passed, 2890, @"강남대로"));
-  expect((@[@"좌회전", @"강남대로 따라 진행"]), @"a held turn is dropped by the first position past it");
+  expect((@[@"좌회전", follow]), @"a held turn is dropped by the first position past it");
   route = copyRoute(2900);
   guidance.routesOnGuide = @[route];
   guidance.routeGuide = guideFor(route.mainDirectionList[0]);
@@ -500,7 +500,7 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   ManeuverRouteProbe *unrelated = [ManeuverRouteProbe new];
   guidance.routeGuide = guideFor(ManeuverTurn(unrelated, KNRGCode_UTurn, 2000));
   [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
-  expect(@[@"강남대로 따라 진행"], @"an unlisted turn is rejected without the private route getter");
+  expect(@[follow], @"an unlisted turn is rejected without the private route getter");
   ManeuverRouteHidden = NO;
   guidance.routeGuide = guideFor(route.mainDirectionList[0]);
   [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
@@ -618,7 +618,7 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   // 추정 중 회전 통과: 지시 콜백이 남아 있어도 지난 회전은 내린다.
   [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
   move(estimate(2890));
-  expect((@[@"좌회전", @"강남대로 따라 진행"]), @"an estimate past the turn drops it");
+  expect((@[@"좌회전", follow]), @"an estimate past the turn drops it");
   move(ManeuverPosition(route, 3260, @"강남대로"));
   [view.history removeAllObjects];
 
@@ -740,7 +740,7 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
   [view.history removeAllObjects];
   move(seed);
-  expect(@[@"강남대로 따라 진행"], @"a position past the start drops departure");
+  expect(@[follow], @"a position past the start drops departure");
   age();
   [controller updateBottomPanel];
   expect(@[follow], @"departure past the start does not return when that position gets old");
