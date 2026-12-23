@@ -32,4 +32,10 @@ class TurnGuideOrderTest {
   @Test fun `차로는 같은 지시의 회전을 보여줄 수 있을 때만 표시한다`() {
     assertOrder(body("private fun canShowLane("), "val guide = routeLaneGuide", "if (!isCurrentTurnGuide(guide)) return false")
   }
+
+  @Test fun `위치의 도로명을 알아도 대기 문구에는 넣지 않는다`() {
+    val waiting = body("private fun turnFallbackText(")
+    assertTrue(waiting.contains("return turnCardFallback(searching)"))
+    assertTrue(!waiting.contains("roadName"))
+  }
 }

@@ -119,8 +119,6 @@ private const val TURN_CARD_DURATION_MS = 270L
 private const val NEXT_TURN_DELAY_MS = 205L
 private const val NEXT_TURN_DURATION_MS = 140L
 private const val LANE_FOOTER_GAP_DP = 12
-private const val WAITING_SUFFIX = " 따라 진행"
-private const val MANEUVER_MIN_TEXT_SP = 11
 
 private class TurnCardBackground {
   private val shape = PaintDrawable()
@@ -467,20 +465,8 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
   }
 }
 
-/** 현재 경로의 지시가 없을 때 회전 카드에 쓸 문구. 확인하지 않은 회전이나 직진은 말하지 않는다. */
-internal fun turnCardFallback(searching: Boolean, roadName: String?): String {
-  if (searching) return "경로 재탐색 중"
-  val road = roadName?.trim()?.takeIf { it.isNotEmpty() && it != "-" }
-  return "${road ?: "경로"}$WAITING_SUFFIX"
-}
-
-/** 한 줄에 다 들어가지 않으면 도로명 쪽을 줄여 ‘따라 진행’은 항상 남긴다. */
-internal fun fitWaitingText(text: String, width: Float, measure: (String) -> Float): String {
-  if (width <= 0f || !text.endsWith(WAITING_SUFFIX) || measure(text) <= width) return text
-  val road = text.removeSuffix(WAITING_SUFFIX)
-  return (road.length - 1 downTo 1).asSequence().map { "${road.take(it).trimEnd()}…$WAITING_SUFFIX" }
-    .firstOrNull { measure(it) <= width } ?: "경로$WAITING_SUFFIX"
-}
+/** 현재 경로의 지시가 없을 때 회전 카드에 쓸 문구. 도로명은 카드를 넘칠 수 있어 넣지 않는다. */
+internal fun turnCardFallback(searching: Boolean): String = if (searching) "경로 재탐색 중" else "경로 따라 진행"
 
 internal fun turnCardManeuver(
   current: Int, next: Int? = null, gapMeters: Int = 0, directionNames: List<String>? = null, nodeName: String? = null,
@@ -1203,10 +1189,7 @@ internal class KakaoGuideController(
       it.curDirection?.location?.route === guidance?.routesOnGuide?.firstOrNull()
     } ?: manualRefresh)
     val searching = started && (turnState.searching || pendingEdit != null || checking)
-    val route = guidance?.routesOnGuide?.firstOrNull()?.takeIf { it !== trafficReplacedRoute?.get() }
-    return turnCardFallback(searching, turnState.roadName(route, android.os.SystemClock.elapsedRealtime())?.takeIf {
-      lastGps?.isFresh() == true
-    })
+    return turnCardFallback(searching)
   }
 
   private fun updateManeuverLabel(content: View, title: String?): Boolean {
@@ -1237,34 +1220,13 @@ internal class KakaoGuideController(
       label.minHeight = lineHeight
       label.typeface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) Typeface.create(label.typeface, 600, false)
         else Typeface.create(label.typeface, Typeface.BOLD)
-      TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(label, MANEUVER_MIN_TEXT_SP, size, 1, TypedValue.COMPLEX_UNIT_SP)
+      TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(label, 11, size, 1, TypedValue.COMPLEX_UNIT_SP)
     }
-    val widened = widenWaitingText(marquee, label, title == null)
-    // 방금 넓혔다면 아직 좁은 폭이므로 다음 배치 뒤에 줄인다.
-    val text = title ?: if (widened) turnFallbackText() else run {
-      val minimum = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, MANEUVER_MIN_TEXT_SP.toFloat(), metrics)
-      val paint = Paint(label.paint).apply { textSize = minimum }
-      val width = label.width - label.totalPaddingLeft - label.totalPaddingRight
-      fitWaitingText(turnFallbackText(), width.toFloat(), paint::measureText)
-    }
+    val text = title ?: turnFallbackText()
     val changed = !label.text.contentEquals(text)
     if (changed) label.text = text
     centerWaitingText(content, label, title == null)
-    return restyle || changed || widened
-  }
-
-  /** 긴 도로명이 잘리지 않게 대기 문구는 숨긴 화살표 자리까지 쓴다. 정상 지시는 SDK 문구와 같은 자리로 되돌린다. */
-  private fun widenWaitingText(marquee: View, label: TextView, waiting: Boolean): Boolean {
-    val unset = ConstraintLayout.LayoutParams.UNSET
-    val anchor = (marquee.layoutParams as? ConstraintLayout.LayoutParams)?.startToEnd ?: return false
-    val params = label.layoutParams as? ConstraintLayout.LayoutParams ?: return false
-    val startToEnd = if (waiting) unset else anchor
-    val startToStart = if (waiting) ConstraintLayout.LayoutParams.PARENT_ID else unset
-    if (params.startToEnd == startToEnd && params.startToStart == startToStart) return false
-    params.startToEnd = startToEnd
-    params.startToStart = startToStart
-    label.layoutParams = params
-    return true
+    return restyle || changed
   }
 
   /** 화살표와 거리가 없는 대기 문구는 카드 가운데에 둔다. 카드 전환 중에는 전환의 도착점으로 넘긴다. */
@@ -2812,7 +2774,6 @@ internal class KakaoGuideController(
       turnState.positionUpdated(route, route.remainDistFromLocation(here), locationGuide.gpsMatched?.valid == true,
         gps.speed >= TURN_MOVING_SPEED_KMH, offset, gps.timestamp.timeInMillis,
         android.os.SystemClock.elapsedRealtime())
-      turnState.roadUpdated(route, here.roadName)
     }
     scheduleTurnExpiry()
     lastMatched = lastLaneMatched
