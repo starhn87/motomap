@@ -15,13 +15,16 @@ internal class TurnGuideState {
   private var road: String? = null
   private var guideRoute: Any? = null
   private var guideAt = 0L
+  private var heldFrom: Any? = null
+  private var heldTo: Any? = null
+  private var heldAt = 0L
+  private var heldSame = false
 
   val searching get() = phase == Phase.SEARCHING
 
   fun outOfRoute() {
     phase = Phase.SEARCHING
-    returnSteps = 0
-    returnDistance = 0
+    resetReturn()
   }
 
   /** 탐색은 끝났지만 경로는 그대로다. 이탈했다면 돌아왔는지는 아직 모른다. */
@@ -33,9 +36,8 @@ internal class TurnGuideState {
     phase = Phase.ON_ROUTE
   }
 
-  /** SDK는 이탈 중에 기존 경로의 지시를 보내지 않으므로, 활성 경로의 지시는 경로 위라는 뜻이다. */
+  /** 지시는 경로에 맞춘 위치로 정해진다. 나란한 도로에서도 올 수 있어 이탈 뒤 복귀의 근거로 쓰지 않는다. */
   fun guideReceived(route: Any, now: Long) {
-    routeSettled()
     guideRoute = route
     guideAt = now
   }
@@ -43,32 +45,63 @@ internal class TurnGuideState {
   /**
    * SDK는 이탈 중에도 마지막으로 맞은 지점을 유효한 위치로 되풀이한다. 그래서 움직이는데 남은 거리가
    * 그대로면 확인으로 치지 않는다. 터널의 추정 위치는 GPS가 무효여도 앞으로 나아가면 확인으로 친다.
+   * [offset]은 보정 전 GPS와 경로 위 지점 사이의 거리(m)이고, GPS가 무효면 null이다.
    */
-  fun positionUpdated(route: Any, remaining: Int, valid: Boolean, moving: Boolean, sampledAt: Long, now: Long) {
+  fun positionUpdated(
+    route: Any, remaining: Int, valid: Boolean, moving: Boolean, offset: Double?, sampledAt: Long, now: Long,
+  ) {
     val step = if (route === this.route) this.remaining - remaining else null
     if (step == null) {
       confirmedAt = null
-      returnSteps = 0
-      returnDistance = 0
+      resetReturn()
     }
     val newSample = step == null || sampledAt != this.sampledAt
     this.route = route
     this.remaining = remaining
     this.sampledAt = sampledAt
-    if (phase != Phase.ON_ROUTE && valid && newSample && step != null) confirmReturn(step)
+    if (phase != Phase.ON_ROUTE && step != null) {
+      // 벗어난 채 나란한 도로를 달려도 경로 위 지점은 앞으로 나아간다. 실제 위치도 경로 가까이에 있어야 한다.
+      if (!valid || offset == null || !(offset <= RETURN_OFFSET_M)) resetReturn()
+      else if (newSample) confirmReturn(step)
+    }
     val confirmed = if (valid) newSample && (!moving || step != 0) else step != null && step > 0
     if (confirmed) confirmedAt = now
   }
 
   private fun confirmReturn(step: Int) {
-    if (step < 0) {
-      returnSteps = 0
-      returnDistance = 0
-    } else if (step > 0) {
+    if (step < 0) resetReturn()
+    else if (step > 0) {
       returnSteps++
       returnDistance += step
       if (returnSteps >= RETURN_STEPS && returnDistance >= RETURN_DISTANCE_M) routeSettled()
     }
+  }
+
+  private fun resetReturn() {
+    returnSteps = 0
+    returnDistance = 0
+  }
+
+  /**
+   * SDK는 경로를 유지하면서도 새 경로 객체를 준다. 같은 경로로 확인되면 새 객체의 첫 위치를 받을 때까지,
+   * 길어도 [HOLD_MS] 동안만 이전 객체의 지시를 유지한다.
+   */
+  fun holds(from: Any, to: Any, now: Long, same: () -> Boolean): Boolean {
+    if (phase != Phase.ON_ROUTE || route === to) return false
+    if (heldFrom !== from || heldTo !== to) {
+      heldFrom = from
+      heldTo = to
+      heldAt = now
+      heldSame = same()
+    }
+    return heldSame && now - heldAt <= HOLD_MS
+  }
+
+  /** 새 확인이 없을 때 표시한 회전을 다시 판단할 때까지 남은 ms. 이미 지났으면 null이다. */
+  fun expiresIn(now: Long): Long? {
+    val confirmed = maxOf(guideAt, confirmedAt ?: 0L) + MAX_AGE_MS
+    val held = if (heldSame && route !== heldTo) heldAt + HOLD_MS else null
+    return listOfNotNull(confirmed, held).filter { it >= now }.minOrNull()?.let { it - now + 1 }
   }
 
   /** 활성 경로 위로 맞춘 위치의 도로명만 기억한다. */
@@ -97,5 +130,7 @@ internal class TurnGuideState {
     const val MAX_AGE_MS = 10_000L
     private const val RETURN_STEPS = 3
     private const val RETURN_DISTANCE_M = 10
+    private const val RETURN_OFFSET_M = 50.0
+    private const val HOLD_MS = 3_000L
   }
 }
