@@ -25,7 +25,7 @@ class TurnCardManeuverTest {
     assertEquals("성수대교 방면", turnCardManeuver(19, directionNames = listOf(" ", "-", " 성수대교 "), nodeName = "용비교"))
     assertEquals("성수대교 방면", turnCardManeuver(19, directionNames = listOf("성수대교 방면")))
     assertEquals("용비교", turnCardManeuver(-1, directionNames = listOf("-"), nodeName = " 용비교 "))
-    assertEquals("경로 따라 진행", turnCardManeuver(-1, nodeName = "-"))
+    assertEquals("안내대로", turnCardManeuver(-1, nodeName = "-"))
     assertEquals("지하차도 진입", turnCardManeuver(15, directionNames = listOf("황산지하차도")))
   }
 
@@ -38,8 +38,8 @@ class TurnCardManeuverTest {
     assertEquals("직진", turnCardManeuver(0, null, 40))
   }
 
-  @Test fun `지시가 없으면 도로명 없이 경로만 안내하고 재탐색 중에는 그 상태를 알린다`() {
-    assertEquals("경로 따라 진행", turnCardFallback(searching = false))
+  @Test fun `지시가 없으면 도로명 없이 안내대로라고 하고 재탐색 중에는 그 상태를 알린다`() {
+    assertEquals("안내대로", turnCardFallback(searching = false))
     assertEquals("경로 재탐색 중", turnCardFallback(searching = true))
   }
 }

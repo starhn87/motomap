@@ -56,7 +56,7 @@ static BOOL DirectionBelongsToRoute(KNDirection *direction, KNRoute *route) {
 - (void)setDirection:(KNDirection *)direction;
 @end
 
-NSString * const KNNaviFollowRouteStatus = @"경로 따라 진행";
+NSString * const KNNaviFollowRouteStatus = @"안내대로";
 NSString * const KNNaviReroutingStatus = @"경로 재탐색 중";
 
 @interface KNNaviRouteView ()

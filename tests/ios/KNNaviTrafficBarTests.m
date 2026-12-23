@@ -392,7 +392,7 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
           [NSString stringWithFormat:@"%@ (%@)", label, [view.history componentsJoinedByString:@" > "]]);
     [view.history removeAllObjects];
   };
-  NSString *rerouting = @"경로 재탐색 중", *follow = @"경로 따라 진행";
+  NSString *rerouting = @"경로 재탐색 중", *follow = @"안내대로";
 
   ManeuverRouteProbe *route = [ManeuverRouteProbe new];
   ManeuverTurnProbe *left = ManeuverTurn(route, KNRGCode_LeftTurn, 3000);

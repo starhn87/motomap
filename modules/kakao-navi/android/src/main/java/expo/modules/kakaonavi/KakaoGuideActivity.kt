@@ -466,7 +466,7 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
 }
 
 /** 현재 경로의 지시가 없을 때 회전 카드에 쓸 문구. 도로명은 카드를 넘칠 수 있어 넣지 않는다. */
-internal fun turnCardFallback(searching: Boolean): String = if (searching) "경로 재탐색 중" else "경로 따라 진행"
+internal fun turnCardFallback(searching: Boolean): String = if (searching) "경로 재탐색 중" else "안내대로"
 
 internal fun turnCardManeuver(
   current: Int, next: Int? = null, gapMeters: Int = 0, directionNames: List<String>? = null, nodeName: String? = null,
@@ -496,7 +496,7 @@ internal fun turnCardManeuver(
     val sign = directionNames?.firstNotNullOfOrNull { it.trim().takeIf { name -> name.isNotEmpty() && name != "-" } }
     when {
       sign != null -> if (sign.endsWith("방면")) sign else "$sign 방면"
-      else -> nodeName?.trim()?.takeIf { it.isNotEmpty() && it != "-" } ?: "경로 따라 진행"
+      else -> nodeName?.trim()?.takeIf { it.isNotEmpty() && it != "-" } ?: "안내대로"
     }
   }
 }

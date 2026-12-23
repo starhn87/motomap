@@ -35,11 +35,11 @@ class TurnGuideStateTest {
   @Test fun `이탈 뒤 경로가 유지되면 재탐색 문구를 내리고 복귀를 확인하면 회전을 되살린다`() {
     leaveRoute()
     state.searchEnded()
-    assertEquals("경로 따라 진행", fallback())
+    assertEquals("안내대로", fallback())
     assertFalse(shown())
     repeat(3) { position() }
     assertTrue(shown())
-    assertEquals("경로 따라 진행", fallback())
+    assertEquals("안내대로", fallback())
   }
 
   @Test fun `재탐색이 실패하고 아직 이탈 중이면 재탐색 문구도 이전 회전도 보여주지 않는다`() {
@@ -49,7 +49,7 @@ class TurnGuideStateTest {
     repeat(30) {
       position(advance = 0)
       assertFalse(shown())
-      assertEquals("경로 따라 진행", fallback())
+      assertEquals("안내대로", fallback())
     }
     repeat(2) { position(); assertFalse(shown()) }
     position()
@@ -88,7 +88,7 @@ class TurnGuideStateTest {
     state.searchEnded()
     state.guideReceived(route, now)
     assertFalse(shown())
-    assertEquals("경로 따라 진행", fallback())
+    assertEquals("안내대로", fallback())
     repeat(3) { position() }
     assertTrue(shown())
   }
@@ -206,7 +206,7 @@ class TurnGuideStateTest {
     assertTrue(shown())
     now++
     assertFalse(shown())
-    assertEquals("경로 따라 진행", fallback())
+    assertEquals("안내대로", fallback())
     position()
     assertTrue(shown())
   }

@@ -646,7 +646,7 @@ static NSDictionary *CheckUnconfirmedDirection(KNNaviRouteView *view, NSString *
   // 두 대기 문구가 한 줄에서 잘리지 않아야 한다.
   BOOL showsStatus = YES;
   NSMutableArray<NSString *> *shown = [NSMutableArray new];
-  for (NSString *expected in @[@"경로 재탐색 중", @"경로 따라 진행"]) {
+  for (NSString *expected in @[@"경로 재탐색 중", @"안내대로"]) {
     [view updateManeuverWithGuide:nil recentGuide:nil route:nil position:nil status:expected];
     [banner layoutIfNeeded];
     CGRect title = [status convertRect:status.bounds toView:banner];
@@ -1068,7 +1068,7 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
       [routeTitles[@(KNRGCode_RightTurn).stringValue] isEqualToString:@"우회전"];
   BOOL routeMatched = origin && foreignOrigin && otherRoute != route && staleControlsHidden && regularTurn &&
       foreignRemaining >= 0 && foreignGap > 0 && foreignGap <= 80 &&
-      [stale isEqualToString:@"경로 따라 진행"] && [combined isEqualToString:@"직진 후 우회전"] &&
+      [stale isEqualToString:@"안내대로"] && [combined isEqualToString:@"직진 후 우회전"] &&
       [foreignNext isEqualToString:@"직진"] && [routeTitles[@(KNRGCode_Start).stringValue] isEqualToString:@"출발"] &&
       [routeTitles[@(KNRGCode_Goal).stringValue] isEqualToString:@"도착"];
   ManeuverTextChecks = @{@"sign":sign ?: @"", @"node":node ?: @"", @"fallback":fallback ?: @"",
@@ -1078,7 +1078,7 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
     @"foreignNext":foreignNext ?: @"", @"routeTitles":routeTitles,
     @"foreignRemaining":@(foreignRemaining), @"foreignGap": @(foreignGap)};
   longContentFits = longContentFits && routeMatched && [recovery[@"passed"] boolValue] && [pending[@"passed"] boolValue] && [sign isEqualToString:@"성수대교 방면"] &&
-      [node isEqualToString:@"용비교"] && [fallback isEqualToString:@"경로 따라 진행"];
+      [node isEqualToString:@"용비교"] && [fallback isEqualToString:@"안내대로"];
   [routeView setValue:originalManeuver forKey:@"maneuverTitle"];
   [routeView setValue:@NO forKey:@"nextDirectionUnconfirmed"];
 
