@@ -1,5 +1,6 @@
 #import "KNNaviTrafficBar.h"
 #import "KNNaviTheme.h"
+#import "KNNaviRouteView.h"
 #import <KNSDK/KNMapRouteThemeDef.h>
 #import <limits.h>
 #import "KNSDKBridge.h"
@@ -18,6 +19,7 @@
 - (void)guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)guide;
 - (void)guidance:(KNGuidance *)guidance didUpdateRouteGuide:(KNGuide_Route *)guide;
 - (void)naviViewDidUpdateUseDarkMode:(BOOL)darkMode;
+- (void)guidanceGuideStarted:(KNGuidance *)guidance;
 - (void)guidanceCheckingRouteChange:(KNGuidance *)guidance;
 - (void)guidanceOutOfRoute:(KNGuidance *)guidance;
 - (void)guidanceRouteUnchanged:(KNGuidance *)guidance;
@@ -115,6 +117,7 @@
 @property(nonatomic, strong) TrafficTripProbe *trip;
 @property(nonatomic, strong) NSArray *routesOnGuide;
 @property(nonatomic, strong) TrafficGuideProbe *locationGuide;
+@property(nonatomic, strong) TrafficRouteGuideProbe *routeGuide;
 @end
 @implementation TrafficGuidanceProbe @end
 @interface TrafficPanelProbe : NSObject
@@ -278,6 +281,260 @@ static void CheckLaneDuringTrafficCorrection(UIWindow *window, void (^check)(BOO
   [controller pauseForInactive];
 
   [controller willMoveToParentViewController:nil];
+  [controller.view removeFromSuperview];
+  [controller removeFromParentViewController];
+}
+
+// 경로 소속과 남은 거리를 함께 가진 위치. 다른 경로에 물어도 양수를 돌려준다.
+@interface ManeuverLocationProbe : NSObject
+@property(nonatomic, strong) id route;
+@property(nonatomic) SInt32 remaining;
+@property(nonatomic) SInt32 x; // 거리와 따로 정하는 좌표
+@property(nonatomic, copy) NSString *roadName;
+@end
+static BOOL ManeuverRouteHidden;
+@implementation ManeuverLocationProbe
+- (DoublePoint)pos { DoublePoint point = {self.x ?: self.remaining, 0}; return point; }
+// 비공개 route 접근이 사라진 SDK를 흉내 낸다.
+- (BOOL)respondsToSelector:(SEL)selector {
+  return !(ManeuverRouteHidden && selector == @selector(route)) && [super respondsToSelector:selector];
+}
+- (SInt32)distToLocation:(ManeuverLocationProbe *)location { return MAX(0, self.remaining - location.remaining); }
+- (BOOL)isSameToLocation:(id)location { return location == self; }
+@end
+@interface ManeuverRouteProbe : NSObject
+@property(nonatomic, copy) NSArray *mainDirectionList;
+@property(nonatomic, copy) NSArray *mainRoadList;
+@end
+@implementation ManeuverRouteProbe
+- (SInt32)totalDist { return 5000; }
+- (SInt32)remainDistFromLocation:(ManeuverLocationProbe *)location { return location.remaining; }
+@end
+@interface ManeuverTurnProbe : TrafficDirectionProbe
+@property(nonatomic, copy) NSString *nodeName;
+@property(nonatomic, copy) NSArray<NSString *> *directionNames;
+@end
+@implementation ManeuverTurnProbe @end
+@interface ManeuverRouteGuideProbe : TrafficRouteGuideProbe
+@property(nonatomic, strong) TrafficDirectionProbe *nextDirection;
+@end
+@implementation ManeuverRouteGuideProbe @end
+
+// SDK 화면 전달만 끊고 앱의 실제 카드 상태를 검사한다. 상태가 바뀐 순서를 기록한다.
+@interface ManeuverCardProbe : UIView
+@property(nonatomic, strong) id direction;
+@property(nonatomic, strong) id curLocation;
+@end
+@implementation ManeuverCardProbe @end
+@interface ManeuverViewProbe : KNNaviRouteView
+@property(nonatomic, strong) ManeuverCardProbe *card;
+@property(nonatomic, strong) NSMutableArray<NSString *> *history;
+@end
+@implementation ManeuverViewProbe
+- (KNCurDirectionView *)curDirView { return (id)self.card; }
+- (void)guidanceGuideStarted:(KNGuidance *)guidance {}
+- (void)guidanceCheckingRouteChange:(KNGuidance *)guidance {}
+- (void)guidanceOutOfRoute:(KNGuidance *)guidance {}
+- (void)guidanceRouteUnchanged:(KNGuidance *)guidance {}
+- (void)guidance:(KNGuidance *)guidance routeUnchangedWithError:(KNError *)error {}
+- (void)guidanceRouteChanged:(KNGuidance *)guidance {}
+- (void)guidance:(KNGuidance *)guidance didUpdateRoutes:(NSArray<KNRoute *> *)routes multiRouteInfo:(KNMultiRouteInfo *)info {}
+- (void)guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)guide {}
+- (void)guidance:(KNGuidance *)guidance didUpdateRouteGuide:(KNGuide_Route *)guide {}
+- (void)updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:(KNGuide_Route *)recent route:(KNRoute *)route
+                       position:(KNLocation *)position status:(NSString *)status {
+  [super updateManeuverWithGuide:guide recentGuide:recent route:route position:position status:status];
+  NSString *shown = [self valueForKey:@"maneuverTitle"] ?: [self valueForKey:@"maneuverStatus"];
+  if (![self.history.lastObject isEqualToString:shown]) [self.history addObject:shown ?: @""];
+}
+@end
+
+static ManeuverTurnProbe *ManeuverTurn(ManeuverRouteProbe *route, KNRGCode code, SInt32 remaining) {
+  ManeuverTurnProbe *turn = [ManeuverTurnProbe new];
+  ManeuverLocationProbe *location = [ManeuverLocationProbe new];
+  location.route = route; location.remaining = remaining;
+  turn.location = (KNLocation *)location; turn.rgCode = code;
+  return turn;
+}
+
+static TrafficGuideProbe *ManeuverPosition(ManeuverRouteProbe *route, SInt32 remaining, NSString *road) {
+  TrafficGuideProbe *guide = [TrafficGuideProbe new];
+  guide.gpsOrigin = [TrafficGPSProbe new];
+  guide.gpsOrigin.valid = guide.gpsOrigin.posTrust = YES;
+  guide.gpsOrigin.timestamp = NSDate.date;
+  guide.gpsMatched = [TrafficGPSProbe new];
+  guide.gpsMatched.valid = YES;
+  ManeuverLocationProbe *location = [ManeuverLocationProbe new];
+  location.route = route; location.remaining = remaining; location.roadName = road;
+  guide.locationForPrimaryRoute = (KNLocation *)location;
+  return guide;
+}
+
+static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString *)) {
+  LaneControllerProbe *controller = [LaneControllerProbe new];
+  [window.rootViewController addChildViewController:controller];
+  [window.rootViewController.view addSubview:controller.view];
+  ManeuverViewProbe *view = [[ManeuverViewProbe alloc] initWithFrame:controller.view.bounds];
+  view.history = [NSMutableArray new];
+  view.card = [ManeuverCardProbe new];
+  [controller setValue:view forKey:@"naviView"];
+  void (^expect)(NSArray<NSString *> *, NSString *) = ^(NSArray<NSString *> *history, NSString *label) {
+    check([view.history isEqualToArray:history],
+          [NSString stringWithFormat:@"%@ (%@)", label, [view.history componentsJoinedByString:@" > "]]);
+    [view.history removeAllObjects];
+  };
+  NSString *rerouting = @"경로 재탐색 중", *follow = @"경로 따라 진행";
+
+  ManeuverRouteProbe *route = [ManeuverRouteProbe new];
+  ManeuverTurnProbe *left = ManeuverTurn(route, KNRGCode_LeftTurn, 3000);
+  ManeuverTurnProbe *right = ManeuverTurn(route, KNRGCode_RightTurn, 1000);
+  route.mainDirectionList = @[ManeuverTurn(route, KNRGCode_Start, 5000), left, right];
+  TrafficGuidanceProbe *guidance = [TrafficGuidanceProbe new];
+  guidance.guideState = KNGuideState_OnRouteGuide;
+  guidance.routesOnGuide = @[route];
+  [controller setValue:guidance forKey:@"guidance"];
+  KNGuidance *sdk = (KNGuidance *)guidance;
+  void (^move)(TrafficGuideProbe *) = ^(TrafficGuideProbe *position) {
+    guidance.locationGuide = position;
+    [controller guidance:sdk didUpdateLocation:(KNGuide_Location *)position];
+  };
+  ManeuverRouteGuideProbe *(^guideFor)(ManeuverTurnProbe *) = ^(ManeuverTurnProbe *turn) {
+    ManeuverRouteGuideProbe *guide = [ManeuverRouteGuideProbe new];
+    guide.curDirection = turn;
+    return guide;
+  };
+
+  // 출발 직후: 재탐색 문구 없이 진행 문구를 쓰고, SDK에 지시가 생기면 콜백 전에 표시한다.
+  [controller guidanceGuideStarted:sdk];
+  expect(@[follow], @"a new guide without a position is not a reroute");
+  move(ManeuverPosition(route, 3600, @"강남대로"));
+  expect(@[@"강남대로 따라 진행"], @"a matched road name is shown while the turn is missing");
+  guidance.routeGuide = guideFor(left);
+  [controller guidance:sdk didUpdateRoutes:@[(KNRoute *)route] multiRouteInfo:nil];
+  check((id)view.card.direction == left && [[view valueForKey:@"nextDirectionUnconfirmed"] boolValue],
+        @"a stored turn updates the arrow and hides an unverified next card");
+  expect(@[@"좌회전"], @"a stored turn is shown before its callback");
+  [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  check(![[view valueForKey:@"nextDirectionUnconfirmed"] boolValue], @"a route callback restores the next card");
+  [view.history removeAllObjects];
+
+  // 교통 확인 뒤 같은 경로를 유지하면 문구가 깜빡이지 않는다.
+  [controller guidanceCheckingRouteChange:sdk];
+  [controller guidanceRouteUnchanged:sdk];
+  expect(@[@"좌회전"], @"a traffic check that keeps the route does not flicker");
+
+  // SDK는 같은 경로를 새 객체로 바꾸고 다음 위치까지 지시를 비우기도 한다.
+  ManeuverRouteProbe *(^copyRoute)(SInt32) = ^(SInt32 remaining) {
+    ManeuverRouteProbe *copy = [ManeuverRouteProbe new];
+    copy.mainDirectionList = @[ManeuverTurn(copy, KNRGCode_LeftTurn, remaining), ManeuverTurn(copy, KNRGCode_RightTurn, 1000)];
+    return copy;
+  };
+  void (^keepRoute)(ManeuverRouteProbe *) = ^(ManeuverRouteProbe *next) {
+    [controller setValue:guidance.routesOnGuide.firstObject forKey:@"trafficDisplayedRoute"];
+    [controller guidanceCheckingRouteChange:sdk];
+    guidance.routesOnGuide = @[next]; guidance.routeGuide = nil; guidance.locationGuide = nil;
+    [controller guidanceRouteUnchanged:sdk];
+    [controller guidance:sdk didUpdateRoutes:@[(KNRoute *)next] multiRouteInfo:nil];
+  };
+  route = copyRoute(3000);
+  keepRoute(route);
+  expect(@[@"좌회전"], @"an identical route object keeps the confirmed turn");
+  guidance.routeGuide = guideFor(route.mainDirectionList[0]);
+  move(ManeuverPosition(route, 3500, @"강남대로"));
+  expect(@[@"좌회전"], @"the first match on the identical route does not flicker");
+  // 실제 SDK처럼 새 객체에서 남은 거리가 1m 다르게 반올림돼도 같은 지점으로 본다.
+  route = copyRoute(3001);
+  ((ManeuverLocationProbe *)((ManeuverTurnProbe *)route.mainDirectionList[0]).location).x = 3000;
+  keepRoute(route);
+  expect(@[@"좌회전"], @"a one-meter rounding difference keeps the confirmed turn");
+  guidance.routeGuide = guideFor(route.mainDirectionList[0]);
+  move(ManeuverPosition(route, 3450, @"강남대로"));
+  [view.history removeAllObjects];
+  route = copyRoute(2900);
+  keepRoute(route);
+  expect((@[@"좌회전", follow]), @"a different turn location drops the previous turn");
+  guidance.routeGuide = guideFor(route.mainDirectionList[0]);
+  move(ManeuverPosition(route, 3400, @"강남대로"));
+  [view.history removeAllObjects];
+
+  // 비공개 경로 접근이 없어도 안내 지점과 일치하는 지시는 계속 보이고, 다른 경로의 지시는 거부한다.
+  ManeuverRouteHidden = YES;
+  [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  expect(@[@"좌회전"], @"a listed turn survives without the private route getter");
+  ManeuverRouteProbe *unrelated = [ManeuverRouteProbe new];
+  guidance.routeGuide = guideFor(ManeuverTurn(unrelated, KNRGCode_UTurn, 2000));
+  [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  expect(@[@"강남대로 따라 진행"], @"an unlisted turn is rejected without the private route getter");
+  ManeuverRouteHidden = NO;
+  guidance.routeGuide = guideFor(route.mainDirectionList[0]);
+  [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  [view.history removeAllObjects];
+
+  // 새 위치가 오지 않으면 유지하던 지시를 3초 뒤에 내린다.
+  ManeuverRouteProbe *silent = copyRoute(2900);
+  keepRoute(silent);
+  expect(@[@"좌회전"], @"an identical route holds the turn while waiting for a position");
+  [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:3.3]];
+  expect(@[follow], @"a held turn expires without a new position");
+  route = silent;
+  guidance.routeGuide = guideFor(route.mainDirectionList[0]);
+  move(ManeuverPosition(route, 3400, @"강남대로"));
+  [view.history removeAllObjects];
+
+  // 이탈: 늦게 온 매칭·콜백에도 옛 지시를 숨기고, 같은 경로로 끝나면 새 위치에서 복구한다.
+  [controller guidanceOutOfRoute:sdk];
+  [controller guidance:sdk didUpdateLocation:(KNGuide_Location *)guidance.locationGuide];
+  [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  expect(@[rerouting], @"leaving the route hides the old turn");
+  [controller guidance:sdk routeUnchangedWithError:nil];
+  expect(@[rerouting], @"a failed reroute does not reuse a position from before the deviation");
+  move(ManeuverPosition(route, 3300, @"강남대로"));
+  expect(@[@"좌회전"], @"returning to the kept route recovers without a route callback");
+  [controller guidanceOutOfRoute:sdk];
+  [controller guidanceRouteUnchanged:sdk];
+  expect((@[rerouting, @"좌회전"]), @"an unchanged route recovers without a route callback");
+
+  // 비활성 복귀 때 이미 지난 지시는 쓰지 않는다.
+  [controller pauseForInactive];
+  guidance.locationGuide = ManeuverPosition(route, 2500, @" ");
+  [controller updateBottomPanel];
+  expect(@[follow], @"resuming after a passed turn rejects it");
+  guidance.routeGuide = guideFor(route.mainDirectionList[1]);
+  [controller updateBottomPanel];
+  expect(@[@"우회전"], @"resuming reads the current stored turn");
+  guidance.locationGuide.gpsOrigin.timestamp = [NSDate dateWithTimeIntervalSinceNow:-20];
+  [controller updateBottomPanel];
+  expect(@[follow], @"an old position does not confirm a stored turn");
+
+  // 새 경로: 확정 즉시 재탐색 문구를 끝내고, 거리가 양수인 이전 경로의 지시도 거부한다.
+  guidance.locationGuide.gpsOrigin.timestamp = NSDate.date;
+  [controller updateBottomPanel];
+  [view.history removeAllObjects];
+  [controller guidanceOutOfRoute:sdk];
+  ManeuverRouteProbe *previous = route;
+  ManeuverRouteProbe *replacement = [ManeuverRouteProbe new];
+  replacement.mainDirectionList = @[ManeuverTurn(replacement, KNRGCode_UTurn, 2000)];
+  [controller guidanceRouteChanged:sdk fromRoute:(KNRoute *)previous fromLocation:nil toRoute:(KNRoute *)replacement
+                        toLocation:nil reason:(KNGuideRouteChangeReason)0];
+  guidance.routesOnGuide = @[replacement];
+  [controller guidance:sdk didUpdateRoutes:@[(KNRoute *)replacement] multiRouteInfo:nil];
+  [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  move(ManeuverPosition(replacement, 2600, @" "));
+  expect((@[rerouting, follow]), @"a confirmed new route ends the reroute text without the previous turn");
+  guidance.routeGuide = guideFor(replacement.mainDirectionList[0]);
+  move(ManeuverPosition(replacement, 2590, @" "));
+  expect(@[@"유턴"], @"the first turn on the new route is shown");
+
+  // 목적지·경유지 편집은 계산 중에만 재탐색으로 보고, 새 안내가 시작되면 끝낸다.
+  [controller setValue:@YES forKey:@"changingDestination"];
+  [controller updateBottomPanel];
+  route = copyRoute(3000);
+  guidance.routesOnGuide = @[route]; guidance.routeGuide = nil; guidance.locationGuide = nil;
+  [controller guidanceGuideStarted:sdk];
+  expect((@[rerouting, follow]), @"an edited route ends the reroute text when its guide starts");
+
+  [controller pauseForInactive];
+  [controller setValue:nil forKey:@"naviView"];
   [controller.view removeFromSuperview];
   [controller removeFromParentViewController];
 }
@@ -736,6 +993,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   check(activeBar.hidden && !activeBar.states.count, @"location suspension still removes route overview");
   [KNSDKBridge setLocationUseAllowed:YES];
   CheckLaneDuringTrafficCorrection(window, check);
+  CheckManeuverRecovery(window, check);
   [KNSDKBridge setLocationUseAllowed:allowed];
   [controller willMoveToParentViewController:nil]; [controller.view removeFromSuperview]; [controller removeFromParentViewController];
 

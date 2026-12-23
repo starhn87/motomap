@@ -22,12 +22,20 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^onVehicleImagesChanged)(void);
 - (void)refreshBottomNotice;
 - (void)setLaneSuppressed:(BOOL)suppressed;
-- (void)updateManeuverWithGuide:(nullable KNGuide_Route *)guide route:(nullable KNRoute *)route;
+// guide는 활성 경로에서 받은 콜백, recentGuide는 SDK가 보관한 마지막 지시다.
+// position이 활성 경로에 매칭됐을 때만 빈 지시를 복구하고, 끝내 없으면 status를 표시한다.
+- (void)updateManeuverWithGuide:(nullable KNGuide_Route *)guide recentGuide:(nullable KNGuide_Route *)recent
+                          route:(nullable KNRoute *)route position:(nullable KNLocation *)position status:(NSString *)status;
 + (BOOL)isSDKMapStateBoundaryCompatible;
 + (BOOL)isSDKModeBoundaryCompatible;
 - (void)resumeRouteModeForPreview:(BOOL)preview;
 @end
 
+FOUNDATION_EXPORT NSString * const KNNaviFollowRouteStatus;
+FOUNDATION_EXPORT NSString * const KNNaviReroutingStatus;
+// 코드·좌표가 같고 남은 거리 차이가 2m 이내인 안내 지점이 경로에 있는지 확인한다.
+FOUNDATION_EXPORT BOOL KNNaviRouteContainsDirection(KNRoute * _Nullable route, KNDirection * _Nullable direction);
+FOUNDATION_EXPORT BOOL KNNaviLocationBelongsToRoute(KNLocation * _Nullable location, KNRoute * _Nullable route);
 FOUNDATION_EXPORT NSString * _Nullable KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMeters);
 
 NS_ASSUME_NONNULL_END

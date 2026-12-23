@@ -23,10 +23,41 @@
 @property(nonatomic, readonly, nullable) KNRoute *route;
 @end
 
-static BOOL DirectionBelongsToRoute(KNDirection *direction, KNRoute *route) {
-  KNLocation *location = direction.location;
-  return route && [location respondsToSelector:@selector(route)] && location.route == route;
+BOOL KNNaviLocationBelongsToRoute(KNLocation *location, KNRoute *route) {
+  if (!location || !route) return NO;
+  if ([location respondsToSelector:@selector(route)]) return location.route == route;
+  // 비공개 접근이 사라진 SDK에서는 공개 거리 범위만 확인한다. 지시는 아래에서 좌표까지 대조한다.
+  SInt32 remaining = [route remainDistFromLocation:location];
+  return remaining >= 0 && remaining <= route.totalDist;
 }
+
+BOOL KNNaviRouteContainsDirection(KNRoute *route, KNDirection *direction) {
+  if (!route || !direction.location) return NO;
+  SInt32 remaining = [route remainDistFromLocation:direction.location];
+  DoublePoint point = direction.location.pos;
+  // 같은 지점도 경로 객체에 따라 남은 거리가 1m 다르게 반올림된다(실측).
+  for (KNDirection *candidate in route.mainDirectionList) {
+    DoublePoint other = candidate.location.pos;
+    if (candidate.rgCode == direction.rgCode && fabs(other.x - point.x) < 1 && fabs(other.y - point.y) < 1 &&
+        abs([route remainDistFromLocation:candidate.location] - remaining) <= 2) return YES;
+  }
+  return NO;
+}
+
+static BOOL DirectionBelongsToRoute(KNDirection *direction, KNRoute *route) {
+  // 비공개 접근이 사라져도 경로의 안내 지점과 일치하는 지시는 계속 표시한다.
+  if (![direction.location respondsToSelector:@selector(route)]) return KNNaviRouteContainsDirection(route, direction);
+  return KNNaviLocationBelongsToRoute(direction.location, route);
+}
+
+// 화살표와 거리는 SDK 카드가 직접 그린다. 앱이 먼저 읽은 지시도 같은 카드에 넣는다.
+@interface UIView (MotoMapDirectionCard)
+- (KNDirection *)direction;
+- (void)setDirection:(KNDirection *)direction;
+@end
+
+NSString * const KNNaviFollowRouteStatus = @"경로 따라 진행";
+NSString * const KNNaviReroutingStatus = @"경로 재탐색 중";
 
 @interface KNNaviRouteView ()
 @property(nonatomic, readwrite) BOOL didBlockSafetyMode;
@@ -43,6 +74,8 @@ static BOOL DirectionBelongsToRoute(KNDirection *direction, KNRoute *route) {
 @property(nonatomic, strong) CAShapeLayer *nextDirectionBacking;
 @property(nonatomic, strong) CAShapeLayer *currentDirectionBacking;
 @property(nonatomic, copy) NSString *maneuverTitle;
+@property(nonatomic, copy) NSString *maneuverStatus;
+@property(nonatomic) BOOL nextDirectionUnconfirmed;
 @property(nonatomic, strong) KNNaviHiddenViews *directionIconLock;
 @property(nonatomic, strong) UILabel *drivingManeuver;
 @property(nonatomic, strong) UILabel *browsingDistance;
@@ -275,7 +308,8 @@ static void MotoMapNextDirectionLayout(UIView *next, SEL selector) {
   if (![next.superview isKindOfClass:KNNaviRouteView.class]) return;
   KNNaviRouteView *view = (KNNaviRouteView *)next.superview;
   if (view.directionMask && view.curDirView.layer.mask == view.directionMask) {
-    if (view.mapDetached || view.directionTransitionPending || !view.maneuverTitle.length) {
+    if (view.mapDetached || view.directionTransitionPending || !view.maneuverTitle.length ||
+        view.nextDirectionUnconfirmed) {
       HideNextDirectionCard(view);
     } else if (next.hidden) {
       CancelNextDirectionReveal(view);
@@ -390,7 +424,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   maneuverFrame.origin.y = MAX(CGRectGetMaxY(distanceFrame), CGRectGetMinY(maneuverFrame));
   maneuverFrame.size.height = ceil(maneuverFont.lineHeight + 4);
   BOOL pending = !view.maneuverTitle.length;
-  NSString *maneuver = pending ? @"안내대로" : view.maneuverTitle;
+  NSString *maneuver = pending ? view.maneuverStatus ?: KNNaviFollowRouteStatus : view.maneuverTitle;
   UILabel *visibleDistance = browsing ? view.browsingDistance : distance;
   UILabel *visibleManeuver = browsing ? view.browsingManeuver : view.drivingManeuver;
   const CGFloat rowHeight = 52;
@@ -401,6 +435,8 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   view.drivingManeuver.alpha = browsing ? 0 : 1;
   view.browsingDistance.alpha = browsing && !pending ? 1 : 0;
   view.browsingManeuver.alpha = browsing ? 1 : 0;
+  // 긴 도로명 때문에 뒤의 ‘따라 진행’이 잘리지 않도록 상태 문구만 두 줄까지 쓴다.
+  visibleManeuver.numberOfLines = pending ? 2 : 1;
   if (!browsing) {
     visibleManeuver.font = maneuverFont;
     visibleManeuver.minimumScaleFactor = kManeuverMinimumFontSize / maneuverFont.pointSize;
@@ -440,7 +476,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
 
   UIView *nextView = view.nextDirView;
   CGRect next = nextView.frame;
-  BOOL showNext = !browsing && !pending && !banner.hidden && banner.alpha > 0;
+  BOOL showNext = !browsing && !pending && !view.nextDirectionUnconfirmed && !banner.hidden && banner.alpha > 0;
   BOOL joined = showNext && !nextView.hidden && !CGRectIsEmpty(next);
   CFTimeInterval untilReveal = view.nextDirectionRevealAt - CACurrentMediaTime();
   CFTimeInterval remaining = untilReveal + kNextDirectionRevealDuration;
@@ -998,10 +1034,29 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   }
 }
 
-- (void)updateManeuverWithGuide:(KNGuide_Route *)guide route:(KNRoute *)route {
+// 콜백이 준 지시가 없으면 SDK가 보관한 최근 지시를 읽는다. 안내 지점 목록은 SDK의 현재 지시와
+// 다를 수 있어(실측) 다음 회전을 고르는 데 쓰지 않는다.
+- (void)updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:(KNGuide_Route *)recent
+                          route:(KNRoute *)route position:(KNLocation *)position status:(NSString *)status {
   KNDirection *current = guide.curDirection;
-  if (!DirectionBelongsToRoute(current, route)) current = nil;
   KNDirection *next = guide.nextDirection;
+  BOOL nextUnconfirmed = NO;
+  if (!DirectionBelongsToRoute(current, route)) {
+    current = nil;
+    next = nil;
+    if (KNNaviLocationBelongsToRoute(position, route)) {
+      KNDirection *candidate = recent.curDirection;
+      if (DirectionBelongsToRoute(candidate, route) &&
+          [route remainDistFromLocation:candidate.location] <= [route remainDistFromLocation:position]) {
+        current = candidate;
+        next = recent.nextDirection;
+      }
+      if (current && ![self showRecoveredDirection:current position:position]) current = nil;
+      UIView *nextCard = self.nextDirView;
+      nextUnconfirmed = !next || !DirectionBelongsToRoute(next, route) ||
+          ![nextCard respondsToSelector:@selector(direction)] || nextCard.direction != next;
+    }
+  }
   NSInteger gapMeters = 0;
   if (current && current.rgCode == KNRGCode_Straight && next.rgCode == KNRGCode_RightTurn &&
       DirectionBelongsToRoute(next, route)) {
@@ -1020,12 +1075,25 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     }
     if (!title) {
       NSString *node = [current.nodeName stringByTrimmingCharactersInSet:space];
-      title = node.length && ![node isEqualToString:@"-"] ? node : @"경로 따라 진행";
+      title = node.length && ![node isEqualToString:@"-"] ? node : KNNaviFollowRouteStatus;
     }
   }
-  if (title == self.maneuverTitle || [title isEqualToString:self.maneuverTitle]) return;
+  BOOL sameTitle = title == self.maneuverTitle || [title isEqualToString:self.maneuverTitle];
+  BOOL sameStatus = title || [status isEqualToString:self.maneuverStatus];
+  if (sameTitle && sameStatus && nextUnconfirmed == self.nextDirectionUnconfirmed) return;
   self.maneuverTitle = title;
+  self.maneuverStatus = status;
+  self.nextDirectionUnconfirmed = nextUnconfirmed;
   [self.curDirView setNeedsLayout];
+}
+
+- (BOOL)showRecoveredDirection:(KNDirection *)direction position:(KNLocation *)position {
+  KNCurDirectionView *card = self.curDirView;
+  if (![card respondsToSelector:@selector(direction)] || ![card respondsToSelector:@selector(setDirection:)] ||
+      ![card respondsToSelector:@selector(setCurLocation:)]) return NO;
+  if (((UIView *)card).direction != direction) [(UIView *)card setDirection:direction];
+  [card setCurLocation:position];
+  return YES;
 }
 
 - (UIEdgeInsets)guidanceSafeAreaInsets {
