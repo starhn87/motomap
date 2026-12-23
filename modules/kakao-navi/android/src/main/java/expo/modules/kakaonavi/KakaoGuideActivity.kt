@@ -1469,6 +1469,7 @@ internal class KakaoGuideController(
   }
   private var refreshing = false
   private var volume = 1f
+  private val endGate = GuideEndGate()
   private var arrival: GuideArrivalRecovery? = null
   private var arrivalPrompt: AlertDialog? = null
   private var arrivalPromptShown = false
@@ -2184,12 +2185,17 @@ internal class KakaoGuideController(
             else {
               recoveryPassed = passed
               recoveryTrip = next
-              engine.startWithTrip(next, activePriority, avoidOptions)
+              startTrip(engine, next, activePriority)
             }
           }
         }
       }
     }
+  }
+
+  private fun startTrip(engine: KNGuidance, trip: KNTrip, priority: KNRoutePriority) {
+    endGate.tripStarting()
+    engine.startWithTrip(trip, priority, avoidOptions)
   }
 
   fun showNotice(message: String) {
@@ -2368,7 +2374,7 @@ internal class KakaoGuideController(
                 edit.passed = passed
                 edit.trip = next
                 // 활성 엔진에서 initWithGuidance는 뷰만 연결하고 새 Trip을 시작하지 않는다.
-                engine.startWithTrip(next, priority, avoidOptions)
+                startTrip(engine, next, priority)
               }
             }
           }
@@ -2609,6 +2615,7 @@ internal class KakaoGuideController(
 
   override fun guidanceGuideStarted(guidance: KNGuidance) {
     if (ended) return
+    endGate.guideStarted(hasRoute = !guidance.routesOnGuide.isNullOrEmpty())
     turnState.routeSettled()
     if (pendingEdit?.trip != null || recoveryTrip != null) trafficRestartRoute = guidance.routesOnGuide?.firstOrNull()
     awaitingUnchangedTrafficRoute = false
@@ -2649,12 +2656,17 @@ internal class KakaoGuideController(
       finishGuide()
       return
     }
-    holdDestination()
+    holdDestination(endCallback = true)
   }
 
-  private fun holdDestination() {
-    if (ended || !started || guidance?.guideState == KNGuideState.KNGuideState_OnRouteGuide ||
-      arrival != null || pendingEdit?.trip != null) return
+  private fun holdDestination(endCallback: Boolean = false) {
+    if (ended || !started || !endGate.arrived(
+        endCallback,
+        onRouteGuide = guidance?.guideState == KNGuideState.KNGuideState_OnRouteGuide,
+        hasRoute = !guidance?.routesOnGuide.isNullOrEmpty(),
+        applyingEdit = pendingEdit?.trip != null,
+        holding = arrival != null,
+      )) return
     val gps = lastGps?.takeIf { it.isFresh() && it.posTrust }
     arrival = GuideArrivalRecovery(gps?.let(::distanceToGoal) ?: Double.POSITIVE_INFINITY)
     refreshing = false
@@ -2692,7 +2704,7 @@ internal class KakaoGuideController(
     if (!started) fail(error)
     else if (pendingEdit?.trip?.let { it === guidance.trip && guidance.routesOnGuide.isNullOrEmpty() } == true) {
       rejectEdit("E_KNSDK_RESUME_APPLY_${error.code}")
-      if (arrival == null) guideTrip?.let { guidance.startWithTrip(it, activePriority, avoidOptions) }
+      if (arrival == null) guideTrip?.let { startTrip(guidance, it, activePriority) }
     } else if (arrival != null) recoveryFailed()
     else {
       // SDK는 실패한 뒤 자동으로 다시 찾지 않는다. 문구는 내리되 이전 회전은 복귀를 확인한 뒤에만 되살린다.
