@@ -1204,9 +1204,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   // 첫 위치 전의 자동 확인은 재탐색이 아니다. 이탈과 사용자가 누른 새로고침은 언제나 재탐색이다.
   BOOL rerouting = switching || (self.trafficRouteChanging &&
       (self.routeLostAt || self.routeRefreshRequested || !self.firstPositionAfter));
-  NSString *road = [position.roadName stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-  NSString *status = rerouting ? KNNaviReroutingStatus
-      : road.length && ![road isEqualToString:@"-"] ? [road stringByAppendingString:@" 따라 진행"] : KNNaviFollowRouteStatus;
+  NSString *status = rerouting ? KNNaviReroutingStatus : KNNaviFollowRouteStatus;
   KNGuide_Route *recent = position ? self.guidance.routeGuide : nil;
   KNGuide_Route *departure = !guide && usable && !rerouting ? [self departureGuideOnRoute:primary] : nil;
   if (departure) {

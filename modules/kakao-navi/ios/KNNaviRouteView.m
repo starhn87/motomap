@@ -435,8 +435,6 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   view.drivingManeuver.alpha = browsing ? 0 : 1;
   view.browsingDistance.alpha = browsing && !pending ? 1 : 0;
   view.browsingManeuver.alpha = browsing ? 1 : 0;
-  // 긴 도로명 때문에 뒤의 ‘따라 진행’이 잘리지 않도록 상태 문구만 두 줄까지 쓴다.
-  visibleManeuver.numberOfLines = pending ? 2 : 1;
   if (!browsing) {
     visibleManeuver.font = maneuverFont;
     visibleManeuver.minimumScaleFactor = kManeuverMinimumFontSize / maneuverFont.pointSize;

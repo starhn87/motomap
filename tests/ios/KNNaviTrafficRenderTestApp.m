@@ -643,10 +643,10 @@ static NSDictionary *CheckUnconfirmedDirection(KNNaviRouteView *view, NSString *
   CAShapeLayer *backing = [view valueForKey:@"currentDirectionBacking"];
   CALayer *shadow = backing.superlayer;
 
-  // 재탐색, 경로 위(도로명 없음), 긴 도로명에서 카드 문구가 잘리지 않아야 한다.
+  // 두 대기 문구가 한 줄에서 잘리지 않아야 한다.
   BOOL showsStatus = YES;
   NSMutableArray<NSString *> *shown = [NSMutableArray new];
-  for (NSString *expected in @[@"경로 재탐색 중", @"경로 따라 진행", @"서울외곽순환고속도로 따라 진행"]) {
+  for (NSString *expected in @[@"경로 재탐색 중", @"경로 따라 진행"]) {
     [view updateManeuverWithGuide:nil recentGuide:nil route:nil position:nil status:expected];
     [banner layoutIfNeeded];
     CGRect title = [status convertRect:status.bounds toView:banner];
@@ -654,7 +654,7 @@ static NSDictionary *CheckUnconfirmedDirection(KNNaviRouteView *view, NSString *
         options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName:status.font} context:nil].size;
     showsStatus = showsStatus && status.alpha == 1 && [status.text isEqualToString:expected] &&
         !CGRectIsEmpty(title) && CGRectContainsRect(banner.layer.mask.frame, title) &&
-        needed.height <= CGRectGetHeight(status.bounds) && needed.height <= status.numberOfLines * ceil(status.font.lineHeight) + 1;
+        needed.height <= CGRectGetHeight(status.bounds) && status.numberOfLines == 1 && needed.height <= ceil(status.font.lineHeight) + 1;
     [shown addObject:status.text ?: @""];
   }
   BOOL hidesPrevious = (icon.hidden || icon.alpha == 0) && distance.alpha == 0 &&
