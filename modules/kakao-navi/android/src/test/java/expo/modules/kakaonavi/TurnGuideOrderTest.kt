@@ -1,0 +1,31 @@
+package expo.modules.kakaonavi
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** SDK 화면은 JVM 테스트에서 만들 수 없어, 어긋나면 카드가 비는 호출 순서만 소스로 확인한다. */
+class TurnGuideOrderTest {
+  private val source = File("src/main/java/expo/modules/kakaonavi/KakaoGuideActivity.kt").readText()
+
+  private fun body(signature: String) = source.substringAfter(signature, "").substringBefore("\n  }\n")
+
+  private fun assertOrder(body: String, vararg calls: String) {
+    val positions = calls.map { call ->
+      assertEquals("$call 는 한 번만 나와야 한다", 2, body.split(call).size)
+      body.indexOf(call)
+    }
+    assertTrue("순서: ${calls.toList()}", positions == positions.sorted())
+  }
+
+  @Test fun `새 화면은 보관한 지시를 비우고 SDK 화면을 채운 뒤 지시를 다시 넣는다`() {
+    assertOrder(body("fun attach(screen: KakaoGuideActivity)"), "view = naviView\n", "currentTurnGuide = null",
+      "maneuverTitle = null", "naviView.initWithGuidance(", "restoreTurnGuide()")
+  }
+
+  @Test fun `첫 갱신 전에 시작 상태를 켜고 시작 알림은 한 번만 보낸다`() {
+    assertOrder(body("override fun guidanceGuideStarted("), "val first = !started", "    started = true",
+      "updatePanel()", "if (first) {", "handler.removeCallbacks(timeout)", "\"onGuideStarted\"", "opening?.resolve()")
+  }
+}

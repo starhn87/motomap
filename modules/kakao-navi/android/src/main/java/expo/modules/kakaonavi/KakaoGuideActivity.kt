@@ -106,7 +106,7 @@ internal const val TURN_CARD_EDGE_INSET_DP = 12
 private const val LANE_DISTANCE_HEIGHT_DP = 26
 private const val LANE_CODE_HEIGHT_DP = 38
 private const val LANE_GPS_MAX_AGE_MS = 3_000L
-private const val TURN_PASSED_TOLERANCE_M = 50
+private const val TURN_MOVING_SPEED_KMH = 10
 private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
 internal const val GUIDE_FOOTER_OCCLUSION_DP = 76
@@ -633,7 +633,7 @@ internal class KakaoGuideController(
   // SDK 카드에 마지막으로 넣은 회전 지시. 차로 안내와 달리 경로 확인 중에도 유지한다.
   private var currentTurnGuide: KNGuide_Route? = null
   private var maneuverTitle: String? = null
-  private var offRoute = false
+  private val turnState = TurnGuideState()
   private val currentTurnDetailOpacity = listOf(
     NaviResources.id.cur_direction_img,
     NaviResources.id.cur_direction_distance,
@@ -653,7 +653,6 @@ internal class KakaoGuideController(
   private var manualRefresh = false
   private var lastMatched: KNLocation? = null
   private var lastLaneMatched: KNLocation? = null
-  private var lastTurnMatched: KNLocation? = null
   private var trafficStartRoute: KNRoute? = null
   private var trafficReplacedRoute: WeakReference<KNRoute>? = null
   private var awaitingUnchangedTrafficRoute = false
@@ -1117,13 +1116,20 @@ internal class KakaoGuideController(
 
   /** 활성 경로에 속하고 아직 지나지 않은 지시만 카드에 쓴다. */
   private fun isCurrentTurnGuide(guide: KNGuide_Route): Boolean {
-    if (offRoute || pendingEdit != null || arrival != null) return false
+    if (pendingEdit != null || arrival != null) return false
     val engine = guidance?.takeIf { it.guideState == KNGuideState.KNGuideState_OnRouteGuide } ?: return false
     val route = engine.routesOnGuide?.firstOrNull() ?: return false
-    val turn = guide.curDirection?.location ?: return false
+    val direction = guide.curDirection ?: return false
+    val turn = direction.location
     if (turn.route !== route || route === trafficReplacedRoute?.get()) return false
-    val here = lastTurnMatched?.takeIf { it.route === route } ?: return true
-    return route.remainDistFromLocation(turn) - route.remainDistFromLocation(here) <= TURN_PASSED_TOLERANCE_M
+    return turnState.isCurrent(route, route.remainDistFromLocation(turn), direction.rgCode.value == 100,
+      android.os.SystemClock.elapsedRealtime())
+  }
+
+  /** 위치 콜백이 끊겨도 확인 시간이 지난 회전은 내린다. */
+  private fun scheduleTurnExpiry() {
+    handler.removeCallbacks(expireTurn)
+    handler.postDelayed(expireTurn, TurnGuideState.MAX_AGE_MS + 100)
   }
 
   private fun setTurnGuide(guide: KNGuide_Route) {
@@ -1156,8 +1162,11 @@ internal class KakaoGuideController(
     val checking = refreshing && (currentTurnGuide?.let {
       it.curDirection?.location?.route === guidance?.routesOnGuide?.firstOrNull()
     } ?: manualRefresh)
-    val searching = started && (offRoute || pendingEdit != null || checking)
-    return turnCardFallback(searching, roadName?.takeIf { lastGps?.isFresh() == true })
+    val searching = started && (turnState.searching || pendingEdit != null || checking)
+    val route = guidance?.routesOnGuide?.firstOrNull()?.takeIf { it !== trafficReplacedRoute?.get() }
+    return turnCardFallback(searching, turnState.roadName(route, android.os.SystemClock.elapsedRealtime())?.takeIf {
+      lastGps?.isFresh() == true
+    })
   }
 
   private fun updateManeuverLabel(content: View, title: String?): Boolean {
@@ -1437,6 +1446,12 @@ internal class KakaoGuideController(
   private var lastGps: KNGPSData? = null
   private var roadName: String? = null
   private val expireRoadName = Runnable { updatePanel() }
+  private val expireTurn = Runnable {
+    if (!ended) {
+      updateDirectionBanner()
+      updatePanel()
+    }
+  }
   private var refreshing = false
   private var volume = 1f
   private var arrival: GuideArrivalRecovery? = null
@@ -1549,6 +1564,9 @@ internal class KakaoGuideController(
       stateDelegate = this@KakaoGuideController
     }
     view = naviView
+    // 이전 화면이나 화면이 없는 동안 보관한 지시는 새 화면의 화살표와 거리에 들어가 있지 않다.
+    currentTurnGuide = null
+    maneuverTitle = null
     guidance = engine
     engine.guideStateDelegate = this
     engine.locationGuideDelegate = this
@@ -1679,6 +1697,7 @@ internal class KakaoGuideController(
     naviView.mapComponent.setRouteTheme(driveDay, driveNight, trafficDay, trafficNight)
     if (arrival == null) naviView.initWithGuidance(engine, trip, activePriority, avoidOptions)
     else naviView.guidance = engine
+    restoreTurnGuide()
     val guideMap = naviView.mapComponent.mapView
     traffic?.followMapTheme(guideMap.getNight())
     guideMap.setOnTouchListener { _, event ->
@@ -2573,7 +2592,7 @@ internal class KakaoGuideController(
 
   override fun guidanceGuideStarted(guidance: KNGuidance) {
     if (ended) return
-    offRoute = false
+    turnState.routeSettled()
     if (pendingEdit?.trip != null || recoveryTrip != null) trafficRestartRoute = guidance.routesOnGuide?.firstOrNull()
     awaitingUnchangedTrafficRoute = false
     lastRouteSummary = null
@@ -2595,9 +2614,11 @@ internal class KakaoGuideController(
     }
     refreshing = false
     manualRefresh = false
+    // 첫 갱신부터 SDK에 남은 지시를 읽을 수 있게 시작 상태를 먼저 켠다.
+    val first = !started
+    started = true
     updatePanel()
-    if (!started) {
-      started = true
+    if (first) {
       handler.removeCallbacks(timeout)
       request?.emit?.invoke("onGuideStarted", Bundle())
       request?.opening?.resolve()
@@ -2641,6 +2662,7 @@ internal class KakaoGuideController(
     // SDK는 경로 유지 결과에도 새 KNRoute를 줄 수 있으며, 바로 다음에 경로 목록을 알린다.
     awaitingUnchangedTrafficRoute = true
     guidance.routesOnGuide?.firstOrNull()?.let(::retainTrafficRoute)
+    turnState.searchEnded()
     refreshing = false
     manualRefresh = false
     view?.guidanceRouteUnchanged(guidance)
@@ -2655,6 +2677,8 @@ internal class KakaoGuideController(
       if (arrival == null) guideTrip?.let { guidance.startWithTrip(it, activePriority, avoidOptions) }
     } else if (arrival != null) recoveryFailed()
     else {
+      // SDK는 실패한 뒤 자동으로 다시 찾지 않는다. 문구는 내리되 이전 회전은 복귀를 확인한 뒤에만 되살린다.
+      turnState.searchEnded()
       refreshing = false
       manualRefresh = false
       // 기존 경로에서 안내 중인 경우 SDK 오류 대화상자 없이 앱의 재탐색 실패 안내를 표시한다.
@@ -2664,7 +2688,7 @@ internal class KakaoGuideController(
   }
 
   override fun guidanceOutOfRoute(guidance: KNGuidance) {
-    offRoute = true
+    turnState.outOfRoute()
     currentTurnGuide = null
     routeLaneGuide = null
     view?.guidanceOutOfRoute(guidance)
@@ -2676,7 +2700,7 @@ internal class KakaoGuideController(
     toRoute: KNRoute, toLocation: KNLocation, reason: KNGuideRouteChangeReason,
   ) {
     awaitingUnchangedTrafficRoute = false
-    offRoute = false
+    turnState.routeSettled()
     if (fromRoute !== toRoute) trafficRestartRoute = toRoute
     replaceTrafficRoute(fromRoute, toRoute)
     refreshing = false
@@ -2724,7 +2748,13 @@ internal class KakaoGuideController(
     if (laneExpiry in 1..(2 * LANE_GPS_MAX_AGE_MS)) handler.postDelayed(expireLane, laneExpiry + 20)
     // 막대가 뒤로 보정된 거리를 거절해도 차선은 현재 회전 지점과 위치를 따로 확인한다.
     lastLaneMatched = locationGuide.locationForPrimaryRoute?.takeIf { locationGuide.gpsMatched?.valid == true }
-    lastTurnMatched = lastLaneMatched
+    locationGuide.locationForPrimaryRoute?.let { here ->
+      val route = here.route ?: return@let
+      turnState.positionUpdated(route, route.remainDistFromLocation(here), locationGuide.gpsMatched?.valid == true,
+        gps.speed >= TURN_MOVING_SPEED_KMH, gps.timestamp.timeInMillis, android.os.SystemClock.elapsedRealtime())
+      turnState.roadUpdated(route, here.roadName)
+    }
+    scheduleTurnExpiry()
     lastMatched = lastLaneMatched
     handler.removeCallbacks(expireTraffic)
     handler.postDelayed(expireTraffic, 10_100)
@@ -2741,8 +2771,10 @@ internal class KakaoGuideController(
       refreshing || primary === trafficReplacedRoute?.get() || guidance.guideState != KNGuideState.KNGuideState_OnRouteGuide
     }
     laneRoute = primary?.let(::WeakReference)
-    // 이탈 뒤 기존 경로로 돌아오면 SDK가 그 경로의 지시를 다시 보낸다.
-    if (primary != null && routeGuide.curDirection?.location?.route === primary) offRoute = false
+    if (primary != null && primary !== trafficReplacedRoute?.get() && routeGuide.curDirection?.location?.route === primary) {
+      turnState.guideReceived(primary, android.os.SystemClock.elapsedRealtime())
+      scheduleTurnExpiry()
+    }
     setTurnGuide(routeGuide)
     updateDirectionBanner()
     updatePanel()
