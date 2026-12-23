@@ -38,12 +38,8 @@ class TurnCardManeuverTest {
     assertEquals("직진", turnCardManeuver(0, null, 40))
   }
 
-  @Test fun `지시가 없으면 도로명을 따라가고 도로명도 없으면 경로만 안내한다`() {
-    assertEquals("테헤란로 따라 진행", turnCardFallback(searching = false, roadName = " 테헤란로 "))
-    for (road in listOf(null, "", " ", "-")) assertEquals("경로 따라 진행", turnCardFallback(false, road))
-  }
-
-  @Test fun `재탐색이나 이탈 중에는 도로명보다 재탐색 상태를 먼저 알린다`() {
-    for (road in listOf(null, "테헤란로")) assertEquals("경로 재탐색 중", turnCardFallback(true, road))
+  @Test fun `지시가 없으면 도로명 없이 경로만 안내하고 재탐색 중에는 그 상태를 알린다`() {
+    assertEquals("경로 따라 진행", turnCardFallback(searching = false))
+    assertEquals("경로 재탐색 중", turnCardFallback(searching = true))
   }
 }

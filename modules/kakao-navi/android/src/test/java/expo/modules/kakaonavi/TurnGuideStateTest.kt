@@ -18,11 +18,10 @@ class TurnGuideStateTest {
     now += 1_000
     remaining -= advance
     state.positionUpdated(on, remaining, valid, moving, offset, now, now)
-    state.roadUpdated(on, "옛 도로")
   }
 
   private fun shown(turn: Int = 1_500, on: Any = route) = state.isCurrent(on, turn, departure = false, now = now)
-  private fun fallback() = turnCardFallback(state.searching, state.roadName(route, now))
+  private fun fallback() = turnCardFallback(state.searching)
 
   private fun leaveRoute() {
     state.guideReceived(route, now)
@@ -40,7 +39,7 @@ class TurnGuideStateTest {
     assertFalse(shown())
     repeat(3) { position() }
     assertTrue(shown())
-    assertEquals("옛 도로 따라 진행", fallback())
+    assertEquals("경로 따라 진행", fallback())
   }
 
   @Test fun `재탐색이 실패하고 아직 이탈 중이면 재탐색 문구도 이전 회전도 보여주지 않는다`() {
@@ -171,16 +170,6 @@ class TurnGuideStateTest {
     assertEquals(3_001L, state.expiresIn(now))
   }
 
-  @Test fun `긴 도로명은 줄여도 따라 진행은 남긴다`() {
-    val measure = { text: String -> text.length * 10f }
-    assertEquals("테헤란로 따라 진행", fitWaitingText("테헤란로 따라 진행", 100f, measure))
-    assertEquals("아주 긴… 따라 진행", fitWaitingText("아주 긴 이름의 도로 따라 진행", 115f, measure))
-    assertEquals("경로 따라 진행", fitWaitingText("아주 긴 이름의 도로 따라 진행", 20f, measure))
-    assertEquals("경로 재탐색 중", fitWaitingText("경로 재탐색 중", 20f, measure))
-    // 첫 배치 전에는 폭을 모른다.
-    assertEquals("아주 긴 이름의 도로 따라 진행", fitWaitingText("아주 긴 이름의 도로 따라 진행", 0f, measure))
-  }
-
   @Test fun `실패 뒤 다시 이탈하면 재탐색을 알리고 복귀 확인을 처음부터 한다`() {
     leaveRoute()
     state.searchEnded()
@@ -256,21 +245,6 @@ class TurnGuideStateTest {
     state.guideReceived(route, now)
     assertTrue(shown(turn = remaining))
     assertFalse(shown(turn = remaining + 1))
-  }
-
-  @Test fun `도로명은 활성 경로에 맞춘 위치의 것만 쓴다`() {
-    assertEquals("경로 따라 진행", fallback())
-    position()
-    assertEquals("옛 도로 따라 진행", fallback())
-    // 경로가 바뀌면 새 경로에 맞춘 위치가 올 때까지 이전 도로명을 쓰지 않는다.
-    val next = Any()
-    assertEquals(null, state.roadName(next, now))
-    assertEquals(null, state.roadName(null, now))
-    position(on = next)
-    assertEquals("옛 도로", state.roadName(next, now))
-    assertEquals(null, state.roadName(route, now))
-    state.roadUpdated(next, null)
-    assertEquals("경로 따라 진행", turnCardFallback(state.searching, state.roadName(next, now)))
   }
 
   @Test fun `첫 위치 전에는 출발만 계속 보여준다`() {
