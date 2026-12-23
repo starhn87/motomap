@@ -1140,7 +1140,11 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (KNGuide_Route *)departureGuideOnRoute:(KNRoute *)route {
   if (!self.firstPositionAfter) return nil;
   KNGuide_Route *guide = route == self.laneRoute && self.laneGuide ? self.laneGuide : self.guidance.routeGuide;
-  return guide.curDirection.rgCode == KNRGCode_Start && KNNaviLocationBelongsToRoute(guide.curDirection.location, route) ? guide : nil;
+  KNLocation *start = guide.curDirection.location;
+  if (guide.curDirection.rgCode != KNRGCode_Start || !KNNaviLocationBelongsToRoute(start, route)) return nil;
+  // 주행 중 경로를 바꾸면 시작 직전 위치가 이미 출발점을 지나 있을 수 있다. 그 위치가 오래돼도 되살리지 않는다.
+  if (route == self.progressRoute && self.progressRemaining < [route remainDistFromLocation:start]) return nil;
+  return guide;
 }
 
 // 이탈 뒤에는 원본 GPS가 매칭 좌표 50m 안에서 세 번 이어서, 모두 10m 이상 전진해야 돌아온 것으로 본다(실측 근거).
@@ -1203,14 +1207,20 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   NSString *road = [position.roadName stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
   NSString *status = rerouting ? KNNaviReroutingStatus
       : road.length && ![road isEqualToString:@"-"] ? [road stringByAppendingString:@" 따라 진행"] : KNNaviFollowRouteStatus;
-  if (!guide && usable && !rerouting) guide = [self departureGuideOnRoute:primary];
+  KNGuide_Route *recent = position ? self.guidance.routeGuide : nil;
+  KNGuide_Route *departure = !guide && usable && !rerouting ? [self departureGuideOnRoute:primary] : nil;
+  if (departure) {
+    // SDK 카드에 다른 지시가 남아 있을 수 있어 화살표와 거리도 함께 맞춘다. 최근 위치가 없으면 출발점에 있는 것으로 본다.
+    recent = departure;
+    if (!position) position = departure.curDirection.location;
+  }
   if (guide || position || !active || rerouting || primary != self.heldForRoute) [self clearHeldGuide];
   if (self.heldGuide) {
     // 같은 경로가 새 객체로 온 직후다. 다음 위치가 올 때까지 이미 그린 지시를 유지한다.
     [routeView updateManeuverWithGuide:self.heldGuide recentGuide:nil route:self.heldRoute position:nil status:status];
     return;
   }
-  [routeView updateManeuverWithGuide:guide recentGuide:position ? self.guidance.routeGuide : nil
+  [routeView updateManeuverWithGuide:guide recentGuide:recent
                                route:active ? primary : nil position:position status:status];
 }
 

@@ -914,10 +914,15 @@ static NSDictionary *CheckRecoveredDirection(KNNaviRouteView *view, KNRoute *rou
   NSMutableArray *steps = [NSMutableArray new];
   BOOL drawn = YES;
   ManeuverGuideProbe *stored = [ManeuverGuideProbe new];
-  for (KNDirection *direction in route.mainDirectionList) {
-    if (direction.rgCode == KNRGCode_Start) continue;
+  // ‘출발’은 다른 지시가 그려진 카드에 마지막으로 넣고, 앱처럼 출발점을 현재 위치로 쓴다.
+  NSPredicate *isStart = [NSPredicate predicateWithBlock:^BOOL(KNDirection *direction, NSDictionary *bindings) {
+    return direction.rgCode == KNRGCode_Start;
+  }];
+  NSArray<KNDirection *> *starts = [route.mainDirectionList filteredArrayUsingPredicate:isStart];
+  NSArray<KNDirection *> *turns = [route.mainDirectionList filteredArrayUsingPredicate:[NSCompoundPredicate notPredicateWithSubpredicate:isStart]];
+  for (KNDirection *direction in [turns arrayByAddingObjectsFromArray:starts]) {
     SInt32 before = MIN(route.totalDist, [route remainDistFromLocation:direction.location] + 15);
-    KNLocation *position = [origin locationAfterDist:route.totalDist - before];
+    KNLocation *position = direction.rgCode == KNRGCode_Start ? direction.location : [origin locationAfterDist:route.totalDist - before];
     stored.curDirection = (id)direction;
     [view updateManeuverWithGuide:nil recentGuide:(KNGuide_Route *)stored route:route position:position status:KNNaviReroutingStatus];
     [banner layoutIfNeeded];
@@ -941,7 +946,7 @@ static NSDictionary *CheckRecoveredDirection(KNNaviRouteView *view, KNRoute *rou
   BOOL rejectsPassed = firstTurn && rejected(firstTurn, [origin locationAfterDist:route.totalDist - 5]);
   [banner setValue:savedDirection forKey:@"direction"];
   if (savedLocation) [view.curDirView setCurLocation:savedLocation];
-  return @{@"passed":@(drawn && steps.count && rejectsForeign && rejectsPassed), @"steps":steps,
+  return @{@"passed":@(drawn && turns.count && starts.count && rejectsForeign && rejectsPassed), @"steps":steps,
            @"rejectsForeign":@(rejectsForeign), @"rejectsPassed":@(rejectsPassed)};
 }
 
