@@ -28,4 +28,8 @@ class TurnGuideOrderTest {
     assertOrder(body("override fun guidanceGuideStarted("), "val first = !started", "    started = true",
       "updatePanel()", "if (first) {", "handler.removeCallbacks(timeout)", "\"onGuideStarted\"", "opening?.resolve()")
   }
+
+  @Test fun `차로는 같은 지시의 회전을 보여줄 수 있을 때만 표시한다`() {
+    assertOrder(body("private fun canShowLane("), "val guide = routeLaneGuide", "if (!isCurrentTurnGuide(guide)) return false")
+  }
 }

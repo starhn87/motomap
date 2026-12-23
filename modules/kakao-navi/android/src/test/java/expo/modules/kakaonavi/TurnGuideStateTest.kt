@@ -12,10 +12,12 @@ class TurnGuideStateTest {
   private var remaining = 2_000
 
   /** 1초 뒤의 위치 콜백. */
-  private fun position(advance: Int = 12, valid: Boolean = true, moving: Boolean = true, on: Any = route) {
+  private fun position(
+    advance: Int = 12, valid: Boolean = true, moving: Boolean = true, on: Any = route, offset: Double? = 5.0,
+  ) {
     now += 1_000
     remaining -= advance
-    state.positionUpdated(on, remaining, valid, moving, now, now)
+    state.positionUpdated(on, remaining, valid, moving, offset, now, now)
     state.roadUpdated(on, "옛 도로")
   }
 
@@ -79,12 +81,104 @@ class TurnGuideStateTest {
     assertFalse(shown())
   }
 
-  @Test fun `이탈 뒤 활성 경로의 지시가 오면 바로 보여준다`() {
+  @Test fun `이탈 뒤 지시 콜백만으로는 복귀로 보지 않는다`() {
     leaveRoute()
+    state.guideReceived(route, now)
+    assertFalse(shown())
+    assertEquals("경로 재탐색 중", fallback())
     state.searchEnded()
     state.guideReceived(route, now)
+    assertFalse(shown())
+    assertEquals("경로 따라 진행", fallback())
+    repeat(3) { position() }
     assertTrue(shown())
-    assertFalse(state.searching)
+  }
+
+  @Test fun `실제 위치가 경로에서 멀거나 무효면 경로 위 지점이 나아가도 복귀로 보지 않는다`() {
+    leaveRoute()
+    state.searchEnded()
+    for (offset in listOf(50.1, 300.0, Double.NaN, null)) {
+      repeat(5) { position(offset = offset) }
+      assertFalse("$offset", shown())
+    }
+    repeat(3) { position(offset = 50.0) }
+    assertTrue(shown())
+  }
+
+  @Test fun `복귀 확인 중에 한 번이라도 멀어지면 처음부터 다시 센다`() {
+    leaveRoute()
+    state.searchEnded()
+    repeat(2) { position() }
+    position(offset = 80.0)
+    repeat(2) { position() }
+    assertFalse(shown())
+    position()
+    assertTrue(shown())
+  }
+
+  @Test fun `같은 경로의 새 객체에서는 첫 위치까지 최대 3초만 지시를 유지한다`() {
+    state.guideReceived(route, now)
+    position()
+    val renewed = Any()
+    var compared = 0
+    fun held() = state.holds(route, renewed, now) { compared++; true } && shown()
+    assertTrue(held())
+    now += 3_000
+    assertTrue(held())
+    assertEquals(1, compared)
+    now++
+    assertFalse(held())
+
+    val again = Any()
+    assertTrue(state.holds(route, again, now) { true })
+    position(on = again)
+    assertFalse(state.holds(route, again, now) { true })
+  }
+
+  @Test fun `다른 경로이거나 이탈 중이면 이전 객체의 지시를 넘겨받지 않는다`() {
+    state.guideReceived(route, now)
+    position()
+    assertFalse(state.holds(route, Any(), now) { false })
+    state.outOfRoute()
+    assertFalse(state.holds(route, Any(), now) { true })
+    state.searchEnded()
+    assertFalse(state.holds(route, Any(), now) { true })
+  }
+
+  @Test fun `유지하는 동안에도 지난 회전은 보여주지 않는다`() {
+    position()
+    assertTrue(state.holds(route, Any(), now) { true })
+    assertFalse(shown(turn = remaining + 1))
+  }
+
+  @Test fun `확인되지 않은 위치는 회전을 내릴 시각을 미루지 않는다`() {
+    position()
+    val confirmed = now
+    assertEquals(TurnGuideState.MAX_AGE_MS + 1, state.expiresIn(now))
+    repeat(9) {
+      position(advance = 0)
+      assertEquals(confirmed + TurnGuideState.MAX_AGE_MS + 1 - now, state.expiresIn(now))
+    }
+    assertTrue(shown())
+    now += state.expiresIn(now)!!
+    assertFalse(shown())
+    assertEquals(null, state.expiresIn(now))
+  }
+
+  @Test fun `유지 시간이 끝나는 시각에 회전을 다시 판단한다`() {
+    position()
+    assertTrue(state.holds(route, Any(), now) { true })
+    assertEquals(3_001L, state.expiresIn(now))
+  }
+
+  @Test fun `긴 도로명은 줄여도 따라 진행은 남긴다`() {
+    val measure = { text: String -> text.length * 10f }
+    assertEquals("테헤란로 따라 진행", fitWaitingText("테헤란로 따라 진행", 100f, measure))
+    assertEquals("아주 긴… 따라 진행", fitWaitingText("아주 긴 이름의 도로 따라 진행", 115f, measure))
+    assertEquals("경로 따라 진행", fitWaitingText("아주 긴 이름의 도로 따라 진행", 20f, measure))
+    assertEquals("경로 재탐색 중", fitWaitingText("경로 재탐색 중", 20f, measure))
+    // 첫 배치 전에는 폭을 모른다.
+    assertEquals("아주 긴 이름의 도로 따라 진행", fitWaitingText("아주 긴 이름의 도로 따라 진행", 0f, measure))
   }
 
   @Test fun `실패 뒤 다시 이탈하면 재탐색을 알리고 복귀 확인을 처음부터 한다`() {
@@ -133,7 +227,8 @@ class TurnGuideStateTest {
     val sampledAt = now
     repeat(11) {
       now += 1_000
-      state.positionUpdated(route, remaining, valid = true, moving = false, sampledAt = sampledAt, now = now)
+      state.positionUpdated(route, remaining, valid = true, moving = false, offset = 5.0, sampledAt = sampledAt,
+        now = now)
     }
     assertFalse(shown())
     position()

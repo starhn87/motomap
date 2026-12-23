@@ -107,6 +107,7 @@ private const val LANE_DISTANCE_HEIGHT_DP = 26
 private const val LANE_CODE_HEIGHT_DP = 38
 private const val LANE_GPS_MAX_AGE_MS = 3_000L
 private const val TURN_MOVING_SPEED_KMH = 10
+private const val SAME_ROUTE_TOLERANCE_M = 2
 private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
 internal const val GUIDE_FOOTER_OCCLUSION_DP = 76
@@ -118,6 +119,8 @@ private const val TURN_CARD_DURATION_MS = 270L
 private const val NEXT_TURN_DELAY_MS = 205L
 private const val NEXT_TURN_DURATION_MS = 140L
 private const val LANE_FOOTER_GAP_DP = 12
+private const val WAITING_SUFFIX = " 따라 진행"
+private const val MANEUVER_MIN_TEXT_SP = 11
 
 private class TurnCardBackground {
   private val shape = PaintDrawable()
@@ -156,10 +159,10 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     val contentBottom: Int,
   )
   private data class Frame(val bounds: Rect, val elements: List<Element>)
-  private class ElementMotion(from: Element, private val to: Element) {
+  private inner class ElementMotion(from: Element, private val to: Element) {
     private val view = to.view
-    private val horizontal = from.x - to.x
-    private val vertical = from.y - to.y
+    private val startX = from.x - to.x
+    private val startY = from.y - to.y
     private val scale = from.size / to.size
     private val pivotX = view.pivotX
     private val pivotY = view.pivotY
@@ -175,19 +178,24 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     }
 
     fun update(remaining: Float) {
+      val centered = view.id == NaviResources.id.cur_direction_name
+      val restX = if (centered) labelRestX else 0f
+      val restY = if (centered) labelRestY else 0f
+      val horizontal = startX - restX
+      val vertical = startY - restY
       // 동작 문구는 거리 줄의 오른쪽으로 이동한 뒤 올라간다. 복귀는 역순이다.
       val acrossRows = roadLabel && horizontal * vertical < 0f
       val first = (2f * remaining - 1f).coerceAtLeast(0f)
       val last = (2f * remaining).coerceAtMost(1f)
       if (acrossRows && horizontal < 0f) {
-        view.translationX = horizontal * first
-        view.translationY = vertical * last
+        view.translationX = restX + horizontal * first
+        view.translationY = restY + vertical * last
       } else if (acrossRows) {
-        view.translationX = horizontal * last
-        view.translationY = vertical * first
+        view.translationX = restX + horizontal * last
+        view.translationY = restY + vertical * first
       } else {
-        view.translationX = horizontal * remaining
-        view.translationY = vertical * remaining
+        view.translationX = restX + horizontal * remaining
+        view.translationY = restY + vertical * remaining
       }
       val factor = 1f + (scale - 1f) * remaining
       view.scaleX = factor
@@ -196,6 +204,9 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
 
     fun finish() {
       update(0f)
+      // 가운데 맞춤은 같은 프레임을 그리기 전에 카드가 이어받는다.
+      view.translationX = 0f
+      view.translationY = 0f
       view.pivotX = pivotX
       view.pivotY = pivotY
     }
@@ -236,6 +247,8 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
   private var nextProgress = 1f
   private var movingElements = emptyList<ElementMotion>()
   private var motion: ValueAnimator? = null
+  private var labelRestX = 0f
+  private var labelRestY = 0f
 
   init {
     id = View.generateViewId()
@@ -299,6 +312,12 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
       nextShape.addRoundRect(shapeBounds, lower, Path.Direction.CW)
     }
     invalidate()
+  }
+
+  /** 전환이 끝날 때 동작 문구가 놓일 위치. 정상 회전 지시는 0이다. */
+  fun setLabelRest(x: Float, y: Float) {
+    labelRestX = x
+    labelRestY = y
   }
 
   fun prepareMotion(turn: View, returning: Boolean) {
@@ -452,7 +471,15 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
 internal fun turnCardFallback(searching: Boolean, roadName: String?): String {
   if (searching) return "경로 재탐색 중"
   val road = roadName?.trim()?.takeIf { it.isNotEmpty() && it != "-" }
-  return if (road != null) "$road 따라 진행" else "경로 따라 진행"
+  return "${road ?: "경로"}$WAITING_SUFFIX"
+}
+
+/** 한 줄에 다 들어가지 않으면 도로명 쪽을 줄여 ‘따라 진행’은 항상 남긴다. */
+internal fun fitWaitingText(text: String, width: Float, measure: (String) -> Float): String {
+  if (width <= 0f || !text.endsWith(WAITING_SUFFIX) || measure(text) <= width) return text
+  val road = text.removeSuffix(WAITING_SUFFIX)
+  return (road.length - 1 downTo 1).asSequence().map { "${road.take(it).trimEnd()}…$WAITING_SUFFIX" }
+    .firstOrNull { measure(it) <= width } ?: "경로$WAITING_SUFFIX"
 }
 
 internal fun turnCardManeuver(
@@ -1121,15 +1148,28 @@ internal class KakaoGuideController(
     val route = engine.routesOnGuide?.firstOrNull() ?: return false
     val direction = guide.curDirection ?: return false
     val turn = direction.location
-    if (turn.route !== route || route === trafficReplacedRoute?.get()) return false
-    return turnState.isCurrent(route, route.remainDistFromLocation(turn), direction.rgCode.value == 100,
-      android.os.SystemClock.elapsedRealtime())
+    val turnRoute = turn.route ?: return false
+    if (route === trafficReplacedRoute?.get()) return false
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (turnRoute !== route && !turnState.holds(turnRoute, route, now) { isSameRoute(turnRoute, route) }) return false
+    return turnState.isCurrent(turnRoute, turnRoute.remainDistFromLocation(turn), direction.rgCode.value == 100, now)
   }
 
-  /** 위치 콜백이 끊겨도 확인 시간이 지난 회전은 내린다. */
+  /** 객체는 달라도 길이와 모든 안내 지점의 종류·좌표가 같으면 같은 경로다. */
+  private fun isSameRoute(a: KNRoute, b: KNRoute): Boolean {
+    val from = a.mainDirectionList().orEmpty()
+    val to = b.mainDirectionList().orEmpty()
+    return from.isNotEmpty() && from.size == to.size && abs(a.totalDist - b.totalDist) <= SAME_ROUTE_TOLERANCE_M &&
+      from.zip(to).all { (x, y) ->
+        x.rgCode == y.rgCode &&
+          hypot(x.location.pos.x - y.location.pos.x, x.location.pos.y - y.location.pos.y) <= SAME_ROUTE_TOLERANCE_M
+      }
+  }
+
+  /** 위치 콜백이 끊겨도 확인 시간이 지난 회전은 내린다. 확인되지 않은 콜백은 이 시각을 미루지 않는다. */
   private fun scheduleTurnExpiry() {
     handler.removeCallbacks(expireTurn)
-    handler.postDelayed(expireTurn, TurnGuideState.MAX_AGE_MS + 100)
+    turnState.expiresIn(android.os.SystemClock.elapsedRealtime())?.let { handler.postDelayed(expireTurn, it) }
   }
 
   private fun setTurnGuide(guide: KNGuide_Route) {
@@ -1177,7 +1217,6 @@ internal class KakaoGuideController(
       val child = content.findViewById<View>(id)
       if (title != null || child == null) opacity.clear() else opacity.apply(child, -opacity.base(child))
     }
-    val text = title ?: turnFallbackText()
     val size = if (isBrowsingMap()) 23 else 17
     val metrics = label.resources.displayMetrics
     val maximum = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size.toFloat(), metrics).roundToInt()
@@ -1198,11 +1237,18 @@ internal class KakaoGuideController(
       label.minHeight = lineHeight
       label.typeface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) Typeface.create(label.typeface, 600, false)
         else Typeface.create(label.typeface, Typeface.BOLD)
-      TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(label, 11, size, 1, TypedValue.COMPLEX_UNIT_SP)
+      TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(label, MANEUVER_MIN_TEXT_SP, size, 1, TypedValue.COMPLEX_UNIT_SP)
+    }
+    val widened = widenWaitingText(marquee, label, title == null)
+    // 방금 넓혔다면 아직 좁은 폭이므로 다음 배치 뒤에 줄인다.
+    val text = title ?: if (widened) turnFallbackText() else run {
+      val minimum = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, MANEUVER_MIN_TEXT_SP.toFloat(), metrics)
+      val paint = Paint(label.paint).apply { textSize = minimum }
+      val width = label.width - label.totalPaddingLeft - label.totalPaddingRight
+      fitWaitingText(turnFallbackText(), width.toFloat(), paint::measureText)
     }
     val changed = !label.text.contentEquals(text)
     if (changed) label.text = text
-    val widened = widenWaitingText(marquee, label, title == null)
     centerWaitingText(content, label, title == null)
     return restyle || changed || widened
   }
@@ -1221,17 +1267,23 @@ internal class KakaoGuideController(
     return true
   }
 
-  /** 화살표와 거리가 없는 대기 문구는 카드 가운데에 둔다. 카드 전환 중에는 전환이 위치를 정한다. */
+  /** 화살표와 거리가 없는 대기 문구는 카드 가운데에 둔다. 카드 전환 중에는 전환의 도착점으로 넘긴다. */
   private fun centerWaitingText(content: View, label: TextView, waiting: Boolean) {
     val line = label.layout?.takeIf { it.lineCount > 0 }
+    var horizontal = 0f
+    var vertical = 0f
+    if (waiting && line != null) {
+      horizontal = (content.width - line.getLineWidth(0)) / 2f - (label.left + label.totalPaddingLeft + line.getLineLeft(0))
+      vertical = (content.height - label.height) / 2f - label.top
+    }
+    turnCardShadow?.setLabelRest(horizontal, vertical)
     if (!waiting || line == null || turnCardShadow?.isTransitioning == true) {
       waitingTextHorizontal.clear()
       waitingTextVertical.clear()
       return
     }
-    val left = label.left + label.totalPaddingLeft + line.getLineLeft(0)
-    waitingTextHorizontal.apply(label, (content.width - line.getLineWidth(0)) / 2f - left)
-    waitingTextVertical.apply(label, (content.height - label.height) / 2f - label.top)
+    waitingTextHorizontal.apply(label, horizontal)
+    waitingTextVertical.apply(label, vertical)
   }
 
   private fun layoutLandscapeTurnContent(content: View, browsing: Boolean): Boolean {
@@ -1450,6 +1502,7 @@ internal class KakaoGuideController(
     if (!ended) {
       updateDirectionBanner()
       updatePanel()
+      scheduleTurnExpiry()
     }
   }
   private var refreshing = false
@@ -2044,6 +2097,8 @@ internal class KakaoGuideController(
     val turnEnd = route.remainDistFromLocation(turn.location)
     if (turnEnd < 0 || laneEnd != turnEnd || !lane.location.isSameToLocation(turn.location) ||
       remaining <= laneEnd || remaining > route.totalDist) return false
+    // 회전을 내렸으면 같은 지시의 차로도 내린다.
+    if (!isCurrentTurnGuide(guide)) return false
 
     val expectedHighlight = when (turn.rgCode.value) {
       0 -> 4 // 직진
@@ -2667,6 +2722,7 @@ internal class KakaoGuideController(
     manualRefresh = false
     view?.guidanceRouteUnchanged(guidance)
     updatePanel()
+    scheduleTurnExpiry()
   }
 
   override fun guidanceRouteUnchangedWithError(guidance: KNGuidance, error: KNError) {
@@ -2720,6 +2776,7 @@ internal class KakaoGuideController(
     }
     view?.guidanceDidUpdateRoutes(guidance, routes, multiRouteInfo)
     updatePanel()
+    scheduleTurnExpiry()
   }
 
   override fun guidanceDidUpdateIndoorRoute(guidance: KNGuidance, route: KNRoute?) {
@@ -2750,8 +2807,11 @@ internal class KakaoGuideController(
     lastLaneMatched = locationGuide.locationForPrimaryRoute?.takeIf { locationGuide.gpsMatched?.valid == true }
     locationGuide.locationForPrimaryRoute?.let { here ->
       val route = here.route ?: return@let
+      // 두 좌표는 모두 KATEC이라 차이가 곧 m다.
+      val offset = if (gps.valid) hypot(gps.pos.x - here.pos.x, gps.pos.y - here.pos.y) else null
       turnState.positionUpdated(route, route.remainDistFromLocation(here), locationGuide.gpsMatched?.valid == true,
-        gps.speed >= TURN_MOVING_SPEED_KMH, gps.timestamp.timeInMillis, android.os.SystemClock.elapsedRealtime())
+        gps.speed >= TURN_MOVING_SPEED_KMH, offset, gps.timestamp.timeInMillis,
+        android.os.SystemClock.elapsedRealtime())
       turnState.roadUpdated(route, here.roadName)
     }
     scheduleTurnExpiry()
