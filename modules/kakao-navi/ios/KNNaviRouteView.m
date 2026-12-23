@@ -107,7 +107,10 @@ NSString * const KNNaviReroutingStatus = @"경로 재탐색 중";
 @property(nonatomic) CATransform3D centerTurnSDKTransform;
 @property(nonatomic) BOOL centerTurnAdjusted;
 @property(nonatomic, strong) KNNaviHiddenViews *centerTurnLock;
+@property(nonatomic, strong) KNNaviHiddenViews *centerDistanceLock;
 @property(nonatomic) CGRect landscapeCenterTurnFrame;
+/// 거리를 숨기며 사라진 다음 회전 카드의 행. 가로의 가운데 화살표가 튀지 않게 자리만 남긴다.
+@property(nonatomic) BOOL keepsNextTurnRow;
 @property(nonatomic) CGFloat landscapeLaneVehicleX;
 @property(nonatomic) BOOL landscapeAlignmentPending;
 @property(nonatomic, readwrite) CGRect reservedJunctionArtworkFrame;
@@ -309,7 +312,7 @@ static void MotoMapNextDirectionLayout(UIView *next, SEL selector) {
   KNNaviRouteView *view = (KNNaviRouteView *)next.superview;
   if (view.directionMask && view.curDirView.layer.mask == view.directionMask) {
     if (view.mapDetached || view.directionTransitionPending || !view.maneuverTitle.length ||
-        view.nextDirectionUnconfirmed) {
+        view.nextDirectionUnconfirmed || view.turnDistanceHidden) {
       HideNextDirectionCard(view);
     } else if (next.hidden) {
       CancelNextDirectionReveal(view);
@@ -346,8 +349,8 @@ static void LayoutBrowsingText(KNNaviRouteView *view, UIView *banner, CGRect row
   view.browsingManeuver.frame = [banner convertRect:maneuverFrame toView:view.browsingManeuver.superview];
 }
 
-static CGRect DirectionTextFrame(UILabel *label, UIView *banner) {
-  if (label.hidden || label.alpha <= 0 || !label.text.length || CGRectIsEmpty(label.bounds)) return CGRectNull;
+static CGRect DirectionTextFrame(UILabel *label, UIView *banner, BOOL reserved) {
+  if (label.hidden || (label.alpha <= 0 && !reserved) || !label.text.length || CGRectIsEmpty(label.bounds)) return CGRectNull;
   CGRect text = [label textRectForBounds:label.bounds limitedToNumberOfLines:1];
   text = CGRectIntersection(text, label.bounds);
   if (CGRectIsEmpty(text)) return CGRectNull;
@@ -430,10 +433,12 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   const CGFloat rowHeight = 52;
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
-  distance.alpha = browsing || pending ? 0 : 1;
+  // 거리만 숨길 때는 자리를 비워 두어 화살표와 동작 문구가 움직이지 않게 한다.
+  BOOL distanceHidden = view.turnDistanceHidden && !pending;
+  distance.alpha = browsing || pending || distanceHidden ? 0 : 1;
   road.alpha = 0;
   view.drivingManeuver.alpha = browsing ? 0 : 1;
-  view.browsingDistance.alpha = browsing && !pending ? 1 : 0;
+  view.browsingDistance.alpha = browsing && !pending && !distanceHidden ? 1 : 0;
   view.browsingManeuver.alpha = browsing ? 1 : 0;
   if (!browsing) {
     visibleManeuver.font = maneuverFont;
@@ -466,16 +471,17 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   }
   icon.frame = iconFrame;
   CGRect contentFrame = icon.hidden || icon.alpha <= 0 || CGRectIsEmpty(iconFrame) ? CGRectNull : iconFrame;
-  contentFrame = CGRectUnion(contentFrame, DirectionTextFrame(visibleDistance, banner));
-  contentFrame = CGRectUnion(contentFrame, DirectionTextFrame(visibleManeuver, banner));
+  contentFrame = CGRectUnion(contentFrame, DirectionTextFrame(visibleDistance, banner, distanceHidden));
+  contentFrame = CGRectUnion(contentFrame, DirectionTextFrame(visibleManeuver, banner, NO));
   // 카드의 바깥 기준점은 그대로 두고 실제 안내 요소 위·아래의 안쪽 여백을 맞춘다.
   CGFloat bottom = CGRectIsEmpty(contentFrame) ? top + 52
       : ceil(CGRectGetMaxY(contentFrame) + MAX(0, CGRectGetMinY(contentFrame) - top));
 
   UIView *nextView = view.nextDirView;
   CGRect next = nextView.frame;
-  BOOL showNext = !browsing && !pending && !view.nextDirectionUnconfirmed && !banner.hidden && banner.alpha > 0;
+  BOOL showNext = !browsing && !pending && !view.nextDirectionUnconfirmed && !distanceHidden && !banner.hidden && banner.alpha > 0;
   BOOL joined = showNext && !nextView.hidden && !CGRectIsEmpty(next);
+  BOOL reservesNext = distanceHidden && view.keepsNextTurnRow && !CGRectIsEmpty(next);
   CFTimeInterval untilReveal = view.nextDirectionRevealAt - CACurrentMediaTime();
   CFTimeInterval remaining = untilReveal + kNextDirectionRevealDuration;
   if (UIAccessibilityIsReduceMotionEnabled() || remaining <= 0) {
@@ -494,7 +500,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   // 아래 카드의 배경만 위쪽으로 올려 겹치고, 다음 회전 아이콘과 거리 행은 가리지 않는다.
   UIBezierPath *currentShape = [UIBezierPath bezierPathWithRoundedRect:[banner convertRect:card toView:view] cornerRadius:radius];
   view.nextDirectionBacking.opacity = joined ? 1 : 0;
-  if (joined) {
+  if (joined || reservesNext) {
     CGRect backing = next;
     // SDK 뷰 크기를 바꾸면 회전 중 SDK가 다시 크기를 쓰므로 보이는 카드만 줄인다.
     if (landscape) backing.size = LayoutPortraitSizedNextDirection(nextView);
@@ -506,7 +512,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     view.nextDirectionBacking.path = nextShape.CGPath;
     view.nextDirectionBacking.shadowPath = nextShape.CGPath;
     view.nextDirectionBacking.fillColor = [KNNaviTheme nextTurnColorForNight:view.nextDirView.isNight].CGColor;
-    if (view.nextDirectionRevealAt && ![nextView.layer animationForKey:kNextDirectionReveal]) {
+    if (joined && view.nextDirectionRevealAt && ![nextView.layer animationForKey:kNextDirectionReveal]) {
       CFTimeInterval delay = MAX(0, untilReveal);
       AnimateNextDirectionReveal(nextView.layer, delay, remaining);
       AnimateNextDirectionReveal(view.nextDirectionBacking, delay, remaining);
@@ -890,7 +896,7 @@ static Ivar SDKObjectIvar(Class cls, const char *name) {
   return type && type[0] == '@' ? ivar : NULL;
 }
 
-static UIView *SDKCenterTurn(KNNaviRouteView *view, CGRect *contentBounds) {
+static UIView *SDKCenterTurn(KNNaviRouteView *view, CGRect *contentBounds, UIView **distanceLabel) {
   static Ivar centerField, arrowField, distanceField;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
@@ -902,9 +908,10 @@ static UIView *SDKCenterTurn(KNNaviRouteView *view, CGRect *contentBounds) {
   });
   UIView *center = centerField ? object_getIvar(view, centerField) : nil;
   if (center.superview != view) return nil;
+  UIView *distance = distanceField ? object_getIvar(center, distanceField) : nil;
+  if (distanceLabel && distance.superview == center) *distanceLabel = distance;
   if (!contentBounds) return center;
   UIView *arrow = arrowField ? object_getIvar(center, arrowField) : nil;
-  UIView *distance = distanceField ? object_getIvar(center, distanceField) : nil;
   if (arrow.superview != center || distance.superview != center ||
       CGRectIsEmpty(arrow.frame) || CGRectIsEmpty(distance.frame)) return nil;
   *contentBounds = CGRectUnion(arrow.frame, distance.frame);
@@ -1032,6 +1039,28 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   }
 }
 
+- (void)setTurnDistanceHidden:(BOOL)hidden {
+  BOOL changed = _turnDistanceHidden != hidden;
+  if (changed) self.keepsNextTurnRow = hidden && self.nextDirectionBacking.opacity > 0;
+  _turnDistanceHidden = hidden;
+  [self refreshCenterDistance];
+  if (!changed) return;
+  [self.curDirView setNeedsLayout];
+  [self.nextDirView setNeedsLayout];
+}
+
+// SDK가 지도 가운데 회전 그림을 깜빡이며 거리를 다시 켜도 숨김을 유지한다.
+- (void)refreshCenterDistance {
+  UIView *distance = nil;
+  if (self.turnDistanceHidden) SDKCenterTurn(self, NULL, &distance);
+  if (!distance) {
+    if (!self.turnDistanceHidden) [self.centerDistanceLock restore];
+    return;
+  }
+  if (!self.centerDistanceLock) self.centerDistanceLock = [KNNaviHiddenViews new];
+  [self.centerDistanceLock hideView:distance];
+}
+
 // 콜백이 준 지시가 없으면 SDK가 보관한 최근 지시를 읽는다. 안내 지점 목록은 SDK의 현재 지시와
 // 다를 수 있어(실측) 다음 회전을 고르는 데 쓰지 않는다.
 - (void)updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:(KNGuide_Route *)recent
@@ -1083,6 +1112,12 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   self.maneuverStatus = status;
   self.nextDirectionUnconfirmed = nextUnconfirmed;
   [self.curDirView setNeedsLayout];
+}
+
+- (void)holdArrowForGuide:(KNGuide_Route *)guide {
+  KNCurDirectionView *card = self.curDirView;
+  if (![card respondsToSelector:@selector(direction)] || ![card respondsToSelector:@selector(setDirection:)]) return;
+  if (((UIView *)card).direction != guide.curDirection) [(UIView *)card setDirection:guide.curDirection];
 }
 
 - (BOOL)showRecoveredDirection:(KNDirection *)direction position:(KNLocation *)position {
@@ -1321,6 +1356,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     if (popup.superview == self) [popup layoutIfNeeded];
   }
   self.layingOutSDK = NO;
+  [self refreshCenterDistance];
   [self layoutLandscapeCenterTurn];
   [self layoutJunctionImage];
   if (gLaneContainer && self.compactLaneFooterTop > 0) {
@@ -1332,7 +1368,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 
 - (void)restoreCenterTurnTransform {
   if (!self.centerTurnAdjusted) return;
-  UIView *center = SDKCenterTurn(self, NULL);
+  UIView *center = SDKCenterTurn(self, NULL, NULL);
   if (center && CATransform3DEqualToTransform(center.layer.sublayerTransform, self.centerTurnTransform)) {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
@@ -1354,7 +1390,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   CGRect vehicle = ProjectedGuideVehicle(self);
   if (CGRectIsEmpty(vehicle)) vehicle = [self landscapeJunctionVehicleFrame];
   CGRect children = CGRectNull;
-  UIView *center = SDKCenterTurn(self, &children);
+  UIView *center = SDKCenterTurn(self, &children, NULL);
   CGPathRef currentPath = self.currentDirectionBacking.path;
   if (!center || !currentPath || CGRectIsEmpty(vehicle)) {
     [self restoreCenterTurnTransform];
@@ -1364,7 +1400,8 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 
   CGRect current = CGPathGetBoundingBox(currentPath);
   UIView *nextIcon = self.nextDirView.subviews.firstObject;
-  CGRect next = self.nextDirectionBacking.opacity > 0 && self.nextDirectionBacking.path
+  BOOL hasNextRow = self.nextDirectionBacking.opacity > 0 || (self.turnDistanceHidden && self.keepsNextTurnRow);
+  CGRect next = hasNextRow && self.nextDirectionBacking.path
       ? CGPathGetBoundingBox(self.nextDirectionBacking.path) : CGRectNull;
   CGFloat rowY = !CGRectIsEmpty(next) && !CGRectIsEmpty(nextIcon.bounds)
       ? [nextIcon convertPoint:CGPointMake(CGRectGetMidX(nextIcon.bounds), CGRectGetMidY(nextIcon.bounds))
@@ -1616,7 +1653,7 @@ static CGRect VisibleJunctionControl(UIView *control, UIView *host) {
   CGRect laneText = laneVisible && [laneDistance isKindOfClass:UILabel.class] && !laneDistance.hidden
       ? [laneDistance convertRect:[laneDistance textRectForBounds:laneDistance.bounds limitedToNumberOfLines:1] toView:self]
       : CGRectNull;
-  UIView *centerTurn = SDKCenterTurn(self, NULL);
+  UIView *centerTurn = SDKCenterTurn(self, NULL, NULL);
   CGRect obstacles[] = {
     self.currentDirectionBacking.path ? CGPathGetBoundingBox(self.currentDirectionBacking.path) : CGRectNull,
     self.nextDirectionBacking.opacity > 0 && self.nextDirectionBacking.path

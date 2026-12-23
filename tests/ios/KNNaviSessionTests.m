@@ -110,6 +110,7 @@
 @end
 @implementation LocationNameProbe @end
 @interface LocationGuideProbe : NSObject
+@property(nonatomic, strong) GPSProbe *gpsMatched;
 @property(nonatomic, strong) GPSProbe *gpsOrigin;
 @property(nonatomic, strong) LocationNameProbe *location;
 @end

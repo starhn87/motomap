@@ -20,6 +20,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) UIEdgeInsets guidanceSafeAreaInsets;
 @property(nonatomic, readonly) NSArray<UIImage *> *vehicleImages;
 @property(nonatomic, copy, nullable) void (^onVehicleImagesChanged)(void);
+// GPS가 끊긴 동안 회전 카드와 지도 가운데 회전 그림의 거리, 다음 회전 카드를 숨긴다. 화살표와 동작 문구는 그대로 둔다.
+@property(nonatomic) BOOL turnDistanceHidden;
+// 유지하는 지시인데 SDK가 카드를 비웠거나 다른 지시를 넣었으면 화살표를 다시 맞춘다.
+- (void)holdArrowForGuide:(KNGuide_Route *)guide;
 - (void)refreshBottomNotice;
 - (void)setLaneSuppressed:(BOOL)suppressed;
 // guide는 활성 경로에서 받은 콜백, recentGuide는 SDK가 보관한 마지막 지시다.
