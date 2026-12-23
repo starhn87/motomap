@@ -356,6 +356,12 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
 @property(nonatomic, strong, nullable) KNRoute *initialTrafficRoute;
 @property(nonatomic, weak) KNRoute *trafficReplacedRoute;
 @property(nonatomic) BOOL trafficRouteChanging;
+@property(nonatomic, strong, nullable) NSDate *routeLostAt; // 이탈한 시각. 그 뒤의 매칭만 경로 위로 본다
+@property(nonatomic, strong, nullable) KNGuide_Route *checkedGuide; // 경로 확인을 시작할 때 표시하던 지시
+@property(nonatomic, strong, nullable) KNRoute *checkedRoute;
+@property(nonatomic, strong, nullable) KNGuide_Route *heldGuide; // 같은 경로의 새 객체에 위치가 올 때까지 유지하는 지시
+@property(nonatomic, strong, nullable) KNRoute *heldRoute;
+@property(nonatomic, weak) KNRoute *heldForRoute; // 유지 대상인 새 경로 객체
 @property(nonatomic, copy) void (^onArrival)(NSDictionary *);
 @property(nonatomic) BOOL arrivalEmitted;
 @property(nonatomic, strong) UIControl *menuBackdrop;
@@ -938,8 +944,12 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (void)replaceTrafficRoute:(KNRoute *)previous withRoute:(KNRoute *)next {
   [self clearGuideLocations];
   self.laneGuide = nil;
+  self.checkedGuide = nil;
+  self.checkedRoute = nil;
   // 교체 콜백 직후에도 routesOnGuide가 직전 경로를 반환할 수 있다.
   if (next && next != previous) {
+    // 새 경로가 확정됐으므로 재탐색 문구를 끝낸다.
+    self.routeLostAt = nil;
     self.initialTrafficRoute = nil;
     self.trafficReplacedRoute = previous;
   }
@@ -1072,6 +1082,75 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   return YES;
 }
 
+// 활성 경로에 매칭된 최근 위치만 돌려준다. 위치 콜백 전에는 SDK가 보관한 값을 읽는다.
+- (KNLocation *)matchedLocationOnRoute:(KNRoute *)route {
+  for (id candidate in @[self.laneLocationGuide ?: NSNull.null, self.guidance.locationGuide ?: NSNull.null]) {
+    if (candidate == NSNull.null) continue;
+    KNGuide_Location *guide = candidate;
+    KNLocation *location = guide.locationForPrimaryRoute;
+    NSDate *timestamp = guide.gpsOrigin.timestamp;
+    if (!guide.gpsMatched.valid || !timestamp || fabs(timestamp.timeIntervalSinceNow) > 10 ||
+        (self.routeLostAt && [timestamp compare:self.routeLostAt] != NSOrderedDescending) ||
+        !KNNaviLocationBelongsToRoute(location, route)) continue;
+    SInt32 remaining = [route remainDistFromLocation:location];
+    if (remaining >= 0 && remaining <= route.totalDist) return location;
+  }
+  return nil;
+}
+
+- (void)clearHeldGuide {
+  self.heldGuide = nil;
+  self.heldRoute = nil;
+  self.heldForRoute = nil;
+}
+
+- (void)updateManeuverInView:(KNNaviRouteView *)routeView {
+  KNRoute *primary = self.guidance.routesOnGuide.firstObject;
+  BOOL switching = self.changingDestination || self.arrivalRecovery.waiting || self.arrivalMessage;
+  BOOL active = primary && primary != self.trafficReplacedRoute && !switching &&
+      self.guidance.guideState == KNGuideState_OnRouteGuide;
+  KNLocation *position = active ? [self matchedLocationOnRoute:primary] : nil;
+  // 이탈 뒤에는 재탐색이 끝나고 새로 매칭된 위치가 와야 경로 위로 본다.
+  if (self.routeLostAt) {
+    if (position && !self.trafficRouteChanging) self.routeLostAt = nil;
+    else position = nil;
+  }
+  BOOL rerouting = switching || self.trafficRouteChanging || self.routeLostAt;
+  NSString *road = [position.roadName stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  NSString *status = rerouting ? KNNaviReroutingStatus
+      : road.length && ![road isEqualToString:@"-"] ? [road stringByAppendingString:@" 따라 진행"] : KNNaviFollowRouteStatus;
+  KNGuide_Route *guide = active && primary == self.laneRoute && !self.trafficRouteChanging ? self.laneGuide : nil;
+  if (guide || position || !active || rerouting || primary != self.heldForRoute) [self clearHeldGuide];
+  if (self.heldGuide) {
+    // 같은 경로가 새 객체로 온 직후다. 다음 위치가 올 때까지 이미 그린 지시를 유지한다.
+    [routeView updateManeuverWithGuide:self.heldGuide recentGuide:nil route:self.heldRoute position:nil status:status];
+    return;
+  }
+  [routeView updateManeuverWithGuide:guide recentGuide:position ? self.guidance.routeGuide : nil
+                               route:active ? primary : nil position:position status:status];
+}
+
+// SDK는 경로를 유지한다고 알리면서도 경로 객체와 최근 지시를 새로 만든다(실측).
+// 전체 거리와 회전 지점이 같을 때만(반올림 오차 2m 허용) 직전 지시를 다음 위치까지 최대 3초 유지한다.
+- (void)holdGuideOnUnchangedRoute {
+  KNRoute *route = self.guidance.routesOnGuide.firstObject;
+  KNGuide_Route *guide = self.checkedGuide;
+  KNRoute *previous = self.checkedRoute;
+  self.checkedGuide = nil;
+  self.checkedRoute = nil;
+  if (!guide || !route || route == previous || self.routeLostAt || abs(route.totalDist - previous.totalDist) > 2 ||
+      !KNNaviRouteContainsDirection(route, guide.curDirection)) return;
+  self.heldGuide = guide;
+  self.heldRoute = previous;
+  self.heldForRoute = route;
+  __weak KNNaviViewController *weakSelf = self;
+  [NSTimer scheduledTimerWithTimeInterval:3 repeats:NO block:^(NSTimer *timer) {
+    if (weakSelf.heldGuide != guide) return;
+    [weakSelf clearHeldGuide];
+    [weakSelf updateBottomPanel];
+  }];
+}
+
 - (void)updateBottomPanel {
   [self.currentLocationExpiryTimer invalidate];
   self.currentLocationExpiryTimer = nil;
@@ -1108,11 +1187,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (!self.preview && [self.naviView isKindOfClass:KNNaviRouteView.class]) {
     KNNaviRouteView *routeView = (KNNaviRouteView *)self.naviView;
     [routeView setLaneSuppressed:!showLane && !self.laneGuide.hipassInfo];
-    KNRoute *primary = self.guidance.routesOnGuide.firstObject;
-    BOOL currentGuide = primary && primary == self.laneRoute && primary != self.trafficReplacedRoute &&
-        self.guidance.guideState == KNGuideState_OnRouteGuide && !self.trafficRouteChanging &&
-        !self.changingDestination && !awaitingArrivalRoute;
-    [routeView updateManeuverWithGuide:currentGuide ? self.laneGuide : nil route:primary];
+    [self updateManeuverInView:routeView];
   }
   [self.bottomPanel updateState:state];
   [self updateJunctionShortcutFrame];
@@ -1393,6 +1468,11 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (void)guidanceGuideStarted:(KNGuidance *)aGuidance {
   if (self.finished) return;
   self.trafficRouteChanging = NO;
+  self.routeLostAt = nil;
+  self.checkedGuide = nil;
+  self.checkedRoute = nil;
+  [self clearHeldGuide];
+  self.laneGuide = nil;
   [self clearGuideLocations];
   // 기존 경로의 자동 재탐색 완료가 적용 요청 뒤에 와도, 새 Trip을 올린 시작 신호만 승인한다.
   if (self.suspended && self.changingDestination &&
@@ -1435,6 +1515,11 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 - (void)guidanceCheckingRouteChange:(KNGuidance *)aGuidance {
+  KNRoute *route = aGuidance.routesOnGuide.firstObject;
+  if (route && [self matchedLocationOnRoute:route] && KNNaviLocationBelongsToRoute(aGuidance.routeGuide.curDirection.location, route)) {
+    self.checkedGuide = aGuidance.routeGuide;
+    self.checkedRoute = route;
+  }
   self.trafficRouteChanging = YES;
   [self clearGuideLocations];
   self.laneGuide = nil;
@@ -1444,6 +1529,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)guidanceOutOfRoute:(KNGuidance *)aGuidance {
   self.trafficRouteChanging = YES;
+  self.routeLostAt = NSDate.date;
+  self.checkedGuide = nil;
+  self.checkedRoute = nil;
+  [self clearHeldGuide];
   [self clearGuideLocations];
   self.laneGuide = nil;
   [self.naviView guidanceOutOfRoute:aGuidance];
@@ -1456,9 +1545,12 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)guidanceRouteUnchanged:(KNGuidance *)aGuidance {
   self.trafficRouteChanging = NO;
+  [self holdGuideOnUnchangedRoute];
+  self.routeLostAt = nil;
   [self.naviView guidanceRouteUnchanged:aGuidance];
   [self applyCarTheme]; // 이탈 판정이 "경로 유지"로 끝나도 자차는 다시 그려졌다
-  [self refreshTrafficBar];
+  // 경로가 그대로면 안내 콜백이 다시 오지 않을 수 있어 현재 지시를 바로 복구한다.
+  [self updateBottomPanel];
 }
 
 - (void)guidance:(KNGuidance *)aGuidance routeUnchangedWithError:(KNError *)aError {
@@ -1484,9 +1576,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     [self showArrivalUIWithMessage:@"경로를 바꾸지 못했어요.\n다시 시도해 주세요."];
     return;
   }
+  [self holdGuideOnUnchangedRoute];
   [self.naviView guidance:aGuidance routeUnchangedWithError:aError];
   [self applyCarTheme]; // 재탐색 실패(예: 오솔길이라 경로 없음)로 끝난 뒤에도 동일
-  [self refreshTrafficBar];
+  [self updateBottomPanel];
 }
 
 - (void)guidanceRouteChanged:(KNGuidance *)aGuidance
@@ -1500,7 +1593,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self replaceTrafficRoute:aFromRoute ?: self.trafficDisplayedRoute withRoute:aToRoute];
   [self.naviView guidanceRouteChanged:aGuidance];
   [self applyCarTheme]; // 재탐색으로 새 경로가 깔릴 때도 자차·경로 테마가 리셋된다
-  [self refreshTrafficBar];
+  [self updateBottomPanel];
 }
 
 - (void)emitArrivalIfNear:(KNGPSData *)gps {
@@ -1840,6 +1933,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)pauseForInactive {
   self.laneGuide = nil;
+  [self clearHeldGuide];
   [self hideTrafficBarWhileInactive];
   if (!self.preview && [self.naviView isKindOfClass:KNNaviRouteView.class]) {
     [(KNNaviRouteView *)self.naviView setLaneSuppressed:YES];
