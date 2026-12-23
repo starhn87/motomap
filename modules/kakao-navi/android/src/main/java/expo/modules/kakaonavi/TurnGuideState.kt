@@ -1,5 +1,8 @@
 package expo.modules.kakaonavi
 
+/** 회전 지시를 어디까지 보여줄지. [WITHOUT_DISTANCE]는 GPS가 끊겨 화살표와 동작 문구만 남긴 상태다. */
+internal enum class TurnDisplay { NONE, WITHOUT_DISTANCE, FULL }
+
 /** 회전 지시를 보여줘도 되는지 판단한다. 경로는 객체 동일성으로 비교하고 거리는 목적지까지 남은 m다. */
 internal class TurnGuideState {
   private enum class Phase { ON_ROUTE, SEARCHING, RETURN_UNCONFIRMED }
@@ -17,11 +20,18 @@ internal class TurnGuideState {
   private var heldTo: Any? = null
   private var heldAt = 0L
   private var heldSame = false
+  private var gpsLost = false
+  // 끊기기 직전까지 경로를 따라가고 있었는지. 이미 벗어났을 수 있으면 끊긴 동안 회전을 남기지 않는다.
+  private var followedUntilLost = false
+  private var unconfirmedSamples = 0
+
+  private val keepsLostTurn get() = gpsLost && followedUntilLost
 
   val searching get() = phase == Phase.SEARCHING
 
   fun outOfRoute() {
     phase = Phase.SEARCHING
+    followedUntilLost = false
     resetReturn()
   }
 
@@ -36,6 +46,8 @@ internal class TurnGuideState {
 
   /** 지시는 경로에 맞춘 위치로 정해진다. 나란한 도로에서도 올 수 있어 이탈 뒤 복귀의 근거로 쓰지 않는다. */
   fun guideReceived(route: Any, now: Long) {
+    // GPS가 끊긴 동안 같은 경로의 지시가 다시 와도 거리가 새로 확인된 것은 아니다.
+    if (gpsLost && (route === this.route || isRenewed(route))) return
     guideRoute = route
     guideAt = now
   }
@@ -49,10 +61,21 @@ internal class TurnGuideState {
     route: Any, remaining: Int, valid: Boolean, moving: Boolean, offset: Double?, sampledAt: Long, now: Long,
   ) {
     val step = if (route === this.route) this.remaining - remaining else null
+    val lost = offset == null
     if (step == null) {
-      confirmedAt = null
+      // 끊긴 동안 같은 경로의 객체만 바뀌었으면 마지막 확인을 이어받는다.
+      if (!lost || !isRenewed(route)) {
+        confirmedAt = null
+        followedUntilLost = false
+        unconfirmedSamples = 0
+      }
       resetReturn()
     }
+    val returned = gpsLost && !lost
+    if (lost && !gpsLost) {
+      followedUntilLost = phase == Phase.ON_ROUTE && confirmedAt != null && unconfirmedSamples < LEAVING_SAMPLES
+    }
+    gpsLost = lost
     val newSample = step == null || sampledAt != this.sampledAt
     this.route = route
     this.remaining = remaining
@@ -62,8 +85,14 @@ internal class TurnGuideState {
       if (!valid || offset == null || !(offset <= RETURN_OFFSET_M)) resetReturn()
       else if (newSample) confirmReturn(step)
     }
-    val confirmed = if (valid) newSample && (!moving || step != 0) else step != null && step > 0
+    val confirmed = when {
+      !valid -> step != null && step > 0
+      // 추정이 멈춘 자리로 돌아오면 달리는 중에도 남은 거리가 같을 수 있다. 첫 위치는 경로와의 거리로 확인한다.
+      returned -> newSample && offset != null && offset <= RETURN_OFFSET_M
+      else -> newSample && (!moving || step != 0)
+    }
     if (confirmed) confirmedAt = now
+    if (confirmed) unconfirmedSamples = 0 else if (newSample && !lost) unconfirmedSamples++
   }
 
   private fun confirmReturn(step: Int) {
@@ -82,7 +111,7 @@ internal class TurnGuideState {
 
   /**
    * SDK는 경로를 유지하면서도 새 경로 객체를 준다. 같은 경로로 확인되면 새 객체의 첫 위치를 받을 때까지,
-   * 길어도 [HOLD_MS] 동안만 이전 객체의 지시를 유지한다.
+   * 길어도 [HOLD_MS] 동안만 이전 객체의 지시를 유지한다. GPS가 끊겨 있으면 다음 위치까지 기다린다.
    */
   fun holds(from: Any, to: Any, now: Long, same: () -> Boolean): Boolean {
     if (phase != Phase.ON_ROUTE || route === to) return false
@@ -92,24 +121,31 @@ internal class TurnGuideState {
       heldAt = now
       heldSame = same()
     }
-    return heldSame && now - heldAt <= HOLD_MS
+    return heldSame && (keepsLostTurn || now - heldAt <= HOLD_MS)
   }
+
+  private fun isRenewed(route: Any) = heldSame && route === heldTo && this.route === heldFrom
 
   /** 새 확인이 없을 때 표시한 회전을 다시 판단할 때까지 남은 ms. 이미 지났으면 null이다. */
   fun expiresIn(now: Long): Long? {
     val confirmed = maxOf(guideAt, confirmedAt ?: 0L) + MAX_AGE_MS
-    val held = if (heldSame && route !== heldTo) heldAt + HOLD_MS else null
+    val held = if (heldSame && route !== heldTo && !keepsLostTurn) heldAt + HOLD_MS else null
     return listOfNotNull(confirmed, held).filter { it >= now }.minOrNull()?.let { it - now + 1 }
   }
 
-  fun isCurrent(route: Any, turnRemaining: Int, departure: Boolean, now: Long): Boolean {
-    if (phase != Phase.ON_ROUTE) return false
+  /** 거리까지 확인된 회전인지. 차로처럼 현재 위치가 필요한 안내는 이 기준을 쓴다. */
+  fun isCurrent(route: Any, turnRemaining: Int, departure: Boolean, now: Long) =
+    display(route, turnRemaining, departure, now) == TurnDisplay.FULL
+
+  fun display(route: Any, turnRemaining: Int, departure: Boolean, now: Long): TurnDisplay {
+    if (phase != Phase.ON_ROUTE) return TurnDisplay.NONE
     val guideFresh = guideRoute === route && now - guideAt <= MAX_AGE_MS
     // 첫 위치를 받기 전에는 출발 지시만 시간제한 없이 유지한다.
-    if (this.route !== route) return departure || guideFresh
+    if (this.route !== route) return if (departure || guideFresh) TurnDisplay.FULL else TurnDisplay.NONE
     // SDK는 위치마다 다음 지시를 먼저 알린 뒤 위치를 알린다. 위치가 회전을 지났다면 옛 지시다.
-    if (turnRemaining > remaining) return false
-    return guideFresh || confirmedAt?.let { now - it <= MAX_AGE_MS } == true
+    if (turnRemaining > remaining) return TurnDisplay.NONE
+    if (guideFresh || confirmedAt?.let { now - it <= MAX_AGE_MS } == true) return TurnDisplay.FULL
+    return if (keepsLostTurn) TurnDisplay.WITHOUT_DISTANCE else TurnDisplay.NONE
   }
 
   companion object {
@@ -118,5 +154,7 @@ internal class TurnGuideState {
     private const val RETURN_DISTANCE_M = 10
     private const val RETURN_OFFSET_M = 50.0
     private const val HOLD_MS = 3_000L
+    // 한 번은 느린 주행의 반올림으로도 생긴다. 이어지면 경로를 벗어나는 중일 수 있다.
+    private const val LEAVING_SAMPLES = 2
   }
 }

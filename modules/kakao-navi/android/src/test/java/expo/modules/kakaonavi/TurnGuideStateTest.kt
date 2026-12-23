@@ -253,4 +253,130 @@ class TurnGuideStateTest {
     assertTrue(state.isCurrent(route, 2_000, departure = true, now = now))
     assertFalse(state.isCurrent(route, 1_500, departure = false, now = now))
   }
+
+  private fun display(turn: Int = 1_500, on: Any = route) = state.display(on, turn, departure = false, now = now)
+
+  /** GPS가 끊긴 뒤의 콜백. SDK가 추정 위치를 옮기지 않으면 [advance]는 0이다. */
+  private fun lostPosition(advance: Int = 0, on: Any = route) = position(advance, valid = false, offset = null, on = on)
+
+  private fun loseGps() {
+    state.guideReceived(route, now)
+    repeat(3) { position() }
+    repeat(3) { lostPosition() }
+    now += TurnGuideState.MAX_AGE_MS
+  }
+
+  @Test fun `GPS가 끊기면 10초 뒤 거리만 숨기고 회전은 계속 둔다`() {
+    state.guideReceived(route, now)
+    repeat(3) { position() }
+    val confirmed = now
+    repeat(3) { lostPosition() }
+    assertEquals(TurnDisplay.FULL, display())
+    now = confirmed + TurnGuideState.MAX_AGE_MS
+    assertEquals(TurnDisplay.FULL, display())
+    now++
+    assertEquals(TurnDisplay.WITHOUT_DISTANCE, display())
+    // 차로는 거리까지 확인된 회전에만 쓴다.
+    assertFalse(shown())
+    now += 600_000
+    assertEquals(TurnDisplay.WITHOUT_DISTANCE, display())
+  }
+
+  @Test fun `추정 위치가 나아가는 동안에는 거리를 계속 보여주고 멈추면 10초 뒤 숨긴다`() {
+    position()
+    repeat(40) { lostPosition(advance = 10); assertEquals(TurnDisplay.FULL, display(turn = 1_000)) }
+    repeat(10) { lostPosition(); assertEquals(TurnDisplay.FULL, display(turn = 1_000)) }
+    lostPosition()
+    assertEquals(TurnDisplay.WITHOUT_DISTANCE, display(turn = 1_000))
+  }
+
+  @Test fun `끊긴 동안 추정 위치가 회전을 지나면 바로 내린다`() {
+    position()
+    lostPosition(advance = 100)
+    assertEquals(TurnDisplay.NONE, display(turn = remaining + 1))
+    loseGps()
+    assertEquals(TurnDisplay.NONE, display(turn = remaining + 1))
+  }
+
+  @Test fun `GPS가 유효한데 매칭되지 않거나 나아가지 않으면 10초 뒤 회전을 내린다`() {
+    position()
+    repeat(11) { position(advance = 0) }
+    assertEquals(TurnDisplay.NONE, display())
+    position()
+    repeat(11) { position(advance = 0, valid = false) }
+    assertEquals(TurnDisplay.NONE, display())
+    // 이미 경로를 벗어났을 수 있는 상태에서 끊겨도 남기지 않는다.
+    position()
+    repeat(5) { position(advance = 0) }
+    lostPosition()
+    now += TurnGuideState.MAX_AGE_MS
+    assertEquals(TurnDisplay.NONE, display())
+  }
+
+  @Test fun `유효한 채로 콜백이 멈추면 10초 뒤 회전을 내린다`() {
+    repeat(3) { position() }
+    now += TurnGuideState.MAX_AGE_MS + 1
+    assertEquals(TurnDisplay.NONE, display())
+  }
+
+  @Test fun `끊긴 동안 이탈하거나 다른 경로로 바뀌면 바로 내린다`() {
+    loseGps()
+    assertEquals(TurnDisplay.WITHOUT_DISTANCE, display())
+    lostPosition(on = Any())
+    assertEquals(TurnDisplay.NONE, display())
+    state.outOfRoute()
+    assertEquals(TurnDisplay.NONE, display())
+
+    position()
+    loseGps()
+    state.outOfRoute()
+    assertEquals(TurnDisplay.NONE, display())
+    state.searchEnded()
+    lostPosition()
+    assertEquals(TurnDisplay.NONE, display())
+    // 돌아온 뒤에는 기존 복귀 규칙을 따른다.
+    repeat(2) { position(); assertEquals(TurnDisplay.NONE, display()) }
+    position()
+    assertEquals(TurnDisplay.FULL, display())
+  }
+
+  @Test fun `한 번도 확인되지 않은 경로에서는 끊겨도 회전을 남기지 않는다`() {
+    repeat(3) { lostPosition() }
+    now += TurnGuideState.MAX_AGE_MS
+    assertEquals(TurnDisplay.NONE, display())
+  }
+
+  @Test fun `GPS가 돌아오면 첫 유효한 위치에서 거리를 되살리고 지난 회전은 내린다`() {
+    loseGps()
+    position(advance = 200)
+    assertEquals(TurnDisplay.FULL, display(turn = remaining))
+    assertEquals(TurnDisplay.NONE, display(turn = remaining + 1))
+    // 달리는 중에 추정이 멈춘 자리로 돌아와도 경로 위면 바로 확인한다.
+    loseGps()
+    position(advance = 0)
+    assertEquals(TurnDisplay.FULL, display(turn = 100))
+  }
+
+  @Test fun `GPS가 경로에서 먼 곳으로 돌아오면 첫 위치로 거리를 되살리지 않는다`() {
+    loseGps()
+    position(advance = 5, offset = 50.1)
+    assertEquals(TurnDisplay.NONE, display())
+  }
+
+  @Test fun `끊긴 동안 같은 경로의 새 객체로 바뀌면 다음 위치까지 회전을 유지한다`() {
+    loseGps()
+    val renewed = Any()
+    fun held() = state.holds(route, renewed, now) { true }
+    assertTrue(held())
+    now += 60_000
+    assertTrue(held())
+    assertEquals(null, state.expiresIn(now))
+    assertEquals(TurnDisplay.WITHOUT_DISTANCE, display())
+    // 새 객체의 지시와 멈춘 위치가 와도 거리를 되살리지 않는다.
+    state.guideReceived(renewed, now)
+    lostPosition(on = renewed)
+    assertEquals(TurnDisplay.WITHOUT_DISTANCE, display(on = renewed))
+    position(on = renewed)
+    assertEquals(TurnDisplay.FULL, display(on = renewed))
+  }
 }

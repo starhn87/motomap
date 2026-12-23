@@ -42,4 +42,14 @@ class TurnCardManeuverTest {
     assertEquals("안내대로", turnCardFallback(searching = false))
     assertEquals("경로 재탐색 중", turnCardFallback(searching = true))
   }
+
+  @Test fun `재탐색 문구만 시스템 글씨가 커도 작은 카드에 들어갈 만큼 줄인다`() {
+    assertEquals(29, maneuverMinimumTextSize("경로 재탐색 중", scaled = 58, unscaled = 29))
+    for (text in listOf("안내대로", "우회전", "고가차도 진입")) {
+      assertEquals(58, maneuverMinimumTextSize(text, scaled = 58, unscaled = 29))
+    }
+    // 기본 크기와 더 작은 글씨 설정에서는 그대로다.
+    assertEquals(29, maneuverMinimumTextSize("경로 재탐색 중", scaled = 29, unscaled = 29))
+    assertEquals(25, maneuverMinimumTextSize("경로 재탐색 중", scaled = 25, unscaled = 29))
+  }
 }
