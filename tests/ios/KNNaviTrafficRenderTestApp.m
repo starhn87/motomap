@@ -1431,6 +1431,12 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
   BOOL visible=bar && !bar.hidden && bar.states.count;
   BOOL colorMatched=visible && CheckVehicleGPSColors(host, bar);
   KNNaviRouteView *routeView=[host valueForKey:@"naviView"];
+  // 이 앱에는 GPS가 오지 않아 10초가 지난 지시는 이미 내려가 있다. 그 카드를 기록하고, 배치 검사 동안만 지시를 유효하게 둔다.
+  d[@"cardWithoutGPS"]=@{@"title":[routeView valueForKey:@"maneuverTitle"]?:@"",@"status":[routeView valueForKey:@"maneuverStatus"]?:@""};
+  [host setValue:NSDate.date forKey:@"turnConfirmedAt"];
+  [host performSelector:@selector(updateBottomPanel)];
+  [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer){[host setValue:NSDate.date forKey:@"turnConfirmedAt"];}];
+  [routeView layoutIfNeeded];
   NSMutableArray *mixedLaneChecks = [NSMutableArray new];
   NSMutableArray *laneArtworkChecks = [NSMutableArray new];
   NSMutableArray *portraitLaneScaleChecks = [NSMutableArray new];

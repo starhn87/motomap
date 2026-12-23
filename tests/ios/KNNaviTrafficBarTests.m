@@ -12,6 +12,7 @@
 @interface KNNaviViewController : UIViewController
 - (void)refreshTrafficBar;
 - (void)refreshFooterPosition;
+- (void)refreshCurrentRoute;
 - (void)resetTrafficBar;
 - (void)pauseForInactive;
 - (void)updateBottomPanel;
@@ -38,6 +39,7 @@
 @interface LaneControllerProbe : TrafficControllerProbe @end
 @implementation LaneControllerProbe
 - (void)updateCurrentLocationWithGuide:(KNGuide_Location *)guide {}
+- (void)requestFooterPosition:(void (^)(CLLocation *))completion {} // 끝나지 않는 위치 요청
 @end
 @interface TrafficGPSProbe : NSObject
 @property(nonatomic) BOOL valid;
@@ -119,7 +121,9 @@
 @property(nonatomic, strong) TrafficGuideProbe *locationGuide;
 @property(nonatomic, strong) TrafficRouteGuideProbe *routeGuide;
 @end
-@implementation TrafficGuidanceProbe @end
+@implementation TrafficGuidanceProbe
+- (void)reRoute {}
+@end
 @interface TrafficPanelProbe : NSObject
 @property(nonatomic) BOOL ready;
 @property(nonatomic) BOOL expanded;
@@ -142,6 +146,7 @@
 @property(nonatomic) SInt32 lastOffset;
 @end
 @implementation TrafficLocationProbe
+- (DoublePoint)pos { DoublePoint point = {0, 0}; return point; }
 - (BOOL)isSameToLocation:(KNLocation *)location { return (id)location == self; }
 - (instancetype)init { if ((self = [super init])) self.missingAt = -1; return self; }
 - (KNLocation *)locationAfterDist:(SInt32)distance {
@@ -260,6 +265,9 @@ static void CheckLaneDuringTrafficCorrection(UIWindow *window, void (^check)(BOO
   position.gpsOrigin.posTrust = YES;
   [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
   check([controller canShowLane], @"a new matched sample restores lane eligibility");
+  [controller setValue:NSDate.date forKey:@"routeLostAt"];
+  check(![controller canShowLane], @"lanes stay hidden until the return to the route is confirmed");
+  [controller setValue:nil forKey:@"routeLostAt"];
   for (NSNumber *code in @[@(KNRGCode_UnderPath), @(KNRGCode_RightOverPathSide)]) {
     turn.curDirection.rgCode = code.intValue;
     [recommended setValue:@8 forKey:@"turnType"];
@@ -367,6 +375,7 @@ static TrafficGuideProbe *ManeuverPosition(ManeuverRouteProbe *route, SInt32 rem
   ManeuverLocationProbe *location = [ManeuverLocationProbe new];
   location.route = route; location.remaining = remaining; location.roadName = road;
   guide.locationForPrimaryRoute = (KNLocation *)location;
+  guide.gpsOrigin.pos = guide.gpsMatched.pos = location.pos;
   return guide;
 }
 
@@ -407,6 +416,21 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   // 출발 직후: 재탐색 문구 없이 진행 문구를 쓰고, SDK에 지시가 생기면 콜백 전에 표시한다.
   [controller guidanceGuideStarted:sdk];
   expect(@[follow], @"a new guide without a position is not a reroute");
+  // 첫 매칭 전의 자동 확인은 재탐색이 아니고, 직접 누른 새로고침과 이탈은 재탐색이다.
+  [controller guidanceCheckingRouteChange:sdk];
+  [controller guidanceRouteUnchanged:sdk];
+  expect(@[follow], @"an automatic check before the first match is not a reroute");
+  [controller refreshCurrentRoute];
+  [controller guidanceCheckingRouteChange:sdk];
+  [controller guidanceRouteUnchanged:sdk];
+  expect((@[rerouting, follow]), @"a requested refresh before the first match is a reroute");
+  [controller guidanceCheckingRouteChange:sdk];
+  [controller guidanceRouteUnchanged:sdk];
+  expect(@[follow], @"a finished refresh does not affect the next automatic check");
+  [controller guidanceOutOfRoute:sdk];
+  expect(@[rerouting], @"a deviation before the first match is a reroute");
+  [controller guidanceGuideStarted:sdk];
+  [view.history removeAllObjects];
   move(ManeuverPosition(route, 3600, @"강남대로"));
   expect(@[@"강남대로 따라 진행"], @"a matched road name is shown while the turn is missing");
   guidance.routeGuide = guideFor(left);
@@ -457,6 +481,18 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   move(ManeuverPosition(route, 3400, @"강남대로"));
   [view.history removeAllObjects];
 
+  // 유지하는 동안 회전을 지나면 다음 위치에서 바로 내린다.
+  ManeuverRouteProbe *passed = copyRoute(2900);
+  keepRoute(passed);
+  guidance.routeGuide = guideFor(passed.mainDirectionList[0]);
+  move(ManeuverPosition(passed, 2890, @"강남대로"));
+  expect((@[@"좌회전", @"강남대로 따라 진행"]), @"a held turn is dropped by the first position past it");
+  route = copyRoute(2900);
+  guidance.routesOnGuide = @[route];
+  guidance.routeGuide = guideFor(route.mainDirectionList[0]);
+  move(ManeuverPosition(route, 3400, @"강남대로"));
+  [view.history removeAllObjects];
+
   // 비공개 경로 접근이 없어도 안내 지점과 일치하는 지시는 계속 보이고, 다른 경로의 지시는 거부한다.
   ManeuverRouteHidden = YES;
   [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
@@ -481,18 +517,121 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   move(ManeuverPosition(route, 3400, @"강남대로"));
   [view.history removeAllObjects];
 
-  // 이탈: 늦게 온 매칭·콜백에도 옛 지시를 숨기고, 같은 경로로 끝나면 새 위치에서 복구한다.
+  // 이탈: 늦게 온 매칭·콜백에도 옛 지시를 숨기고, 탐색이 끝나면 재탐색 문구만 내린다.
   [controller guidanceOutOfRoute:sdk];
   [controller guidance:sdk didUpdateLocation:(KNGuide_Location *)guidance.locationGuide];
   [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
   expect(@[rerouting], @"leaving the route hides the old turn");
   [controller guidance:sdk routeUnchangedWithError:nil];
-  expect(@[rerouting], @"a failed reroute does not reuse a position from before the deviation");
+  expect(@[follow], @"a failed reroute ends the reroute text without the old turn");
+  // 실측: 다른 도로를 달리면 매칭 좌표는 움직이지만 경로의 남은 거리는 새 시각으로 되풀이된다.
+  for (NSInteger i = 0; i < 4; i++) {
+    TrafficGuideProbe *repeated = ManeuverPosition(route, 3400, @"강남대로");
+    ((ManeuverLocationProbe *)repeated.locationForPrimaryRoute).x = 3400 + 20 * ((SInt32)i + 1);
+    repeated.gpsOrigin.pos = repeated.gpsMatched.pos = repeated.locationForPrimaryRoute.pos;
+    move(repeated);
+  }
+  expect(@[follow], @"a frozen remaining distance does not count as returning");
+  // 실측: 멀리 떨어진 채로 경로 지점이 조금씩 전진하고 지시 콜백도 온다.
+  for (NSInteger i = 0; i < 4; i++) {
+    TrafficGuideProbe *distant = ManeuverPosition(route, 3390 - 5 * (SInt32)i, @"강남대로");
+    distant.gpsOrigin.pos = (DoublePoint){3390, 300};
+    move(distant);
+    [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  }
+  expect(@[follow], @"progress and turn callbacks far from the route do not count as returning");
   move(ManeuverPosition(route, 3300, @"강남대로"));
-  expect(@[@"좌회전"], @"returning to the kept route recovers without a route callback");
+  move(ManeuverPosition(route, 3295, @"강남대로"));
+  move(ManeuverPosition(route, 3295, @"강남대로"));
+  expect(@[follow], @"two advancing positions do not confirm the return");
+  move(ManeuverPosition(route, 3289, @"강남대로"));
+  expect(@[@"좌회전"], @"advancing along the kept route restores the turn");
   [controller guidanceOutOfRoute:sdk];
   [controller guidanceRouteUnchanged:sdk];
-  expect((@[rerouting, @"좌회전"]), @"an unchanged route recovers without a route callback");
+  move(ManeuverPosition(route, 3280, @"강남대로"));
+  expect((@[rerouting, follow]), @"an unchanged route waits for a confirmed return");
+  // 유지된 경로가 새 객체로 와도 돌아온 것으로 보지 않는다.
+  [controller guidanceOutOfRoute:sdk];
+  route = copyRoute(2900);
+  keepRoute(route);
+  guidance.routeGuide = guideFor(route.mainDirectionList[0]);
+  move(ManeuverPosition(route, 3270, @"강남대로"));
+  expect((@[rerouting, follow]), @"a new object for the kept route does not confirm the return");
+  move(ManeuverPosition(route, 3264, @"강남대로"));
+  move(ManeuverPosition(route, 3258, @"강남대로"));
+  expect((@[follow, @"좌회전"]), @"advancing on the new object restores the turn");
+
+  // 화면이 켜진 채 GPS와 지시 콜백이 끊기면 10초 뒤 회전을 내린다.
+  [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  guidance.locationGuide.gpsOrigin.timestamp = [NSDate dateWithTimeIntervalSinceNow:-9.7];
+  [controller setValue:nil forKey:@"turnConfirmedAt"];
+  [controller updateBottomPanel];
+  // 다른 만료 시각이 대신 갱신해 주지 않게 한다.
+  [controller setValue:nil forKey:@"trafficLocationGuide"];
+  [controller setValue:NSDate.date forKey:@"currentLocationGPSAt"];
+  [controller setValue:nil forKey:@"currentLocationAt"];
+  [controller updateBottomPanel];
+  expect(@[@"좌회전"], @"a turn stays while its position is recent");
+  [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.6]];
+  expect(@[follow], @"a turn expires ten seconds after the last position");
+
+  // GPS가 끊긴 뒤의 추정 위치. 실측처럼 무효로 표시되고 시각은 늘 새것이다.
+  TrafficGuideProbe *(^estimate)(SInt32) = ^(SInt32 remaining) {
+    TrafficGuideProbe *position = ManeuverPosition(route, remaining, @"강남대로");
+    position.gpsOrigin.valid = position.gpsMatched.valid = NO;
+    return position;
+  };
+  void (^age)(void) = ^{ // 지금까지 받은 확인을 모두 10초보다 오래된 것으로 만든다
+    NSDate *old = [NSDate dateWithTimeIntervalSinceNow:-20];
+    guidance.locationGuide.gpsOrigin.timestamp = old;
+    if ([controller respondsToSelector:NSSelectorFromString(@"confirmedLocation")]) {
+      [[controller valueForKeyPath:@"confirmedLocation.gpsOrigin"] setValue:old forKey:@"timestamp"];
+    }
+    [controller setValue:old forKey:@"turnConfirmedAt"];
+  };
+  move(ManeuverPosition(route, 3240, @"강남대로"));
+  [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  [view.history removeAllObjects];
+  // 추정 위치 전진: 확인이 10초 넘게 끊겨도 남은 거리가 줄면 앞의 회전을 유지한다.
+  age();
+  move(estimate(3230));
+  age();
+  move(estimate(3220));
+  expect(@[@"좌회전"], @"an advancing estimate keeps the turn ahead");
+  // 추정 위치 정지: 시각만 새로 오면 확인으로 치지 않는다. 조금 뒤로 갔다 와도 같다.
+  move(estimate(3220));
+  expect(@[@"좌회전"], @"a stalled estimate does not drop the turn at once");
+  age();
+  move(estimate(3220));
+  move(estimate(3225));
+  move(estimate(3220));
+  expect(@[follow], @"a stalled estimate with fresh times does not keep the turn");
+  // 이탈 중 추정 위치: 10m 넘게 이어서 전진해도 돌아온 것으로 보지 않는다.
+  move(ManeuverPosition(route, 3215, @"강남대로"));
+  expect(@[@"좌회전"], @"a valid position restores the turn after a stall");
+  [controller guidanceOutOfRoute:sdk];
+  [controller guidance:sdk routeUnchangedWithError:nil];
+  for (SInt32 remaining = 3210; remaining > 3170; remaining -= 6) move(estimate(remaining));
+  expect((@[rerouting, follow]), @"estimates do not confirm the return to the route");
+  for (SInt32 remaining = 3170; remaining > 3150; remaining -= 6) move(ManeuverPosition(route, remaining, @"강남대로"));
+  expect((@[follow, @"좌회전"]), @"valid positions confirm the return after estimates");
+  // 추정 중 회전 통과: 지시 콜백이 남아 있어도 지난 회전은 내린다.
+  [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  move(estimate(2890));
+  expect((@[@"좌회전", @"강남대로 따라 진행"]), @"an estimate past the turn drops it");
+  move(ManeuverPosition(route, 3260, @"강남대로"));
+  [view.history removeAllObjects];
+
+  // 앱에 돌아오면 위치 요청이 끝나기 전에 카드를 다시 평가한다.
+  move(ManeuverPosition(route, 3200, @"강남대로"));
+  [view.history removeAllObjects];
+  [controller pauseForInactive];
+  guidance.locationGuide.gpsOrigin.timestamp = [NSDate dateWithTimeIntervalSinceNow:-20];
+  [controller setValue:[NSDate dateWithTimeIntervalSinceNow:-20] forKey:@"currentLocationGPSAt"];
+  [controller setValue:view forKey:@"poiListenerMap"]; // 지도 연결이 카드 갱신을 대신하지 않게 한다
+  [controller refreshFooterPosition];
+  expect(@[follow], @"resuming with an old position drops the turn at once");
+  guidance.locationGuide.gpsOrigin.timestamp = NSDate.date;
 
   // 비활성 복귀 때 이미 지난 지시는 쓰지 않는다.
   [controller pauseForInactive];
@@ -532,6 +671,40 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   guidance.routesOnGuide = @[route]; guidance.routeGuide = nil; guidance.locationGuide = nil;
   [controller guidanceGuideStarted:sdk];
   expect((@[rerouting, follow]), @"an edited route ends the reroute text when its guide starts");
+
+  // 첫 위치 전 ‘출발’: 안내 시작 전 시각의 위치만 있으면 10초가 지나도 유지한다.
+  route = copyRoute(3000);
+  ManeuverTurnProbe *start = ManeuverTurn(route, KNRGCode_Start, 5000);
+  route.mainDirectionList = [@[start] arrayByAddingObjectsFromArray:route.mainDirectionList];
+  guidance.routesOnGuide = @[route];
+  TrafficGuideProbe *seed = ManeuverPosition(route, 5000, @"강남대로");
+  [controller guidanceGuideStarted:sdk];
+  guidance.routeGuide = guideFor(start);
+  [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  move(seed);
+  [view.history removeAllObjects];
+  age();
+  [controller updateBottomPanel];
+  expect(@[@"출발"], @"departure stays past ten seconds before the first position");
+  [controller pauseForInactive];
+  [view.history removeAllObjects];
+  [controller updateBottomPanel];
+  expect(@[@"출발"], @"departure survives leaving and returning to the app");
+  [controller guidanceCheckingRouteChange:sdk];
+  [controller guidanceRouteUnchanged:sdk];
+  expect(@[@"출발"], @"an automatic check before the first position keeps departure");
+  // 첫 위치가 온 뒤에는 일반 규칙대로 10초 뒤 내린다.
+  move(ManeuverPosition(route, 5000, @"강남대로"));
+  [view.history removeAllObjects];
+  age();
+  [controller updateBottomPanel];
+  expect(@[follow], @"departure expires normally after the first position");
+  [controller guidanceGuideStarted:sdk];
+  [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  [view.history removeAllObjects];
+  [controller guidanceOutOfRoute:sdk];
+  [controller guidance:sdk routeUnchangedWithError:nil];
+  expect((@[rerouting, follow]), @"departure is hidden after leaving the route");
 
   [controller pauseForInactive];
   [controller setValue:nil forKey:@"naviView"];
