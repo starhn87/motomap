@@ -706,6 +706,45 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   [controller guidance:sdk routeUnchangedWithError:nil];
   expect((@[rerouting, follow]), @"departure is hidden after leaving the route");
 
+  // 지시 콜백 없이 되살린 ‘출발’도 문구·화살표·거리가 같은 지시를 가리킨다.
+  BOOL (^cardShowsStart)(void) = ^BOOL {
+    ManeuverLocationProbe *current = view.card.curLocation;
+    return view.card.direction == start && current.route == route && current.remaining == 5000;
+  };
+  void (^leaveOldCard)(void) = ^{ // SDK 카드에 이전 경로의 지시가 남은 상태
+    view.card.direction = left;
+    view.card.curLocation = left.location;
+  };
+  guidance.locationGuide = nil;
+  [controller guidanceGuideStarted:sdk];
+  leaveOldCard();
+  [view.history removeAllObjects];
+  [controller updateBottomPanel];
+  expect(@[@"출발"], @"a stored departure is shown without a callback or position");
+  check(cardShowsStart(), @"a stored departure replaces the old arrow and distance");
+  seed = ManeuverPosition(route, 5000, @"강남대로");
+  [controller guidanceGuideStarted:sdk];
+  [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  move(seed);
+  age();
+  [controller pauseForInactive];
+  leaveOldCard();
+  [view.history removeAllObjects];
+  [controller updateBottomPanel];
+  expect(@[@"출발"], @"departure is recovered after the callback guide was cleared");
+  check(cardShowsStart(), @"a recovered departure replaces the old arrow and distance");
+
+  // 주행 중 경로 편집: 안내 시작 전에 잰 위치가 이미 출발점을 지났으면 ‘출발’을 되살리지 않는다.
+  seed = ManeuverPosition(route, 4990, @"강남대로");
+  [controller guidanceGuideStarted:sdk];
+  [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
+  [view.history removeAllObjects];
+  move(seed);
+  expect(@[@"강남대로 따라 진행"], @"a position past the start drops departure");
+  age();
+  [controller updateBottomPanel];
+  expect(@[follow], @"departure past the start does not return when that position gets old");
+
   [controller pauseForInactive];
   [controller setValue:nil forKey:@"naviView"];
   [controller.view removeFromSuperview];
