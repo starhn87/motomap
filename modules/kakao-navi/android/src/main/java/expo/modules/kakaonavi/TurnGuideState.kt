@@ -11,6 +11,8 @@ internal class TurnGuideState {
   private var confirmedAt: Long? = null
   private var returnSteps = 0
   private var returnDistance = 0
+  private var roadRoute: Any? = null
+  private var road: String? = null
   private var guideRoute: Any? = null
   private var guideAt = 0L
 
@@ -69,23 +71,30 @@ internal class TurnGuideState {
     }
   }
 
+  /** 활성 경로 위로 맞춘 위치의 도로명만 기억한다. */
+  fun roadUpdated(route: Any, name: String?) {
+    roadRoute = route
+    road = name
+  }
+
   fun isCurrent(route: Any, turnRemaining: Int, departure: Boolean, now: Long): Boolean {
     if (phase != Phase.ON_ROUTE) return false
     val guideFresh = guideRoute === route && now - guideAt <= MAX_AGE_MS
     // 첫 위치를 받기 전에는 출발 지시만 시간제한 없이 유지한다.
     if (this.route !== route) return departure || guideFresh
-    if (turnRemaining - remaining > PASSED_TOLERANCE_M) return false
+    // SDK는 위치마다 다음 지시를 먼저 알린 뒤 위치를 알린다. 위치가 회전을 지났다면 옛 지시다.
+    if (turnRemaining > remaining) return false
     return guideFresh || positionFresh(now)
   }
 
-  /** 이탈 중이거나 위치가 멈췄으면 SDK의 도로명도 예전 도로의 것이다. */
-  fun canNameRoad(now: Long) = phase == Phase.ON_ROUTE && (route == null || positionFresh(now))
+  /** 이탈 중이거나 위치가 멈췄거나 경로가 바뀌었으면 기억한 도로명은 예전 도로의 것이다. */
+  fun roadName(activeRoute: Any?, now: Long): String? =
+    road.takeIf { activeRoute != null && roadRoute === activeRoute && phase == Phase.ON_ROUTE && positionFresh(now) }
 
   private fun positionFresh(now: Long) = confirmedAt?.let { now - it <= MAX_AGE_MS } == true
 
   companion object {
     const val MAX_AGE_MS = 10_000L
-    private const val PASSED_TOLERANCE_M = 50
     private const val RETURN_STEPS = 3
     private const val RETURN_DISTANCE_M = 10
   }

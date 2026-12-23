@@ -1163,8 +1163,9 @@ internal class KakaoGuideController(
       it.curDirection?.location?.route === guidance?.routesOnGuide?.firstOrNull()
     } ?: manualRefresh)
     val searching = started && (turnState.searching || pendingEdit != null || checking)
-    return turnCardFallback(searching, roadName?.takeIf {
-      lastGps?.isFresh() == true && turnState.canNameRoad(android.os.SystemClock.elapsedRealtime())
+    val route = guidance?.routesOnGuide?.firstOrNull()?.takeIf { it !== trafficReplacedRoute?.get() }
+    return turnCardFallback(searching, turnState.roadName(route, android.os.SystemClock.elapsedRealtime())?.takeIf {
+      lastGps?.isFresh() == true
     })
   }
 
@@ -1563,6 +1564,9 @@ internal class KakaoGuideController(
       stateDelegate = this@KakaoGuideController
     }
     view = naviView
+    // 이전 화면이나 화면이 없는 동안 보관한 지시는 새 화면의 화살표와 거리에 들어가 있지 않다.
+    currentTurnGuide = null
+    maneuverTitle = null
     guidance = engine
     engine.guideStateDelegate = this
     engine.locationGuideDelegate = this
@@ -1693,6 +1697,7 @@ internal class KakaoGuideController(
     naviView.mapComponent.setRouteTheme(driveDay, driveNight, trafficDay, trafficNight)
     if (arrival == null) naviView.initWithGuidance(engine, trip, activePriority, avoidOptions)
     else naviView.guidance = engine
+    restoreTurnGuide()
     val guideMap = naviView.mapComponent.mapView
     traffic?.followMapTheme(guideMap.getNight())
     guideMap.setOnTouchListener { _, event ->
@@ -2609,9 +2614,11 @@ internal class KakaoGuideController(
     }
     refreshing = false
     manualRefresh = false
+    // 첫 갱신부터 SDK에 남은 지시를 읽을 수 있게 시작 상태를 먼저 켠다.
+    val first = !started
+    started = true
     updatePanel()
-    if (!started) {
-      started = true
+    if (first) {
       handler.removeCallbacks(timeout)
       request?.emit?.invoke("onGuideStarted", Bundle())
       request?.opening?.resolve()
@@ -2745,6 +2752,7 @@ internal class KakaoGuideController(
       val route = here.route ?: return@let
       turnState.positionUpdated(route, route.remainDistFromLocation(here), locationGuide.gpsMatched?.valid == true,
         gps.speed >= TURN_MOVING_SPEED_KMH, gps.timestamp.timeInMillis, android.os.SystemClock.elapsedRealtime())
+      turnState.roadUpdated(route, here.roadName)
     }
     scheduleTurnExpiry()
     lastMatched = lastLaneMatched

@@ -16,10 +16,11 @@ class TurnGuideStateTest {
     now += 1_000
     remaining -= advance
     state.positionUpdated(on, remaining, valid, moving, now, now)
+    state.roadUpdated(on, "옛 도로")
   }
 
   private fun shown(turn: Int = 1_500, on: Any = route) = state.isCurrent(on, turn, departure = false, now = now)
-  private fun fallback() = turnCardFallback(state.searching, "옛 도로".takeIf { state.canNameRoad(now) })
+  private fun fallback() = turnCardFallback(state.searching, state.roadName(route, now))
 
   private fun leaveRoute() {
     state.guideReceived(route, now)
@@ -158,8 +159,23 @@ class TurnGuideStateTest {
   @Test fun `지난 회전은 최신 위치에서도 보여주지 않는다`() {
     position()
     state.guideReceived(route, now)
-    assertTrue(shown(turn = remaining + 50))
-    assertFalse(shown(turn = remaining + 51))
+    assertTrue(shown(turn = remaining))
+    assertFalse(shown(turn = remaining + 1))
+  }
+
+  @Test fun `도로명은 활성 경로에 맞춘 위치의 것만 쓴다`() {
+    assertEquals("경로 따라 진행", fallback())
+    position()
+    assertEquals("옛 도로 따라 진행", fallback())
+    // 경로가 바뀌면 새 경로에 맞춘 위치가 올 때까지 이전 도로명을 쓰지 않는다.
+    val next = Any()
+    assertEquals(null, state.roadName(next, now))
+    assertEquals(null, state.roadName(null, now))
+    position(on = next)
+    assertEquals("옛 도로", state.roadName(next, now))
+    assertEquals(null, state.roadName(route, now))
+    state.roadUpdated(next, null)
+    assertEquals("경로 따라 진행", turnCardFallback(state.searching, state.roadName(next, now)))
   }
 
   @Test fun `첫 위치 전에는 출발만 계속 보여준다`() {
