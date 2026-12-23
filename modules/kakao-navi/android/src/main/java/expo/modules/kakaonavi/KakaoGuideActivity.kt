@@ -106,6 +106,7 @@ internal const val TURN_CARD_EDGE_INSET_DP = 12
 private const val LANE_DISTANCE_HEIGHT_DP = 26
 private const val LANE_CODE_HEIGHT_DP = 38
 private const val LANE_GPS_MAX_AGE_MS = 3_000L
+private const val TURN_PASSED_TOLERANCE_M = 50
 private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
 internal const val GUIDE_FOOTER_OCCLUSION_DP = 76
@@ -447,6 +448,13 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
   }
 }
 
+/** 현재 경로의 지시가 없을 때 회전 카드에 쓸 문구. 확인하지 않은 회전이나 직진은 말하지 않는다. */
+internal fun turnCardFallback(searching: Boolean, roadName: String?): String {
+  if (searching) return "경로 재탐색 중"
+  val road = roadName?.trim()?.takeIf { it.isNotEmpty() && it != "-" }
+  return if (road != null) "$road 따라 진행" else "경로 따라 진행"
+}
+
 internal fun turnCardManeuver(
   current: Int, next: Int? = null, gapMeters: Int = 0, directionNames: List<String>? = null, nodeName: String? = null,
 ): String = when (current) {
@@ -622,12 +630,17 @@ internal class KakaoGuideController(
   private val pictureLocation = IntArray(2)
   private var laneGuide: View? = null
   private var routeLaneGuide: KNGuide_Route? = null
+  // SDK 카드에 마지막으로 넣은 회전 지시. 차로 안내와 달리 경로 확인 중에도 유지한다.
+  private var currentTurnGuide: KNGuide_Route? = null
   private var maneuverTitle: String? = null
+  private var offRoute = false
   private val currentTurnDetailOpacity = listOf(
     NaviResources.id.cur_direction_img,
     NaviResources.id.cur_direction_distance,
     NaviResources.id.cur_direction_unit,
   ).associateWith { GuidePictureTranslation(View.ALPHA) }
+  private val waitingTextHorizontal = GuidePictureTranslation(View.TRANSLATION_X)
+  private val waitingTextVertical = GuidePictureTranslation(View.TRANSLATION_Y)
   private var laneRoute: WeakReference<KNRoute>? = null
   private var laneCode: View? = null
   private var laneVisible = false
@@ -640,6 +653,7 @@ internal class KakaoGuideController(
   private var manualRefresh = false
   private var lastMatched: KNLocation? = null
   private var lastLaneMatched: KNLocation? = null
+  private var lastTurnMatched: KNLocation? = null
   private var trafficStartRoute: KNRoute? = null
   private var trafficReplacedRoute: WeakReference<KNRoute>? = null
   private var awaitingUnchangedTrafficRoute = false
@@ -838,7 +852,7 @@ internal class KakaoGuideController(
     if (viewport != null && vehicle != null) {
       val artwork = landscapeDirectionBounds(popup)
       val current = visibleTurnCardBounds(turn)
-      val nextCard = view?.nextDirComponent?.takeIf { routeLaneGuide?.nextDirection != null }
+      val nextCard = view?.nextDirComponent?.takeIf { currentTurnGuide?.nextDirection != null }
       val next = visiblePictureBounds(nextCard)
       val icon = next?.let { visiblePictureBounds(nextCard?.findViewById(NaviResources.id.next_direction_img)) }
       val distance = next?.let { visiblePictureBounds(nextCard?.findViewById(NaviResources.id.next_direction_distance)) }
@@ -1097,11 +1111,53 @@ internal class KakaoGuideController(
   }
 
   private fun verifiedTurnGuide(): KNGuide_Route? {
-    if (refreshing || maneuverTitle == null) return null
-    val guide = routeLaneGuide ?: return null
-    val engine = guidance?.takeIf { it.guideState == KNGuideState.KNGuideState_OnRouteGuide } ?: return null
-    val route = engine.routesOnGuide?.firstOrNull() ?: return null
-    return guide.takeIf { it.curDirection?.location?.route === route }
+    if (maneuverTitle == null) return null
+    return currentTurnGuide?.takeIf(::isCurrentTurnGuide)
+  }
+
+  /** 활성 경로에 속하고 아직 지나지 않은 지시만 카드에 쓴다. */
+  private fun isCurrentTurnGuide(guide: KNGuide_Route): Boolean {
+    if (offRoute || pendingEdit != null || arrival != null) return false
+    val engine = guidance?.takeIf { it.guideState == KNGuideState.KNGuideState_OnRouteGuide } ?: return false
+    val route = engine.routesOnGuide?.firstOrNull() ?: return false
+    val turn = guide.curDirection?.location ?: return false
+    if (turn.route !== route || route === trafficReplacedRoute?.get()) return false
+    val here = lastTurnMatched?.takeIf { it.route === route } ?: return true
+    return route.remainDistFromLocation(turn) - route.remainDistFromLocation(here) <= TURN_PASSED_TOLERANCE_M
+  }
+
+  private fun setTurnGuide(guide: KNGuide_Route) {
+    currentTurnGuide = guide
+    val current = guide.curDirection
+    val next = guide.nextDirection
+    val route = current?.location?.route
+    val gap = if (route != null && current.rgCode.value == 0 && next?.rgCode?.value == 2 && next.location.route === route) {
+      val currentRemaining = route.remainDistFromLocation(current.location)
+      val nextRemaining = route.remainDistFromLocation(next.location)
+      if (nextRemaining >= 0 && currentRemaining <= route.totalDist) currentRemaining - nextRemaining else 0
+    } else 0
+    maneuverTitle = current?.let {
+      turnCardManeuver(it.rgCode.value, next?.rgCode?.value, gap, it.directionNames, it.nodeName)
+    }
+  }
+
+  /** SDK는 지시가 바뀔 때만 콜백을 주므로, 카드가 비면 SDK에 남은 현재 지시를 직접 읽는다. */
+  private fun restoreTurnGuide() {
+    if (!started || isSafetyScreen() || verifiedTurnGuide() != null) return
+    val engine = guidance ?: return
+    val guide = engine.routeGuide?.takeIf { it !== currentTurnGuide && isCurrentTurnGuide(it) } ?: return
+    // 화살표와 거리도 같은 지시로 맞춘 뒤 문구를 바꾼다.
+    view?.guidanceDidUpdateRouteGuide(engine, guide)
+    setTurnGuide(guide)
+  }
+
+  private fun turnFallbackText(): String {
+    // 첫 지시를 받기 전의 자동 확인과, SDK가 새 경로로 바꾼 뒤 콜백을 기다리는 순간은 재탐색으로 표시하지 않는다.
+    val checking = refreshing && (currentTurnGuide?.let {
+      it.curDirection?.location?.route === guidance?.routesOnGuide?.firstOrNull()
+    } ?: manualRefresh)
+    val searching = started && (offRoute || pendingEdit != null || checking)
+    return turnCardFallback(searching, roadName?.takeIf { lastGps?.isFresh() == true })
   }
 
   private fun updateManeuverLabel(content: View, title: String?): Boolean {
@@ -1112,11 +1168,12 @@ internal class KakaoGuideController(
       val child = content.findViewById<View>(id)
       if (title != null || child == null) opacity.clear() else opacity.apply(child, -opacity.base(child))
     }
-    val text = title ?: "안내대로"
+    val text = title ?: turnFallbackText()
     val size = if (isBrowsingMap()) 23 else 17
     val metrics = label.resources.displayMetrics
     val maximum = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size.toFloat(), metrics).roundToInt()
-    val lineHeight = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, (size + 4).toFloat(), metrics).roundToInt()
+    // SDK 글꼴은 줄 높이가 글자 크기보다 훨씬 크다. 최대 크기의 실제 줄 높이를 남겨야 줄어든 글자가 다시 커진다.
+    val lineHeight = Paint(label.paint).apply { textSize = maximum.toFloat() }.fontMetricsInt.let { it.descent - it.ascent }
     val restyle = marquee.visibility != View.INVISIBLE || label.visibility != View.VISIBLE ||
       label.maxLines != 1 || label.ellipsize != TextUtils.TruncateAt.END ||
       TextViewCompat.getAutoSizeMaxTextSize(label) != maximum || label.minHeight != lineHeight
@@ -1136,7 +1193,36 @@ internal class KakaoGuideController(
     }
     val changed = !label.text.contentEquals(text)
     if (changed) label.text = text
-    return restyle || changed
+    val widened = widenWaitingText(marquee, label, title == null)
+    centerWaitingText(content, label, title == null)
+    return restyle || changed || widened
+  }
+
+  /** 긴 도로명이 잘리지 않게 대기 문구는 숨긴 화살표 자리까지 쓴다. 정상 지시는 SDK 문구와 같은 자리로 되돌린다. */
+  private fun widenWaitingText(marquee: View, label: TextView, waiting: Boolean): Boolean {
+    val unset = ConstraintLayout.LayoutParams.UNSET
+    val anchor = (marquee.layoutParams as? ConstraintLayout.LayoutParams)?.startToEnd ?: return false
+    val params = label.layoutParams as? ConstraintLayout.LayoutParams ?: return false
+    val startToEnd = if (waiting) unset else anchor
+    val startToStart = if (waiting) ConstraintLayout.LayoutParams.PARENT_ID else unset
+    if (params.startToEnd == startToEnd && params.startToStart == startToStart) return false
+    params.startToEnd = startToEnd
+    params.startToStart = startToStart
+    label.layoutParams = params
+    return true
+  }
+
+  /** 화살표와 거리가 없는 대기 문구는 카드 가운데에 둔다. 카드 전환 중에는 전환이 위치를 정한다. */
+  private fun centerWaitingText(content: View, label: TextView, waiting: Boolean) {
+    val line = label.layout?.takeIf { it.lineCount > 0 }
+    if (!waiting || line == null || turnCardShadow?.isTransitioning == true) {
+      waitingTextHorizontal.clear()
+      waitingTextVertical.clear()
+      return
+    }
+    val left = label.left + label.totalPaddingLeft + line.getLineLeft(0)
+    waitingTextHorizontal.apply(label, (content.width - line.getLineWidth(0)) / 2f - left)
+    waitingTextVertical.apply(label, (content.height - label.height) / 2f - label.top)
   }
 
   private fun layoutLandscapeTurnContent(content: View, browsing: Boolean): Boolean {
@@ -1145,7 +1231,9 @@ internal class KakaoGuideController(
     val unit = content.findViewById<View>(NaviResources.id.cur_direction_unit)
     val road = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
     val distanceParams = distance.layoutParams as ConstraintLayout.LayoutParams
-    val roadParams = road.layoutParams as ConstraintLayout.LayoutParams
+    // 동작 문구는 대기 중에 넓어지므로 SDK 문구의 자리로 배치 여부를 판단한다.
+    val marquee = content.findViewById<View>(NaviResources.id.cur_direction_marquee_name)
+    val roadParams = marquee.layoutParams as ConstraintLayout.LayoutParams
     val roadAnchor = if (browsing) unit.id else image.id
     if (content.layoutParams.width == ViewGroup.LayoutParams.MATCH_PARENT &&
       distanceParams.startToEnd == image.id && roadParams.startToEnd == roadAnchor) return false
@@ -1177,7 +1265,7 @@ internal class KakaoGuideController(
       baselineToBaseline = distance.id
       marginStart = dp(2)
     }
-    for (label in listOf(road, content.findViewById<View>(NaviResources.id.cur_direction_marquee_name))) {
+    for (label in listOf(road, marquee)) {
       label.layoutParams = ConstraintLayout.LayoutParams(0, wrap).apply {
         startToEnd = roadAnchor
         endToEnd = parent
@@ -1206,6 +1294,8 @@ internal class KakaoGuideController(
       updateManeuverLabel(content, maneuverTitle.takeIf { verifiedTurnGuide() != null })
     } else {
       currentTurnDetailOpacity.values.forEach(GuidePictureTranslation::clear)
+      waitingTextHorizontal.clear()
+      waitingTextVertical.clear()
     }
     if (landscape) layoutLandscapeTurnContent(content, !compact)
     val start = if (floating) dp(TURN_CARD_EDGE_INSET_DP) else 0
@@ -1768,6 +1858,7 @@ internal class KakaoGuideController(
   private fun replaceTrafficRoute(previous: KNRoute, next: KNRoute) {
     if (previous === next) return
     routeLaneGuide = null
+    currentTurnGuide = null
     lastLaneMatched = null
     // 교체 콜백 직후에도 SDK 조회에서 직전 경로가 반환될 수 있다.
     trafficReplacedRoute = WeakReference(previous)
@@ -1955,6 +2046,7 @@ internal class KakaoGuideController(
   private fun updatePanel(target: MotoGuideControls? = panel) {
     val trip = guidance?.trip ?: guideTrip
     updateTraffic()
+    restoreTurnGuide()
     laneVisible = canShowLane()
     applyLaneVisibility()
     if (arrival == null && trip != null) {
@@ -2301,6 +2393,7 @@ internal class KakaoGuideController(
     guideTrip = trip
     previousPassed = edit.passed
     activePriority = edit.priority
+    currentTurnGuide = null
     maneuverTitle = null
     refreshing = false
     manualRefresh = false
@@ -2404,6 +2497,8 @@ internal class KakaoGuideController(
     turnCardShadow?.stopMotion()
     turnCardShadow = null
     currentTurnDetailOpacity.values.forEach(GuidePictureTranslation::clear)
+    waitingTextHorizontal.clear()
+    waitingTextVertical.clear()
     speedLabel = null
     speedSigns = emptyList()
     speedDocked = false
@@ -2478,6 +2573,7 @@ internal class KakaoGuideController(
 
   override fun guidanceGuideStarted(guidance: KNGuidance) {
     if (ended) return
+    offRoute = false
     if (pendingEdit?.trip != null || recoveryTrip != null) trafficRestartRoute = guidance.routesOnGuide?.firstOrNull()
     awaitingUnchangedTrafficRoute = false
     lastRouteSummary = null
@@ -2568,6 +2664,8 @@ internal class KakaoGuideController(
   }
 
   override fun guidanceOutOfRoute(guidance: KNGuidance) {
+    offRoute = true
+    currentTurnGuide = null
     routeLaneGuide = null
     view?.guidanceOutOfRoute(guidance)
     updatePanel()
@@ -2578,6 +2676,7 @@ internal class KakaoGuideController(
     toRoute: KNRoute, toLocation: KNLocation, reason: KNGuideRouteChangeReason,
   ) {
     awaitingUnchangedTrafficRoute = false
+    offRoute = false
     if (fromRoute !== toRoute) trafficRestartRoute = toRoute
     replaceTrafficRoute(fromRoute, toRoute)
     refreshing = false
@@ -2625,6 +2724,7 @@ internal class KakaoGuideController(
     if (laneExpiry in 1..(2 * LANE_GPS_MAX_AGE_MS)) handler.postDelayed(expireLane, laneExpiry + 20)
     // 막대가 뒤로 보정된 거리를 거절해도 차선은 현재 회전 지점과 위치를 따로 확인한다.
     lastLaneMatched = locationGuide.locationForPrimaryRoute?.takeIf { locationGuide.gpsMatched?.valid == true }
+    lastTurnMatched = lastLaneMatched
     lastMatched = lastLaneMatched
     handler.removeCallbacks(expireTraffic)
     handler.postDelayed(expireTraffic, 10_100)
@@ -2641,17 +2741,9 @@ internal class KakaoGuideController(
       refreshing || primary === trafficReplacedRoute?.get() || guidance.guideState != KNGuideState.KNGuideState_OnRouteGuide
     }
     laneRoute = primary?.let(::WeakReference)
-    val current = routeLaneGuide?.curDirection
-    val next = routeLaneGuide?.nextDirection
-    val gap = if (primary != null && current?.rgCode?.value == 0 && next?.rgCode?.value == 2 &&
-      current.location.route === primary && next.location.route === primary) {
-      val currentRemaining = primary.remainDistFromLocation(current.location)
-      val nextRemaining = primary.remainDistFromLocation(next.location)
-      if (nextRemaining >= 0 && currentRemaining <= primary.totalDist) currentRemaining - nextRemaining else 0
-    } else 0
-    maneuverTitle = current?.let {
-      turnCardManeuver(it.rgCode.value, next?.rgCode?.value, gap, it.directionNames, it.nodeName)
-    }
+    // 이탈 뒤 기존 경로로 돌아오면 SDK가 그 경로의 지시를 다시 보낸다.
+    if (primary != null && routeGuide.curDirection?.location?.route === primary) offRoute = false
+    setTurnGuide(routeGuide)
     updateDirectionBanner()
     updatePanel()
   }
