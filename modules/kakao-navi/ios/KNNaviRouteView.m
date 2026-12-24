@@ -130,6 +130,7 @@ static char kBottomNoticeContext;
 static char kLaneMaskKey;
 static char kLaneBitmapsKey;
 static char kLanePixelLimitKey;
+static char kLaneDistanceAlignmentKey;
 
 static Ivar gLaneContainer;
 static Ivar gLaneImage;
@@ -800,6 +801,12 @@ static CGRect ProjectedGuideVehicle(KNNaviRouteView *view) {
   return [map convertRect:icon toView:view];
 }
 
+static CGRect VisibleJunctionControl(UIView *control, UIView *host) {
+  return control.superview == host && !control.hidden && control.alpha > .01 ? control.frame : CGRectNull;
+}
+
+static UIView *SDKCenterTurn(KNNaviRouteView *view, CGRect *contentBounds);
+
 static CGRect LaneArtworkViewport(KNNaviRouteView *routeView, CGFloat footerTop) {
   CGRect safe = UIEdgeInsetsInsetRect(routeView.bounds, routeView.guidanceSafeAreaInsets);
   CGRect viewport = CGRectInset(safe, kLaneArtworkEdgeGap, 0);
@@ -809,6 +816,58 @@ static CGRect LaneArtworkViewport(KNNaviRouteView *routeView, CGFloat footerTop)
     viewport.size.width = CGRectGetMinX(rail) - kLaneArtworkEdgeGap - CGRectGetMinX(viewport);
   }
   return viewport;
+}
+
+// 가로에서는 그림 위 거리가 자차와 겹쳐 그림 옆으로 옮긴다. SDK가 차로를 배치할 때마다 원래 자리를 다시 쓰므로
+// 세로에서는 정렬만 되돌린다. 크기를 바꾸면 상위 배치를 다시 부르니 중심만 옮긴다.
+static void PlaceLaneDistance(KNNaviRouteView *view, UIView *lane, UIView *image) {
+  UILabel *label = gLaneDistance ? object_getIvar(lane, gLaneDistance) : nil;
+  if (![label isKindOfClass:UILabel.class] || label.superview != lane) return;
+  NSNumber *alignment = objc_getAssociatedObject(label, &kLaneDistanceAlignmentKey);
+  if (!image || CGRectGetWidth(view.bounds) <= CGRectGetHeight(view.bounds)) {
+    if (alignment) label.textAlignment = alignment.integerValue;
+    return;
+  }
+  if (!alignment) {
+    alignment = @(label.textAlignment);
+    objc_setAssociatedObject(label, &kLaneDistanceAlignmentKey, alignment, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+  CGRect art = [image convertRect:image.bounds toView:view];
+  CGSize size = [label convertRect:label.bounds toView:view].size;
+  CGRect vehicle = ProjectedGuideVehicle(view);
+  CGRect column = CGRectIsEmpty(vehicle) ? art : vehicle;
+  CGRect viewport = LaneArtworkViewport(view, view.compactLaneFooterTop);
+  CGFloat gap = kLaneArtworkEdgeGap;
+  CGFloat rowY = CGRectGetMidY(art) - size.height / 2, aboveY = CGRectGetMinY(art) - gap - size.height;
+  CGRect places[] = {
+    {{CGRectGetMinX(art) - gap - size.width, rowY}, size},
+    {{CGRectGetMaxX(art) + gap, rowY}, size},
+    {{CGRectGetMinX(column) - gap - size.width, aboveY}, size},
+    {{CGRectGetMaxX(column) + gap, aboveY}, size},
+  };
+  UIView *turn = SDKCenterTurn(view, NULL);
+  CGRect obstacles[] = {
+    view.currentDirectionBacking.path ? CGPathGetBoundingBox(view.currentDirectionBacking.path) : CGRectNull,
+    view.nextDirectionBacking.opacity > 0 && view.nextDirectionBacking.path
+        ? CGPathGetBoundingBox(view.nextDirectionBacking.path) : CGRectNull,
+    turn && !turn.hidden ? view.landscapeCenterTurnFrame : CGRectNull,
+    view.junctionShortcutFrame,
+    VisibleJunctionControl(view.speedMeter, view),
+    VisibleJunctionControl(view.speedLimitSign, view),
+    vehicle,
+  };
+  for (NSUInteger index = 0; index < 4; index++) {
+    BOOL clear = CGRectContainsRect(viewport, places[index]);
+    for (NSUInteger each = 0; clear && each < sizeof(obstacles) / sizeof(obstacles[0]); each++) {
+      clear = CGRectIsEmpty(obstacles[each]) || !CGRectIntersectsRect(places[index], obstacles[each]);
+    }
+    if (!clear) continue;
+    // 글자 수가 바뀌어도 기준이 되는 쪽 간격이 그대로이게 그쪽으로 붙인다.
+    label.textAlignment = index % 2 ? NSTextAlignmentLeft : NSTextAlignmentRight;
+    label.center = [lane convertPoint:CGPointMake(CGRectGetMidX(places[index]), CGRectGetMidY(places[index])) fromView:view];
+    return;
+  }
+  label.textAlignment = alignment.integerValue; // 빈자리가 없으면 SDK 자리에 둔다
 }
 
 static void MotoMapLaneLayout(UIView *lane, SEL selector) {
@@ -823,6 +882,7 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
   if (footerTop <= 0 || object_getIvar(lane, gLaneHipass)) {
     if (mask && image.layer.mask == mask) image.layer.mask = nil;
     if (bitmaps && image.image == bitmaps.lastObject) image.image = bitmaps.firstObject;
+    PlaceLaneDistance(routeView, lane, nil);
     return;
   }
   CGFloat scale = lane.transform.d;
@@ -889,6 +949,7 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
   CGPoint center = lane.center;
   center.y += footerTop - kLaneToFooterGap - bottom;
   lane.center = center;
+  PlaceLaneDistance(routeView, lane, image);
 }
 
 static Ivar SDKObjectIvar(Class cls, const char *name) {
@@ -1412,13 +1473,7 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
   if (self.guidanceHidden) [self hideEndedGuidance]; // 끝난 뒤 새로 생긴 SDK 뷰도 숨긴다
   [self layoutLandscapeCenterTurn];
   // 교차로 그림은 차로를 피해 크기를 정한다. 차로가 나중에 움직이면 크기가 다시 바뀌어 배치가 끝없이 되풀이된다.
-  if (gLaneContainer && self.compactLaneFooterTop > 0) {
-    UIView *lane = object_getIvar(self, gLaneContainer);
-    if ([lane isKindOfClass:UIView.class]) {
-      [lane setNeedsLayout];
-      [lane layoutIfNeeded];
-    }
-  }
+  [self layoutLane];
   [self layoutJunctionImage];
   [self scheduleLandscapeAlignment];
 }
@@ -1536,10 +1591,18 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
   self.landscapeCenterTurnFrame = reserved;
 }
 
+- (void)layoutLane {
+  UIView *lane = gLaneContainer && self.compactLaneFooterTop > 0 ? object_getIvar(self, gLaneContainer) : nil;
+  if (![lane isKindOfClass:UIView.class]) return;
+  [lane setNeedsLayout];
+  [lane layoutIfNeeded];
+}
+
 - (void)setJunctionShortcutFrame:(CGRect)frame {
   if (CGRectEqualToRect(_junctionShortcutFrame, frame)) return;
   _junctionShortcutFrame = frame;
   if (!CGRectIsEmpty(frame)) InstallJunctionLayout();
+  [self layoutLane]; // 거리 글자가 버튼을 피한다
   [self layoutJunctionImage];
 }
 
@@ -1693,10 +1756,6 @@ static CGRect FitLandscapeJunction(CGRect viewport, CGRect artwork, CGRect close
   return placement.frame;
 }
 
-static CGRect VisibleJunctionControl(UIView *control, UIView *host) {
-  return control.superview == host && !control.hidden && control.alpha > .01 ? control.frame : CGRectNull;
-}
-
 - (CGRect)landscapeJunctionArtwork:(CGRect)natural close:(CGRect)close vehicle:(CGRect)vehicle {
   CGRect rail = KNNaviTrafficBarDrawingFrame(self.junctionRailFrame);
   CGRect viewport = UIEdgeInsetsInsetRect(self.bounds, self.guidanceSafeAreaInsets);
@@ -1709,7 +1768,7 @@ static CGRect VisibleJunctionControl(UIView *control, UIView *host) {
   UILabel *laneDistance = lane && gLaneDistance ? object_getIvar(lane, gLaneDistance) : nil;
   BOOL laneVisible = lane && !lane.hidden && lane.alpha > .01 && laneArt.image && !laneArt.hidden;
   CGRect laneText = laneVisible && [laneDistance isKindOfClass:UILabel.class] && !laneDistance.hidden
-      ? [laneDistance convertRect:[laneDistance textRectForBounds:laneDistance.bounds limitedToNumberOfLines:1] toView:self]
+      ? [laneDistance convertRect:laneDistance.bounds toView:self]
       : CGRectNull;
   UIView *centerTurn = SDKCenterTurn(self, NULL);
   CGRect obstacles[] = {
