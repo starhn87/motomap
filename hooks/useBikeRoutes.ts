@@ -16,16 +16,18 @@ import { LocationUsageLimitError } from '@/lib/locationPrivacy';
 import { fetchBikePreview, fetchBikeTraffic, type TrafficPart } from '@/lib/api/directions';
 import { toast } from '@/lib/toast';
 import { track } from '@/lib/analytics';
-import { canFallbackToCourseStart, kakaoNaviProviderError, shouldReduceRouteVias } from '@/lib/kakaoRouteErrors';
+import { canFallbackToCourseStart, isUnlinkedViaError, kakaoNaviProviderError } from '@/lib/kakaoRouteErrors';
 import { rememberProviderFailure } from '@/lib/providerErrors';
 
 const ROUTE_LOAD_TIMEOUT_MS = 20_000;
+// 문제 경유지를 찾는 추가 요청은 길찾기에서 직접 넣을 수 있는 개수까지만 보낸다.
+const MAX_VIA_CHECKS = 3;
 
 type RouteOption = { route: BikeRoute; vias: number[]; context: string; trafficParts?: TrafficPart[] };
 type RouteFailure = { message: string; canRetry: boolean; context: string };
 
-// 미리보기 화면의 "지점 → 경로" 도메인 — 옵션별 경로·혼잡 캐시, 20412 경유지
-// 축소 사다리, 원거리 코스의 출발지 폴백까지 여기가 맡는다. 화면은 지점 편집과
+// 미리보기 화면의 "지점 → 경로" 도메인 — 옵션별 경로·혼잡 캐시, 코스의 20412 경유지
+// 축소 사다리, 직접 넣은 경유지 중 도로에 못 붙는 곳 찾기, 원거리 코스의 출발지 폴백까지 여기가 맡는다. 화면은 지점 편집과
 // 안내 시작만 다루고, 경로가 어떻게 확보되는지는 모른다.
 export function useBikeRoutes(args: {
   /** [lng, lat] — 지정 출발지 또는 현재 위치. null 이면 아직 확보 전 */
@@ -55,6 +57,8 @@ export function useBikeRoutes(args: {
   // 현재 위치에서 도로가 이어지지 않는 원거리 코스(예: 육지→제주)는
   // 코스 출발지 기준 미리보기로 폴백한다. 이때 안내 시작은 막는다.
   const [courseOnly, setCourseOnly] = useState(false);
+  // 도로에 못 붙는 경유지 확인 결과. 옵션을 바꿔도 같은 지점이면 다시 묻지 않는다.
+  const [viaCheck, setViaCheck] = useState<{ context: string; message: string } | null>(null);
 
   const flatVias = isCourseMode
     ? courseVias
@@ -105,7 +109,7 @@ export function useBikeRoutes(args: {
   };
 
   // 선택 경로 우선, 이후 비교 옵션을 순차 확보한다(옵션별 경로·경유지 캐시).
-  // 안내 중 편집한 경유지는 그대로 두고, 기존 일반 미리보기에서는 20412에 한해 줄여서 재시도한다.
+  // 직접 넣은 경유지는 그대로 두고, 코스에서만 20412일 때 경유지를 줄여서 재시도한다.
   useEffect(() => {
     if (!allowed) {
       if (Object.keys(routes).length) setRoutes({});
@@ -118,12 +122,41 @@ export function useBikeRoutes(args: {
     };
     let cancelled = false;
     const controller = useRestPreview ? new AbortController() : null;
+    let timeoutMessage = '길안내 응답이 늦어지고 있어요. 잠시 후 다시 시도해 주세요.';
     const timeout = setTimeout(() => {
       if (cancelled) return;
       cancelled = true;
       controller?.abort();
-      fail('길안내 응답이 늦어지고 있어요. 잠시 후 다시 시도해 주세요.', true);
+      fail(timeoutMessage, true);
     }, ROUTE_LOAD_TIMEOUT_MS);
+
+    const requestRoute = async (from: [number, number], vias: number[]) => useRestPreview
+      ? fetchBikePreview(from, [goal.longitude, goal.latitude], pairsFromFlat(vias), requestedPriority, controller?.signal)
+      : { route: await withLocationUse('route','kakao',() => KakaoNavi.requestBikeRoute(
+          from[0], from[1], goal.longitude, goal.latitude, vias, requestedPriority,
+        )), trafficParts: undefined };
+
+    // 20412는 어느 경유지인지 알려주지 않는다. 하나씩만 넣어 보고 확인된 곳만 번호로 알린다.
+    // 네트워크·한도 오류로 확인을 못 마치면 null 이고, 그 결과는 기억하지 않는다.
+    const findUnlinkedVia = async (from: [number, number], vias: number[][], generalMessage: string) => {
+      const unlinkedMessage = (index: number) => `경유지 ${index + 1}에 이어지는 도로가 없어요.`;
+      if (vias.length === 1) return unlinkedMessage(0);
+      if (vias.length > MAX_VIA_CHECKS) return generalMessage;
+      for (const [index, via] of vias.entries()) {
+        try {
+          await requestRoute(from, via);
+        } catch (err) {
+          if (cancelled || err instanceof LocationUsageLimitError) return null;
+          const failure = kakaoNaviProviderError(err, 'route');
+          rememberProviderFailure(failure);
+          if (isUnlinkedViaError(failure)) return unlinkedMessage(index);
+          // 이륜차로 이어지지 않는 것은 경유지가 도로에 못 붙는 것과 다르다. 다음 경유지를 본다.
+          if (routeErrorCode(failure) !== 20413 && routeErrorCode(failure) !== 1) return null;
+        }
+        if (cancelled) return null;
+      }
+      return generalMessage;
+    };
 
     (async () => {
       // SDK 는 여기서 처음 초기화된다(lazy — 배터리 사유는 lib/kakaoNaviInit.ts)
@@ -138,22 +171,18 @@ export function useBikeRoutes(args: {
       }
       if (cancelled) return;
       const requestVias = effVias;
-      // 실패 시 경유지를 줄여가며 재시도하는 사다리 — 축소는 사전 추림(20개)과
+      // 코스는 실패 시 경유지를 줄여가며 재시도한다(사다리) — 축소는 사전 추림(20개)과
       // 같은 샘플러를 쓴다. 20413(도로 자체가 안 이어짐)은 경유지를 줄여도
       // 소용없으니 바로 중단한다.
       const viaPairs = pairsFromFlat(requestVias);
-      const ladder = preserveVias ? [requestVias] : [viaPairs.length, 12, 5, 1, 0]
+      const ladder = preserveVias || !isCourseMode ? [requestVias] : [viaPairs.length, 12, 5, 1, 0]
         .filter((n, i, arr) => n <= viaPairs.length && arr.indexOf(n) === i)
         .map((n) => (n === 0 ? [] : sampleWaypoints(viaPairs, n).flat()));
 
       let lastErr: unknown = null;
       for (const tryVias of ladder) {
         try {
-          const preview = useRestPreview
-            ? await fetchBikePreview(effStart, [goal.longitude, goal.latitude], pairsFromFlat(tryVias), requestedPriority, controller?.signal)
-            : { route: await withLocationUse('route','kakao',() => KakaoNavi.requestBikeRoute(
-                effStart[0], effStart[1], goal.longitude, goal.latitude, tryVias, requestedPriority,
-              )), trafficParts: undefined };
+          const preview = await requestRoute(effStart, tryVias);
           const result = preview.route;
           if (cancelled) return;
           if (tryVias.length < requestVias.length) {
@@ -178,7 +207,7 @@ export function useBikeRoutes(args: {
           lastErr = failure;
           rememberProviderFailure(failure);
           // 경유지 단절만 사다리로 해결한다. 인증·네트워크·서버 실패에는 같은 요청을 반복하지 않는다.
-          if (!shouldReduceRouteVias(lastErr) || (useRestPreview && !isCourseMode)) break;
+          if (!isUnlinkedViaError(lastErr)) break;
         }
       }
       if (cancelled) return;
@@ -198,7 +227,17 @@ export function useBikeRoutes(args: {
         via_count: pairsFromFlat(requestVias).length,
       });
       const failure = kakaoNaviProviderError(lastErr, 'route');
-      fail(friendlyRouteError(failure), failure.kind !== 'configuration');
+      let message = friendlyRouteError(failure);
+      if (!isCourseMode && viaPairs.length && isUnlinkedViaError(failure)) {
+        timeoutMessage = message; // 확인이 늦어져도 이미 아는 원인을 알린다
+        const checked = viaCheck?.context === context ? viaCheck.message : await findUnlinkedVia(effStart, viaPairs, message);
+        if (cancelled) return;
+        if (checked) {
+          setViaCheck({ context, message: checked });
+          message = checked;
+        }
+      }
+      fail(message, failure.kind !== 'configuration');
     })().catch((err) => {
       // 샘플링·후처리 등 SDK 요청 바깥의 예외도 영구 스피너나 unhandled로 남기지 않는다.
       if (!cancelled) {

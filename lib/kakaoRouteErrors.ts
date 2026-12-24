@@ -33,7 +33,8 @@ export function routeErrorCode(error: unknown): number | null {
   return match ? Number(match[1]) : null;
 }
 
-export function shouldReduceRouteVias(error: unknown): boolean {
+/** 경유지가 도로에 붙지 않는 오류 — KNSDK 20412, 카카오 다중 경유지 API 101 */
+export function isUnlinkedViaError(error: unknown): boolean {
   const code = routeErrorCode(error);
   return code === 20412 || code === 101;
 }

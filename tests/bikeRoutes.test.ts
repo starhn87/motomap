@@ -69,7 +69,12 @@ function setup(request: (vias: number[], priority: RoutePriority) => Promise<Bik
       fetchBikeTraffic: async () => { extraTrafficCalls += 1; return []; },
       fetchBikePreview: async (_start: number[], _goal: number[], vias: number[][], priority: RoutePriority) => {
         calls += 1;
-        return { route: await request(vias.flat(), priority), trafficParts };
+        try {
+          return { route: await request(vias.flat(), priority), trafficParts };
+        } catch (error) {
+          const code = (error as { rest?: string }).rest;
+          throw code ? new provider.ProviderError('kakao-directions', 'preview', 'invalid_request', undefined, code) : error;
+        }
       },
     },
     '@/lib/toast': { toast: { info() {} } },
@@ -303,6 +308,123 @@ test('Android 위치 이용 한도에 도달하면 일반 경로 오류 대신 �
   const view = await hook.settle();
   assert.match(view.routeError ?? '', /위치 이용 요청이 잠시 제한/);
   assert.equal(view.canRetryRoute, true);
+  assert.equal(hook.calls(), 1);
+  hook.unmount();
+});
+
+const threeVias = [127.1, 127.2, 127.3].map((longitude, i) => ({ name: `테스트 경유지 ${i + 1}`, longitude, latitude: 37 }));
+const flatThree = threeVias.flatMap((via) => [via.longitude, via.latitude]);
+const unlinked = (os: string) => os === 'android' ? { rest: '101' } : { code: 'E_KNSDK_ROUTE_20412' };
+
+test('직접 넣은 경유지는 빼지 않고 도로에 못 붙는 경유지 번호를 한 번만 찾아 알린다', async () => {
+  for (const os of ['ios', 'android']) {
+    const requested: number[][] = [];
+    const hook = setup(async (vias) => {
+      requested.push([...vias]);
+      if (vias.includes(127.2)) throw unlinked(os);
+      return route;
+    }, false, true, os, { userVias: [threeVias[0], null, threeVias[1], threeVias[2]] });
+    await hook.settle();
+    let view = await hook.settle();
+    assert.deepEqual(requested, [flatThree, [127.1, 37], [127.2, 37]], '전체 1회, 문제를 찾을 때까지만 하나씩');
+    assert.equal(view.route, undefined);
+    assert.equal(view.routeError, '경유지 2에 이어지는 도로가 없어요.');
+    assert.equal(view.loading, false);
+
+    view.setPriority(1);
+    hook.render();
+    await hook.settle();
+    view = await hook.settle();
+    assert.deepEqual(requested.slice(3), [flatThree], '옵션을 바꿔도 경유지를 다시 확인하지 않는다');
+    assert.equal(view.routeError, '경유지 2에 이어지는 도로가 없어요.');
+    hook.unmount();
+  }
+});
+
+test('경유지가 하나면 추가 요청 없이 그 경유지를 알린다', async () => {
+  for (const os of ['ios', 'android']) {
+    const hook = setup(async () => { throw unlinked(os); }, false, true, os, { userVias: [threeVias[0]] });
+    const view = await hook.settle();
+    assert.equal(view.routeError, '경유지 1에 이어지는 도로가 없어요.');
+    assert.equal(hook.calls(), 1);
+    hook.unmount();
+  }
+});
+
+test('하나씩은 모두 이어지면 경유지를 특정하지 않고 옵션마다 다시 확인하지 않는다', async () => {
+  const hook = setup(async (vias) => {
+    if (vias.length > 2) throw unlinked('ios');
+    if (vias[0] === 127.1) throw { code: 'E_KNSDK_ROUTE_20413' };
+    return route;
+  }, false, true, 'ios', { userVias: threeVias });
+  await hook.settle();
+  let view = await hook.settle();
+  assert.equal(view.routeError, '경유지가 도로와 이어지지 않아요.');
+  assert.equal(hook.calls(), 4);
+  view.setPriority(2);
+  hook.render();
+  await hook.settle();
+  view = await hook.settle();
+  assert.equal(view.routeError, '경유지가 도로와 이어지지 않아요.');
+  assert.equal(hook.calls(), 5);
+  hook.unmount();
+});
+
+test('경유지 확인 중 네트워크·한도 오류는 거기서 멈추고 결과를 기억하지 않는다', async () => {
+  for (const error of [{ code: 'E_KNSDK_ROUTE_G503' }, new LocationUsageLimitError('제한')]) {
+    let failing = true;
+    const hook = setup(async (vias) => {
+      if (vias.length > 2) throw unlinked('ios');
+      if (failing) throw error;
+      if (vias[0] === 127.3) throw unlinked('ios');
+      return route;
+    }, false, true, 'ios', { userVias: threeVias });
+    await hook.settle();
+    let view = await hook.settle();
+    assert.equal(view.routeError, '경유지가 도로와 이어지지 않아요.');
+    assert.equal(hook.calls(), 2);
+    failing = false;
+    view.retryRoute();
+    hook.render();
+    await hook.settle();
+    view = await hook.settle();
+    assert.equal(view.routeError, '경유지 3에 이어지는 도로가 없어요.');
+    hook.unmount();
+  }
+});
+
+test('경유지 확인도 20초 제한과 지점 변경 뒤의 늦은 응답 차단을 따른다', async () => {
+  for (const os of ['ios', 'android']) {
+    for (const change of [false, true]) {
+      const requested: number[][] = [];
+      let finish!: (value: BikeRoute) => void;
+      const hook = setup(async (vias) => {
+        requested.push([...vias]);
+        if (vias.length > 2) throw unlinked(os);
+        return vias.length ? new Promise((resolve) => { finish = resolve; }) : route;
+      }, false, true, os, { userVias: threeVias });
+      await hook.settle();
+      assert.equal(requested.length, 2);
+      if (change) {
+        hook.args.userVias = [];
+        hook.render();
+      } else hook.timeout();
+      finish(route);
+      await hook.settle();
+      const view = await hook.settle();
+      assert.equal(requested.filter((vias) => vias.length).length, 2, '중단 뒤 다음 경유지를 확인하지 않는다');
+      assert.equal(view.routeError, change ? null : '경유지가 도로와 이어지지 않아요.');
+      assert.equal(view.route?.distance, change ? route.distance : undefined);
+      hook.unmount();
+    }
+  }
+});
+
+test('개별 확인 한도보다 많은 경유지는 추가 요청 없이 일반 문구로 알린다', async () => {
+  const hook = setup(async () => { throw unlinked('ios'); }, false, true, 'ios',
+    { userVias: [...threeVias, { ...threeVias[0], longitude: 127.4 }], preserveVias: true });
+  const view = await hook.settle();
+  assert.equal(view.routeError, '경유지가 도로와 이어지지 않아요.');
   assert.equal(hook.calls(), 1);
   hook.unmount();
 });

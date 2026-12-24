@@ -212,9 +212,14 @@ static void AnimateDirectionLayer(CALayer *layer, NSString *key, id from, id to)
   [layer addAnimation:animation forKey:key];
 }
 
+// KNSDK 1.12.14가 경로의 경유지에 실제로 주는 코드. 공개 헤더에는 KNRGCode_Via(1000)만 있다.
+static const NSInteger kRouteViaCode = 1029;
+
 NSString *KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMeters) {
   if (current >= KNRGCode_RotaryDirection_1 && current <= KNRGCode_RotaryDirection_12) return @"로터리 통과";
   if (current >= KNRGCode_RoundaboutDirection_1 && current <= KNRGCode_RoundaboutDirection_12) return @"회전교차로 통과";
+  // SDK가 남은 경유지의 이름을 다시 매기므로(‘경유지1’) 번호 없이 표시한다.
+  if ((NSInteger)current == kRouteViaCode) return @"경유지";
   switch (current) {
     case KNRGCode_Straight:
       return next == KNRGCode_RightTurn && gapMeters > 0 && gapMeters <= 80 ? @"직진 후 우회전" : @"직진";
