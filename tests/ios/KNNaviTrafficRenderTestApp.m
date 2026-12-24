@@ -679,6 +679,108 @@ static NSDictionary *CheckUnconfirmedDirection(KNNaviRouteView *view, NSString *
            @"restoresDirection": @(restoresDirection), @"restoredTitle": status.text ?: @""};
 }
 
+// 가로에서는 거리 글자가 차로 그림 옆에 있고, 세로에서는 SDK 자리 그대로여야 한다.
+static NSDictionary *CheckLaneDistance(KNNaviRouteView *view, NSString *capture) {
+  UIView *lane = object_getIvar(view, class_getInstanceVariable(KNNaviView.class, "laneView"));
+  Ivar imageField = class_getInstanceVariable(lane.class, "laneView");
+  Ivar bitmapField = class_getInstanceVariable(lane.class, "laneImg");
+  Ivar labelField = class_getInstanceVariable(lane.class, "distView");
+  Ivar countField = class_getInstanceVariable(lane.class, "cnt");
+  UILabel *label = labelField ? object_getIvar(lane, labelField) : nil;
+  if (!imageField || !bitmapField || !countField || ![label isKindOfClass:UILabel.class]) return @{@"passed":@NO, @"reason":@"SDK view unavailable"};
+  UIImageView *image = object_getIvar(lane, imageField);
+  UIImage *bitmap = object_getIvar(lane, bitmapField), *shown = image.image;
+  NSNumber *width = [lane valueForKey:@"laneBgWidth"], *count = [lane valueForKey:@"cnt"];
+  NSString *text = label.text;
+  BOOL hidden = lane.hidden, labelHidden = label.hidden;
+  CGFloat alpha = lane.alpha;
+  CGRect shortcuts = view.junctionShortcutFrame;
+  BOOL landscape = CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds);
+  CGRect safe = UIEdgeInsetsInsetRect(view.bounds, view.guidanceSafeAreaInsets);
+  CGRect rail = KNNaviTrafficBarFrame(safe, CGRectGetMinY(safe), view.compactLaneFooterTop, landscape);
+  KNMapView *map = (KNMapView *)view.mapView.subviews.firstObject;
+  CGPoint point = [map katecToScreen:map.userLocation.coordinate];
+  CGSize icon = map.userLocation.icon.size;
+  CGRect vehicle = [map convertRect:CGRectMake(point.x - icon.width / 2, point.y - icon.height / 2, icon.width, icon.height) toView:view];
+  [view setLaneSuppressed:NO];
+  lane.hidden = label.hidden = NO;
+  lane.alpha = 1;
+  // 실제로 보이는 글자의 자리. 정렬에 따라 라벨 안에서 붙는 쪽이 다르다.
+  CGRect (^ink)(void) = ^CGRect {
+    CGFloat fit = MIN([label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width, CGRectGetWidth(label.bounds));
+    CGFloat spare = CGRectGetWidth(label.bounds) - fit;
+    CGFloat x = label.textAlignment == NSTextAlignmentRight ? spare : label.textAlignment == NSTextAlignmentCenter ? spare / 2 : 0;
+    return [label convertRect:CGRectMake(CGRectGetMinX(label.bounds) + x, CGRectGetMinY(label.bounds), fit, CGRectGetHeight(label.bounds)) toView:view];
+  };
+  NSMutableArray *checks = [NSMutableArray new];
+  BOOL passed = !lane.hidden, vehicleKnown = !CGRectIsEmpty(vehicle) && isfinite(CGRectGetMidX(vehicle));
+  for (NSNumber *lanesCount in @[@1, @2, @4, @7, @8, @10]) {
+    NSMutableArray<KNLane_LaneInfo *> *lanes = [NSMutableArray new];
+    for (NSUInteger index = 0; index < lanesCount.unsignedIntegerValue; index++) {
+      KNLane_LaneInfo *info = [KNLane_LaneInfo new];
+      // SDK는 이웃한 같은 차로를 한 칸으로 합치므로 방향을 번갈아 준다.
+      [info setValue:@[@4, @8, @16, @32][index % 4] forKey:@"turnType"];
+      [lanes addObject:info];
+    }
+    UIImage *source = [lane drawLanes:lanes type:0 nightMode:NO];
+    object_setIvar(lane, bitmapField, source);
+    image.image = source;
+    [lane setValue:lanesCount forKey:@"cnt"];
+    for (NSString *each in @[@"0m", @"80m", @"990m", @"1.2km", @"12.5km"]) {
+      label.text = each;
+      [lane layoutSubviews];
+      CGRect art = [image convertRect:image.bounds toView:view], box = [label convertRect:label.bounds toView:view], words = ink();
+      BOOL fits = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width <= CGRectGetWidth(label.bounds) + .5;
+      BOOL side = fabs(CGRectGetMidY(box) - CGRectGetMidY(art)) < .5 && fabs(CGRectGetMinX(art) - CGRectGetMaxX(words) - 8) < .5;
+      BOOL clear = !CGRectIntersectsRect(box, vehicle) && !CGRectIntersectsRect(box, art) && !CGRectIntersectsRect(box, shortcuts) &&
+          !CGRectIntersectsRect(box, rail) && CGRectContainsRect(safe, box);
+      // 교차로 그림은 글자의 새 자리를 비켜야 한다.
+      CGRect natural = CGRectMake(CGRectGetMinX(box) - 60, CGRectGetMinY(safe) + 100, 180, 180);
+      CGRect junction = landscape ? [view landscapeJunctionArtwork:natural close:CGRectMake(CGRectGetMaxX(natural) - 50, CGRectGetMaxY(natural) - 38, 50, 38) vehicle:vehicle] : CGRectNull;
+      BOOL avoided = !landscape || CGRectIsEmpty(junction) || !CGRectIntersectsRect(junction, CGRectInset(box, -7.9, -7.9));
+      BOOL good = landscape ? side && clear && avoided && vehicleKnown
+                            : CGRectGetMaxY(box) <= CGRectGetMinY(art) + .5 && label.textAlignment != NSTextAlignmentRight;
+      [checks addObject:@{@"lanes":lanesCount, @"text":each, @"passed":@(good), @"fits":@(fits), @"side":@(side), @"clear":@(clear), @"avoided":@(avoided),
+          @"box":NSStringFromCGRect(box), @"words":NSStringFromCGRect(words), @"art":NSStringFromCGRect(art), @"frame":NSStringFromCGRect(label.frame),
+          @"junction":NSStringFromCGRect(junction), @"alignment":@(label.textAlignment)}];
+      passed = passed && good;
+      if ([each isEqualToString:@"990m"] && ([lanesCount isEqual:@2] || [lanesCount isEqual:@10])) {
+        CaptureGuide(view, [NSString stringWithFormat:@"%@-%@.png", capture, lanesCount]);
+      }
+    }
+  }
+  NSMutableArray *moved = [NSMutableArray new];
+  if (landscape) {
+    // 버튼 자리가 넓어지면 왼쪽 → 오른쪽 → 위쪽 순서로 비켜야 한다.
+    label.text = @"990m";
+    CGRect art = [image convertRect:image.bounds toView:view];
+    CGRect leftOnly = CGRectMake(0, CGRectGetMinY(art), CGRectGetMinX(art), CGRectGetHeight(art));
+    CGRect wholeRow = CGRectMake(0, CGRectGetMinY(art), CGRectGetWidth(view.bounds), CGRectGetHeight(art));
+    for (NSValue *blocked in @[[NSValue valueWithCGRect:leftOnly], [NSValue valueWithCGRect:wholeRow]]) {
+      view.junctionShortcutFrame = blocked.CGRectValue;
+      CGRect box = [label convertRect:label.bounds toView:view];
+      BOOL good = !CGRectIntersectsRect(box, blocked.CGRectValue) && !CGRectIntersectsRect(box, vehicle) &&
+          !CGRectIntersectsRect(box, [image convertRect:image.bounds toView:view]) && !CGRectIntersectsRect(box, rail) && CGRectContainsRect(safe, box);
+      [moved addObject:@{@"passed":@(good), @"box":NSStringFromCGRect(box)}];
+      passed = passed && good;
+    }
+    view.junctionShortcutFrame = shortcuts;
+  }
+  object_setIvar(lane, bitmapField, bitmap);
+  image.image = shown;
+  [lane setValue:width forKey:@"laneBgWidth"];
+  [lane setValue:count forKey:@"cnt"];
+  label.text = text;
+  label.hidden = labelHidden;
+  lane.hidden = hidden;
+  lane.alpha = alpha;
+  if (hidden) [view setLaneSuppressed:YES];
+  [view setNeedsLayout];
+  [view layoutIfNeeded];
+  return @{@"passed":@(passed), @"class":NSStringFromClass(label.class), @"vehicle":NSStringFromCGRect(vehicle), @"shortcuts":NSStringFromCGRect(shortcuts),
+           @"shrinks":@(label.adjustsFontSizeToFitWidth), @"clips":@(lane.clipsToBounds), @"checks":checks, @"moved":moved};
+}
+
 // 차로가 보일 때 한 번의 배치로 교차로 그림 크기가 정해져야 한다. 뒤이어 다시 바뀌면 가로 배치가 끝없이 되풀이된다.
 static NSDictionary *CheckLaneBeforeJunction(KNNaviRouteView *view) {
   UIView *lane = object_getIvar(view, class_getInstanceVariable(KNNaviView.class, "laneView"));
@@ -1604,6 +1706,8 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
   compactLane = CheckSDKLaneArrows(routeView, portraitLaneScaleChecks) && compactLane;
   compactLane = CheckTenPocketTail(routeView, portraitPocketTail) && compactLane;
   d[@"mixedLaneChecks"] = mixedLaneChecks;
+  NSDictionary *portraitDistance = CheckLaneDistance(routeView, @"lane-distance-portrait");
+  d[@"portraitLaneDistance"] = portraitDistance;
   d[@"laneArtworkChecks"] = laneArtworkChecks;
   d[@"portraitLaneScaleChecks"] = portraitLaneScaleChecks;
   d[@"portraitPocketTail"] = portraitPocketTail;
@@ -1655,6 +1759,9 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
             d[@"result"] = @"LANDSCAPE_POCKET_TAIL_MISMATCH";
           }
           d[@"landscapePocketTail"] = landscapePocketTail;
+          NSDictionary *laneDistance = CheckLaneDistance(routeView, @"lane-distance-landscape");
+          d[@"landscapeLaneDistance"] = laneDistance;
+          if (![laneDistance[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_LANE_DISTANCE_MISMATCH";
           NSDictionary *laneFirst = CheckLaneBeforeJunction(routeView);
           d[@"landscapeLaneBeforeJunction"] = laneFirst;
           if (![laneFirst[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_LANE_ORDER_MISMATCH";
@@ -1703,6 +1810,11 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
                       CGRectEqualToRect(bar.frame, CGRectFromString(junction[@"fullRail"])) &&
                       CGRectEqualToRect(routeView.reservedJunctionArtworkFrame, CGRectFromString(junction[@"shifted"]));
                   d[@"portraitRestored"] = @(restored);
+                  NSDictionary *distanceAfter = CheckLaneDistance(routeView, @"lane-distance-restored");
+                  d[@"restoredLaneDistance"] = distanceAfter;
+                  BOOL distanceRestored = [portraitDistance[@"passed"] boolValue] && [distanceAfter[@"checks"] isEqual:portraitDistance[@"checks"]];
+                  d[@"laneDistanceRestored"] = @(distanceRestored);
+                  if (!distanceRestored && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"PORTRAIT_LANE_DISTANCE_MISMATCH";
                   if (!restored && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"PORTRAIT_JUNCTION_MISMATCH";
                   CAShapeLayer *nextBacking = [routeView valueForKey:@"nextDirectionBacking"];
                   BOOL nextRestored = !routeView.mapDetached && !routeView.nextDirView.hidden &&
