@@ -10,7 +10,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, PanResponder, Pressable, StyleSheet, View, useColorScheme,
+  AccessibilityInfo, PanResponder, Pressable, StyleSheet, View, useColorScheme, useWindowDimensions,
   type GestureResponderEvent,
 } from 'react-native';
 import Animated, {
@@ -305,6 +305,8 @@ function Volume({ value, tone, onChange }: {
 
 export default function AndroidGuidePanel({ token }: { token: string }) {
   const tone = useColorScheme() === 'dark' ? DARK : LIGHT;
+  // 글자를 키우면 음량 줄이 높아진 만큼 시트도 높여 아래 종료 버튼이 잘리지 않게 한다.
+  const menuHeight = MENU_HEIGHT + 20 * Math.max(0, useWindowDimensions().fontScale - 1);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [toast, setToast] = useState('');
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -359,7 +361,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   }, [expanded, motion, reducedMotion]);
 
   const backdrop = useAnimatedStyle(() => ({ opacity: motion.value * 0.33 }));
-  const sheet = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - motion.value) * MENU_HEIGHT }] }));
+  const sheet = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - motion.value) * menuHeight }] }));
   const act = useCallback((action: Action, value: number | null = null) => {
     return bridge?.androidGuidePanelAction(token, action, value).catch(() => {});
   }, [token]);
@@ -398,13 +400,16 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
         night={state.nextTurnNight ?? (tone === DARK)} right={RAIL_RIGHT_INSET} bottom={railBottom} onPress={act} />}
       {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
         bottom={BAR_HEIGHT + BAR_INSET + 4} dark={tone === DARK} />}
-      {!expanded && browsing && <Pressable
-        accessibilityRole="button" accessibilityLabel="현재 위치로"
-        onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
-        style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter, dockFooter && { bottom: DOCKED_BAR_HEIGHT + 10 },
-          { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
-        <Ionicons name="navigate" size={19} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
-      </Pressable>}
+      {!expanded && browsing && <View pointerEvents="box-none"
+        style={[styles.recenterRow, wideFooter && styles.wideRecenter, dockFooter && { bottom: DOCKED_BAR_HEIGHT + 10 }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로"
+          onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
+          style={({ pressed }) => [styles.recenter,
+            { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
+          <Ionicons name="navigate" size={19} color={tone.ink} />
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
+        </Pressable>
+      </View>}
       <View pointerEvents={expanded ? 'none' : 'auto'}
         importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
         style={[styles.bar, wideFooter ? styles.wideBar : compactLandscape && styles.compactBar,
@@ -441,7 +446,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
         </Animated.View>
         <Animated.View accessibilityViewIsModal testID="android-guide-menu"
           style={[styles.sheet, landscape && styles.landscapeSheet, compactLandscape && styles.compactSheet,
-            { backgroundColor: tone.sheet, borderColor: tone.line }, sheet]}>
+            { height: menuHeight, backgroundColor: tone.sheet, borderColor: tone.line }, sheet]}>
           <View {...sheetDrag.panHandlers} style={styles.handleTarget}><View style={styles.handle} /></View>
           <Volume tone={tone} value={state.volume ?? 1} onChange={value => bridge?.androidGuidePanelAction(token, 'volume', value)} />
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: !state.canRouteEdit || state.busy }}
@@ -486,13 +491,15 @@ const styles = StyleSheet.create({
   place: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontWeight: '600', fontSize: 16, lineHeight: 23, includeFontPadding: false, flexShrink: 1 },
   label: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600', flexShrink: 1 },
   barLabel: { color: PAPER },
-  recenter: { position: 'absolute', bottom: 84, width: 132, alignSelf: 'center', height: 44, borderRadius: 22, borderWidth: 1,
+  // 오른쪽 확대 버튼(12+48)과 간격 8을 뺀 폭까지 넓히고, 그래도 모자라면 글자를 줄인다.
+  recenterRow: { position: 'absolute', bottom: 84, left: 68, right: 68, alignItems: 'center' },
+  recenter: { minWidth: 132, maxWidth: '100%', height: 44, borderRadius: 22, borderWidth: 1,
     backgroundColor: PAPER, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 5, paddingHorizontal: 12, elevation: 3 },
   wideRecenter: { bottom: 74 },
   menuLayer: { ...StyleSheet.absoluteFill, overflow: 'hidden', alignItems: 'center', justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#000000' },
-  sheet: { width: '100%', height: MENU_HEIGHT,
+  sheet: { width: '100%',
     borderWidth: 1, borderBottomWidth: 0, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingHorizontal: 20, paddingBottom: 14 },
   landscapeSheet: { maxWidth: 480, maxHeight: '100%' },
   compactSheet: { maxWidth: LANDSCAPE_PANEL_WIDTH },

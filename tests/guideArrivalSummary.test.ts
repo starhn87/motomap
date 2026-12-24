@@ -42,6 +42,9 @@ type PanelMeasurements = {
   menuAlignment?: string;
   menuOffsetX?: number;
   menuOffsetY?: number;
+  menuHeight?: number;
+  fontScale?: number;
+  recenter?: { minWidth?: number; maxWidth?: string; width?: number; height?: number; lines?: number; shrinks?: boolean };
 };
 
 test('iOS는 숫자로 전달되는 둘러보기 상태도 확대·축소 표시로 반영한다', () => {
@@ -106,6 +109,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
     if (name === 'react-native') return {
       View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Pressable', ScrollView: 'ScrollView',
       StyleSheet: { create: (value: unknown) => value }, useColorScheme: () => 'light',
+      useWindowDimensions: () => ({ fontScale: measurements?.fontScale ?? 1 }),
       PanResponder: { create: () => ({ panHandlers: {} }) },
       Animated: { View: 'View', Value: class { interpolate() { return '0deg'; } } }, Easing: { linear: 0 },
     };
@@ -178,6 +182,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       const menuStyle = Object.assign({}, ...[node.props.style].flat().filter(Boolean));
       const offset = Object.assign({}, ...(menuStyle.transform ?? []));
       measurements.menuMaxWidth = menuStyle.maxWidth;
+      measurements.menuHeight = menuStyle.height;
       measurements.menuOffsetX = offset.translateX;
       measurements.menuOffsetY = offset.translateY;
     }
@@ -190,6 +195,12 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
           measurements.menuAlignment = layer.alignItems;
         }
       }
+    }
+    if (measurements && platform === 'Android' && node.props.accessibilityLabel === '현재 위치로') {
+      const { minWidth, maxWidth, width, height } = Object.assign({}, ...node.props.style({ pressed: false }).filter(Boolean));
+      const label = node.props.children.find((child: any) => child.type === 'Text').props;
+      measurements.recenter = { minWidth, maxWidth, width, height,
+        lines: label.numberOfLines, shrinks: label.adjustsFontSizeToFit };
     }
     const children = text(node.props.children);
     if (node.type === 'Text') measurements?.textLabels?.set(children, node.props.accessibilityLabel);
@@ -311,6 +322,18 @@ test('Android 가로 경로 막대는 메뉴와 별개로 안내 바 위에 고�
       assert.equal(measurements.barMaxWidth, bridgeVersion === 93 ? 328 : undefined);
       assert.equal(measurements.menuMaxWidth, bridgeVersion >= 93 ? 328 : 480);
     }
+  }
+});
+
+test('Android 현재 위치로 버튼은 글자만큼 넓어지고 메뉴는 커진 글자만큼 높아진다', () => {
+  for (const [fontScale, menuHeight] of [[0.85, 238], [1, 238], [1.3, 244], [2, 258]] as const) {
+    const measurements: PanelMeasurements = { landscape: false, bridgeVersion: 113, fontScale };
+    renderPanel('Android', { ...summary, showRecenter: true }, false, undefined, measurements);
+    assert.deepEqual(measurements.recenter,
+      { minWidth: 132, maxWidth: '100%', width: undefined, height: 44, lines: 1, shrinks: true });
+    assert.equal(measurements.menuHeight, menuHeight);
+    // 닫힌 시트는 커진 높이만큼 내려가 화면 아래로 비치지 않는다.
+    assert.equal(measurements.menuOffsetY, menuHeight);
   }
 });
 

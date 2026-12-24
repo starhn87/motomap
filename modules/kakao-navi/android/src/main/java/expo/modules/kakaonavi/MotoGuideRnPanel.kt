@@ -57,6 +57,7 @@ internal class MotoGuideRnPanel(
   private var traffic: MotoTrafficSnapshot? = null
   private val overlayLocation = IntArray(2)
   private var fuelShortcut: View? = null
+  private var recenterButton: View? = null
   override var expanded = false
     private set
 
@@ -73,9 +74,12 @@ internal class MotoGuideRnPanel(
           x in dp(12)..(chromeWidth - dp(12))
         val browsing = state["showRecenter"] == true
         val recenterBottom = if (landscape) footer + 10 else 84
+        // 버튼은 글자 크기만큼 넓어지므로 실제 폭을 따른다.
+        val recenterHalfWidth = (if (browsing) visibleButton("현재 위치로", recenterButton)?.also { recenterButton = it }?.width else null)
+          ?.let { it / 2f + dp(2) } ?: dp(68)
         val inRecenter = browsing &&
           event.y in (chromeHeight - dp(recenterBottom + 44))..(chromeHeight - dp(recenterBottom)) &&
-          kotlin.math.abs(x - chromeWidth / 2f) <= dp(68)
+          kotlin.math.abs(x - chromeWidth / 2f) <= recenterHalfWidth
         fun inButton(left: Float, top: Float) = x >= left && x < left + dp(48) &&
           event.y >= top && event.y < top + dp(48)
         val inShortcuts = shortcutsAvailable() && if (landscape) {
@@ -287,8 +291,9 @@ internal class MotoGuideRnPanel(
     return GuideFuelButtonBounds(button, bottomLimit)
   }
 
-  private fun visibleFuelShortcut(): View? {
-    val label = "주변 주유소"
+  private fun visibleFuelShortcut() = visibleButton("주변 주유소", fuelShortcut).also { fuelShortcut = it }
+
+  private fun visibleButton(label: String, known: View?): View? {
     fun matches(view: View) = view.isShown && view.width > 0 && view.height > 0 &&
       view.getTag(com.facebook.react.R.id.accessibility_label) == label
     fun find(view: View): View? {
@@ -299,9 +304,9 @@ internal class MotoGuideRnPanel(
       }
       return null
     }
-    fuelShortcut?.takeIf(::matches)?.let { return it }
+    known?.takeIf(::matches)?.let { return it }
     // Fabric은 접근성 라벨을 태그에 두므로 네이티브 contentDescription 검색에서 누락될 수 있다.
-    return find(overlay).also { fuelShortcut = it }
+    return find(overlay)
   }
 
   private fun snapshot() = Bundle().apply {
@@ -349,6 +354,7 @@ internal class MotoGuideRnPanel(
     root.clipToPadding = true
     ready = false
     fuelShortcut = null
+    recenterButton = null
     handler.removeCallbacks(timeout)
     surface?.let {
       it.stop()
