@@ -12,6 +12,10 @@ const arrivals: number[] = [];
 // 경로 조회 실패 화면 — 기본은 실패 없음
 let windowHeight = 900;
 let routeFailure: { alternatives: any[] } | null = null;
+// 기기 위치 상태 — 기본은 권한 있음, 위치 켜짐, GPS 실패
+let device = { permission: 'granted', services: true, gps: false };
+let appStateListeners: ((state: string) => void)[] = [];
+const opened: string[] = [];
 const goal = { name: '기존 목적지', latitude: 37.5, longitude: 127.1, placeId: 'original' };
 const nextGoal: { name: string; latitude: number; longitude: number; placeId: string; address?: string } = { name: '새 목적지', latitude: 37.6, longitude: 127.2, placeId: 'new' };
 
@@ -61,22 +65,27 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/lib/guideMenuPolicy': { GUIDE_ROUTE_EDITING_ENABLED: enabled, GUIDE_MENU_UNAVAILABLE_MESSAGE: '안내 종료 후 다시 설정해 주세요.' },
     '@/stores/useMyPlacesStore': { useMyPlacesStore: (select: any) => select({ places: {}, load() {} }) },
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react-native': { useWindowDimensions: () => ({ height: windowHeight, fontScale: 1 }), Platform: { OS: os }, View: 'View', Text: 'Text', Pressable: 'Pressable', ActivityIndicator: 'Spinner', StyleSheet: { create: (x: any) => x } },
+    'react-native': { AppState: { addEventListener(_: string, fn: any) { appStateListeners.push(fn); return { remove() { appStateListeners = appStateListeners.filter(x => x !== fn); } }; } },
+      Linking: { openSettings: async () => { opened.push('app'); }, sendIntent: async (action: string) => { opened.push(action); } },
+      useWindowDimensions: () => ({ height: windowHeight, fontScale: 1 }), Platform: { OS: os }, View: 'View', Text: 'Text', Pressable: 'Pressable', ActivityIndicator: 'Spinner', StyleSheet: { create: (x: any) => x } },
     'expo-router': { useLocalSearchParams: () => params, useRouter: () => router, useNavigation: () => navigation },
     'expo-router/react-navigation': { useIsFocused: () => true, usePreventRemove(blocked: boolean) { calls.blocked = blocked; } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     'react-native-gesture-handler': { Gesture: { Pan: () => chain } },
     'react-native-reanimated': { runOnJS: (fn: any) => fn, useSharedValue: (value: any) => react.useRef({ value }).current },
-    'expo-location': { requestForegroundPermissionsAsync: async () => ({ status: 'granted' }), getCurrentPositionAsync: async () => { calls.gpsAttempts++; throw Error('GPS unavailable'); }, Accuracy: { Balanced: 3 } },
+    'expo-location': { requestForegroundPermissionsAsync: async () => ({ status: 'granted' }), getForegroundPermissionsAsync: async () => ({ status: device.permission }), hasServicesEnabledAsync: async () => device.services,
+      getCurrentPositionAsync: async () => { calls.gpsAttempts++; if (device.gps) return { coords: { longitude: 127, latitude: 37.4 } }; throw Error('GPS unavailable'); }, Accuracy: { Balanced: 3 } },
     '@/stores/useLocationPrivacyStore': { providerLocationAllowed: () => kakaoAllowed, useLocationPrivacyStore: (s: any) => s({ revision: 0 }),
       async withLocationUse(_purpose: any, _provider: any, work: any) {
+        let result: any;
         const waitForAudit = () => new Promise<void>((resolve) => { finishAudit = resolve; });
         try {
-          await work();
+          result = await work();
         } catch (error) {
           if (holdFailedAudit) await waitForAudit();
           throw error;
         }
+        if (_provider === 'device') return result;
         await waitForAudit();
       } },
     '@/lib/guideSession': { useGuideSession: useSession }, '@/lib/guidePreview': previewHelpers,
@@ -84,7 +93,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/lib/navigation': {}, '@/lib/mapFocus': { hasMapOverlayInStack: () => false },
     '@/stores/useMapStore': { useMapStore: Object.assign((s: any) => s({ userLocation: null, requestMapReset() {} }), { getState: () => ({ userLocation: null, requestMapReset() {} }) }) },
     '@/hooks/useUserLocation': { useUserLocation() {} },
-    '@/lib/userLocationTracking': { getOrRequestLocationPermission: async () => ({ status: 'granted' }) },
+    '@/lib/userLocationTracking': { getOrRequestLocationPermission: async () => ({ status: device.permission }) },
     '@/hooks/useBikeRoutes': { useBikeRoutes: () => ({ priority: selectedPriority, setPriority(value: number) { selectedPriority = value; dirty = true; }, route: routesLoading ? undefined : { distance: 1200, duration: 600 }, alternatives: [], mapRoutes: [], trafficParts: [], loading: routesLoading, courseOnly: false, flatVias: [], effVias: [], resetRoutes() {},
       ...(routeFailure && { route: undefined, routeError: '경로 없음', canRetryRoute: true, retryRoute() {}, ...routeFailure }) }) },
     '@/lib/recentSearches': { loadRecentSearches: async () => [], recentTargets: () => [] },
@@ -304,7 +313,7 @@ test('GPS 재확인 실패해도 안내 편집을 닫지 않고 목적지 편집
   const f = setup(true); await f.flush();
   assert.equal(f.calls.backed, 0);
   f.selectGoal();
-  const retry = f.nodes().find(n => n.type === 'Pressable' && n.props.children?.props?.children === '현재 위치 다시 확인');
+  const retry = f.nodes().find(n => n.type === 'Pressable' && n.props.children?.props?.children === '다시 확인');
   assert.ok(retry);
   retry.props.onPress(); f.render(); await f.flush();
   assert.equal(f.calls.backed, 0);
@@ -339,6 +348,50 @@ test('경로 카드가 로딩 중이어도 안내 시작 위에 별도 대기 �
   const f = setup(false, null, true);
   assert.equal(f.nodes().filter(node => node.type === 'Spinner').length, 0);
   f.unmount();
+});
+
+test('위치 문제는 원인에 맞는 제목과 버튼을 보이고 설정에서 켜고 돌아오면 바로 다시 확인한다', async () => {
+  const cases = [
+    { os: 'ios', permission: 'denied', services: true, title: '위치 권한이 필요해요', action: '설정 열기', opens: 'app' },
+    { os: 'android', permission: 'denied', services: true, title: '위치 권한이 필요해요', action: '설정 열기', opens: 'app' },
+    { os: 'ios', permission: 'denied', services: false, title: '위치가 꺼져 있어요', action: '다시 확인', opens: null },
+    { os: 'android', permission: 'granted', services: false, title: '위치가 꺼져 있어요', action: '설정 열기', opens: 'android.settings.LOCATION_SOURCE_SETTINGS' },
+    { os: 'ios', permission: 'granted', services: true, title: '현재 위치를 찾지 못했어요', action: '다시 확인', opens: null },
+  ];
+  try {
+    for (const c of cases) {
+      device = { permission: c.permission, services: c.services, gps: false }; opened.length = 0;
+      const f = setup(true, null, false, 2, true, c.os, true, c.os === 'ios');
+      await f.flush();
+      const has = (text: string) => f.nodes().some(n => n.props.children === text);
+      const button = () => f.nodes().find(n => n.type === 'Pressable' && n.props.children?.props?.children === c.action);
+      assert.ok(has(c.title), c.title);
+      assert.ok(button());
+      assert.equal(has('안내 시작'), false);
+      assert.equal(f.nodes().some(n => n.type === '@/components/navi/RouteAlternatives'), false);
+      if (c.opens) { button()!.props.onPress(); assert.deepEqual(opened, [c.opens]); }
+
+      // 켜지 않고 돌아오면 다시 확인하지 않는다(시스템 확인창 반복 방지).
+      const attempts = f.calls.gpsAttempts;
+      const back = async () => { appStateListeners.forEach(fn => fn('active')); await f.flush(); await f.flush(); };
+      await back();
+      assert.equal(f.calls.gpsAttempts, attempts);
+      assert.ok(has(c.title));
+
+      device = { permission: 'granted', services: true, gps: true };
+      if (c.title === '현재 위치를 찾지 못했어요') {
+        button()!.props.onPress(); f.render();
+        assert.ok(has(c.title), '다시 확인하는 동안에도 화면을 유지한다');
+        assert.ok(has('확인 중'));
+        await f.flush();
+      } else await back();
+      assert.equal(f.calls.gpsAttempts, attempts + 1);
+      assert.equal(has(c.title), false);
+      assert.ok(has('안내 시작'));
+      assert.equal(appStateListeners.length, 0);
+      f.unmount();
+    }
+  } finally { device = { permission: 'granted', services: true, gps: false }; appStateListeners = []; }
 });
 
 test('좁은 화면에서 조회가 실패하면 시작 버튼을 빼고 경로 비교는 갈아탈 경로가 있을 때만 제목 대신 남긴다', () => {
@@ -462,7 +515,7 @@ test('새 경로에서 GPS 확인 실패 뒤 닫지 않고 지정 출발지로 �
     await f.flush();
     assert.equal(f.calls.backed, 0);
     assert.equal(f.calls.gpsAttempts, 1);
-    const manualStart = f.nodes().find(n => n.type === 'Pressable' && n.props.children?.props?.children === '출발지 직접 선택');
+    const manualStart = f.nodes().find(n => n.type === 'Pressable' && n.props.children?.props?.children === '출발지 선택');
     assert.ok(manualStart);
     manualStart.props.onPress();
     f.render();
@@ -474,7 +527,7 @@ test('새 경로에서 GPS 확인 실패 뒤 닫지 않고 지정 출발지로 �
     const fields = nodes.filter(n => n.type === 'RouteFieldRow');
     assert.equal(JSON.stringify(fields[0]).includes('지정 출발지'), true);
     assert.equal(JSON.stringify(fields.at(-1)).includes(goal.name), true);
-    assert.equal(nodes.some(n => n.props.children === '현재 위치 다시 확인'), false);
+    assert.equal(nodes.some(n => n.props.children === '다시 확인'), false);
     f.unmount();
   }
 });

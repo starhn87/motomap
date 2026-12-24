@@ -3,7 +3,7 @@ import { useMyPlacesStore } from '@/stores/useMyPlacesStore';
 import { withLocationUse, providerLocationAllowed, useLocationPrivacyStore } from '@/stores/useLocationPrivacyStore';
 import { useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, AppState, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused, usePreventRemove } from 'expo-router/react-navigation';
@@ -122,7 +122,8 @@ function NaviContent({ initial, continuation, previewDestination }: {
   // 안내 시작 때 쓸 목적지 시간표 — 미리보기 동안 미리 받아 둔다
   const arrivalHours = useArrivalHours(goal);
   const [start, setStart] = useState<[number, number] | null>(initial.start); // [lng, lat]
-  const [locationError, setLocationError] = useState<'permission' | 'unavailable' | null>(null);
+  const [locationError, setLocationError] = useState<'permission' | 'services' | 'unavailable' | null>(null);
+  const [locationChecking, setLocationChecking] = useState(false);
   const [locationAttempt, setLocationAttempt] = useState(0);
   // 지정 출발지의 이름 — null 이면 현재 위치 출발
   const [startName, setStartName] = useState<string | null>(initial.startName);
@@ -503,14 +504,16 @@ function NaviContent({ initial, continuation, previewDestination }: {
   const editingStart = editing === 'start';
   useEffect(() => {
     if (start || locationBlocked || editingStart) return;
-    setLocationError(null);
     const cached = useMapStore.getState().userLocation;
     if (cached && !continuation) {
+      setLocationError(null);
       setStart([cached.longitude, cached.latitude]);
       return;
     }
     let cancelled = false;
     let permissionDenied = false;
+    // 다시 확인하는 동안에도 오류 화면을 남겨 카드와 지도가 출렁이지 않게 한다(NAV-201).
+    setLocationChecking(true);
     withLocationUse('route','device',async () => {
       const { status } = await getOrRequestLocationPermission(
         Location.getForegroundPermissionsAsync, Location.requestForegroundPermissionsAsync,
@@ -524,17 +527,44 @@ function NaviContent({ initial, continuation, previewDestination }: {
       });
     }).then((current) => {
       if (!cancelled) {
+        setLocationError(null);
+        setLocationChecking(false);
         setStart([current.coords.longitude, current.coords.latitude]);
       }
-    }).catch(() => {
+    }).catch(async () => {
+      // iOS는 기기의 위치 서비스가 꺼져 있어도 권한 거부로 알려 주므로 먼저 가린다.
+      const servicesOn = await Location.hasServicesEnabledAsync().catch(() => true);
       if (!cancelled) {
-        setLocationError(permissionDenied ? 'permission' : 'unavailable');
+        setLocationError(!servicesOn ? 'services' : permissionDenied ? 'permission' : 'unavailable');
+        setLocationChecking(false);
       }
     });
     return () => {
       cancelled = true;
+      setLocationChecking(false);
     };
   }, [start, locationBlocked, privacyRevision, locationAttempt, continuation, editingStart]);
+
+  // 설정에서 켜고 돌아오면 바로 다시 확인한다. 둘 다 켜졌을 때만 확인해야
+  // 시스템 확인창을 닫을 때마다 다시 묻는 반복이 생기지 않는다(NAV-201).
+  const awaitsSettings = !start && !locationBlocked
+    && (locationError === 'permission' || locationError === 'services');
+  useEffect(() => {
+    if (!awaitsSettings) return;
+    let active = true;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void Promise.all([Location.hasServicesEnabledAsync(), Location.getForegroundPermissionsAsync()])
+        .then(([servicesOn, permission]) => {
+          if (active && servicesOn && permission.status === 'granted') setLocationAttempt((value) => value + 1);
+        })
+        .catch(() => {});
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [awaitsSettings]);
 
   const startGuide = (closureConfirmed = false) => {
     if (continuationRef.current && (!GUIDE_ROUTE_EDITING_ENABLED || !supportsKakaoNaviFeature('guide_route_editing'))) {
@@ -654,14 +684,34 @@ function NaviContent({ initial, continuation, previewDestination }: {
   // 접은 뒤의 실측으로 판단하면 펼침·접힘을 오가므로 펼친 높이를 글자 배율로 계산한다.
   const { height: windowH, fontScale } = useWindowDimensions();
   // 오류 상자도 하단 카드를 키우므로 함께 센다(NAV-193).
-  const showsErrorBox = locationBlocked || (!!locationError && !start) || (!!routeError && !loading);
+  const locationProblem = locationBlocked || (!!locationError && !start);
+  const showsErrorBox = locationProblem || (!!routeError && !loading);
   const fullBottomCardH =
     128 + 75 * fontScale + (effVias.length > 0 ? 12 + 34 * fontScale : 0)
     + (showsErrorBox ? 62 + 53 * fontScale : 0) + insets.bottom;
   const compactCard = topCardH !== null && windowH - topCardH - fullBottomCardH < MIN_MAP_H;
   // 접어도 모자란 오류 화면은 누를 수 없는 시작 버튼을 뺀다. 경로 비교는 갈아탈 경로가 없을 때만 뺀다(NAV-199).
-  const hidesStart = compactCard && showsErrorBox && !isCourseMode;
-  const hidesAlternatives = hidesStart && !alternatives.some((option) => option.route);
+  // 위치가 없으면 화면 크기와 상관없이 둘 다 쓸 수 없으므로 뺀다(NAV-201).
+  const hidesStart = locationProblem || (compactCard && showsErrorBox && !isCourseMode);
+  const hidesAlternatives = locationProblem || (hidesStart && !alternatives.some((option) => option.route));
+
+  // 위치 문제는 원인마다 제목과 해결 버튼 하나로 알린다(NAV-201).
+  const recheckLocation = () => setLocationAttempt((value) => value + 1);
+  const locationIssue = locationBlocked
+    ? { title: '위치 이용 설정이 필요해요', message: '현재 위치 이용과 카카오 위치 전달을 선택해 주세요.',
+        action: '위치정보 설정', onPress: () => router.push('/location-privacy' as Href) }
+    : locationError === 'permission'
+      ? { title: '위치 권한이 필요해요', message: '설정에서 위치를 허용해 주세요.',
+          action: '설정 열기', onPress: () => { void Linking.openSettings().catch(() => {}); } }
+      : locationError === 'services'
+        ? Platform.OS === 'android'
+          ? { title: '위치가 꺼져 있어요', message: '설정에서 위치를 켜 주세요.',
+              action: '설정 열기', onPress: () => { void Linking.sendIntent('android.settings.LOCATION_SOURCE_SETTINGS').catch(() => {}); } }
+          // iOS는 위치 서비스 화면을 바로 열 수 없어 경로를 알려 준다.
+          : { title: '위치가 꺼져 있어요', message: '설정 > 개인정보 보호 및 보안에서 위치를 켜 주세요.',
+              action: '다시 확인', onPress: recheckLocation }
+        : { title: '현재 위치를 찾지 못했어요', message: 'GPS와 인터넷 연결을 확인해 주세요.',
+            action: '다시 확인', onPress: recheckLocation };
 
   // 지도에 표시할 경유지 — 실제로 요청에 쓰인 것만 그린다. 20412(도로와 안 이어짐)
   // 폴백으로 줄어든 경우 빠진 지점은 들르지 않으므로 마커도 없어야 한다.
@@ -856,7 +906,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
             코스 출발지 기준 미리보기: 현재 위치에서 이어지는 도로가 없어요
           </Text>
         )}
-        {(!compactCard || isCourseMode) && (
+        {((!compactCard && !locationProblem) || isCourseMode) && (
           <Text style={[styles.goalName, { color: colors.text }]} numberOfLines={1}>
             {goal.name}
           </Text>
@@ -874,36 +924,31 @@ function NaviContent({ initial, continuation, previewDestination }: {
           />
         )}
 
-        {locationBlocked ? (
-          <View style={[styles.routeError, { borderColor: colors.border }]}>
-            <Text style={[styles.routeErrorTitle, { color: colors.text }]}>위치 이용 설정이 필요해요</Text>
-            <Text style={[styles.routeErrorMessage, { color: colors.textSecondary }]}>길안내는 현재 위치 이용과 카카오 위치 전달을 선택한 뒤 사용할 수 있어요.</Text>
-            <Pressable accessibilityRole="button" onPress={() => router.push('/location-privacy' as Href)}>
-              <Text style={[styles.routeErrorAction, { color: colors.tint }]}>위치정보 설정</Text>
-            </Pressable>
-          </View>
-        ) : locationError && !start ? (
-          <View style={[styles.routeError, { borderColor: colors.border }]}>
-            <Text style={[styles.routeErrorTitle, { color: colors.text }]}>현재 위치를 확인하지 못했어요</Text>
-            <Text style={[styles.routeErrorMessage, { color: colors.textSecondary }]}>
-              {locationError === 'permission'
-                ? '기기 설정에서 모토맵의 위치 권한을 허용해 주세요.'
-                : '기기의 위치 서비스와 GPS 수신 상태를 확인해 주세요.'}
-            </Text>
-            <View style={styles.routeErrorActions}>
-              <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setLocationAttempt(value => value + 1)}>
-                <Text style={[styles.routeErrorAction, { color: colors.tint }]}>현재 위치 다시 확인</Text>
+        {locationProblem ? (
+          <View style={styles.locationIssue}>
+            <Text style={[styles.locationIssueTitle, { color: colors.text }]}>{locationIssue.title}</Text>
+            <Text style={[styles.routeErrorMessage, { color: colors.textSecondary }]}>{locationIssue.message}</Text>
+            <View style={styles.locationIssueActions}>
+              {!locationBlocked && !continuation && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setEditing('start')}
+                  style={({ pressed }) => [styles.locationIssueButton, { borderColor: colors.border, opacity: pressed ? 0.65 : 1 }]}>
+                  <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.locationIssueLabel, { color: colors.text }]}>출발지 선택</Text>
+                </Pressable>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                disabled={!locationBlocked && locationChecking}
+                onPress={locationIssue.onPress}
+                style={({ pressed }) => [
+                  styles.locationIssueButton,
+                  { borderColor: colors.tint, backgroundColor: colors.tint, opacity: !locationBlocked && locationChecking ? 0.5 : pressed ? 0.85 : 1 },
+                ]}>
+                <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.locationIssueLabel, { color: colors.background }]}>
+                  {!locationBlocked && locationChecking ? '확인 중' : locationIssue.action}
+                </Text>
               </Pressable>
-              {locationError === 'permission' && (
-                <Pressable accessibilityRole="button" hitSlop={8} onPress={() => { void Linking.openSettings(); }}>
-                  <Text style={[styles.routeErrorAction, { color: colors.tint }]}>기기 설정</Text>
-                </Pressable>
-              )}
-              {!continuation && (
-                <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setEditing('start')}>
-                  <Text style={[styles.routeErrorAction, { color: colors.tint }]}>출발지 직접 선택</Text>
-                </Pressable>
-              )}
             </View>
           </View>
         ) : routeError && !loading ? (
@@ -955,7 +1000,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
                 {courseOnly
                   ? '코스 근처에서 시작할 수 있어요'
                   : waitingForStartLocation
-                    ? '현재 위치 확인 중'
+                    ? locationError ? '위치를 확인해야 시작할 수 있어요' : '현재 위치 확인 중'
                     : distantStart
                       ? '출발지 근처에서 시작할 수 있어요'
                       : '안내 시작'}
@@ -1122,6 +1167,11 @@ const styles = StyleSheet.create({
   routeErrorMessage: { fontSize: 13, lineHeight: 19 },
   routeErrorActions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 22, rowGap: 12, marginTop: 4 },
   routeErrorAction: { fontSize: 13, fontWeight: '700' },
+  locationIssue: { gap: 6, paddingTop: 4 },
+  locationIssueTitle: { fontSize: 17, fontWeight: '700' },
+  locationIssueActions: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  locationIssueButton: { flex: 1, minHeight: 50, borderWidth: 1, borderRadius: 14, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center' },
+  locationIssueLabel: { fontSize: 15, fontWeight: '700' },
   previewOnly: { textAlign: 'center', paddingVertical: 8, fontSize: 13 },
   startButton: {
     height: 50,
