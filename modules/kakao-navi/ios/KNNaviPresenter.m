@@ -480,6 +480,47 @@ static NSString *GoalAddressAt(IntPoint goal) {
   return nil;
 }
 
+// SDK 1.12.14 헤더에는 없지만 SDK가 안전 안내를 만들 때 쓰는 생성자다.
+@interface KNGuide_Safety (MotoMap)
+- (instancetype)initWithSafeties:(NSArray<__kindof KNSafety *> *)safeties;
+@end
+
+// 주차 단속 같은 카메라에도 제한속도가 붙어 오므로 종류로 고른다.
+static BOOL IsSpeedCamera(KNSafetyCode code) {
+  switch (code) {
+    case KNSafetyCode_MovableSpeedViolationCamera:
+    case KNSafetyCode_SpeedViolationCamera:
+    case KNSafetyCode_SignalAndSpeedViolationCamera:
+    case KNSafetyCode_BuslaneAndSpeedViolationCamera:
+    case KNSafetyCode_LaneAndSpeedViolationCamera:
+    case KNSafetyCode_SpeedViolationSectionInCamera:
+    case KNSafetyCode_SpeedViolationSectionOutCamera:
+    case KNSafetyCode_SpeedViolationSection:
+    case KNSafetyCode_BoxedSpeedViolationCamera:
+    case KNSafetyCode_SpeedViolationBackwardCamera:
+    case KNSafetyCode_SignalAndSpeedViolationBackwardCamera:
+    case KNSafetyCode_SpeedViolationSectionInBackwardCamera:
+    case KNSafetyCode_SpeedViolationSectionOutBackwardCamera:
+    case KNSafetyCode_SpeedViolationSectionInOnlyCamera:
+    case KNSafetyCode_SpeedViolationSectionOutOnlyCamera:
+    case KNSafetyCode_SpeedViolationSectionHalf:
+    case KNSafetyCode_SpeedViolationSectionInOnlyBackwardCamera:
+    case KNSafetyCode_SpeedViolationSectionOutOnlyBackwardCamera:
+      return YES;
+    default:
+      return NO;
+  }
+}
+
+static NSArray<KNSafety *> *SpeedLimitSigns(NSArray<__kindof KNSafety *> *safeties) {
+  NSMutableArray<KNSafety *> *signs = [NSMutableArray array];
+  for (KNSafety *safety in safeties) {
+    if ([safety isKindOfClass:KNSafety_Camera.class] && ((KNSafety_Camera *)safety).speedLimit > 0 &&
+        IsSpeedCamera(safety.code)) [signs addObject:safety];
+  }
+  return signs;
+}
+
 static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   @synchronized(KNNaviPresenter.class) { return generation == gLocationGeneration && [KNSDKBridge isLocationUseAllowed]; }
 }
@@ -1977,6 +2018,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 // SDK는 도착 뒤에도 지나온 경로선과 출발 핀·주의 표지를 지도에 남긴다. 안내 지도에는 앱 마커가
 // 없으므로(NAV-059) 도착 핀만 두고 모두 지운다. 새 안내의 선과 표지는 SDK가 다시 그린다.
 - (void)clearArrivedRoute {
+  // 속도 아래의 큰 표지는 마커가 아니므로 빈 안내를 넘겨 비운다.
+  [self showSafetyGuide:[self safetyGuideWithSigns:@[]] around:@[] guidance:self.guidance];
   KNMapView *map = self.poiListenerMap;
   [map removeRoutesAll];
   KNMapMarker *pin = [self arrivalPin];
@@ -2282,13 +2325,36 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self refreshHiddenViews];
 }
 
+// 카드를 닫은 뒤에도 새 안내가 시작될 때까지는 도착한 상태다.
+- (BOOL)awaitingNewGuidance {
+  return self.arrivalRecovery.waiting || self.arrivalMessage;
+}
+
+- (KNGuide_Safety *)safetyGuideWithSigns:(NSArray<KNSafety *> *)signs {
+  if (![KNGuide_Safety instancesRespondToSelector:@selector(initWithSafeties:)]) return nil;
+  return [[KNGuide_Safety alloc] initWithSafeties:signs];
+}
+
+- (void)showSafetyGuide:(KNGuide_Safety *)guide around:(NSArray<KNSafety *> *)around guidance:(KNGuidance *)guidance {
+  if (!guidance) return;
+  if (guide) [self.naviView guidance:guidance didUpdateSafetyGuide:guide];
+  [self.naviView guidance:guidance didUpdateAroundSafeties:around];
+}
+
+// SDK는 도착 뒤에도 주변 도로의 과속방지턱·주차 단속 표지를 계속 보낸다. 네이버 지도처럼 과속 단속의
+// 제한속도만 남긴다.
 - (void)guidance:(KNGuidance *)aGuidance didUpdateSafetyGuide:(KNGuide_Safety *)aSafetyGuide {
+  if ([self awaitingNewGuidance]) {
+    aSafetyGuide = [self safetyGuideWithSigns:SpeedLimitSigns(aSafetyGuide.safetiesOnGuide)];
+    if (!aSafetyGuide) return;
+  }
   [self.naviView guidance:aGuidance didUpdateSafetyGuide:aSafetyGuide];
 }
 
 - (void)guidance:(KNGuidance *)aGuidance
     didUpdateAroundSafeties:(NSArray<__kindof KNSafety *> *)aSafeties {
-  [self.naviView guidance:aGuidance didUpdateAroundSafeties:aSafeties];
+  [self.naviView guidance:aGuidance
+      didUpdateAroundSafeties:[self awaitingNewGuidance] ? SpeedLimitSigns(aSafeties) : aSafeties];
 }
 
 - (void)guidance:(KNGuidance *)aGuidance didUpdateCitsGuide:(KNGuide_Cits *)aCitsGuide {

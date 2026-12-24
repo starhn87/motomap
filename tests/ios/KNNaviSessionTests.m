@@ -74,8 +74,12 @@
 @property(nonatomic, strong) UIView *menuView;
 @property(nonatomic, strong) UIView *mapView;
 @property(nonatomic) BOOL guidanceHidden;
+@property(nonatomic, strong) KNGuide_Safety *safetyGuide;
+@property(nonatomic, copy) NSArray *aroundSafeties;
 @end
 @implementation SessionViewProbe
+- (void)guidance:(id)guidance didUpdateSafetyGuide:(KNGuide_Safety *)guide { self.safetyGuide = guide; }
+- (void)guidance:(id)guidance didUpdateAroundSafeties:(NSArray *)safeties { self.aroundSafeties = safeties; }
 - (void)setGuidanceHidden:(BOOL)hidden {
   _guidanceHidden = hidden;
   self.curDirView.hidden = hidden; self.nextDirView.hidden = hidden;
@@ -440,6 +444,68 @@ static int RunArrivalMapTests(PreviewTripProbe *trip, PreviewGuidanceProbe *guid
   return failures;
 }
 
+// SDK가 실제로 만드는 표지 객체를 쓴다.
+@interface KNGuide_Safety (Test)
+- (instancetype)initWithSafeties:(NSArray *)safeties;
+@end
+@interface KNSafety (Test)
+- (instancetype)initWithLocation:(id)location code:(KNSafetyCode)code safetyId:(SInt32)safetyId;
+@end
+@interface KNSafety_Camera (Test)
+- (instancetype)initWithLocation:(id)location code:(KNSafetyCode)code safetyId:(SInt32)safetyId speedLimit:(SInt32)limit;
+@end
+@interface KNNaviViewController (SafetyTest)
+- (void)guidance:(KNGuidance *)guidance didUpdateSafetyGuide:(KNGuide_Safety *)guide;
+- (void)guidance:(KNGuidance *)guidance didUpdateAroundSafeties:(NSArray *)safeties;
+@end
+
+// 도착한 동안에는 과속 단속의 제한속도만 큰 표지와 지도 표지로 넘기고, 새 안내에서 모두 되돌린다.
+static int RunArrivalSignTests(PreviewTripProbe *trip, PreviewGuidanceProbe *guide) {
+  __block int failures = 0;
+  void (^check)(BOOL, NSString *) = ^(BOOL ok, NSString *name) {
+    if (!ok) { NSLog(@"FAIL arrival signs: %@", name); failures++; }
+  };
+  __block SInt32 nextId = 1;
+  KNSafety *(^camera)(KNSafetyCode, SInt32) = ^KNSafety *(KNSafetyCode code, SInt32 limit) {
+    return [[KNSafety_Camera alloc] initWithLocation:nil code:code safetyId:nextId++ speedLimit:limit];
+  };
+  NSMutableArray *speed = [NSMutableArray array], *all = [NSMutableArray array];
+  // 81~106, 692~706 가운데 이름에 SpeedViolation이 들어가는 종류. Android의 이름 비교와 같다.
+  for (NSNumber *code in @[@81, @82, @86, @89, @91, @92, @93, @96, @100, @102, @103, @105, @106,
+                           @692, @693, @696, @705, @706]) [speed addObject:camera(code.intValue, 50)];
+  [all addObject:[[KNSafety_Caution alloc] initWithLocation:nil code:KNSafetyCode_Hump safetyId:nextId++]];
+  [all addObject:[[KNSafety_Caution alloc] initWithLocation:nil code:KNSafetyCode_ChildrenProtectionZone safetyId:nextId++]];
+  for (NSNumber *code in @[@80, @83, @84, @85, @87, @88, @90, @94, @95, @97, @98, @99, @101, @104])
+    [all addObject:camera(code.intValue, 50)]; // 주차 단속 등에도 제한속도가 붙어 온다
+  [all addObject:camera(KNSafetyCode_SpeedViolationCamera, 0)];
+  [all addObjectsFromArray:speed];
+  KNGuide_Safety *raw = [[KNGuide_Safety alloc] initWithSafeties:all];
+  check(raw.safetiesOnGuide.count == all.count, @"SDK guide fixture");
+  for (NSNumber *synthetic in @[@NO, @YES]) {
+    ArrivalControllerProbe *controller = MakeArrivalController(trip, guide);
+    SessionViewProbe *view = (id)controller.naviView;
+    void (^send)(void) = ^{
+      [controller guidance:(id)guide didUpdateSafetyGuide:raw];
+      [controller guidance:(id)guide didUpdateAroundSafeties:all];
+    };
+    send();
+    check(view.safetyGuide == raw && [view.aroundSafeties isEqual:all], @"driving signs were filtered");
+    // nil 종료는 안전운행 화면을 막을 때 앱이 만든 것이다.
+    [controller guidanceGuideEnded:synthetic.boolValue ? nil : (id)guide];
+    check(view.safetyGuide && !view.safetyGuide.safetiesOnGuide.count && view.aroundSafeties && !view.aroundSafeties.count,
+          @"old signs stayed at arrival");
+    send();
+    check([view.safetyGuide.safetiesOnGuide isEqual:speed] && [view.aroundSafeties isEqual:speed], @"signs after arrival");
+    ((KNNaviArrivalPrompt *)[controller valueForKey:@"arrivalCard"]).onClose();
+    send();
+    check([view.safetyGuide.safetiesOnGuide isEqual:speed] && [view.aroundSafeties isEqual:speed], @"signs after close");
+    [controller guidanceGuideStarted:(id)guide];
+    send();
+    check(view.safetyGuide == raw && [view.aroundSafeties isEqual:all], @"new guidance did not restore signs");
+  }
+  return failures;
+}
+
 static NSString *ArrivalMessage(KNNaviViewController *controller) {
   UILabel *label = [[controller valueForKey:@"arrivalCard"] valueForKey:@"messageLabel"];
   return label.hidden ? @"" : label.text;
@@ -750,6 +816,7 @@ int RunKNNaviSessionTests(void) {
   failures += RunArrivalCardSessionTests(arrivalTrip, arrivalGuide, arrivalGPS);
   failures += RunArrivalAddressTests(arrivalTrip, arrivalGuide);
   failures += RunArrivalMapTests(arrivalTrip, arrivalGuide);
+  failures += RunArrivalSignTests(arrivalTrip, arrivalGuide);
   // 실제 미리보기 진입 분기: GPS가 없어도 목적지 편집을 열고 새 좌표는 비워둔다.
   [KNSDKBridge setLocationUseAllowed:YES];
   KNPOI *goal = [[KNPOI alloc] initWithName:@"목적지" x:300000 y:400000];
