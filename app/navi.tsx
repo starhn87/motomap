@@ -689,6 +689,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
       {!guideStarted && !releasePreviewBeforeStart && (
         <PreviewMap
           start={locationBlocked ? null : start}
+          fitStart={!courseOnly}
           goal={goal}
           viaMarkers={viaMarkers}
           route={locationBlocked ? undefined : route}

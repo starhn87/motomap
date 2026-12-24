@@ -66,6 +66,7 @@ function matchesGoal(
 // 넘기고, 뷰포트 필터링·마커 탭 라우팅·카메라 핏은 지도의 일이다.
 export default function PreviewMap({
   start,
+  fitStart = true,
   goal,
   viaMarkers,
   route,
@@ -78,6 +79,8 @@ export default function PreviewMap({
 }: {
   /** [lng, lat] — 출발 도트를 찍을 자리. null 이면 아직 확보 전 */
   start: [number, number] | null;
+  /** 경로가 출발지와 이어지지 않으면 false — 먼 출발지까지 담느라 경로가 작아지지 않게 */
+  fitStart?: boolean;
   goal: NavTarget;
   /** 실제 요청에 쓰인 경유지만 — 20412 폴백으로 빠진 지점은 안 그린다 */
   viaMarkers: { latitude: number; longitude: number }[];
@@ -96,7 +99,9 @@ export default function PreviewMap({
   const colorScheme = useColorScheme();
   const mapRef = useRef<NaverMapViewRef>(null);
   const userMovedCamera = useRef(false);
-  const lastFit = useRef<{ route: BikeRoute; priority: RoutePriority } | null>(null);
+  const lastFit = useRef<{
+    route: BikeRoute | undefined; priority: RoutePriority; pinsKey: string;
+  } | null>(null);
   const [mapReady, setMapReady] = useState(false);
 
   // 경로 주변의 등록 장소·즐겨찾기 — "가는 길에 들를 곳"을 미리보기에서 보여준다.
@@ -163,35 +168,54 @@ export default function PreviewMap({
     );
   }, [visibleOnMap, goal]);
 
+  // 핀은 도로 위가 아니라 실제 지점에 찍히므로 경로선만 맞추면 도로에서 떨어진
+  // 출발·도착지가 카드 밑으로 들어간다. 그려지는 지점을 모두 범위에 넣는다.
+  const pins = [
+    ...(start && fitStart ? [{ longitude: start[0], latitude: start[1] }] : []),
+    ...viaMarkers,
+    goal,
+  ];
+  const pinsKey = pins.map((pin) => `${pin.longitude},${pin.latitude}`).join('|');
+
   // SDK의 콘텐츠 여백으로 카드 밖 가시 영역에 맞춘다. 실측과 지도 초기화가
   // 끝난 뒤 실행하고, 로딩 후 카드 높이가 달라져도 다시 전체 경로를 보여준다.
+  // 경로를 기다리거나 못 불러온 동안에도 출발지를 알면 지점끼리 먼저 맞춘다.
   useEffect(() => {
-    if (!mapReady || topCardH === null || bottomCardH === null ||
-        !route || route.polyline.length < 4) return;
+    if (!mapReady || topCardH === null || bottomCardH === null) return;
+    const line = route && route.polyline.length >= 4 ? route.polyline : [];
+    if (line.length === 0 && pins.length < 2) return;
     // 배경 옵션이 완료되며 카드 높이가 바뀌어도 사용자가 옮긴 지도는 유지한다.
-    // 다른 경로를 고르거나 새 입력의 경로가 도착했을 때만 다시 경로에 맞춘다.
+    // 다른 경로를 고르거나 지점·경로가 바뀌었을 때만 다시 맞춘다.
     if (userMovedCamera.current && lastFit.current?.route === route &&
-        lastFit.current.priority === priority) return;
+        lastFit.current?.priority === priority && lastFit.current?.pinsKey === pinsKey) return;
     userMovedCamera.current = false;
-    lastFit.current = { route, priority };
+    lastFit.current = { route, priority, pinsKey };
     let minLat = Infinity;
     let maxLat = -Infinity;
     let minLng = Infinity;
     let maxLng = -Infinity;
-    for (let i = 0; i + 1 < route.polyline.length; i += 2) {
-      const lng = route.polyline[i];
-      const lat = route.polyline[i + 1];
+    const include = (lng: number, lat: number) => {
       if (lng < minLng) minLng = lng;
       if (lng > maxLng) maxLng = lng;
       if (lat < minLat) minLat = lat;
       if (lat > maxLat) maxLat = lat;
-    }
-    mapRef.current?.animateCameraWithTwoCoords({
-      coord1: { latitude: minLat, longitude: minLng },
-      coord2: { latitude: maxLat, longitude: maxLng },
-      duration: 700,
+    };
+    for (let i = 0; i + 1 < line.length; i += 2) include(line[i], line[i + 1]);
+    for (const pin of pins) include(pin.longitude, pin.latitude);
+    // Android 는 같은 커밋의 뷰 명령을 prop 보다 먼저 실행한다. 새 mapPadding 이
+    // 적용되기 전에 맞추면 옛 카드 높이의 배율로 남으므로 두 프레임 뒤에 보낸다.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        mapRef.current?.animateCameraWithTwoCoords({
+          coord1: { latitude: minLat, longitude: minLng },
+          coord2: { latitude: maxLat, longitude: maxLng },
+          duration: 700,
+        });
+      });
     });
-  }, [route, priority, mapReady, topCardH, bottomCardH]);
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pins 는 값 비교용 pinsKey 로 본다
+  }, [route, priority, pinsKey, mapReady, topCardH, bottomCardH]);
 
   // 탭하면 그 장소가 선택된 지도 화면을 통째로 오버레이한다(/place-preview).
   // 뒤로 가면 이 미리보기가 경로·옵션 그대로 남아 있다 — 스택이 지켜 준다.

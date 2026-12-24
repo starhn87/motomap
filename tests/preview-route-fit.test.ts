@@ -8,6 +8,13 @@ function previewHarness() {
   const slots: any[] = [];
   let cursor = 0;
   let effects: (() => void)[] = [];
+  let frames: { id: number; fn: () => void }[] = [];
+  let frameId = 0;
+  const globals = {
+    requestAnimationFrame: (fn: () => void) => { frames.push({ id: ++frameId, fn }); return frameId; },
+    cancelAnimationFrame: (id: number) => { frames = frames.filter((frame) => frame.id !== id); },
+  };
+  const cleanups: any[] = [];
   const calls: any[] = [];
   const camera = { animateCameraWithTwoCoords: (value: unknown) => calls.push(value) };
   const react = {
@@ -21,10 +28,12 @@ function previewHarness() {
       return [slots[index], (value: any) => { slots[index] = value; }];
     },
     useMemo: (fn: () => unknown) => fn(),
-    useEffect: (fn: () => void, deps: any[]) => {
+    useEffect: (fn: () => any, deps: any[]) => {
       const index = cursor++;
       const previous = slots[index];
-      if (!previous || deps.some((dep, i) => dep !== previous[i])) effects.push(fn);
+      if (!previous || deps.some((dep, i) => dep !== previous[i])) {
+        effects.push(() => { cleanups[index]?.(); cleanups[index] = fn(); });
+      }
       slots[index] = deps;
     },
   };
@@ -47,22 +56,29 @@ function previewHarness() {
       '@/components/map/TempPlaceMarker': {},
       '@/hooks/usePlaces': { usePlaces: () => ({}), isInMapRenderWindow: () => true },
       '@/hooks/useFavorites': { useFavorites: () => ({}) },
-      '@/constants/markerImages': { MARKER_IMAGES: {} },
+      '@/constants/markerImages': { MARKER_IMAGES: {}, VIA_MARKERS: [1] },
       '@/constants/Colors': { semantic: { success: '#22C55E', danger: '#EF4444' } },
       '@/components/useColorScheme': { useColorScheme: () => 'light' },
       '@/lib/analytics': { track: {} },
       '@/lib/queryKeys': { queryKeys: {} },
+      '@/assets/images/origin-dot.png': 1,
     },
+    globals,
   );
+  const nextFrame = () => { const due = frames; frames = []; due.forEach((frame) => frame.fn()); };
+  const commit = (props: any) => {
+    cursor = 0;
+    effects = [];
+    const tree = PreviewMap(props);
+    effects.forEach((fn) => fn());
+    return tree.props;
+  };
   return {
     calls,
-    render: (props: any) => {
-      cursor = 0;
-      effects = [];
-      const tree = PreviewMap(props);
-      effects.forEach((fn) => fn());
-      return tree.props;
-    },
+    commit,
+    nextFrame,
+    // 카메라는 두 프레임 뒤에 움직인다
+    render: (props: any) => { const map = commit(props); nextFrame(); nextFrame(); return map; },
   };
 }
 
@@ -159,4 +175,62 @@ test('배경 조회로 카드 높이가 바뀌어도 사용자 카메라를 보�
   h.render({ ...completed, priority: 1, route: alternative });
   assert.equal(h.calls.length, 2, '다른 경로 선택은 명시적인 카메라 맞춤이다');
   assert.equal(h.calls[1].coord2.longitude, 129);
+});
+
+test('도로에서 떨어진 출발·도착·경유지 핀도 맞춤 범위에 넣는다', () => {
+  const h = previewHarness();
+  const props = {
+    start: [126.9, 37.2], goal: { latitude: 38.3, longitude: 128 },
+    viaMarkers: [{ latitude: 37.5, longitude: 128.4 }],
+    route: { polyline: [127, 37, 128, 38] }, priority: 0, trafficParts: undefined,
+    topCardH: 150, bottomCardH: 250,
+  };
+  h.render(props).onInitialized();
+  h.render(props);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls[0])), {
+    coord1: { latitude: 37, longitude: 126.9 }, coord2: { latitude: 38.3, longitude: 128.4 }, duration: 700,
+  });
+  // 코스 출발지 기준 미리보기에서는 이어지지 않는 먼 현재 위치를 담지 않는다
+  h.render({ ...props, start: [120, 30], fitStart: false });
+  assert.equal(h.calls[1].coord1.longitude, 127);
+  assert.equal(h.calls[1].coord1.latitude, 37);
+});
+
+test('경로를 기다리거나 못 불러오면 출발지와 도착지를 먼저 맞추고 경로가 오면 다시 맞춘다', () => {
+  const h = previewHarness();
+  const props = {
+    start: null as [number, number] | null, goal: { latitude: 38, longitude: 128 }, viaMarkers: [],
+    route: undefined as any, priority: 0, trafficParts: undefined, topCardH: 150, bottomCardH: 250,
+  };
+  h.render(props).onInitialized();
+  h.render(props);
+  assert.equal(h.calls.length, 0, '출발지를 모르면 도착지 중심을 유지한다');
+  const located = { ...props, start: [127, 37] as [number, number] };
+  h.render(located).onCameraChanged({ reason: 'Gesture' });
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0].coord1.longitude, 127);
+  h.render({ ...located, bottomCardH: 380 });
+  assert.equal(h.calls.length, 1, '실패 안내로 카드가 커져도 사용자가 옮긴 지도는 유지한다');
+  h.render({ ...located, route: { polyline: [127, 37, 129, 38] } });
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls[1].coord2.longitude, 129);
+});
+
+test('카메라는 새 여백이 네이티브에 적용된 뒤 움직이고 겹친 요청은 마지막 것만 보낸다', () => {
+  const h = previewHarness();
+  const props = {
+    start: null, goal: { latitude: 38, longitude: 128 }, viaMarkers: [],
+    route: { polyline: [127, 37, 128, 38] }, priority: 0, trafficParts: undefined,
+    topCardH: 150, bottomCardH: 250,
+  };
+  h.commit(props).onInitialized();
+  h.commit(props);
+  assert.equal(h.calls.length, 0, 'prop 과 같은 커밋에서 명령을 보내지 않는다');
+  h.nextFrame();
+  assert.equal(h.calls.length, 0);
+  h.commit({ ...props, bottomCardH: 400 });
+  h.nextFrame();
+  h.nextFrame();
+  h.nextFrame();
+  assert.equal(h.calls.length, 1);
 });
