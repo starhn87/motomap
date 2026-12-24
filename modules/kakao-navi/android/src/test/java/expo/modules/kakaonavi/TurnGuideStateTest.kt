@@ -35,6 +35,43 @@ class TurnGuideStateTest {
     assertEquals("경로 재탐색 중", fallback())
   }
 
+  @Test fun `GPS가 정상인 채 멈춰 콜백이 없으면 회전과 거리를 유지한다`() {
+    position()
+    position(advance = 0, moving = false)
+    val meters = state.distance(route, 1_500, now)
+    repeat(24) {
+      now += 5_000
+      state.stayedStill(now)
+      assertTrue(shown())
+      assertEquals(meters, state.distance(route, 1_500, now))
+    }
+    // 그 자리에 있다는 확인이 없으면 전처럼 내린다.
+    now += 10_001
+    assertFalse(shown())
+  }
+
+  @Test fun `정지 중이라도 벗어나는 중이었거나 이탈했으면 회전을 유지하지 않는다`() {
+    position()
+    // 달리는데 남은 거리가 그대로면 경로를 벗어나는 중일 수 있다.
+    position(advance = 0)
+    repeat(3) { now += 5_000; state.stayedStill(now) }
+    assertFalse(shown())
+    leaveRoute()
+    state.searchEnded()
+    repeat(3) { now += 5_000; state.stayedStill(now); assertFalse(shown()) }
+  }
+
+  @Test fun `정지 유지는 끊긴 GPS를 확인으로 바꾸지 않고 끊긴 뒤에도 회전을 잇는다`() {
+    position()
+    position(advance = 0, moving = false)
+    repeat(4) { now += 5_000; state.stayedStill(now) }
+    position(advance = 0, valid = false, moving = false, offset = null)
+    now += 10_001
+    state.stayedStill(now)
+    assertFalse(shown())
+    assertTrue(state.distance(route, 1_500, now) != null)
+  }
+
   @Test fun `이탈 뒤 경로가 유지되면 재탐색 문구를 내리고 복귀를 확인하면 회전을 되살린다`() {
     leaveRoute()
     state.searchEnded()
@@ -559,21 +596,24 @@ class TurnGuideStateTest {
       var remaining = 5_000
       // 차로를 되살릴 수 있는 사건: 유효한 위치나 전진한 추정, GPS가 살아 있을 때의 지시, 경로 시작.
       var evidenceAt = -100_000L
+      var previousAt = 0L
       var lost = false
       // GPS가 끊긴 동안의 지시는 위치를 한 번도 받지 않은 경로에서만 새 확인이다.
       var positioned = false
+      // 마지막 위치를 받은 경로. 안내가 다시 시작돼도 같은 경로면 그 자리는 남는다.
+      var seenOn: Any? = null
       if (random.nextBoolean()) { state.routeStarted(route, remaining, now); evidenceAt = now }
       repeat(80) {
         now += listOf(100L, 1_000L, 4_000L, 11_000L)[random.nextInt(4)]
-        when (random.nextInt(9)) {
+        when (random.nextInt(10)) {
           0, 1, 2 -> {
             val step = random.nextInt(30)
-            remaining -= step; lost = false; evidenceAt = now; positioned = true
+            remaining -= step; lost = false; evidenceAt = now; positioned = true; seenOn = route
             state.positionUpdated(route, remaining, true, step > 0, 5.0, now, now)
           }
           3, 4 -> {
             val step = if (random.nextInt(4) == 0) 10 else 0
-            remaining -= step; lost = true; positioned = true
+            remaining -= step; lost = true; positioned = true; seenOn = route
             if (step > 0) evidenceAt = now
             state.positionUpdated(route, remaining, false, true, null, now, now)
           }
@@ -582,8 +622,14 @@ class TurnGuideStateTest {
             previous = route; route = Any()
             // 이탈 중에는 같은 경로인지 확인하지 않는다.
             if (!state.holds(previous, route, now) { true }) positioned = false
+            else if (seenOn === previous) seenOn = route
           }
           7 -> state.outOfRoute(route, remaining - 100, now)
+          8 -> {
+            // 새 경로의 위치가 아직 없으면 이전 경로의 마지막 자리만 확인된다.
+            state.stayedStill(now)
+            if (!lost) { if (seenOn === route) evidenceAt = now else previousAt = now }
+          }
           else -> {
             state.searchEnded()
             if (random.nextBoolean()) { state.routeStarted(route, remaining, now); evidenceAt = now; positioned = false }
@@ -594,7 +640,8 @@ class TurnGuideStateTest {
           if (state.isCurrent(on, remaining - ahead, now)) {
             assertTrue(meters != null)
             // 이탈 직전에 확인된 회전은 3초 더 유지한다.
-            assertTrue(now - evidenceAt <= TurnGuideState.MAX_AGE_MS + 3_000)
+            val seenAt = if (on === route) evidenceAt else maxOf(evidenceAt, previousAt)
+            assertTrue(now - seenAt <= TurnGuideState.MAX_AGE_MS + 3_000)
           }
           if (meters != null) assertTrue(meters >= 0)
         }

@@ -158,6 +158,14 @@ internal class TurnGuideState {
     if (confirmed) unconfirmedSamples = 0 else if (newSample && !lost) unconfirmedSamples++
   }
 
+  /**
+   * 콜백은 없지만 최신 GPS가 마지막 위치에 그대로 있다. 그 위치가 경로에서 확인된 것이면 여전히 경로 위다.
+   * 이탈한 뒤의 침묵은 마지막 위치가 확인되지 않았거나 GPS가 그 자리를 떠났으므로 여기에 해당하지 않는다.
+   */
+  fun stayedStill(now: Long) {
+    if (phase == Phase.ON_ROUTE && !gpsLost && confirmedAt != null && unconfirmedSamples == 0) confirmedAt = now
+  }
+
   private fun confirmReturn(step: Int) {
     if (step < 0) resetReturn()
     else if (step > 0) {

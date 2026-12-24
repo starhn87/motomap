@@ -112,6 +112,9 @@ private const val LANE_DISTANCE_HEIGHT_DP = 26
 private const val LANE_CODE_HEIGHT_DP = 38
 private const val LANE_GPS_MAX_AGE_MS = 3_000L
 private const val TURN_MOVING_SPEED_KMH = 10
+private const val TURN_STILL_CHECK_MS = 5_000L
+private const val TURN_STILL_M = 10.0
+private const val TURN_STILL_GPS_AGE_MS = 3_000L
 private const val SAME_ROUTE_TOLERANCE_M = 2
 private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
@@ -1208,7 +1211,17 @@ internal class KakaoGuideController(
   /** 위치 콜백이 끊겨도 확인 시간이 지난 회전은 내린다. 확인되지 않은 콜백은 이 시각을 미루지 않는다. */
   private fun scheduleTurnExpiry() {
     handler.removeCallbacks(expireTurn)
-    turnState.expiresIn(android.os.SystemClock.elapsedRealtime())?.let { handler.postDelayed(expireTurn, it) }
+    turnState.expiresIn(android.os.SystemClock.elapsedRealtime())
+      ?.let { handler.postDelayed(expireTurn, minOf(it, TURN_STILL_CHECK_MS)) }
+  }
+
+  /** SDK는 위치가 그대로면 GPS가 정상이어도 콜백을 보내지 않는다. 마지막 콜백 자리에 서 있는지 직접 확인한다. */
+  private fun confirmStill() {
+    val last = lastGps?.takeIf { it.valid } ?: return
+    val now = KNSDK.sharedGpsManager()?.recentGpsData?.takeIf { it.valid } ?: return
+    if (System.currentTimeMillis() - now.timestamp.timeInMillis !in 0..TURN_STILL_GPS_AGE_MS) return
+    if (hypot(now.pos.x - last.pos.x, now.pos.y - last.pos.y) > TURN_STILL_M) return
+    turnState.stayedStill(android.os.SystemClock.elapsedRealtime())
   }
 
   private fun setTurnGuide(guide: KNGuide_Route) {
@@ -1626,6 +1639,7 @@ internal class KakaoGuideController(
   private val expireRoadName = Runnable { updatePanel() }
   private val expireTurn = Runnable {
     if (!ended) {
+      confirmStill()
       updateDirectionBanner()
       updatePanel()
       scheduleTurnExpiry()
