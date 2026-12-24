@@ -9,6 +9,9 @@ type Element = { type: any; props: any };
 let arrivalHours: any = {};
 const dialogs: { title: string; message?: string; buttons: any[] }[] = [];
 const arrivals: number[] = [];
+// 경로 조회 실패 화면 — 기본은 실패 없음
+let windowHeight = 900;
+let routeFailure: { alternatives: any[] } | null = null;
 const goal = { name: '기존 목적지', latitude: 37.5, longitude: 127.1, placeId: 'original' };
 const nextGoal: { name: string; latitude: number; longitude: number; placeId: string; address?: string } = { name: '새 목적지', latitude: 37.6, longitude: 127.2, placeId: 'new' };
 
@@ -58,7 +61,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/lib/guideMenuPolicy': { GUIDE_ROUTE_EDITING_ENABLED: enabled, GUIDE_MENU_UNAVAILABLE_MESSAGE: '안내 종료 후 다시 설정해 주세요.' },
     '@/stores/useMyPlacesStore': { useMyPlacesStore: (select: any) => select({ places: {}, load() {} }) },
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react-native': { useWindowDimensions: () => ({ height: 900, fontScale: 1 }), Platform: { OS: os }, View: 'View', Text: 'Text', Pressable: 'Pressable', ActivityIndicator: 'Spinner', StyleSheet: { create: (x: any) => x } },
+    'react-native': { useWindowDimensions: () => ({ height: windowHeight, fontScale: 1 }), Platform: { OS: os }, View: 'View', Text: 'Text', Pressable: 'Pressable', ActivityIndicator: 'Spinner', StyleSheet: { create: (x: any) => x } },
     'expo-router': { useLocalSearchParams: () => params, useRouter: () => router, useNavigation: () => navigation },
     'expo-router/react-navigation': { useIsFocused: () => true, usePreventRemove(blocked: boolean) { calls.blocked = blocked; } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
@@ -82,7 +85,8 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/stores/useMapStore': { useMapStore: Object.assign((s: any) => s({ userLocation: null, requestMapReset() {} }), { getState: () => ({ userLocation: null, requestMapReset() {} }) }) },
     '@/hooks/useUserLocation': { useUserLocation() {} },
     '@/lib/userLocationTracking': { getOrRequestLocationPermission: async () => ({ status: 'granted' }) },
-    '@/hooks/useBikeRoutes': { useBikeRoutes: () => ({ priority: selectedPriority, setPriority(value: number) { selectedPriority = value; dirty = true; }, route: routesLoading ? undefined : { distance: 1200, duration: 600 }, alternatives: [], mapRoutes: [], trafficParts: [], loading: routesLoading, courseOnly: false, flatVias: [], effVias: [], resetRoutes() {} }) },
+    '@/hooks/useBikeRoutes': { useBikeRoutes: () => ({ priority: selectedPriority, setPriority(value: number) { selectedPriority = value; dirty = true; }, route: routesLoading ? undefined : { distance: 1200, duration: 600 }, alternatives: [], mapRoutes: [], trafficParts: [], loading: routesLoading, courseOnly: false, flatVias: [], effVias: [], resetRoutes() {},
+      ...(routeFailure && { route: undefined, routeError: '경로 없음', canRetryRoute: true, retryRoute() {}, ...routeFailure }) }) },
     '@/lib/recentSearches': { loadRecentSearches: async () => [], recentTargets: () => [] },
     '@/lib/guideEvents': { markGuideStarted() { calls.marker++; } },
     '@/lib/kakaoNaviInit': { ensureKakaoNaviReady: async () => {},
@@ -335,6 +339,30 @@ test('경로 카드가 로딩 중이어도 안내 시작 위에 별도 대기 �
   const f = setup(false, null, true);
   assert.equal(f.nodes().filter(node => node.type === 'Spinner').length, 0);
   f.unmount();
+});
+
+test('좁은 화면에서 조회가 실패하면 시작 버튼을 빼고 경로 비교는 갈아탈 경로가 있을 때만 남긴다', () => {
+  const view = (height: number, alternatives: any[]) => {
+    windowHeight = height; routeFailure = { alternatives };
+    const f = setup(false, null, false, 2, true, 'ios', false, true);
+    for (const node of f.nodes()) node.props.onLayout?.({ nativeEvent: { layout: { y: 0, height: 250 } } });
+    f.render();
+    const has = (match: (node: Element) => boolean) => f.nodes().some(match);
+    const shown = {
+      options: has(n => n.type === '@/components/navi/RouteAlternatives'),
+      start: has(n => n.props.children === '안내 시작'),
+      retry: has(n => n.props.children === '다시 시도'),
+    };
+    f.unmount();
+    return shown;
+  };
+  try {
+    const failed = [{ value: 0, error: '경로 없음' }, { value: 1 }];
+    assert.deepEqual(view(900, failed), { options: true, start: true, retry: true });
+    assert.deepEqual(view(600, failed), { options: false, start: false, retry: true });
+    assert.deepEqual(view(600, [{ value: 0, route: {} }, { value: 1, error: '경로 없음' }]),
+      { options: true, start: false, retry: true });
+  } finally { windowHeight = 900; routeFailure = null; }
 });
 
 for (const edit of [null, 'goal', 'vias'] as const) {

@@ -659,6 +659,9 @@ function NaviContent({ initial, continuation, previewDestination }: {
     128 + 75 * fontScale + (effVias.length > 0 ? 12 + 34 * fontScale : 0)
     + (showsErrorBox ? 62 + 53 * fontScale : 0) + insets.bottom;
   const compactCard = topCardH !== null && windowH - topCardH - fullBottomCardH < MIN_MAP_H;
+  // 접어도 모자란 오류 화면은 누를 수 없는 시작 버튼을 뺀다. 경로 비교는 갈아탈 경로가 없을 때만 뺀다(NAV-199).
+  const hidesStart = compactCard && showsErrorBox && !isCourseMode;
+  const hidesAlternatives = hidesStart && !alternatives.some((option) => option.route);
 
   // 지도에 표시할 경유지 — 실제로 요청에 쓰인 것만 그린다. 20412(도로와 안 이어짐)
   // 폴백으로 줄어든 경우 빠진 지점은 들르지 않으므로 마커도 없어야 한다.
@@ -859,15 +862,17 @@ function NaviContent({ initial, continuation, previewDestination }: {
           </Text>
         )}
 
-        <RouteAlternatives
-          options={alternatives}
-          priority={priority}
-          requestedViaCount={pairsFromFlat(effVias).length}
-          horizontalInset={BOTTOM_CARD_PADDING}
-          compact={compactCard}
-          disabled={starting || locationBlocked}
-          onSelect={setPriority}
-        />
+        {!hidesAlternatives && (
+          <RouteAlternatives
+            options={alternatives}
+            priority={priority}
+            requestedViaCount={pairsFromFlat(effVias).length}
+            horizontalInset={BOTTOM_CARD_PADDING}
+            compact={compactCard}
+            disabled={starting || locationBlocked}
+            onSelect={setPriority}
+          />
+        )}
 
         {locationBlocked ? (
           <View style={[styles.routeError, { borderColor: colors.border }]}>
@@ -928,7 +933,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
           <Text style={[styles.previewOnly, { color: colors.textSecondary }]}>
             앱 내 주행 안내를 지원하는 새 버전이 필요해요.
           </Text>
-        ) : (
+        ) : hidesStart ? null : (
           <Pressable
             accessibilityRole="button"
             onPress={() => startGuide()}
