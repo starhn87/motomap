@@ -1825,6 +1825,8 @@ internal class KakaoGuideController(
       naviView.findViewById<View>(NaviResources.id.component_around_menu),
       naviView.findViewById<View>(NaviResources.id.component_zoom),
       naviView.findViewById<View>(NaviResources.id.component_mapmode),
+      // 도착 뒤 화면을 다시 만들면 SDK가 안전운행 상태로 시작하면서 이 교통정보 버튼을 켠다.
+      naviView.findViewById<View>(NaviResources.id.component_traffic),
     )
     ViewCompat.setOnApplyWindowInsetsListener(root) { target, insets ->
       val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
