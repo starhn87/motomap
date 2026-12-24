@@ -67,7 +67,7 @@ test('경유지 결과·실패 안내는 유지하고 크기 예약용 값은 �
     assert.equal(reserved.length, 3);
     assert.ok(reserved.every(n => n.props.accessible === false && n.props.accessibilityElementsHidden && n.props.importantForAccessibility === 'no-hide-descendants'));
     if ('error' in option) {
-      assert.ok(content(tree).includes('경로 확인 실패'));
+      assert.ok(content(tree).includes('조회 실패'));
       assert.ok(!content(tree).includes('확인 중이에요'));
     }
     if ('route' in option) {

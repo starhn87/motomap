@@ -352,10 +352,10 @@ test('경로 카드가 로딩 중이어도 안내 시작 위에 별도 대기 �
 
 test('위치 문제는 원인에 맞는 제목과 버튼을 보이고 설정에서 켜고 돌아오면 바로 다시 확인한다', async () => {
   const cases = [
-    { os: 'ios', permission: 'denied', services: true, title: '위치 권한이 필요해요', action: '설정 열기', opens: 'app' },
-    { os: 'android', permission: 'denied', services: true, title: '위치 권한이 필요해요', action: '설정 열기', opens: 'app' },
-    { os: 'ios', permission: 'denied', services: false, title: '위치가 꺼져 있어요', action: '다시 확인', opens: null },
-    { os: 'android', permission: 'granted', services: false, title: '위치가 꺼져 있어요', action: '설정 열기', opens: 'android.settings.LOCATION_SOURCE_SETTINGS' },
+    { os: 'ios', permission: 'denied', services: true, title: '위치 권한을 허용해 주세요', action: '설정 열기', opens: 'app' },
+    { os: 'android', permission: 'denied', services: true, title: '위치 권한을 허용해 주세요', action: '설정 열기', opens: 'app' },
+    { os: 'ios', permission: 'denied', services: false, title: '휴대폰 위치를 켜 주세요', action: '다시 확인', opens: null },
+    { os: 'android', permission: 'granted', services: false, title: '휴대폰 위치를 켜 주세요', action: '설정 열기', opens: 'android.settings.LOCATION_SOURCE_SETTINGS' },
     { os: 'ios', permission: 'granted', services: true, title: '현재 위치를 찾지 못했어요', action: '다시 확인', opens: null },
   ];
   try {
@@ -394,7 +394,7 @@ test('위치 문제는 원인에 맞는 제목과 버튼을 보이고 설정에�
   } finally { device = { permission: 'granted', services: true, gps: false }; appStateListeners = []; }
 });
 
-test('좁은 화면에서 조회가 실패하면 시작 버튼을 빼고 경로 비교는 갈아탈 경로가 있을 때만 제목 대신 남긴다', () => {
+test('좁은 화면에서 조회가 실패하면 시작 버튼을 빼고 경로 비교는 갈아탈 경로가 있을 때만 남긴다', () => {
   const view = (height: number, alternatives: any[]) => {
     windowHeight = height; routeFailure = { alternatives };
     const f = setup(false, null, false, 2, true, 'ios', false, true);
@@ -405,17 +405,17 @@ test('좁은 화면에서 조회가 실패하면 시작 버튼을 빼고 경로 
       options: has(n => n.type === '@/components/navi/RouteAlternatives'),
       start: has(n => n.props.children === '안내 시작'),
       retry: has(n => n.props.children === '다시 시도'),
-      title: has(n => n.props.children === '경로를 불러오지 못했어요'),
+      reason: has(n => n.props.children === '경로 없음'),
     };
     f.unmount();
     return shown;
   };
   try {
     const failed = [{ value: 0, error: '경로 없음' }, { value: 1 }];
-    assert.deepEqual(view(900, failed), { options: true, start: true, retry: true, title: true });
-    assert.deepEqual(view(600, failed), { options: false, start: false, retry: true, title: true });
+    assert.deepEqual(view(900, failed), { options: true, start: true, retry: true, reason: true });
+    assert.deepEqual(view(600, failed), { options: false, start: false, retry: true, reason: true });
     assert.deepEqual(view(600, [{ value: 0, route: {} }, { value: 1, error: '경로 없음' }]),
-      { options: true, start: false, retry: true, title: false });
+      { options: true, start: false, retry: true, reason: true });
   } finally { windowHeight = 900; routeFailure = null; }
 });
 

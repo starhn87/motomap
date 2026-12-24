@@ -688,30 +688,26 @@ function NaviContent({ initial, continuation, previewDestination }: {
   const showsErrorBox = locationProblem || (!!routeError && !loading);
   const fullBottomCardH =
     128 + 75 * fontScale + (effVias.length > 0 ? 12 + 34 * fontScale : 0)
-    + (showsErrorBox ? 62 + 53 * fontScale : 0) + insets.bottom;
+    + (showsErrorBox ? 26 + 62 * fontScale : 0) + insets.bottom;
   const compactCard = topCardH !== null && windowH - topCardH - fullBottomCardH < MIN_MAP_H;
   // 접어도 모자란 오류 화면은 누를 수 없는 시작 버튼을 뺀다. 경로 비교는 갈아탈 경로가 없을 때만 뺀다(NAV-199).
   // 위치가 없으면 화면 크기와 상관없이 둘 다 쓸 수 없으므로 뺀다(NAV-201).
   const hidesStart = locationProblem || (compactCard && showsErrorBox && !isCourseMode);
   const hidesAlternatives = locationProblem || (hidesStart && !alternatives.some((option) => option.route));
 
-  // 위치 문제는 원인마다 제목과 해결 버튼 하나로 알린다(NAV-201).
+  // 위치 문제는 원인마다 할 일 한 줄과 해결 버튼으로 알린다(NAV-201).
   const recheckLocation = () => setLocationAttempt((value) => value + 1);
-  const locationIssue = locationBlocked
-    ? { title: '위치 이용 설정이 필요해요', message: '현재 위치 이용과 카카오 위치 전달을 선택해 주세요.',
-        action: '위치정보 설정', onPress: () => router.push('/location-privacy' as Href) }
+  const locationIssue: { title: string; message?: string; action: string; onPress: () => void } = locationBlocked
+    ? { title: '위치 이용·전달에 동의해 주세요', action: '위치정보 설정', onPress: () => router.push('/location-privacy' as Href) }
     : locationError === 'permission'
-      ? { title: '위치 권한이 필요해요', message: '설정에서 위치를 허용해 주세요.',
-          action: '설정 열기', onPress: () => { void Linking.openSettings().catch(() => {}); } }
+      ? { title: '위치 권한을 허용해 주세요', action: '설정 열기', onPress: () => { void Linking.openSettings().catch(() => {}); } }
       : locationError === 'services'
         ? Platform.OS === 'android'
-          ? { title: '위치가 꺼져 있어요', message: '설정에서 위치를 켜 주세요.',
-              action: '설정 열기', onPress: () => { void Linking.sendIntent('android.settings.LOCATION_SOURCE_SETTINGS').catch(() => {}); } }
-          // iOS는 위치 서비스 화면을 바로 열 수 없어 경로를 알려 준다.
-          : { title: '위치가 꺼져 있어요', message: '설정 > 개인정보 보호 및 보안에서 위치를 켜 주세요.',
-              action: '다시 확인', onPress: recheckLocation }
-        : { title: '현재 위치를 찾지 못했어요', message: 'GPS와 인터넷 연결을 확인해 주세요.',
-            action: '다시 확인', onPress: recheckLocation };
+          ? { title: '휴대폰 위치를 켜 주세요', action: '설정 열기',
+              onPress: () => { void Linking.sendIntent('android.settings.LOCATION_SOURCE_SETTINGS').catch(() => {}); } }
+          // iOS는 위치 서비스 화면을 바로 열 수 없어 이때만 경로를 한 줄 더 알린다.
+          : { title: '휴대폰 위치를 켜 주세요', message: '설정 > 개인정보 보호 및 보안', action: '다시 확인', onPress: recheckLocation }
+        : { title: '현재 위치를 찾지 못했어요', action: '다시 확인', onPress: recheckLocation };
 
   // 지도에 표시할 경유지 — 실제로 요청에 쓰인 것만 그린다. 20412(도로와 안 이어짐)
   // 폴백으로 줄어든 경우 빠진 지점은 들르지 않으므로 마커도 없어야 한다.
@@ -927,7 +923,9 @@ function NaviContent({ initial, continuation, previewDestination }: {
         {locationProblem ? (
           <View style={styles.locationIssue}>
             <Text style={[styles.locationIssueTitle, { color: colors.text }]}>{locationIssue.title}</Text>
-            <Text style={[styles.routeErrorMessage, { color: colors.textSecondary }]}>{locationIssue.message}</Text>
+            {locationIssue.message && (
+              <Text style={[styles.locationIssueMessage, { color: colors.textSecondary }]}>{locationIssue.message}</Text>
+            )}
             <View style={styles.locationIssueActions}>
               {!locationBlocked && !continuation && (
                 <Pressable
@@ -952,28 +950,14 @@ function NaviContent({ initial, continuation, previewDestination }: {
             </View>
           </View>
         ) : routeError && !loading ? (
-          <View style={[styles.routeError, { borderColor: colors.border }]}>
-            {/* 좁은 화면에 경로 비교를 남기면 옵션 카드의 '경로 확인 실패'와 겹치는 제목을 뺀다(NAV-200). */}
-            {(!hidesStart || hidesAlternatives) && (
-              <Text style={[styles.routeErrorTitle, { color: colors.text }]}>
-                경로를 불러오지 못했어요
-              </Text>
-            )}
-            <Text style={[styles.routeErrorMessage, { color: colors.textSecondary }]}>
-              {routeError}
-            </Text>
-            <View style={styles.routeErrorActions}>
-              {canRetryRoute && (
-                <Pressable onPress={retryRoute} accessibilityRole="button" hitSlop={8}>
-                  <Text style={[styles.routeErrorAction, { color: colors.tint }]}>다시 시도</Text>
-                </Pressable>
-              )}
-              <Pressable onPress={returnToMap} accessibilityRole="button" hitSlop={8}>
-                <Text style={[styles.routeErrorAction, { color: colors.textSecondary }]}>
-                  지도로 돌아가기
-                </Text>
+          // 이유 한 줄과 다시 시도만 남긴다. 지도로 돌아가기는 상단 닫기와 같다(NAV-202).
+          <View style={styles.routeError}>
+            <Text style={[styles.routeErrorMessage, { color: colors.text }]}>{routeError}</Text>
+            {canRetryRoute && (
+              <Pressable onPress={retryRoute} accessibilityRole="button" hitSlop={12}>
+                <Text style={[styles.routeErrorAction, { color: colors.tint }]}>다시 시도</Text>
               </Pressable>
-            </View>
+            )}
           </View>
         ) : null}
 
@@ -1157,20 +1141,14 @@ const styles = StyleSheet.create({
   infoRowCentered: {
     justifyContent: 'center',
   },
-  routeError: {
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 14,
-    gap: 8,
-  },
-  routeErrorTitle: { fontSize: 15, fontWeight: '700' },
-  routeErrorMessage: { fontSize: 13, lineHeight: 19 },
-  routeErrorActions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 22, rowGap: 12, marginTop: 4 },
-  routeErrorAction: { fontSize: 13, fontWeight: '700' },
-  locationIssue: { gap: 6, paddingTop: 4 },
-  locationIssueTitle: { fontSize: 17, fontWeight: '700' },
-  locationIssueActions: { flexDirection: 'row', gap: 8, marginTop: 8 },
-  locationIssueButton: { flex: 1, minHeight: 50, borderWidth: 1, borderRadius: 14, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center' },
+  routeError: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 16, rowGap: 8, paddingVertical: 6 },
+  routeErrorMessage: { flexShrink: 1, fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  routeErrorAction: { fontSize: 14, lineHeight: 20, fontWeight: '700', textDecorationLine: 'underline' },
+  locationIssue: { gap: 4 },
+  locationIssueTitle: { fontSize: 16, fontWeight: '700' },
+  locationIssueMessage: { fontSize: 13, lineHeight: 19 },
+  locationIssueActions: { flexDirection: 'row', gap: 8, marginTop: 6 },
+  locationIssueButton: { flex: 1, minHeight: 46, borderWidth: 1, borderRadius: 14, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center' },
   locationIssueLabel: { fontSize: 15, fontWeight: '700' },
   previewOnly: { textAlign: 'center', paddingVertical: 8, fontSize: 13 },
   startButton: {

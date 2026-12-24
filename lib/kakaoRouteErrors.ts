@@ -56,13 +56,13 @@ export function friendlyRouteError(error: unknown, knCode?: string | null): stri
   if (rawCode === 'E_KNSDK_RESUME_UNAVAILABLE') return '이번 버전에서는 안내 중 경로 변경을 지원하지 않아요.';
   const code = knCode ? Number(knCode) : routeErrorCode(error);
   if (code === 20413) {
-    return '자동차 전용도로를 빼면 이어지는 도로가 없어요. 바다 건너나 도로가 끊긴 곳은 안내할 수 없어요.';
+    return '자동차 전용도로 없이 갈 수 있는 길이 없어요.';
   }
   if (code === 20412 || code === 101) {
     return '경유지가 도로와 이어지지 않아요.';
   }
-  if (code === 104) return '출발지와 도착지가 너무 가까워요. 다른 지점을 선택해 주세요.';
-  if (code === 1) return '이륜차가 통행할 수 있는 경로를 찾지 못했어요.';
+  if (code === 104) return '출발지와 도착지가 너무 가까워요.';
+  if (code === 1) return '이륜차로 갈 수 있는 길이 없어요.';
   const failure = kakaoNaviProviderError(error, 'route');
   if (failure.vendorCode === 'UNSUPPORTED') return '이 기기에서는 앱 내 길안내를 지원하지 않습니다.';
   if (failure.kind === 'configuration' || failure.kind === 'rate_limited') return friendlyProviderError(failure);
@@ -72,5 +72,5 @@ export function friendlyRouteError(error: unknown, knCode?: string | null): stri
   if (typeof rawCode === 'string' && /^E_KNSDK_RESUME_APPLY_(?:[CG]\d{3}|\d{5}|UNKNOWN)$/.test(rawCode)) {
     return '새 경로를 안내에 적용하지 못했어요. 지금 화면에서 다시 시도해 주세요.';
   }
-  return '잠시 후 다시 시도해 주세요. 계속 안 된다면 지도로 돌아가 다른 경로를 선택해 주세요.';
+  return '경로를 불러오지 못했어요.';
 }

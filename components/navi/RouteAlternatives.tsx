@@ -44,11 +44,11 @@ export default function RouteAlternatives({ options, priority, requestedViaCount
   const selected = options.find((option) => option.value === priority);
   const excludedViaCount = selected?.route ? Math.max(0, requestedViaCount - (selected.vias?.length ?? 0) / 2) : 0;
   const showViaLines = requestedViaCount > 0 && (!compact || excludedViaCount > 0);
+  const failed = !!selected?.error && !selected.route;
   let viaSummary = '경로를 선택하면 경유지를 확인할 수 있어요.';
   if (excludedViaCount > 0) viaSummary = `경유지 ${excludedViaCount}개를 제외하고 안내해요.`;
   else if (selected?.route) viaSummary = '지도에 표시된 경유지로 안내해요.';
   else if (selected?.loading) viaSummary = '경유지 포함 여부를 확인 중이에요.';
-  else if (selected?.error) viaSummary = '다른 경로를 선택하거나 다시 시도해 주세요.';
   return (
     <View style={styles.container} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
       <ScrollView ref={scroll} style={[styles.scroll, { marginHorizontal: -horizontalInset }]}
@@ -115,7 +115,7 @@ export default function RouteAlternatives({ options, priority, requestedViaCount
                       <ActivityIndicator size="small" color={color} accessibilityLabel={`${option.label} 경로 불러오는 중`} />
                     ) : (
                       <Text style={[styles.detail, { color }]} numberOfLines={1}>
-                        {option.error ? '경로 확인 실패' : '선택하면 조회해요'}
+                        {option.error ? '조회 실패' : '눌러서 조회'}
                       </Text>
                     )}
                   </View>
@@ -125,7 +125,7 @@ export default function RouteAlternatives({ options, priority, requestedViaCount
           );
         })}
       </ScrollView>
-      {showViaLines && (
+      {showViaLines && !failed && (
         <Text style={[styles.detail, { color: colors.textSecondary }]} numberOfLines={1}
           accessibilityLabel={excludedViaCount > 0
             ? `도로가 연결되지 않아 경유지 ${excludedViaCount}개를 제외한 경로예요. 표시된 경유지로 안내해요.`
