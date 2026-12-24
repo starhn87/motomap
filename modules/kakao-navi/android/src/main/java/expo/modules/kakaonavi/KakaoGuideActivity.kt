@@ -759,6 +759,9 @@ internal class KakaoGuideController(
     if (showNext && naviView != null && nextMeters != null && fillNextTurnDistance(naviView.nextDirComponent, nextMeters)) {
       return@OnPreDrawListener false
     }
+    if (showNext && naviView != null && turn != null && fitNextTurnCard(naviView.nextDirComponent, turn.width)) {
+      return@OnPreDrawListener false
+    }
     if (showTurn && turnMeters != null && updatePopupDistance(turnMeters)) return@OnPreDrawListener false
     if (visibleTurn == null) turnCardShadow?.stopMotion() else turnCardShadow?.animateTo(visibleTurn)
     updateSpeedLabel()
@@ -1134,6 +1137,34 @@ internal class KakaoGuideController(
         code.layoutParams = metrics
       }
     }
+    // SDK는 거리 글자의 폭을 57dp로 고정해 '12.5km'부터 단위가 아랫줄로 밀려 잘린다. 짧은 글자의 자리는
+    // 그대로 두고 길 때만 넓힌다. 좌우 여백은 글자 밖으로 나가는 테두리의 몫이다.
+    lane.findViewById<TextView>(NaviResources.id.lane_dist_text)?.let { label ->
+      if (label.layoutParams.width == ViewGroup.LayoutParams.WRAP_CONTENT) return@let
+      label.minWidth = label.layoutParams.width
+      label.maxLines = 1
+      label.setPadding(dp(3), 0, dp(3), 0)
+      label.layoutParams = label.layoutParams.apply { width = ViewGroup.LayoutParams.WRAP_CONTENT }
+    }
+  }
+
+  /** 다음 회전 카드는 SDK 폭을 쓰다가 거리가 길면 넓힌다. 회전 카드보다 넓어질 때만 글자 폭을 줄인다. */
+  private fun fitNextTurnCard(next: View, maximum: Int): Boolean {
+    val image = next.findViewById<View>(NaviResources.id.next_direction_img) ?: return false
+    val labels = listOf(NaviResources.id.next_direction_distance, NaviResources.id.next_direction_unit)
+      .map { next.findViewById<TextView>(it) ?: return false }
+    fun start(view: View) = (view.layoutParams as ViewGroup.MarginLayoutParams).marginStart
+    val fixed = start(image) + image.layoutParams.width + labels.sumOf(::start) + dp(12)
+    val text = labels.sumOf { ceil(Layout.getDesiredWidth(it.text, TextPaint(it.paint).apply { textScaleX = 1f })).toInt() }
+    val landscape = next.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val base = next.resources.getDimensionPixelSize(if (landscape) NaviResources.dimen.size_140 else NaviResources.dimen.size_136)
+    val limit = maxOf(base, maximum)
+    val scale = if (fixed + text > limit) (limit - fixed).coerceAtLeast(1).toFloat() / text else 1f
+    labels.forEach { if (it.textScaleX != scale) it.textScaleX = scale }
+    val width = (fixed + text).coerceIn(base, limit)
+    if (next.layoutParams.width == width) return false
+    next.layoutParams = next.layoutParams.apply { this.width = width }
+    return true
   }
 
   private fun directionBannerWidth(banner: View): Int {

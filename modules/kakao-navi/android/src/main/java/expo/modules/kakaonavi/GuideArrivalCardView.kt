@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.text.Layout
+import android.text.TextPaint
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -18,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.widget.TextViewCompat
 import com.facebook.react.common.assets.ReactFontManager
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** 하단 메뉴 시트와 같은 주간·야간 색. */
@@ -79,6 +82,25 @@ internal class GuideArrivalCardView(
       addRow(retry, top = 16)
     }, LayoutParams(-1, -2))
     addView(close, LayoutParams(dp(52), dp(52), Gravity.TOP or Gravity.END))
+  }
+
+  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+    fitMetrics(MeasureSpec.getSize(widthMeasureSpec) - dp(32))
+    super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+  }
+
+  /** 좁은 카드에서 거리와 시간이 한 줄에 들어가지 않으면 뒤가 잘리므로 둘을 같은 비율로 줄인다. */
+  private fun fitMetrics(available: Int) {
+    val shown = listOf(distance, time).filter { it.visibility == VISIBLE }
+    if (shown.isEmpty() || available <= 0) return
+    val fixed = shown.sumOf { it.compoundPaddingLeft + it.compoundPaddingRight } + if (shown.size > 1) dp(16) else 0
+    // 글자 폭은 크기에 정확히 비례하지 않아, 비율로 계산하지 않고 실제 폭을 재면서 줄인다.
+    fun width(size: Float) = fixed + shown.sumOf {
+      ceil(Layout.getDesiredWidth(it.text, TextPaint(it.paint).apply { textSize = size })).toInt() + 1
+    }
+    var fitted = textSize(18, 24)
+    while (fitted > dp(8) && width(fitted) > available) fitted -= 1f
+    shown.forEach { if (it.textSize != fitted) it.setTextSize(TypedValue.COMPLEX_UNIT_PX, fitted) }
   }
 
   fun update(content: GuideArrivalContent?, night: Boolean) {

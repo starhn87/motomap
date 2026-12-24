@@ -208,3 +208,47 @@ test('홈 지도 복귀 가림은 네이티브 렌더 완료로 닫히고 지원
   assert.equal(evaluate<() => unknown>(restoreEffect, scope)()(), undefined);
   assert.equal(timer, undefined);
 });
+
+test('Android 홈은 나타남 이벤트가 오지 않아도 대기를 끝내고 이벤트가 먼저 오면 다시 열지 않는다', () => {
+  const source = findSource('components/map/MapHome.tsx', node =>
+    ts.isArrowFunction(node) && ts.isBlock(node.body) &&
+    node.body.getText().includes('ROOT_APPEAR_FALLBACK_MS') ? node : undefined);
+  let timer: (() => void) | undefined;
+  let reveals = 0;
+  const scope = {
+    overlay: false,
+    isMapFocused: true,
+    Platform: { OS: 'android' },
+    ROOT_APPEAR_FALLBACK_MS: 700,
+    waitForRootAppearRef: { current: true },
+    rootNavigation: { isFocused: () => true },
+    cancelRevealFrames() {},
+    setMapPresentationReady() {},
+    revealMapAfterPaint() { reveals += 1; },
+    setTimeout(cb: () => void) { timer = cb; return 1; },
+    clearTimeout() { timer = undefined; },
+  };
+  const run = () => evaluate<() => (() => void) | undefined>(source, scope)()();
+
+  run();
+  assert.equal(reveals, 0);
+  assert.ok(timer);
+  timer();
+  assert.equal(reveals, 1);
+  assert.equal(scope.waitForRootAppearRef.current, false);
+
+  // transitionEnd 가 먼저 대기를 풀었으면 늦은 타이머는 아무 일도 하지 않는다.
+  scope.waitForRootAppearRef.current = true;
+  const cancel = run();
+  scope.waitForRootAppearRef.current = false;
+  timer();
+  assert.equal(reveals, 1);
+  cancel?.();
+  assert.equal(timer, undefined);
+
+  // iOS 는 이벤트만 기다린다.
+  scope.waitForRootAppearRef.current = true;
+  scope.Platform.OS = 'ios';
+  run();
+  assert.equal(timer, undefined);
+});

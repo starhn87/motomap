@@ -97,8 +97,11 @@ export default function PreviewMap({
   const queryClient = useQueryClient();
   const editRouteDestination = canEditDestination ? '1' : undefined;
   const colorScheme = useColorScheme();
-  const window = useWindowDimensions();
   const mapRef = useRef<NaverMapViewRef>(null);
+  const { height: windowH } = useWindowDimensions();
+  // 카드 사이에 실제로 보이는 지도 높이. 좁으면 여백도 함께 줄인다 — 고정 여백이
+  // 이 높이를 다 쓰면 SDK 가 배율을 못 구해 전국 단위로 멀어진다(NAV-187, NAV-191).
+  const mapRoom = Math.max(0, windowH - (topCardH ?? 0) - (bottomCardH ?? 0));
   const userMovedCamera = useRef(false);
   const lastFit = useRef<{
     route: BikeRoute | undefined; priority: RoutePriority; pinsKey: string;
@@ -290,10 +293,6 @@ export default function PreviewMap({
     });
   };
 
-  // 핀 높이와 경로선 두께까지 카드 경계에서 여유를 둔다. 작은 화면에서 카드가 커져 남는
-  // 높이가 좁으면 여유를 절반까지로 줄인다 — 그대로 두면 맞출 자리가 없어 전국이 보인다.
-  const freeHeight = Math.max(0, window.height - (topCardH ?? 0) - (bottomCardH ?? 0));
-  const inset = Math.min(1, freeHeight / 160);
   // 로고는 맞춤 영역의 모서리에 놓인다. 출발·도착이 남서–북동으로 놓이면 왼쪽 아래 핀을 가리므로 반대쪽에 둔다.
   const logoAlign = start && (start[0] - goal.longitude) * (start[1] - goal.latitude) > 0
     ? 'BottomRight' : 'BottomLeft';
@@ -303,7 +302,13 @@ export default function PreviewMap({
       ref={mapRef}
       style={StyleSheet.absoluteFill}
       mapType="Basic"
-      mapPadding={{ top: (topCardH ?? 0) + 48 * inset, bottom: (bottomCardH ?? 0) + 32 * inset, left: 32, right: 32 }}
+      // 핀 높이와 경로선 두께까지 카드 경계에서 여유를 둔다.
+      mapPadding={{
+        top: (topCardH ?? 0) + Math.min(48, mapRoom * 0.35),
+        bottom: (bottomCardH ?? 0) + Math.min(32, mapRoom * 0.15),
+        left: 32,
+        right: 32,
+      }}
       logoAlign={logoAlign}
       onInitialized={() => setMapReady(true)}
       isNightModeEnabled={colorScheme === 'dark'}

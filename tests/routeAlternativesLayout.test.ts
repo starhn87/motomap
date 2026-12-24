@@ -80,3 +80,24 @@ test('경유지 결과·실패 안내는 유지하고 크기 예약용 값은 �
     }
   }
 });
+
+test('자리가 부족하면 지도와 겹치는 경유지 줄만 접고 빠진 경유지는 계속 알린다', () => {
+  const jsx = (type: any, props: any) => ({ type, props });
+  const { default: Component } = loadModule<{ default: (props: any) => any }>('components/navi/RouteAlternatives.tsx', {
+    react: { useState: () => [350, () => {}], useRef: () => ({ current: null }), useEffect: () => {} },
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+    'react-native': { View: 'View', ScrollView: 'ScrollView', Pressable: 'Pressable', Text: 'Text', ActivityIndicator: 'Spinner', StyleSheet: { create: (value: any) => value } },
+    '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Icon' },
+    '@/constants/Colors': { __esModule: true, default: { light: {} } },
+    '@/components/useColorScheme': { useColorScheme: () => 'light' },
+    '@/lib/api/directions': { formatMeters: (v: number) => `${v}m`, formatSeconds: (v: number) => `${v}초` },
+  });
+  const content = (node: any): string => Array.isArray(node) ? node.map(content).join('') : node?.props ? content(node.props.children) : typeof node === 'string' || typeof node === 'number' ? String(node) : '';
+  const render = (vias: number[], compact: boolean) => content(Component({ compact, requestedViaCount: 2, priority: 0, horizontalInset: 20, disabled: false, onSelect() {},
+    options: [{ value: 0, label: '추천', loading: false, route: { duration: 60, distance: 300 }, vias }] }));
+  const all = [127, 37, 127.1, 37.1];
+  assert.ok(render(all, false).includes('경유 2개'));
+  assert.ok(!render(all, true).includes('경유'));
+  assert.ok(render(all, true).includes('60초') && render(all, true).includes('300m'));
+  assert.ok(render([127, 37], true).includes('경유 1개 (1개 제외)'));
+});

@@ -43,7 +43,7 @@ function previewHarness() {
     'components/navi/PreviewMap.tsx', {
       react,
       'react/jsx-runtime': { jsx, jsxs: jsx },
-      'react-native': { StyleSheet: { absoluteFill: {} }, useWindowDimensions: () => ({ width: 375, height: 800 }) },
+      'react-native': { StyleSheet: { absoluteFill: {} }, useWindowDimensions: () => ({ width: 375, height: 900, fontScale: 1 }) },
       'expo-router': { useRouter: () => ({ push: noop }) },
       '@tanstack/react-query': { useQueryClient: () => ({}) },
       '@mj-studio/react-native-naver-map': {
@@ -116,11 +116,23 @@ test('카드 사이가 좁으면 핀 여유를 줄여 경로를 맞출 높이를
   }).mapPadding;
   assert.equal(padding(220, 420).top, 268, '160 이상 남으면 여유를 그대로 둔다');
   for (const free of [120, 80, 40]) {
-    const { top, bottom } = padding(220, 580 - free);
-    assert.ok(Math.abs(800 - top - bottom - free / 2) < 0.01, `남은 높이 ${free} 의 절반은 경로에 쓴다`);
+    const { top, bottom } = padding(220, 680 - free);
+    assert.ok(Math.abs(900 - top - bottom - free / 2) < 0.01, `남은 높이 ${free} 의 절반은 경로에 쓴다`);
   }
-  const { top, bottom } = padding(420, 420);
-  assert.deepEqual([top, bottom], [420, 420], '남는 높이가 없어도 여유가 음수가 되지 않는다');
+  const { top, bottom } = padding(450, 450);
+  assert.deepEqual([top, bottom], [450, 450], '남는 높이가 없어도 여유가 음수가 되지 않는다');
+});
+
+test('카드 사이가 좁으면 여백도 줄여 경로를 맞출 자리를 남긴다', () => {
+  const harness = previewHarness();
+  const map = harness.render({
+    start: null, goal: { latitude: 38, longitude: 127 }, viaMarkers: [],
+    route: { polyline: [127, 34, 127, 38] }, trafficParts: undefined, topCardH: 450, bottomCardH: 350,
+  });
+  // 카드 사이 100dp 에서 고정 여백(48+32)이면 20dp 만 남아 SDK 가 전국 단위로 멀어졌다
+  const { top, bottom } = map.mapPadding;
+  assert.ok(900 - top - bottom >= 50, `남은 높이 ${900 - top - bottom}`);
+  assert.ok(top > 450 && bottom > 350, '핀이 카드 밑으로 들어가지 않게 여백은 남긴다');
 });
 
 function overlays(map: any) {
