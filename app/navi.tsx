@@ -908,9 +908,12 @@ function NaviContent({ initial, continuation, previewDestination }: {
           </View>
         ) : routeError && !loading ? (
           <View style={[styles.routeError, { borderColor: colors.border }]}>
-            <Text style={[styles.routeErrorTitle, { color: colors.text }]}>
-              경로를 불러오지 못했어요
-            </Text>
+            {/* 좁은 화면에 경로 비교를 남기면 옵션 카드의 '경로 확인 실패'와 겹치는 제목을 뺀다(NAV-200). */}
+            {(!hidesStart || hidesAlternatives) && (
+              <Text style={[styles.routeErrorTitle, { color: colors.text }]}>
+                경로를 불러오지 못했어요
+              </Text>
+            )}
             <Text style={[styles.routeErrorMessage, { color: colors.textSecondary }]}>
               {routeError}
             </Text>

@@ -341,7 +341,7 @@ test('경로 카드가 로딩 중이어도 안내 시작 위에 별도 대기 �
   f.unmount();
 });
 
-test('좁은 화면에서 조회가 실패하면 시작 버튼을 빼고 경로 비교는 갈아탈 경로가 있을 때만 남긴다', () => {
+test('좁은 화면에서 조회가 실패하면 시작 버튼을 빼고 경로 비교는 갈아탈 경로가 있을 때만 제목 대신 남긴다', () => {
   const view = (height: number, alternatives: any[]) => {
     windowHeight = height; routeFailure = { alternatives };
     const f = setup(false, null, false, 2, true, 'ios', false, true);
@@ -352,16 +352,17 @@ test('좁은 화면에서 조회가 실패하면 시작 버튼을 빼고 경로 
       options: has(n => n.type === '@/components/navi/RouteAlternatives'),
       start: has(n => n.props.children === '안내 시작'),
       retry: has(n => n.props.children === '다시 시도'),
+      title: has(n => n.props.children === '경로를 불러오지 못했어요'),
     };
     f.unmount();
     return shown;
   };
   try {
     const failed = [{ value: 0, error: '경로 없음' }, { value: 1 }];
-    assert.deepEqual(view(900, failed), { options: true, start: true, retry: true });
-    assert.deepEqual(view(600, failed), { options: false, start: false, retry: true });
+    assert.deepEqual(view(900, failed), { options: true, start: true, retry: true, title: true });
+    assert.deepEqual(view(600, failed), { options: false, start: false, retry: true, title: true });
     assert.deepEqual(view(600, [{ value: 0, route: {} }, { value: 1, error: '경로 없음' }]),
-      { options: true, start: false, retry: true });
+      { options: true, start: false, retry: true, title: false });
   } finally { windowHeight = 900; routeFailure = null; }
 });
 
