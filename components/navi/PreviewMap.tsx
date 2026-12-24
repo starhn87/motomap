@@ -293,9 +293,22 @@ export default function PreviewMap({
     });
   };
 
-  // 로고는 맞춤 영역의 모서리에 놓인다. 출발·도착이 남서–북동으로 놓이면 왼쪽 아래 핀을 가리므로 반대쪽에 둔다.
-  const logoAlign = start && (start[0] - goal.longitude) * (start[1] - goal.latitude) > 0
-    ? 'BottomRight' : 'BottomLeft';
+  // 로고는 맞춤 영역의 모서리에 놓인다. 핀이 가까이 없는 첫 모서리에 두되 아래쪽을 먼저 쓰고,
+  // 네 곳 모두 핀이 가까우면 가장 먼 곳을 고른다(NAV-195).
+  const lngs = pins.map((pin) => pin.longitude);
+  const lats = pins.map((pin) => pin.latitude);
+  const [west, east] = [Math.min(...lngs), Math.max(...lngs)];
+  const [south, north] = [Math.min(...lats), Math.max(...lats)];
+  const corners = ([
+    ['BottomLeft', west, south], ['BottomRight', east, south],
+    ['TopLeft', west, north], ['TopRight', east, north],
+  ] as const).map(([align, lng, lat]) => ({
+    align,
+    gap: Math.min(...pins.map((pin) => Math.hypot(pin.longitude - lng, pin.latitude - lat))),
+  }));
+  const clearGap = Math.hypot(east - west, north - south) * 0.25;
+  const logoAlign = (corners.find((corner) => corner.gap >= clearGap)
+    ?? corners.reduce((best, corner) => (corner.gap > best.gap ? corner : best))).align;
 
   return (
     <NaverMapView
