@@ -271,7 +271,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         dockFooter && { bottom: -lookupBottomInset, height: DOCKED_BAR_HEIGHT + lookupBottomInset, paddingBottom: lookupBottomInset }]} testID="ios-guide-bar">
         {arrived ? <Pressable accessibilityRole="button" testID="guide-end" hitSlop={8} onPress={() => act('end')}
           style={({ pressed }) => [styles.barEnd, wideFooter && styles.wideBarEnd, { backgroundColor: tone.action }, pressed && styles.dimmed]}>
-          <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[styles.label, { color: tone.onAction }]}>안내 종료</Text>
+          <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.label, { color: tone.onAction }]}>안내 종료</Text>
         </Pressable> : <Control label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy}>
           <RefreshGlyph spinning={!!state.refreshing} color={tone.ink} />
         </Control>}

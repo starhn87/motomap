@@ -33,10 +33,11 @@ static void ShowText(UILabel *label, NSString *text) {
   if (label.text != text && ![label.text isEqualToString:text]) label.text = text;
 }
 
-static void AppendMetric(NSMutableAttributedString *text, NSString *symbol, NSString *value) {
+static void AppendMetric(NSMutableAttributedString *text, NSString *symbol, NSString *value, UIFont *font) {
   NSTextAttachment *icon = [NSTextAttachment new];
+  // 글자 크기에 상한이 있어 아이콘도 시스템 글자 크기가 아니라 옆 글자에 맞춘다.
   icon.image = [[UIImage systemImageNamed:symbol
-                        withConfiguration:[UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleSubheadline]]
+                        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:font.pointSize - 1]]
       imageWithTintColor:UIColor.secondaryLabelColor renderingMode:UIImageRenderingModeAlwaysOriginal];
   [text appendAttributedString:[NSAttributedString attributedStringWithAttachment:icon]];
   [text appendAttributedString:[[NSAttributedString alloc] initWithString:[@" " stringByAppendingString:value]]];
@@ -170,9 +171,9 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *symbol, NSSt
   if (!spoken || [self.drivenLabel.accessibilityLabel isEqualToString:spoken]) return;
   self.drivenLabel.accessibilityLabel = spoken;
   NSMutableAttributedString *text = [NSMutableAttributedString new];
-  if (length) AppendMetric(text, @"arrow.triangle.swap", length);
+  if (length) AppendMetric(text, @"arrow.triangle.swap", length, self.drivenLabel.font);
   if (length && duration) [text appendAttributedString:[[NSAttributedString alloc] initWithString:@"    "]];
-  if (duration) AppendMetric(text, @"clock", duration);
+  if (duration) AppendMetric(text, @"clock", duration, self.drivenLabel.font);
   self.drivenLabel.attributedText = text;
 }
 
