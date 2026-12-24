@@ -443,7 +443,7 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
 @property(nonatomic) BOOL arrivalConfirmed;
 @property(nonatomic) BOOL arrivalCardClosed;
 /// 카드를 닫으며 숨긴 도착 핀. 새 안내가 시작되면 되돌린다.
-@property(nonatomic, copy) NSArray<KNMapMarker *> *hiddenArrivalPins;
+@property(nonatomic, strong) KNMapMarker *hiddenArrivalPin;
 /// 이 화면에서 실제로 달린 거리(m)와 시간(초). SDK 주행 기록은 Trip마다 0부터라 앞선 Trip의 값을 더한다.
 @property(nonatomic, weak) KNTrip *drivenTrip;
 @property(nonatomic) BOOL hasDriven;
@@ -467,6 +467,18 @@ static KNNaviViewController *gSuspendedNavi = nil;
 static NSInteger gPreviewToken = 0;
 static NSUInteger gLocationGeneration = 0;
 static __weak KNNaviHazardSheet *gPoiOptionsSheet = nil;
+// 앱이 안내 직전에 알려 준 목적지 주소({lng, lat, address}). 메모리에만 두고 로그나 SDK에는 넘기지 않는다.
+static NSMutableArray<NSDictionary *> *gGoalAddresses = nil;
+
+// 좌표가 같은 목적지의 주소만 돌려준다. 경로 편집을 취소해 이전 목적지로 돌아가도 그 주소를 찾는다.
+static NSString *GoalAddressAt(IntPoint goal) {
+  for (NSDictionary *entry in gGoalAddresses.reverseObjectEnumerator) {
+    IntPoint pos = [[KNSDK sharedInstance] convertWGS84ToKATECWithLongitude:[entry[@"lng"] doubleValue]
+                                                                    latitude:[entry[@"lat"] doubleValue]];
+    if (pos.x == goal.x && pos.y == goal.y) return entry[@"address"];
+  }
+  return nil;
+}
 
 static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   @synchronized(KNNaviPresenter.class) { return generation == gLocationGeneration && [KNSDKBridge isLocationUseAllowed]; }
@@ -1822,6 +1834,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self emitArrivalIfNear:gps];
   // 겹친 종료는 실패 안내 문구와 사용자가 닫은 상태도 바꾸지 않는다.
   if (!self.arrivalMessage || (confirmed && !self.arrivalRecovery.requesting)) {
+    [self clearArrivedRoute];
     [self showArrivalUIWithMessage:[self arrivalDefaultMessage]];
   }
   [self applyCarTheme];
@@ -1933,7 +1946,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   }
   BOOL requesting = self.arrivalRecovery.requesting;
   [self.arrivalCard updateName:self.trip.goal.name
-                       address:self.trip.goal.address
+                       address:self.trip.goal ? GoalAddressAt(self.trip.goal.pos) : nil
                       distance:self.hasDriven ? @(self.drivenBaseDistance + self.drivenTripDistance) : nil
                           time:self.hasDriven ? @(self.drivenBaseTime + self.drivenTripTime) : nil
                        message:requesting ? KNNaviArrivalSearching : self.arrivalMessage
@@ -1949,22 +1962,38 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self updateBottomPanel];
 }
 
+// 목적지 30m 안에서 가장 가까운 마커. 목적지 옆의 주의 표지를 도착 핀으로 보지 않는다.
+- (KNMapMarker *)arrivalPin {
+  IntPoint goal = self.trip.goal.pos;
+  KNMapMarker *pin = nil;
+  double nearest = 30;
+  for (KNMapMarker *marker in [self.poiListenerMap getMarkers]) {
+    double distance = hypot(marker.coordinate.x - goal.x, marker.coordinate.y - goal.y);
+    if (distance < nearest) { nearest = distance; pin = marker; }
+  }
+  return pin;
+}
+
+// SDK는 도착 뒤에도 지나온 경로선과 출발 핀·주의 표지를 지도에 남긴다. 안내 지도에는 앱 마커가
+// 없으므로(NAV-059) 도착 핀만 두고 모두 지운다. 새 안내의 선과 표지는 SDK가 다시 그린다.
+- (void)clearArrivedRoute {
+  KNMapView *map = self.poiListenerMap;
+  [map removeRoutesAll];
+  KNMapMarker *pin = [self arrivalPin];
+  for (KNMapMarker *marker in [[map getMarkers] copy]) if (marker != pin) [map removeMarker:marker];
+}
+
 // SDK는 도착 뒤에도 도착 핀과 목적지까지의 점선을 지도에 남긴다.
 - (void)setArrivalPinHidden:(BOOL)hidden {
   KNMapView *map = self.poiListenerMap;
   if (hidden) {
     // isVisible은 SDK가 다음 갱신에서 되돌리므로 지도에서 뺐다가 새 안내 때 다시 넣는다.
-    IntPoint goal = self.trip.goal.pos;
-    NSMutableArray<KNMapMarker *> *pins = [NSMutableArray new];
-    for (KNMapMarker *marker in [map getMarkers]) {
-      if (hypot(marker.coordinate.x - goal.x, marker.coordinate.y - goal.y) < 30) [pins addObject:marker];
-    }
-    for (KNMapMarker *marker in pins) [map removeMarker:marker];
-    self.hiddenArrivalPins = pins;
-  } else if (self.hiddenArrivalPins) {
-    NSArray *shown = [map getMarkers];
-    for (KNMapMarker *marker in self.hiddenArrivalPins) if (![shown containsObject:marker]) [map addMarker:marker];
-    self.hiddenArrivalPins = nil;
+    KNMapMarker *pin = [self arrivalPin];
+    if (pin) [map removeMarker:pin];
+    self.hiddenArrivalPin = pin;
+  } else if (self.hiddenArrivalPin) {
+    if (![[map getMarkers] containsObject:self.hiddenArrivalPin]) [map addMarker:self.hiddenArrivalPin];
+    self.hiddenArrivalPin = nil;
   }
   map.userLocation.isVisibleGuideLine = !hidden;
 }
@@ -2403,6 +2432,15 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     controller = controller.presentedViewController;
   }
   return NO;
+}
+
++ (void)setGoalAddress:(NSString *)address lng:(double)lng lat:(double)lat {
+  // 진행 중인 안내가 없으면 지난 안내의 주소를 버린다.
+  if (!gGoalAddresses || !gActiveNavi || gActiveNavi.finished) gGoalAddresses = [NSMutableArray new];
+  // 빈 값도 남겨서 같은 목적지에 예전에 받은 주소가 다시 나오지 않게 한다.
+  NSString *trimmed = [address stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  [gGoalAddresses addObject:@{@"lng": @(lng), @"lat": @(lat), @"address": trimmed ?: @""}];
+  [gActiveNavi updateArrivalCard];
 }
 
 + (void)presentFromLng:(double)startLng

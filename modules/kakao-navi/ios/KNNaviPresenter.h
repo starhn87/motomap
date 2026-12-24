@@ -13,6 +13,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (void)stopLocationUseWithCompletion:(void (^)(void))completion NS_SWIFT_NAME(stopLocationUse(completion:));
 
+// 도착 카드에 쓸 목적지 주소. 안내 시작·재개 직전에 부르며, 좌표가 같은 목적지에만 표시한다. nil·빈 값이면 숨긴다.
++ (void)setGoalAddress:(NSString *_Nullable)address lng:(double)lng lat:(double)lat NS_SWIFT_NAME(setGoalAddress(_:lng:lat:));
+
 // priority 는 KNRoutePriority 원시값(0 추천 · 1 시간 · 2 거리 · 3 고속도로 · 4 큰길).
 + (void)presentFromLng:(double)startLng
                    lat:(double)startLat

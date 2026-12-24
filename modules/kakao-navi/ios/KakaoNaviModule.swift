@@ -117,6 +117,11 @@ public class KakaoNaviModule: Module {
       }
     }.runOnQueue(.main)
 
+    // 안내 시작·재개 직전에 도착 카드에 쓸 목적지 주소를 받는다. 주소는 로그에 남기지 않는다.
+    AsyncFunction("setGuideGoalAddress") { (address: String?, lng: Double, lat: Double) in
+      KNNaviPresenter.setGoalAddress(address, lng: lng, lat: lat)
+    }.runOnQueue(.main)
+
     AsyncFunction("startGuide") {
       (startLng: Double, startLat: Double, goalLng: Double, goalLat: Double, goalName: String,
        vias: [Double], priority: Int, preview: Bool) in

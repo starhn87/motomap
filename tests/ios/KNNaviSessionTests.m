@@ -348,6 +348,98 @@ static ArrivalControllerProbe *MakeArrivalController(PreviewTripProbe *trip, Pre
   return controller;
 }
 
+// 지도에 남은 경로선과 마커를 센다.
+@interface ArrivalMapProbe : NSObject
+@property(nonatomic, strong) NSMutableArray<KNMapMarker *> *markers;
+@property(nonatomic) NSUInteger routeClears;
+@property(nonatomic, strong) id userLocation;
+@end
+@implementation ArrivalMapProbe
+- (NSArray *)getMarkers { return self.markers; }
+- (void)removeMarker:(KNMapMarker *)marker { [self.markers removeObject:marker]; }
+- (void)addMarker:(KNMapMarker *)marker { [self.markers addObject:marker]; }
+- (void)removeRoutesAll { self.routeClears++; }
+@end
+@interface ArrivalMarkerProbe : NSObject
+@property(nonatomic) FloatPoint coordinate;
+@end
+@implementation ArrivalMarkerProbe @end
+
+// 좌표마다 다른 KATEC 값을 돌려주는 SDK 대역.
+@interface AddressSDKProbe : ResumeSDKProbe @end
+@implementation AddressSDKProbe
+- (IntPoint)convertWGS84ToKATECWithLongitude:(double)lng latitude:(double)lat {
+  return IntPointMake((SInt32)lround(lng * 1000), (SInt32)lround(lat * 1000));
+}
+@end
+
+static NSString *ArrivalAddress(KNNaviViewController *controller) {
+  UILabel *label = [[controller valueForKey:@"arrivalCard"] valueForKey:@"addressLabel"];
+  return label.hidden ? @"" : label.text;
+}
+
+static int RunArrivalAddressTests(PreviewTripProbe *trip, PreviewGuidanceProbe *guide) {
+  __block int failures = 0;
+  void (^check)(BOOL, NSString *) = ^(BOOL ok, NSString *name) {
+    if (!ok) { NSLog(@"FAIL arrival address: %@", name); failures++; }
+  };
+  AddressSDKProbe *sdk = [AddressSDKProbe new];
+  Method shared = class_getClassMethod(KNSDK.class, @selector(sharedInstance));
+  IMP original = method_getImplementation(shared);
+  IMP mock = imp_implementationWithBlock(^id(id instance) { return sdk; });
+  method_setImplementation(shared, mock);
+  KNPOI *savedGoal = trip.goal;
+  KNPOI *first = [[KNPOI alloc] initWithName:@"첫 목적지" pos:IntPointMake(127001, 37001)];
+  KNPOI *second = [[KNPOI alloc] initWithName:@"둘째 목적지" pos:IntPointMake(127002, 37002)];
+  trip.goal = first;
+  [KNNaviPresenter setGoalAddress:@" 테스트로 1 " lng:127.001 lat:37.001];
+  ArrivalControllerProbe *controller = MakeArrivalController(trip, guide);
+  [controller guidanceGuideEnded:(id)guide];
+  check([ArrivalAddress(controller) isEqualToString:@"테스트로 1"], @"same destination");
+  // 새 안내(다시 안내·자동 복귀) 뒤에도 같은 목적지면 유지한다.
+  [controller guidanceGuideStarted:(id)guide];
+  [controller guidanceGuideEnded:(id)guide];
+  check([ArrivalAddress(controller) isEqualToString:@"테스트로 1"], @"kept after a new guidance");
+  trip.goal = second; [controller updateBottomPanel];
+  check([ArrivalAddress(controller) isEqualToString:@""], @"another destination showed the old address");
+  // 다음 안내 준비에서 빈 값이 오면 같은 목적지라도 숨긴다.
+  for (NSString *empty in @[@"", @"  "]) {
+    trip.goal = first;
+    [KNNaviPresenter setGoalAddress:@"테스트로 1" lng:127.001 lat:37.001];
+    [KNNaviPresenter setGoalAddress:empty lng:127.001 lat:37.001]; [controller updateBottomPanel];
+    check([ArrivalAddress(controller) isEqualToString:@""], @"empty address");
+  }
+  [KNNaviPresenter setGoalAddress:nil lng:127.001 lat:37.001]; [controller updateBottomPanel];
+  check([ArrivalAddress(controller) isEqualToString:@""], @"null address");
+  trip.goal = savedGoal;
+  method_setImplementation(shared, original); imp_removeBlock(mock);
+  return failures;
+}
+
+// 도착하면 지난 경로선과 주의 표지를 지우고 도착 핀만 남긴다. X는 핀까지 치우고 새 안내에서 되돌린다.
+static int RunArrivalMapTests(PreviewTripProbe *trip, PreviewGuidanceProbe *guide) {
+  __block int failures = 0;
+  void (^check)(BOOL, NSString *) = ^(BOOL ok, NSString *name) {
+    if (!ok) { NSLog(@"FAIL arrival map: %@", name); failures++; }
+  };
+  ArrivalMarkerProbe *pin = [ArrivalMarkerProbe new], *sign = [ArrivalMarkerProbe new], *near = [ArrivalMarkerProbe new];
+  pin.coordinate = FloatPointMake(trip.goal.pos.x + 2, trip.goal.pos.y);
+  sign.coordinate = FloatPointMake(trip.goal.pos.x + 200, trip.goal.pos.y);
+  near.coordinate = FloatPointMake(trip.goal.pos.x + 20, trip.goal.pos.y); // 목적지 바로 옆의 표지
+  ArrivalMapProbe *map = [ArrivalMapProbe new];
+  map.markers = [@[(id)sign, (id)near, (id)pin] mutableCopy];
+  ArrivalControllerProbe *controller = MakeArrivalController(trip, guide);
+  [controller setValue:map forKey:@"poiListenerMap"];
+  [controller guidanceGuideEnded:(id)guide];
+  check(map.routeClears > 0 && [map.markers isEqual:@[(id)pin]], @"old route or sign stayed");
+  ((KNNaviArrivalPrompt *)[controller valueForKey:@"arrivalCard"]).onClose();
+  check(!map.markers.count, @"close kept the pin");
+  NSUInteger clears = map.routeClears;
+  [controller guidanceGuideStarted:(id)guide];
+  check([map.markers containsObject:(id)pin] && map.routeClears == clears, @"new guidance lost the pin or its route");
+  return failures;
+}
+
 static NSString *ArrivalMessage(KNNaviViewController *controller) {
   UILabel *label = [[controller valueForKey:@"arrivalCard"] valueForKey:@"messageLabel"];
   return label.hidden ? @"" : label.text;
@@ -656,6 +748,8 @@ int RunKNNaviSessionTests(void) {
   [arrivalController setValue:@YES forKey:@"finished"]; [arrivalController updateBottomPanel];
   arrivalGuide.trip = arrivalTrip;
   failures += RunArrivalCardSessionTests(arrivalTrip, arrivalGuide, arrivalGPS);
+  failures += RunArrivalAddressTests(arrivalTrip, arrivalGuide);
+  failures += RunArrivalMapTests(arrivalTrip, arrivalGuide);
   // 실제 미리보기 진입 분기: GPS가 없어도 목적지 편집을 열고 새 좌표는 비워둔다.
   [KNSDKBridge setLocationUseAllowed:YES];
   KNPOI *goal = [[KNPOI alloc] initWithName:@"목적지" x:300000 y:400000];
