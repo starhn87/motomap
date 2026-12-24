@@ -1,5 +1,5 @@
 import { MarkerMotionContext, MarkerMotionHost, useMapMarkerMotion } from '@/components/map/MarkerMotion';
-import { View, Pressable, Modal, StyleSheet, ActivityIndicator, Platform } from 'react-native';
+import { View, Pressable, Modal, StyleSheet, ActivityIndicator, Platform, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -12,10 +12,10 @@ import { HEADER_CONTROL_SIZE } from '@/components/navigation/headerSpacing';
 import CloseIcon from '@/components/ui/CloseIcon';
 import GlassButton from '@/components/ui/GlassButton';
 import { useColorScheme } from '@/components/useColorScheme';
-import { coordToAddress } from '@/lib/api/kakaoLocal';
+import { coordToAddress, type KakaoLocalResult } from '@/lib/api/kakaoLocal';
 import { DEFAULT_CENTER, DEFAULT_ZOOM } from '@/constants/mapStyle';
 import { useFavoritePlaces } from '@/hooks/useFavorites';
-import { GENERAL_MARKER_FAV, placeMarkerImage } from '@/constants/markerImages';
+import { GENERAL_MARKER_CIRCLE, GENERAL_MARKER_FAV, placeMarkerImage } from '@/constants/markerImages';
 import { findGeneralFavorite } from '@/lib/api/favorites';
 import { isInMapRenderWindow, usePlaces, type MapCenter } from '@/hooks/usePlaces';
 import { usePlaceOperationalStatuses } from '@/hooks/usePlaceOperationalStatus';
@@ -25,15 +25,19 @@ import RegisteredPlaceMarkers, {
   markerCaptionColors,
 } from '@/components/map/RegisteredPlaceMarkers';
 import FavoritePlaceMarkers from '@/components/map/FavoritePlaceMarkers';
-import { SelectedPoiMarker } from '@/components/map/PlaceMarkerTransition';
+import PlaceMarkerTransition, { SelectedPoiMarker } from '@/components/map/PlaceMarkerTransition';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
 import { usePlaceSheetHandoff } from '@/components/map/usePlaceSheetHandoff';
 import TempPlaceSheet, { type TempPlace } from '@/components/map/TempPlaceSheet';
 import { resolveSymbolPlace } from '@/lib/symbolPlace';
 import { findPlaceAtMapSymbol } from '@/lib/searchMatching';
+import { sameSearchPlace } from '@/lib/placeSearchResults';
+import { cameraForNearestResult } from '@/lib/resultCamera';
 import type { NavTarget } from '@/lib/navigation';
 import type { Place } from '@/types';
 import type { GeneralFavorite } from '@/lib/api/favorites';
+
+export type PickerSearchResult = { kind: 'place'; place: Place } | { kind: 'kakao'; k: KakaoLocalResult };
 
 interface Props {
   visible: boolean;
@@ -41,12 +45,16 @@ interface Props {
   initial?: { latitude: number; longitude: number } | null;
   /** 즐겨찾기와 등록(바이크 특화) 장소 마커를 메인 지도처럼 보여 주고 선택하게 한다. */
   allowPlaces?: boolean;
+  /** 지점 검색에서 보던 결과. 등록 장소는 등록 마커, 나머지는 일반 장소 마커로 함께 보여 준다. */
+  searchResults?: PickerSearchResult[];
   /** 확인 버튼 문구. 길찾기 지점은 '경유지 추가'처럼 지금 하는 일을 쓴다. */
   confirmLabel?: string;
   onClose: () => void;
   /** iOS: 모달이 완전히 내려간 뒤 호출된다. 고른 뒤 다른 화면으로 넘어가는 일은 여기서 한다. */
   onDismiss?: () => void;
-  onPick: (coord: { latitude: number; longitude: number; address: string | null; name?: string; placeId?: string; generalPlaceId?: string }) => void;
+  onPick: (coord: { latitude: number; longitude: number; address: string | null; name?: string; placeId?: string; generalPlaceId?: string;
+    /** 검색 결과 마커로 골랐을 때의 원래 결과. 목록에서 고른 것과 같게 처리한다. */
+    searchResult?: KakaoLocalResult }) => void;
 }
 
 // 지도를 탭해 지점을 찍는 선택기. 중앙 고정 핀 방식은 지도를 움직일 때마다
@@ -55,15 +63,19 @@ interface Props {
 // 투영 터치 영역은 화면 안의 장소만, 너무 많으면 앞쪽 일부만 만든다(정지 때마다 좌표 변환).
 const MAX_HIT_AREAS = 80;
 const CLOSE_MARGIN = 16;
+// 아래 확인 바의 높이(안전 영역 제외). 결과가 이 뒤에 있으면 보이는 것으로 치지 않는다.
+const FOOTER_HEIGHT = 120;
+const NO_RESULTS: PickerSearchResult[] = [];
 const isAndroid = Platform.OS === 'android';
 
 // 장소를 탭하면 메인 지도와 같은 상세 시트를 띄우고, 그 안의 확인 버튼으로 고른다.
-type PlaceDetail = { kind: 'registered'; place: Place } | { kind: 'general'; place: TempPlace };
+type PlaceDetail = { kind: 'registered'; place: Place } | { kind: 'general'; place: TempPlace; searchResult?: KakaoLocalResult };
 
-export default function MapPickerModal({ visible, supportedOrientations, initial, allowPlaces = false, confirmLabel = '이 위치로 선택', onClose, onDismiss, onPick }: Props) {
+export default function MapPickerModal({ visible, supportedOrientations, initial, allowPlaces = false, searchResults = NO_RESULTS, confirmLabel = '이 위치로 선택', onClose, onDismiss, onPick }: Props) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
 
   const [marker, setMarker] = useState<{ latitude: number; longitude: number } | null>(null);
   const { data: favorites } = useFavoritePlaces(visible && allowPlaces);
@@ -73,13 +85,26 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
   // 즐겨찾기는 별 마커로 따로 그리므로 등록 장소 목록에서는 뺀다(메인 지도와 같은 규칙).
   const windowedPlaces = useMemo(() => {
     const favoriteIds = new Set((favorites?.places ?? []).map(place => place.id));
-    return (registered ?? []).filter(place => !favoriteIds.has(place.id) && isInMapRenderWindow(place, mapCenter));
-  }, [registered, favorites, mapCenter]);
+    const ids = new Set((registered ?? []).map(place => place.id));
+    // 등록 장소인 검색 결과는 조회가 늦거나 빠져도 등록 마커로 한 번만 그린다.
+    const found = searchResults.flatMap(item => item.kind === 'place' && !ids.has(item.place.id) ? [item.place] : []);
+    return (registered ?? []).concat(found).filter(place => !favoriteIds.has(place.id) && isInMapRenderWindow(place, mapCenter));
+  }, [registered, favorites, mapCenter, searchResults]);
+  // 즐겨찾기나 등록 장소로 이미 그린 곳은 일반 장소 마커를 겹쳐 찍지 않는다.
+  const generalResults = useMemo(() => {
+    const drawn = [...(favorites?.places ?? []), ...(registered ?? []),
+      ...searchResults.flatMap(item => item.kind === 'place' ? [item.place] : [])];
+    return searchResults.flatMap(item => item.kind === 'kakao' && isInMapRenderWindow(item.k, mapCenter) &&
+      !findGeneralFavorite(favorites?.general ?? [], searchResultPlace(item.k)) &&
+      !drawn.some(place => sameSearchPlace(place, item.k)) ? [item.k] : []);
+  }, [searchResults, registered, favorites, mapCenter]);
   const generation = useRef(0);
   const mapRef = useRef<NaverMapViewRef>(null);
   const markerMotion = useMapMarkerMotion(mapRef);
   const mapReady = useRef(false);
   const projection = useRef(0);
+  // 결과 쪽으로 카메라를 옮기는 일은 열 때마다 한 번뿐이고, 사용자가 지도를 만지면 하지 않는다.
+  const resultFitPending = useRef(false);
   const [hitAreas, setHitAreas] = useState<{ key: string; name: string; favorite: boolean; open: () => void; x: number; y: number }[]>([]);
   const [selectedPlace, setSelectedPlace] = useState<NavTarget | null>(null);
   const [detail, setDetail] = useState<PlaceDetail | null>(null);
@@ -99,6 +124,8 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
   );
   const selectedFavoriteInLayer = !!selectedGeneralFavorite &&
     visibleGeneralFavorites.some(place => place.id === selectedGeneralFavorite.id);
+  const selectedResult = detail?.kind === 'general' ? detail.searchResult : undefined;
+  const selectedResultInLayer = !!selectedResult && generalResults.includes(selectedResult);
   const dark = colorScheme === 'dark';
   const captionColors = { color: dark ? '#F9FAFB' : '#111827', haloColor: dark ? '#111827' : '#FFFFFF' };
 
@@ -107,6 +134,7 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
   useEffect(() => {
     if (!visible) { generation.current += 1; projection.current += 1; mapReady.current=false; setHitAreas([]); return; }
     generation.current += 1;
+    resultFitPending.current = true;
     setSelectedPlace(null);
     setDetail(null);
     setResolving(false);
@@ -119,7 +147,19 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
-  useEffect(() => { void projectPlaces(); }, [visible, favorites, allowPlaces, windowedPlaces]);
+  useEffect(() => { void projectPlaces(); }, [visible, favorites, allowPlaces, windowedPlaces, generalResults]);
+  useEffect(() => { showNearestResult(); }, [visible, searchResults]);
+
+  // 첫 화면에 결과가 하나도 없으면 가장 가까운 결과가 보이게 옮긴다. 이미 보이면 그대로 둔다.
+  function showNearestResult() {
+    if (!visible || !mapReady.current || !mapCenter || !resultFitPending.current || !searchResults.length) return;
+    resultFitPending.current = false;
+    const camera = cameraForNearestResult(mapCenter, {
+      width: window.width, height: window.height,
+      top: insets.top + CLOSE_MARGIN + HEADER_CONTROL_SIZE, bottom: insets.bottom + FOOTER_HEIGHT,
+    }, searchResults.map(item => item.kind === 'place' ? item.place : item.k));
+    if (camera) mapRef.current?.animateCameraTo({ ...camera, duration: 500, easing: 'Fly' });
+  }
 
   async function projectPlaces() {
     const map=mapRef.current, request=++projection.current;
@@ -127,6 +167,7 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
     const points = [
       ...(favorites?.places ?? []).map(place => ({ key: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: true, open: () => openRegistered(place) })),
       ...(favorites?.general ?? []).map(place => ({ key: `general-${place.id}`, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: true, open: () => openGeneral(generalFavoritePlace(place)) })),
+      ...generalResults.map(k => ({ key: searchResultKey(k), name: k.placeName, latitude: k.latitude, longitude: k.longitude, favorite: false, open: () => openSearchResult(k) })),
       ...windowedPlaces.map(place => ({ key: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: false, open: () => openRegistered(place) })),
     ].slice(0, MAX_HIT_AREAS);
     const projected: typeof hitAreas = [];
@@ -154,6 +195,7 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
   };
 
   const handleTap = ({ latitude, longitude }: { latitude: number; longitude: number }) => {
+    resultFitPending.current = false;
     // 상세 시트가 열려 있으면 빈 지도 탭은 시트만 닫는다(메인 지도와 같은 관례).
     if (detail) { closeDetail(); return; }
     setSelectedPlace(null);
@@ -164,6 +206,7 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
 
   const choosePlace = (point: NavTarget, address: string) => {
     generation.current += 1;
+    resultFitPending.current = false;
     setSelectedPlace(point); setMarker(point); setAddress(address); setResolving(false);
   };
 
@@ -172,10 +215,12 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
     setDetail({ kind: 'registered', place });
   };
 
-  const openGeneral = (place: TempPlace) => {
+  const openGeneral = (place: TempPlace, searchResult?: KakaoLocalResult) => {
     choosePlace({ name: place.name, latitude: place.latitude, longitude: place.longitude, generalPlaceId: place.generalPlaceId }, place.address);
-    setDetail({ kind: 'general', place });
+    setDetail({ kind: 'general', place, searchResult });
   };
+
+  const openSearchResult = (k: KakaoLocalResult) => openGeneral(searchResultPlace(k), k);
 
   const closeDetail = () => {
     generation.current += 1;
@@ -190,6 +235,8 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
     if (registered) { openRegistered(registered); return; }
     const favorite = findPlaceAtMapSymbol(symbol, visibleGeneralFavorites);
     if (favorite) { openGeneral(generalFavoritePlace(favorite)); return; }
+    const result = findPlaceAtMapSymbol(symbol, generalResults.map(k => ({ ...searchResultPlace(k), k })));
+    if (result) { openSearchResult(result.k); return; }
     openGeneral({ name: caption, address: '', latitude, longitude });
     const same = (place: TempPlace) => place.name === caption && place.latitude === latitude;
     const update = (apply: (place: TempPlace) => TempPlace) =>
@@ -203,7 +250,7 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
     const { place } = detail;
     onPick(detail.kind === 'registered'
       ? { latitude: place.latitude, longitude: place.longitude, name: place.name, placeId: detail.place.id, address: place.address ?? null }
-      : { latitude: place.latitude, longitude: place.longitude, name: place.name, generalPlaceId: detail.place.generalPlaceId, address: place.address || null });
+      : { latitude: place.latitude, longitude: place.longitude, name: place.name, generalPlaceId: detail.place.generalPlaceId, address: place.address || null, searchResult: detail.searchResult });
   };
 
   return (
@@ -214,8 +261,8 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
         <MarkerMotionContext.Provider value={markerMotion.controller}>
         <NaverMapView
           ref={mapRef}
-          onInitialized={() => { mapReady.current=true; markerMotion.cameraIdle(); void projectPlaces(); }}
-          onCameraChanged={() => { markerMotion.cameraChanged(); projection.current += 1; setHitAreas([]); }}
+          onInitialized={() => { mapReady.current=true; markerMotion.cameraIdle(); void projectPlaces(); showNearestResult(); }}
+          onCameraChanged={({ reason }) => { if (reason === 'Gesture') resultFitPending.current = false; markerMotion.cameraChanged(); projection.current += 1; setHitAreas([]); }}
           onCameraIdle={(e) => {
             markerMotion.cameraIdle();
             // 등록 장소 조회 범위는 메인 지도처럼 카메라가 멈췄을 때만 갱신한다.
@@ -254,6 +301,15 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
               onTapPlace={openRegistered}
               onTapGeneral={place => openGeneral(generalFavoritePlace(place))} />
           )}
+          {allowPlaces && generalResults.map(k => {
+            const common = { latitude: k.latitude, longitude: k.longitude, globalZIndex: PLACE_MARKER_GLOBAL_Z_INDEX,
+              isForceShowIcon: true, isHideCollidedSymbols: true };
+            const caption = { text: k.placeName, textSize: 12, ...captionColors };
+            return <PlaceMarkerTransition key={searchResultKey(k)} selected={k === selectedResult}
+              circle={{ ...common, image: GENERAL_MARKER_CIRCLE, width: 30, height: 30, anchor: { x: 0.5, y: 0.5 }, zIndex: 20,
+                isHideCollidedCaptions: true, caption: { ...caption, minZoom: 8 }, onTap: () => openSearchResult(k) }}
+              pin={{ ...common, image: require('@/assets/images/markers/general.png'), width: 32, height: 37, zIndex: 100, caption }} />;
+          })}
           {/* 화면 범위 밖에서 선택된 장소도 핀을 유지한다. */}
           {selectedRegistered && !selectedRegisteredInLayer && (
             <NaverMapMarkerOverlay
@@ -271,7 +327,7 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
               isHideCollidedSymbols
               caption={{ text: markerCaption(selectedRegistered.name, selectedClosed), textSize: 12, ...markerCaptionColors(dark, selectedClosed) }} />
           )}
-          <SelectedPoiMarker marker={detail?.kind === 'general' && !selectedFavoriteInLayer ? {
+          <SelectedPoiMarker marker={detail?.kind === 'general' && !selectedFavoriteInLayer && !selectedResultInLayer ? {
             latitude: detail.place.latitude,
             longitude: detail.place.longitude,
             image: selectedGeneralFavorite ? GENERAL_MARKER_FAV : require('@/assets/images/markers/general.png'),
@@ -414,3 +470,11 @@ const styles = StyleSheet.create({
 function generalFavoritePlace({ name, address, latitude, longitude, phone, providerId, placeUrl, generalPlaceId }: GeneralFavorite): TempPlace {
   return { name, address, latitude, longitude, phone, providerId, placeUrl, generalPlaceId };
 }
+
+function searchResultPlace(k: KakaoLocalResult): TempPlace {
+  return { name: k.placeName, address: k.roadAddress || k.address, latitude: k.latitude, longitude: k.longitude,
+    phone: k.phone || undefined, providerId: k.providerId, placeUrl: k.placeUrl, generalPlaceId: k.generalPlaceId };
+}
+
+const searchResultKey = (k: KakaoLocalResult) =>
+  `result-${k.generalPlaceId ?? k.providerId ?? `${k.latitude}:${k.longitude}:${k.placeName}`}`;

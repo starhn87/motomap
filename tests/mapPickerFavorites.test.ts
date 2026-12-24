@@ -3,6 +3,8 @@ import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
 import * as headerSpacing from '../components/navigation/headerSpacing';
 import { findPlaceAtMapSymbol } from '../lib/searchMatching';
+import { sameSearchPlace } from '../lib/placeSearchResults';
+import { cameraForNearestResult } from '../lib/resultCamera';
 
 function setup(overrides: Record<string, unknown> = {}, platform = 'android', { top = 0, left = 0 } = {}) {
   const values: any[] = [], effects: any[] = [], scheduled: (() => void)[] = [];
@@ -41,7 +43,7 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
     '@/components/navigation/headerSpacing': headerSpacing,
     '@/components/ui/GlassButton': { __esModule: true, default: 'GlassButton' },
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', Modal: 'Modal', ActivityIndicator: 'Spinner', Platform: { OS: platform }, StyleSheet: { create: (v: any) => v, absoluteFill: {} } },
+    'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', Modal: 'Modal', ActivityIndicator: 'Spinner', useWindowDimensions: () => ({ width: 400, height: 900 }), Platform: { OS: platform }, StyleSheet: { create: (v: any) => v, absoluteFill: {} } },
     '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Icon' },
     '@mj-studio/react-native-naver-map': { NaverMapView: 'Map', NaverMapMarkerOverlay: 'Marker' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top, left, bottom: 0 }) },
@@ -50,7 +52,7 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
     '@/lib/api/kakaoLocal': { coordToAddress: async () => new Promise(resolve => { addresses.push({ resolve }); }) },
     '@/constants/mapStyle': { DEFAULT_CENTER: [127,37], DEFAULT_ZOOM: 15 },
     '@/hooks/useFavorites': { useFavoritePlaces: () => ({ data: favorites }) },
-    '@/constants/markerImages': { placeMarkerImage: (category: string, options: { favorite?: boolean }) => options.favorite ? 'favorite-pin' : `${category}-pin`, GENERAL_MARKER_FAV: 'general-favorite-pin' },
+    '@/constants/markerImages': { placeMarkerImage: (category: string, options: { favorite?: boolean }) => options.favorite ? 'favorite-pin' : `${category}-pin`, GENERAL_MARKER_FAV: 'general-favorite-pin', GENERAL_MARKER_CIRCLE: 'general-circle' },
     '@/lib/api/favorites': { findGeneralFavorite: (list: any[], place: any) => list.find(item => item.name === place.name) },
     '@/components/map/FavoritePlaceMarkers': { __esModule: true, default: 'Favorites' },
     '@/components/map/MarkerMotion': {
@@ -68,7 +70,7 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
         cameraChanged() {}, cameraIdle() {}, layoutChanged() {},
       }),
     },
-    '@/components/map/PlaceMarkerTransition': { SelectedPoiMarker: 'SelectedPoiMarker' },
+    '@/components/map/PlaceMarkerTransition': { __esModule: true, default: 'Transition', SelectedPoiMarker: 'SelectedPoiMarker' },
     '@/assets/images/markers/general.png': 'pin',
     '@/hooks/usePlaces': { usePlaces: (_c: any, center: any, enabled: boolean) => { placeQueries.push({ center, enabled }); return { data: enabled ? registered : undefined }; }, isInMapRenderWindow: () => true },
     '@/hooks/usePlaceOperationalStatus': { usePlaceOperationalStatuses: () => ({ data: {} }) },
@@ -79,8 +81,10 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
     '@/components/map/TempPlaceSheet': { __esModule: true, default: 'TempSheet' },
     '@/lib/symbolPlace': { resolveSymbolPlace: async () => (prev: any) => ({ ...prev, generalPlaceId: 'general-resolved' }) },
     '@/lib/searchMatching': { findPlaceAtMapSymbol },
+    '@/lib/placeSearchResults': { sameSearchPlace },
+    '@/lib/resultCamera': { cameraForNearestResult },
   });
-  const props = { visible: true, initial: null, allowPlaces: true, confirmLabel: '경유지 추가', onClose() {}, onPick: (point: any) => { picked.push(point); }, ...overrides };
+  const props: Record<string, any> = { visible: true, initial: null, allowPlaces: true, confirmLabel: '경유지 추가', onClose() {}, onPick: (point: any) => { picked.push(point); }, ...overrides };
   const render = () => {
     for (let attempt = 0; attempt < 20; attempt++) {
       cursor = effectCursor = 0; dirty = false; tree = mod.default(props);
@@ -138,7 +142,7 @@ test('지도 정지 후 즐겨찾기 터치 영역을 투영하고 이동 시 �
   map.props.onInitialized(); await f.flush();
   let hit = f.all('Pressable').find(node => node.props.accessibilityLabel?.includes('즐겨찾기 선택'));
   assert.equal(hit.props.style.left, 98); assert.equal(hit.props.style.width, 44);
-  map.props.onCameraChanged(); f.render();
+  map.props.onCameraChanged({ reason: 'Gesture' }); f.render();
   assert.equal(f.all('Pressable').filter(node => node.props.accessibilityLabel?.includes('즐겨찾기 선택')).length, 0);
   f.all('Map')[0].props.onCameraIdle({ latitude: 37.5, longitude: 127, zoom: 16 }); await f.flush();
   hit = f.all('Pressable').find(node => node.props.accessibilityLabel?.includes('즐겨찾기 선택'));
@@ -168,7 +172,7 @@ test('iOS 지도 피커는 터치 영역도 마커 모션과 같은 투영 경�
   pending[0].resolve({ x: 120, y: 200 });
   await f.flush();
   assert.deepEqual(pending.map(point => point.name), ['이름 몰랐던 카페', '바닷가 풀빌라']);
-  map.props.onCameraChanged();
+  map.props.onCameraChanged({ reason: 'Gesture' });
   pending[1].resolve({ x: 140, y: 220 });
   await f.flush();
   assert.equal(pending.length, 2);
@@ -259,4 +263,87 @@ test('등록 장소와 즐겨찾기의 지도 심벌을 눌러도 보이던 마�
   f.render();
   assert.equal(f.sheet().props.place.name, '옆 가게');
   assert.equal(f.all('SelectedPoiMarker')[0].props.marker.image, 'pin');
+});
+
+const result = (placeName: string, latitude: number, longitude: number, extra = {}) => ({ kind: 'kakao' as const, k: {
+  placeName, address: `${placeName} 지번`, roadAddress: `${placeName} 도로명`, latitude, longitude, phone: '02-000-0000', ...extra } });
+const base = { latitude: 37.5, longitude: 127 };
+const nearResult = result('스타벅스 가까운점', 37.501, 127.001, { providerId: 'near' });
+
+function openWithResults(searchResults: any[]) {
+  const f = setup({ initial: base, searchResults });
+  const cameras: any[] = [];
+  const map = f.all('Map')[0].props;
+  map.ref.current = { animateCameraTo: (camera: any) => cameras.push(camera), coordinateToScreen: async () => ({ isValid: true, screenX: 120, screenY: 200 }) };
+  map.onInitialized(); f.render();
+  return { ...f, cameras };
+}
+
+test('검색 결과는 일반 장소 마커로 찍고, 즐겨찾기와 등록 장소로 이미 보이는 곳은 겹쳐 찍지 않는다', () => {
+  const f = openWithResults([
+    nearResult,
+    result('바이크 정비소', 37.5005, 127.0005, { providerId: 'repair-kakao' }),
+    result('바닷가 풀빌라', 37.52, 127.02),
+    { kind: 'place', place: { id: 'repair', name: '바이크 정비소', latitude: 37.5005, longitude: 127.0005, category: 'repair_shop' } },
+    { kind: 'place', place: { id: 'found', name: '검색한 등록 카페', latitude: 37.5, longitude: 127.002, category: 'cafe' } },
+  ]);
+  assert.deepEqual(f.all('Transition').map(node => node.props.circle.caption.text), ['스타벅스 가까운점']);
+  assert.equal(f.all('Transition')[0].props.circle.image, 'general-circle');
+  assert.deepEqual(Array.from(f.all('Registered')[0].props.places, (place: any) => place.id), ['repair', 'found']);
+  assert.equal(f.all('Favorites')[0].props.general.length, 1);
+});
+
+test('결과 마커와 터치 영역, 같은 이름의 지도 심벌은 일반 장소 시트로 이어지고 원래 결과를 그대로 넘긴다', async () => {
+  const taps = [
+    (f: any) => f.all('Transition')[0].props.circle.onTap(),
+    (f: any) => f.all('Pressable').find((node: any) => node.props.accessibilityLabel === '스타벅스 가까운점, 장소 선택').props.onPress(),
+    (f: any) => f.all('Map')[0].props.onTapSymbol({ latitude: 37.50101, longitude: 127.001, caption: '스타벅스 가까운점' }),
+  ];
+  for (const tap of taps) {
+    const f = openWithResults([nearResult]); await f.flush(); await f.flush(); await f.flush();
+    tap(f); f.render();
+    assert.equal(f.sheet().type, 'TempSheet');
+    assert.equal(f.sheet().props.place.providerId, 'near');
+    assert.equal(f.all('Transition')[0].props.selected, true);
+    assert.equal(f.all('SelectedPoiMarker')[0].props.marker, null, '선택 핀을 두 번 그리지 않는다');
+    f.sheet().props.pickAction.onPress();
+    assert.equal(f.picked[0].name, '스타벅스 가까운점');
+    assert.equal(f.picked[0].address, '스타벅스 가까운점 도로명');
+    assert.equal(f.picked[0].searchResult, nearResult.k);
+  }
+});
+
+test('결과가 이미 보이면 지도를 두고, 하나도 안 보일 때만 가까운 결과로 한 번 옮긴다', () => {
+  const outside = result('스타벅스 화면 밖', 37.53, 127), farther = result('스타벅스 먼곳', 37.6, 127);
+  assert.equal(openWithResults([nearResult, farther]).cameras.length, 0);
+  const f = openWithResults([farther, outside]);
+  assert.equal(f.cameras.length, 1);
+  assert(f.cameras[0].zoom < 16);
+  assert(f.cameras[0].latitude > 37.5 && f.cameras[0].latitude < 37.53);
+  f.props.searchResults = [farther]; f.render();
+  assert.equal(f.cameras.length, 1);
+});
+
+test('늦게 온 결과도 보이게 맞추지만, 사용자가 지도를 움직였거나 지점을 찍었으면 옮기지 않는다', () => {
+  const late = [result('스타벅스 화면 밖', 37.53, 127)];
+  const waiting = openWithResults([]);
+  waiting.props.searchResults = late; waiting.render();
+  assert.equal(waiting.cameras.length, 1);
+  const moved = openWithResults([]);
+  moved.all('Map')[0].props.onCameraChanged({ reason: 'Gesture' });
+  moved.props.searchResults = late; moved.render();
+  assert.equal(moved.cameras.length, 0);
+  const tapped = openWithResults([]);
+  tapped.all('Map')[0].props.onTapMap(base); tapped.render();
+  tapped.props.searchResults = late; tapped.render();
+  assert.equal(tapped.cameras.length, 0);
+});
+
+test('먼 지역의 결과는 기준 위치까지 넓히지 않고 결과 쪽으로 옮긴다', () => {
+  const view = { width: 400, height: 900, top: 80, bottom: 120 };
+  const camera = cameraForNearestResult({ ...base, zoom: 16 }, view, [{ latitude: 35.16, longitude: 129.16 }])!;
+  assert.equal(camera.zoom, 15);
+  assert(Math.abs(camera.latitude - 35.16) < 0.01 && Math.abs(camera.longitude - 129.16) < 0.001);
+  // 화면 안이어도 확인 바 뒤에 있으면 보이는 것으로 치지 않는다.
+  assert(cameraForNearestResult({ ...base, zoom: 16 }, view, [{ latitude: 37.4945, longitude: 127 }]));
 });

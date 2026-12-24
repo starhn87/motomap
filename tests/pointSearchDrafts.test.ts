@@ -318,3 +318,65 @@ test('지점 검색 실패 뒤 검색어를 그대로 다시 조회한다', asyn
     assert.equal(f.find('FlatList')!.props.ListHeaderComponent, null);
   }
 });
+
+const starbucks = { placeName: '스타벅스', latitude: 37.5, longitude: 127, address: '지번', roadAddress: '도로명', phone: '', providerId: 'sb' };
+const openMap = (f: ReturnType<typeof setup>) => {
+  const press = (node: any): boolean => {
+    if (!node || typeof node !== 'object') return false;
+    if (Array.isArray(node)) return node.some(press);
+    if (node.type === 'Pressable' && JSON.stringify(node.props.children)?.includes('지도에서 선택')) { node.props.onPress(); return true; }
+    return press(node.props?.children);
+  };
+  assert(press((f.find('Modal') as Node).props.children)); f.render();
+};
+
+test('지도에서 선택은 보던 검색 결과를 넘기고, 닫고 돌아와도 검색어와 목록을 유지한다', async () => {
+  const f = setup();
+  f.type('스타벅스'); await f.flush();
+  f.requests[0].resolve({ places: [], kakaoOnly: [starbucks] }); await f.flush();
+  openMap(f);
+  const picker = () => f.find('MapPickerModal')!.props;
+  assert.equal(picker().visible, true);
+  assert.deepEqual(Array.from(picker().searchResults, (item: any) => item.k.providerId), ['sb']);
+  picker().onClose(); f.render();
+  assert.equal(f.find('TextInput')!.props.value, '스타벅스');
+  assert.equal(f.find('FlatList')!.props.data.length, 1);
+  assert.equal(f.requests.length, 1);
+});
+
+test('입력 직후 지도를 열면 이전 검색어의 결과는 빼고 새 결과가 오는 대로 넘긴다', async () => {
+  const f = setup();
+  f.type('투썸'); await f.flush();
+  f.requests[0].resolve({ places: [], kakaoOnly: [{ ...starbucks, placeName: '투썸', providerId: 'old' }] }); await f.flush();
+  f.type('스타벅스');
+  openMap(f);
+  const shown = () => f.find('MapPickerModal')!.props.searchResults;
+  assert.equal(shown(), undefined, '이전 검색어의 결과는 찍지 않는다');
+  await f.flush();
+  assert.equal(f.requests[1].query, '스타벅스');
+  assert.equal(f.requests[1].signal.aborted, false);
+  f.requests[1].resolve({ places: [], kakaoOnly: [starbucks] }); await f.flush();
+  assert.deepEqual(Array.from(shown(), (item: any) => item.k.providerId), ['sb']);
+});
+
+test('검색어가 없으면 지도에 결과를 넘기지 않고, 지도에서 고른 결과는 목록에서 고른 것과 같게 넘긴다', async () => {
+  const empty = setup(); openMap(empty);
+  assert.equal(empty.find('MapPickerModal')!.props.searchResults, undefined);
+
+  const pick = async (fromMap: boolean) => {
+    const f = setup('android');
+    f.type('스타벅스'); await f.flush();
+    f.requests[0].resolve({ places: [], kakaoOnly: [{ ...starbucks, generalPlaceId: 'general-sb' }] }); await f.flush();
+    const list = f.find('FlatList')!.props;
+    if (fromMap) {
+      openMap(f);
+      f.find('MapPickerModal')!.props.onPick({ name: '스타벅스', latitude: 37.5, longitude: 127, address: '도로명', searchResult: list.data[0].k });
+    } else list.renderItem({ item: list.data[0], index: 0 }).props.onPress();
+    await f.flush();
+    return f.selections;
+  };
+  const fromMap = await pick(true);
+  assert.equal(fromMap.length, 1);
+  assert.equal(fromMap[0].generalPlaceId, 'general-sb'); assert.equal(fromMap[0].address, '도로명');
+  assert.equal(JSON.stringify(fromMap), JSON.stringify(await pick(false)));
+});

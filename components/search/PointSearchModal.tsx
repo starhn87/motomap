@@ -169,6 +169,8 @@ export default function PointSearchModal({
     selectionConfirmation?.buttons.find((button) => button.style === 'cancel')?.onPress?.();
   };
   const [results, setResults] = useState<ResultItem[]>([]);
+  // 목록은 새 응답이 올 때까지 이전 결과를 남겨 둔다. 지도에는 지금 검색어의 결과만 넘긴다.
+  const [resultsQuery, setResultsQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchIssue, setSearchIssue] = useState<string | null>(null);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -273,6 +275,7 @@ export default function PointSearchModal({
         const places = unified.places;
         const kakaoOnly = unified.kakaoOnly;
         if (sequence !== requestSequence.current) return;
+        setResultsQuery(text);
         setResults([
           ...places.map((place) => ({ kind: 'place' as const, place })),
           ...kakaoOnly.map((k) => ({ kind: 'kakao' as const, k })),
@@ -398,6 +401,7 @@ export default function PointSearchModal({
     setSelectionConfirmation(null);
     setMapPicking(false);
     setResults([]);
+    setResultsQuery('');
     setShowFavList(false);
     setSearching(false);
     setSearchIssue(null);
@@ -515,19 +519,23 @@ export default function PointSearchModal({
         {/* 집·회사를 정하는 중이면 결과 목록에 사는 곳 주소가 그대로 뜬다.
             리플레이는 화면을 통째로 찍으므로 목록째 가린다. */}
         {allowSaved && !fuel && (
-          <Pressable accessibilityRole="button" onPress={() => { Keyboard.dismiss(); stopVoice(); if (debounce.current) clearTimeout(debounce.current); requestAbort.current?.abort(); requestSequence.current += 1; setSearching(false); setMapPicking(true); }}
+          <Pressable accessibilityRole="button" onPress={() => { Keyboard.dismiss(); stopVoice(); setMapPicking(true); }}
             style={[styles.resultRow, { borderBottomColor: colors.border }]}>
             <Ionicons name="map-outline" size={20} color={colors.tint} />
             <Text style={[styles.resultName, { color: colors.text }]}>지도에서 선택</Text>
           </Pressable>
         )}
         <MapPickerModal visible={visible && mapPicking} allowPlaces confirmLabel={title}
+          searchResults={query.trim() && resultsQuery === query ? rankedResults : undefined}
           initial={guideSearchCenter ?? getSearchAnchor().near}
           supportedOrientations={overlay ? [...GUIDE_LOOKUP_ORIENTATIONS] : undefined}
           onClose={() => setMapPicking(false)}
           onDismiss={finishMapPick}
           onPick={point => {
-            pendingMapPick.current = () => selectPoint({ name: point.name ?? point.address ?? '지도에서 선택한 위치',
+            const { searchResult } = point;
+            pendingMapPick.current = searchResult
+              ? () => void selectSearchResult({ kind: 'kakao', k: searchResult }, rankedResults.findIndex(item => item.kind === 'kakao' && item.k === searchResult))
+              : () => selectPoint({ name: point.name ?? point.address ?? '지도에서 선택한 위치',
               latitude: point.latitude, longitude: point.longitude, placeId: point.placeId, generalPlaceId: point.generalPlaceId }, point.address ?? undefined);
             setMapPicking(false);
             if (Platform.OS === 'ios') setTimeout(finishMapPick, 700);
