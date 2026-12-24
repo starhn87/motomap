@@ -290,6 +290,35 @@ test('경유지 핀이 있는 모서리에는 로고를 두지 않는다', () =>
   assert.equal(align([127, 37], [[127.98, 37.02], [127.1, 37.9]]), 'TopLeft', '모두 차면 핀에서 가장 먼 곳');
 });
 
+test('경유지 핀이 출발 도트를 덮는 동안만 다른 핀과 카드를 피해 출발을 붙인다', () => {
+  // 화면 375×900 에 경도 0.375도·위도 0.9도가 보이면 0.001도가 1pt 다.
+  const label = (start: [number, number], via: [number, number], goal = [127.2, 37.8]) => {
+    const h = previewHarness();
+    const props = {
+      start, goal: { latitude: goal[1], longitude: goal[0] },
+      viaMarkers: [{ longitude: via[0], latitude: via[1] }],
+      route: undefined, trafficParts: undefined, topCardH: 150, bottomCardH: 250,
+    };
+    const origin = (map: any) => [map.children].flat(3).find((child: any) => child?.props?.width === 18).props;
+    const map = h.render(props);
+    assert.equal(origin(map).caption.text, '', '보이는 범위를 알기 전에는 붙이지 않는다');
+    map.onCameraIdle({
+      latitude: 37.45, longitude: 127.1875, zoom: 10,
+      region: { latitude: 37, longitude: 127, latitudeDelta: 0.9, longitudeDelta: 0.375 },
+    });
+    const marker = origin(h.render(props));
+    assert.deepEqual([marker.longitude, marker.latitude], start, '출발 좌표는 옮기지 않는다');
+    return marker.caption.text ? marker.caption.align : null;
+  };
+  assert.equal(label([127.2, 37.5], [127.23, 37.5]), null, '떨어져 있으면 그대로 둔다');
+  assert.equal(label([127.2, 37.5], [127.2, 37.523]), null);
+  assert.equal(label([127.2, 37.5], [127.215, 37.5]), 'Left');
+  assert.equal(label([127.2, 37.5], [127.185, 37.5]), 'Right');
+  assert.equal(label([127.2, 37.5], [127.185, 37.5], [127.23, 37.48]), 'Bottom', '도착 핀 옆에 붙여 헷갈리게 하지 않는다');
+  assert.equal(label([127.03, 37.5], [127.04, 37.51]), 'Bottom', '왼쪽 끝이면 화면 밖으로 내지 않는다');
+  assert.equal(label([127.2, 37.28], [127.2, 37.295]), 'Left', '아래 카드에 가리는 자리는 쓰지 않는다');
+});
+
 test('카메라는 새 여백이 네이티브에 적용된 뒤 움직이고 겹친 요청은 마지막 것만 보낸다', () => {
   const h = previewHarness();
   const props = {

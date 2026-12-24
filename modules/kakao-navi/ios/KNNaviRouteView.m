@@ -327,8 +327,12 @@ static void MotoMapNextDirectionLayout(UIView *next, SEL selector) {
         view.nextDirectionUnconfirmed) {
       HideNextDirectionCard(view);
     } else if (next.hidden) {
+      // SDK가 글자를 숨기는 순간 배경도 함께 숨긴다. 기본 전환이 붙으면 빈 배경만 0.25초 남는다.
+      [CATransaction begin];
+      [CATransaction setDisableActions:YES];
       CancelNextDirectionReveal(view);
       view.nextDirectionBacking.opacity = 0;
+      [CATransaction commit];
     } else if (!view.nextDirectionBacking.opacity && !CGRectIsEmpty(next.frame)) {
       [view.curDirView setNeedsLayout];
     }
@@ -1521,6 +1525,13 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
   }
   self.layingOutSDK = NO;
   if (self.guidanceHidden) [self hideEndedGuidance]; // 끝난 뒤 새로 생긴 SDK 뷰도 숨긴다
+  if (self.compactLaneFooterTop > 0 && CGRectGetWidth(self.bounds) > CGRectGetHeight(self.bounds)) {
+    // 아래 배치는 자차와 회전 카드의 자리를 읽는다. 지도 확대와 카드를 먼저 끝내야 한 프레임 어긋나지 않는다.
+    [self.mapView setNeedsLayout];
+    [self.mapView layoutIfNeeded];
+    [self.nextDirView layoutIfNeeded];
+    [self.curDirView layoutIfNeeded];
+  }
   [self layoutLandscapeCenterTurn];
   // 교차로 그림은 차로를 피해 크기를 정한다. 차로가 나중에 움직이면 크기가 다시 바뀌어 배치가 끝없이 되풀이된다.
   [self layoutLane];

@@ -47,6 +47,15 @@ const TRAFFIC_COLORS: Record<number, string> = {
 const PLACE_MARKER_GLOBAL_Z_INDEX = 200_000;
 const ROUTE_MARKER_GLOBAL_Z_INDEX = 250_000;
 const ROUTE_PATH_GLOBAL_Z_INDEX = -100_000;
+// 출발 도트(지름 18)와 경유지 핀(지름 26)의 가장자리가 닿는 중심 간격
+const ORIGIN_VIA_TOUCH = 22;
+// '출발' 글자를 놓을 수 있는 자리 — 도트 중심에서 글자 중심까지의 거리(pt)
+const ORIGIN_LABEL_SPOTS = [
+  { align: 'Left', x: -28, y: 0 },
+  { align: 'Right', x: 28, y: 0 },
+  { align: 'Bottom', x: 0, y: 26 },
+  { align: 'Top', x: 0, y: -26 },
+] as const;
 const NO_ALTERNATIVES: { value: RoutePriority; route: BikeRoute }[] = [];
 
 function matchesGoal(
@@ -98,7 +107,7 @@ export default function PreviewMap({
   const editRouteDestination = canEditDestination ? '1' : undefined;
   const colorScheme = useColorScheme();
   const mapRef = useRef<NaverMapViewRef>(null);
-  const { height: windowH } = useWindowDimensions();
+  const { width: windowW, height: windowH } = useWindowDimensions();
   // 카드 사이에 실제로 보이는 지도 높이. 좁으면 여백도 함께 줄인다 — 고정 여백이
   // 이 높이를 다 쓰면 SDK 가 배율을 못 구해 전국 단위로 멀어진다(NAV-187, NAV-191).
   const mapRoom = Math.max(0, windowH - (topCardH ?? 0) - (bottomCardH ?? 0));
@@ -310,6 +319,34 @@ export default function PreviewMap({
   const logoAlign = (corners.find((corner) => corner.gap >= clearGap)
     ?? corners.reduce((best, corner) => (corner.gap > best.gap ? corner : best))).align;
 
+  // 멀리 보면 가까운 경유지 핀이 출발 도트를 덮는다. 번호는 가리지 않고, 겹친 동안만 도트 옆에
+  // '출발'을 붙인다. 화면·카드에 잘리지 않는 쪽 가운데 다른 핀에서 가장 먼 곳을 쓴다(NAV-197).
+  const region = mapCenter.region;
+  let originAlign: (typeof ORIGIN_LABEL_SPOTS)[number]['align'] | null = null;
+  if (start && region) {
+    const toScreen = (longitude: number, latitude: number) => ({
+      x: (longitude - region.longitude) / region.longitudeDelta * windowW,
+      y: (1 - (latitude - region.latitude) / region.latitudeDelta) * windowH,
+    });
+    const origin = toScreen(start[0], start[1]);
+    const vias = viaMarkers.map((via) => toScreen(via.longitude, via.latitude));
+    if (vias.some((via) => Math.hypot(via.x - origin.x, via.y - origin.y) < ORIGIN_VIA_TOUCH)) {
+      const flag = toScreen(goal.longitude, goal.latitude);
+      // 도착 핀은 꼬리 끝이 좌표라 몸통이 그 위에 있다
+      const others = [...vias, { x: flag.x, y: flag.y - 20 }];
+      let best = -Infinity;
+      for (const spot of ORIGIN_LABEL_SPOTS) {
+        const x = origin.x + spot.x;
+        const y = origin.y + spot.y;
+        const fits = x >= 16 && x <= windowW - 16 &&
+          y >= (topCardH ?? 0) + 10 && y <= windowH - (bottomCardH ?? 0) - 10;
+        const gap = Math.min(...others.map((pin) => Math.hypot(pin.x - x, pin.y - y)));
+        const score = fits ? gap : gap - windowH;
+        if (score > best) { best = score; originAlign = spot.align; }
+      }
+    }
+  }
+
   return (
     <NaverMapView
       ref={mapRef}
@@ -363,6 +400,16 @@ export default function PreviewMap({
           anchor={{ x: 0.5, y: 0.5 }}
           globalZIndex={ROUTE_MARKER_GLOBAL_Z_INDEX}
           image={require('@/assets/images/origin-dot.png')}
+          isHideCollidedSymbols={!!originAlign}
+          isHideCollidedCaptions={!!originAlign}
+          caption={{
+            text: originAlign ? '출발' : '',
+            textSize: 13,
+            align: originAlign ?? 'Bottom',
+            offset: 4,
+            color: colorScheme === 'dark' ? '#F9FAFB' : '#111827',
+            haloColor: colorScheme === 'dark' ? '#111827' : '#FFFFFF',
+          }}
         />
       )}
       {/* 비교 경로는 선택 경로보다 아래에 그린다. 경유지 마커와 카메라는 선택 경로 기준을 유지한다. */}
