@@ -41,6 +41,7 @@ type Summary = {
   remainingDistance?: number;
   status?: string;
   fullWidthStatus?: string;
+  arrived?: boolean;
   showRecenter?: boolean;
   showZoom?: boolean;
   nextTurnNight?: boolean;
@@ -305,6 +306,10 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const browsing = state?.showRecenter === true;
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
     !!state && !expanded && state.status === undefined);
+  // 도착한 뒤에는 이미 온 목적지보다 지금 있는 곳을 보여준다.
+  const here = state?.arrived ? state.currentLocationName?.trim() : undefined;
+  const barPlace = here || place;
+  const barDestination = !here && destination;
 
   useEffect(() => {
     if (!bridge) return;
@@ -395,17 +400,22 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
           dockFooter && { bottom: -systemBottom, height: DOCKED_BAR_HEIGHT + systemBottom, paddingBottom: systemBottom },
           expanded && !landscape && styles.hidden]} testID="android-guide-bar">
         {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={styles.wideStatus}>{state.fullWidthStatus}</Text> : <>
-          <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />
+          {state.arrived
+            ? <Pressable accessibilityRole="button" hitSlop={8} onPress={() => act('end')}
+              style={({ pressed }) => [styles.arrivedEnd, wideFooter && styles.wideArrivedEnd, pressed && styles.dimmed]}>
+              <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.arrivedEndLabel}>안내 종료</Text>
+            </Pressable>
+            : <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />}
           <View style={[styles.summary, wideFooter && styles.wideSummary]} {...sheetDrag.panHandlers}>
             <View style={[styles.inline, styles.placeRow, wideFooter && styles.wideColumn]}>
-              <Ionicons name={destination ? 'location-outline' : 'navigate'} size={21} color={PAPER} />
-              <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
-                style={styles.place}>{place}</Text>
+              <Ionicons name={barDestination ? 'location-outline' : 'navigate'} size={21} color={PAPER} />
+              <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${barDestination ? '목적지' : '현재 위치'} ${barPlace}`}
+                style={styles.place}>{barPlace}</Text>
             </View>
-            <View style={[styles.inline, styles.metrics, wideFooter && styles.wideColumn]}>
+            {!state.arrived && <View style={[styles.inline, styles.metrics, wideFooter && styles.wideColumn]}>
               {valid ? <GuideSummaryMetrics seconds={time} meters={meters} color={PAPER} />
                 : <Text numberOfLines={1} style={[styles.label, styles.barLabel]}>{state.status ?? '안내 준비 중'}</Text>}
-            </View>
+            </View>}
           </View>
           <Control color={PAPER} icon="menu" label="길안내 메뉴 열기" onPress={() => act('menu')} expanded={false} />
         </>}
@@ -446,6 +456,10 @@ const styles = StyleSheet.create({
   inline: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   metrics: { alignItems: 'baseline', gap: 6 },
   control: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  arrivedEnd: { height: 52, marginLeft: 8, marginRight: 4, paddingHorizontal: 16, borderRadius: 12, backgroundColor: PAPER,
+    alignItems: 'center', justifyContent: 'center' },
+  wideArrivedEnd: { height: 40, borderRadius: 10 },
+  arrivedEndLabel: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 16, fontWeight: '700', includeFontPadding: false },
   dimmed: { opacity: 0.45 },
   hidden: { opacity: 0 },
   bar: { position: 'absolute', bottom: BAR_INSET, left: 12, right: 12, height: BAR_HEIGHT,

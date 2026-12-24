@@ -245,6 +245,10 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
     .bar button svg { width: 23px; height: 23px; }
     .bar #refreshButton svg { stroke-width: 2.8; }
     .bar #menuButton svg { width: 32px; height: 32px; stroke-width: 2; }
+    .bar .arrivedEnd { display: none; width: auto; height: 52px; margin: 0 4px 0 8px; padding: 0 16px; border-radius: 12px; background: #fafafa; color: #18181b; font-size: 16px; font-weight: 700; white-space: nowrap; }
+    .arrived .bar { grid-template-columns: auto minmax(0, 1fr) 48px; }
+    .arrived .bar .arrivedEnd { display: block; }
+    .arrived .bar #refreshButton, .arrived .metrics { display: none; }
     .summary { text-align: center; min-width: 0; touch-action: pan-x; }
     .destination { white-space: nowrap; flex-wrap: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 16px; font-weight: 600; line-height: 23px; color: var(--ink); min-width: 0; }
     .placeName { min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -305,6 +309,7 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     <footer class="bar">
       <button id="refreshButton" data-action="refresh" aria-label="현재 경로 새로고침"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 8a8 8 0 1 0 1 7M19 3v5h-5"/></svg></button>
+      <button class="arrivedEnd" data-action="end">안내 종료</button>
       <div class="summary dragArea" aria-live="off">
         <div class="destination" id="destination" aria-label="현재 위치">
           <svg class="placeIcon" id="currentIcon" aria-hidden="true" viewBox="0 0 24 24"><path d="m20 4-6 16-3-7-7-3z" fill="currentColor" stroke-linejoin="round"/></svg>
@@ -362,8 +367,10 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
             showLocation();
           }, 5000);
         }
-        const displayGoal = !shownLocation;
-        $('placeName').textContent = displayGoal ? ((latestState.goalName || '').trim() || '목적지') : shownLocation;
+        // 도착한 뒤에는 이미 온 목적지보다 지금 있는 곳을 보여준다.
+        const location = latestState.arrived ? readLocation() : shownLocation;
+        const displayGoal = !location;
+        $('placeName').textContent = displayGoal ? ((latestState.goalName || '').trim() || '목적지') : location;
         $('currentIcon').toggleAttribute('hidden', displayGoal);
         $('goalIcon').toggleAttribute('hidden', !displayGoal);
         $('destination').setAttribute('aria-label', (displayGoal ? '목적지 ' : '현재 위치 ') + $('placeName').textContent);
@@ -424,6 +431,7 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
           expanded = !!state.expanded;
           const browsing = !expanded && !!state.showRecenter;
           $('panel').classList.toggle('expanded', expanded);
+          $('panel').classList.toggle('arrived', !!state.arrived);
           $('recenter').hidden = !browsing || !!state.fullWidthStatus;
           document.documentElement.style.setProperty('--safe', Math.max(0, state.bottomInset || 0) + 'px');
           $('menuButton').setAttribute('aria-expanded', String(menuOpen));

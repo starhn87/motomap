@@ -252,7 +252,10 @@ internal class MotoGuideRnPanel(
     )
     val statusBelowRoot = ((insets?.top ?: root.paddingTop) - root.paddingTop).coerceAtLeast(0)
     val bannerOffset = if (browsing) 54 else 0
-    return statusBelowRoot + dp(TURN_CARD_EDGE_INSET_DP + bannerOffset)
+    // 도착 카드가 떠 있으면 카드 높이만큼 내려 닫기 버튼과 겹치지 않게 한다.
+    val card = (state["shortcutOffset"] as? Number)?.toFloat() ?: 0f
+    val cardOffset = if (card > 0f) card + dp(TURN_CARD_EDGE_INSET_DP) else 0f
+    return statusBelowRoot + cardOffset + dp(TURN_CARD_EDGE_INSET_DP + bannerOffset)
   }
 
   private fun portraitFuelTop(browsing: Boolean) = portraitShortcutTop(browsing) + dp(if (twoShortcuts) 54 else 66)
