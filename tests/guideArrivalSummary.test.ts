@@ -7,9 +7,17 @@ import * as guideLanes from '../lib/guide-lanes';
 import * as guideDistance from '../lib/guideDistance';
 import { loadModule } from './helpers/loadModule';
 
+// 도착 뒤에는 5초 교대가 없어 첫 렌더 결과만 있으면 된다.
+const { useGuidePlaceLabel } = loadModule<typeof import('../components/navigation/useGuidePlaceLabel')>(
+  'components/navigation/useGuidePlaceLabel.ts',
+  { react: { useRef: (value: unknown) => ({ current: value }), useState: (value: unknown) => [value], useEffect() {} } },
+);
+
 type TextAppearance = { fontSize?: number; fontWeight?: string; fontFamily?: string };
 type PanelMeasurements = {
   textStyles?: Map<string, TextAppearance>;
+  textLabels?: Map<string, string | undefined>;
+  icons?: unknown[];
   buttonSizes?: Map<string, { width: number; height: number }>;
   footerInsets?: { padding: number; gap: number };
   landscape?: boolean;
@@ -91,8 +99,9 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
     };
     if (name === './useGuidePlaceLabel') return {
       useGuidePlaceLabel: (goal: string | undefined, location: string | undefined, active: boolean, arrived?: unknown) =>
-        (arrived || (active && !showGoal)) && location ? { place: location, destination: false } :
-          { place: goal || '목적지', destination: true },
+        arrived ? useGuidePlaceLabel(goal, location, active, true) :
+          active && !showGoal && location ? { place: location, destination: false, label: `현재 위치 ${location}` } :
+            { place: goal || '목적지', destination: true, label: `목적지 ${goal || '목적지'}` },
     };
     if (name === 'react-native') return {
       View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Pressable', ScrollView: 'ScrollView',
@@ -120,6 +129,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
     if (node == null || typeof node === 'boolean') return '';
     if (typeof node === 'string' || typeof node === 'number') return String(node);
     if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node.type === 'function') measurements?.icons?.push(node.props.name);
     if (typeof node.type === 'function') return text(node.type(node.props));
     const [, tint, motion] = Array.isArray(node.props.style) ? node.props.style : [];
     const childStyle = node.props.children?.props?.style;
@@ -182,6 +192,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       }
     }
     const children = text(node.props.children);
+    if (node.type === 'Text') measurements?.textLabels?.set(children, node.props.accessibilityLabel);
     if (measurements?.textStyles && node.type === 'Text') {
       const styles = [node.props.style].flat();
       const { fontSize, fontWeight, fontFamily } = Object.assign({}, ...styles);
@@ -226,14 +237,24 @@ test('길안내 버튼은 방향과 둘러보기에 맞춰 이동하고 가로 �
 });
 
 for (const platform of ['IOS', 'Android'] as const) {
-test(`${platform}: 도착하면 교대를 멈추고 지금 있는 곳만 보여주며 이름을 모르면 목적지를 쓴다`, () => {
+test(`${platform}: 도착하면 교대를 멈추고 지금 있는 곳만 보여주며 이름을 몰라도 목적지로 돌아가지 않는다`, () => {
   const arrived = { ...summary, arrived: true, status: '' };
   for (const showGoal of [false, true]) {
     const text = renderPanel(platform, arrived, showGoal);
     assert.match(text, /테헤란로/);
     assert.doesNotMatch(text, /도착 카페/);
   }
-  assert.match(renderPanel(platform, { ...arrived, currentLocationName: undefined }), /도착 카페/);
+  for (const [currentLocationName, place, label] of [
+    ['서초구 서초3동', '서초구 서초3동', '현재 위치 서초구 서초3동'],
+    [undefined, '현재 위치', '현재 위치'],
+  ] as const) {
+    const measurements: PanelMeasurements = { textLabels: new Map(), icons: [] };
+    const text = renderPanel(platform, { ...arrived, currentLocationName }, false, undefined, measurements);
+    assert.match(text, new RegExp(place));
+    assert.doesNotMatch(text, /도착 카페/);
+    assert.equal(measurements.textLabels?.get(place), label);
+    assert.ok(measurements.icons?.includes(platform === 'IOS' ? 'position' : 'navigate'));
+  }
 });
 }
 

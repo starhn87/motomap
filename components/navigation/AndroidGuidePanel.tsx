@@ -320,7 +320,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const railBottom = dockFooter ? DOCKED_BAR_HEIGHT + 8 : wideFooter ? 72 : compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8;
   const state = snapshot?.state;
   const browsing = state?.showRecenter === true;
-  const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
+  const { place, destination, label } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
     !!state && !expanded && !state.arrived && state.status === undefined, state?.arrived);
 
   useEffect(() => {
@@ -421,7 +421,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
         <View style={[styles.summary, wideFooter && styles.wideSummary]} {...sheetDrag.panHandlers}>
           <View style={[styles.inline, styles.placeRow, wideFooter && styles.wideColumn]}>
             <Ionicons name={destination ? 'location-outline' : 'navigate'} size={21} color={PAPER} />
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={label}
               style={styles.place}>{place}</Text>
           </View>
           {!state.arrived && <View style={[styles.inline, styles.metrics, wideFooter && styles.wideColumn]}>

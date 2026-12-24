@@ -41,11 +41,14 @@ function fixture() {
     },
   );
 
+  let label = '';
   return {
+    label: () => label,
     render(location?: string, enabled = true, arrived = false) {
       step = 0;
       const result = useLabel('공개 목적지', location, enabled, arrived);
       for (const effect of effects.splice(0)) effect();
+      label = result.label;
       return result.place;
     },
     at(ms: number) {
@@ -91,13 +94,17 @@ test('메뉴에서 복귀하면 목적지부터 새로 5초 표시한다', () =>
   assert.equal(guide.render('현재 도로'), '현재 도로');
 });
 
-test('도착하면 지금 있는 곳을 고정하고 이름을 모를 때만 목적지를 쓴다', () => {
+test('도착하면 지금 있는 곳을 고정하고 이름을 몰라도 목적지로 돌아가지 않는다', () => {
   const guide = fixture();
   assert.equal(guide.render('현재 도로', false, true), '현재 도로');
   guide.at(5_000);
   assert.equal(guide.render('현재 도로', false, true), '현재 도로');
   assert.equal(guide.render('새 도로', false, true), '새 도로');
-  assert.equal(guide.render(undefined, false, true), '공개 목적지');
-  assert.equal(guide.render('현재 위치', false, true), '공개 목적지');
+  assert.equal(guide.label(), '현재 위치 새 도로');
+  for (const unknown of [undefined, ' ', '현재 위치']) {
+    assert.equal(guide.render(unknown, false, true), '현재 위치');
+    assert.equal(guide.label(), '현재 위치');
+  }
   assert.equal(guide.render('현재 도로'), '공개 목적지');
+  assert.equal(guide.label(), '목적지 공개 목적지');
 });

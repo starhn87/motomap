@@ -1596,6 +1596,7 @@ internal class KakaoGuideController(
   private val editRouteTimeout = Runnable { rejectEdit("E_KNSDK_RESUME_TIMEOUT") }
   private var lastGps: KNGPSData? = null
   private val roadName = GuideRoadName()
+  private val regionName = GuideRegionName()
   private val expireRoadName = Runnable { updatePanel() }
   private val expireTurn = Runnable {
     if (!ended) {
@@ -1861,12 +1862,15 @@ internal class KakaoGuideController(
     if (arrival == null || engine.guideState == KNGuideState.KNGuideState_OnSafetyGuide)
       naviView.initWithGuidance(engine, trip, activePriority, avoidOptions)
     else naviView.guidance = engine
-    // SDK는 경로를 비운 뒤 새로 만든 지도에 도착 핀을 그리지 않는다.
+    // SDK는 경로를 비운 뒤 새로 만든 지도에 도착 핀과 점선을 그리지 않는다.
     goalPin = null
     arrivalPin = null
     if (arrival != null) {
       clearPassedRoute()
       if (!arrivalCard.dismissed) showArrivalPin()
+      guideTrip?.goal?.pos?.let {
+        naviView.mapComponent.mapView.userLocation?.guideLineGoal = FloatPoint(it.x.toFloat(), it.y.toFloat())
+      }
     }
     restoreTurnGuide()
     val guideMap = naviView.mapComponent.mapView
@@ -2231,6 +2235,7 @@ internal class KakaoGuideController(
     laneVisible = canShowLane()
     applyLaneVisibility()
     updateArrivalCard()
+    updateArrivalGuideLine()
     if (arrival == null && trip != null) {
       val time = trip.remainTime()
       val distance = trip.remainDist()
@@ -2238,7 +2243,7 @@ internal class KakaoGuideController(
     }
     target?.update(mapOf(
       "goalName" to guideTrip?.goal?.name,
-      "currentLocationName" to roadName.name?.takeIf { arrival != null || lastGps?.isFresh() == true },
+      "currentLocationName" to currentPlaceName(),
       "arrived" to (arrival != null),
       "remainingTime" to lastRouteSummary?.first?.takeIf { arrival == null },
       "remainingDistance" to lastRouteSummary?.second?.takeIf { arrival == null },
@@ -2256,6 +2261,29 @@ internal class KakaoGuideController(
       "volume" to volume,
       "shortcutsHidden" to (arrivalCardView?.visibility == View.VISIBLE),
     ))
+  }
+
+  /** 도로명이 없으면 지역명을 쓴다. 도착한 도로명은 위치가 끊겨도 남긴다. */
+  private fun currentPlaceName(): String? {
+    val gps = lastGps?.takeIf { it.isFresh() }
+    return roadName.name?.takeIf { arrival != null || gps != null }
+      ?: gps?.let { regionName.current(it.pos.x, it.pos.y, android.os.SystemClock.elapsedRealtime()) }
+  }
+
+  /** 화면이 보이는 동안 도로명이 없을 때만 KNSDK에 지역명을 묻는다. 위치 이용을 거두면 안내가 끝나므로 따로 보지 않는다. */
+  private fun requestRegionName(gps: KNGPSData) {
+    val resumed = host?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true
+    if (!resumed || previewToken != null || roadName.name != null || !gps.isFresh()) return
+    val id = regionName.begin(gps.pos.x, gps.pos.y, android.os.SystemClock.elapsedRealtime()) ?: return
+    // 받아 둔 구역이면 바로 응답한다. 그때 빈 이름이 한 번 보이지 않게 메인 스레드로 미루지 않는다.
+    KNSDK.reverseGeocodeWithPos(gps.pos, false) { error, _, _, city, dong ->
+      onMain {
+        val now = lastGps?.takeIf { !ended && it.isFresh() } ?: return@onMain
+        regionName.finish(id, city.takeIf { error == null }, dong.takeIf { error == null },
+          now.pos.x, now.pos.y, android.os.SystemClock.elapsedRealtime())
+        updatePanel()
+      }
+    }
   }
 
   private fun KNGPSData.isFresh() =
@@ -2294,7 +2322,7 @@ internal class KakaoGuideController(
     }
   }
 
-  /** 카드와 도착 핀을 치우고 지도만 남긴다. 아직 경로를 찾는 중이면 그 요청도 거둔다. */
+  /** 카드와 도착 핀, 목적지까지의 점선을 치우고 지도만 남긴다. 아직 경로를 찾는 중이면 그 요청도 거둔다. */
   private fun dismissArrival() {
     arrivalCard.dismiss()
     if (recoveryRequest != null) {
@@ -2317,6 +2345,21 @@ internal class KakaoGuideController(
   private fun hideArrivalPin() {
     arrivalPin?.let { view?.mapComponent?.mapView?.removeMarker(it) }
     arrivalPin = null
+  }
+
+  /** 도착한 동안 현재 위치와 목적지를 잇는 점선은 카드와 함께 보이고 X를 누르면 숨긴다. SDK가 지도 상태마다 바꾸므로 갱신마다 맞춘다. */
+  private fun updateArrivalGuideLine() {
+    if (arrival == null) return
+    view?.mapComponent?.mapView?.userLocation?.let {
+      if (it.isVisibleGuideLine == arrivalCard.dismissed) it.isVisibleGuideLine = !arrivalCard.dismissed
+    }
+  }
+
+  /** SDK는 안전운행과 전체 경로 화면에서만 점선을 끈다. 그 화면에서 나올 때는 SDK가 직접 켠다. */
+  private fun restoreGuideLine() {
+    if (viewState == KNNaviViewState.DriveNormal || viewState == KNNaviViewState.DriveTouch) {
+      view?.mapComponent?.mapView?.userLocation?.isVisibleGuideLine = true
+    }
   }
 
   /** SDK는 안내가 끝나도 지난 경로선과 주의 표지를 지우지 않는다. 다음 안내가 시작되면 SDK가 새 경로로 다시 그린다. */
@@ -2805,6 +2848,8 @@ internal class KakaoGuideController(
     ) cancelRecenter()
     if (isSafetyScreen()) holdDestination()
     updatePanel()
+    // SDK는 이 콜백 뒤에 지도 상태를 바꾸면서 점선도 바꾼다.
+    handler.post(::updateArrivalGuideLine)
   }
   override fun naviViewIsArrival(isArrival: Boolean) = Unit
   override fun naviViewDidUpdateCustomButton(id: Int, toggleOn: Boolean?) = Unit
@@ -2841,6 +2886,7 @@ internal class KakaoGuideController(
       cancelRecovery()
       arrivalCard.guidanceStarted()
       hideArrivalPin()
+      restoreGuideLine()
       view?.curDirComponent?.visibility = View.VISIBLE
     }
     refreshing = false
@@ -3012,6 +3058,7 @@ internal class KakaoGuideController(
     handler.removeCallbacks(expireTraffic)
     handler.postDelayed(expireTraffic, 10_100)
     roadName.update(locationGuide.location?.roadName, gps.pos.x.toDouble(), gps.pos.y.toDouble(), arrival != null)
+    requestRegionName(gps)
     handler.removeCallbacks(expireRoadName)
     handler.postDelayed(expireRoadName, 10_100)
     updatePanel()

@@ -200,7 +200,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   const browsing = !menu && Boolean(state?.showRecenter);
   const nextTurnNight = Boolean(state?.nextTurnNight ?? (tone === DARK));
   const arrived = Boolean(state?.arrived);
-  const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
+  const { place, destination, label } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
     !!state && !menu && !expanded && !arrived && state.status === undefined, arrived);
 
   const act = (action: Action, value: number | null = null) => {
@@ -275,7 +275,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         <View style={[styles.summary, wideFooter && styles.wideSummary]} {...drag.panHandlers}>
           <View style={[styles.inline, wideFooter && styles.wideColumn]}>
             <Glyph name={destination ? 'goal' : 'position'} size={21} color={tone.ink} />
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={label}
               style={[styles.place, { color: tone.ink }]}>{place}</Text>
           </View>
           {!arrived && <View style={[styles.metrics, wideFooter && styles.wideColumn]}>
