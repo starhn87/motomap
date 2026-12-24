@@ -19,11 +19,13 @@ type Alternative = {
   loading: boolean;
 };
 
-export default function RouteAlternatives({ options, priority, requestedViaCount, horizontalInset, disabled, onSelect }: {
+export default function RouteAlternatives({ options, priority, requestedViaCount, horizontalInset, compact = false, disabled, onSelect }: {
   options: Alternative[];
   priority: RoutePriority;
   requestedViaCount: number;
   horizontalInset: number;
+  /** 지도 자리가 부족한 화면 — 지도와 겹치는 경유지 안내 줄을 접는다. 빠진 경유지는 계속 알린다 */
+  compact?: boolean;
   disabled: boolean;
   onSelect: (priority: RoutePriority) => void;
 }) {
@@ -41,6 +43,7 @@ export default function RouteAlternatives({ options, priority, requestedViaCount
   }, [selectedIndex, width, cardStep, maxOffset]);
   const selected = options.find((option) => option.value === priority);
   const excludedViaCount = selected?.route ? Math.max(0, requestedViaCount - (selected.vias?.length ?? 0) / 2) : 0;
+  const showViaLines = requestedViaCount > 0 && (!compact || excludedViaCount > 0);
   let viaSummary = '경로를 선택하면 경유지를 확인할 수 있어요.';
   if (excludedViaCount > 0) viaSummary = `경유지 ${excludedViaCount}개를 제외하고 안내해요.`;
   else if (selected?.route) viaSummary = '지도에 표시된 경유지로 안내해요.';
@@ -95,7 +98,7 @@ export default function RouteAlternatives({ options, priority, requestedViaCount
                     </Text>
                   )}
                 </View>
-                {requestedViaCount > 0 && (
+                {showViaLines && (
                   <View>
                     <Text style={[styles.detail, styles.placeholder]} numberOfLines={1}
                       accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">경유 0개</Text>
@@ -122,7 +125,7 @@ export default function RouteAlternatives({ options, priority, requestedViaCount
           );
         })}
       </ScrollView>
-      {requestedViaCount > 0 && (
+      {showViaLines && (
         <Text style={[styles.detail, { color: colors.textSecondary }]} numberOfLines={1}
           accessibilityLabel={excludedViaCount > 0
             ? `도로가 연결되지 않아 경유지 ${excludedViaCount}개를 제외한 경로예요. 표시된 경유지로 안내해요.`

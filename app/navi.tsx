@@ -3,7 +3,7 @@ import { useMyPlacesStore } from '@/stores/useMyPlacesStore';
 import { withLocationUse, providerLocationAllowed, useLocationPrivacyStore } from '@/stores/useLocationPrivacyStore';
 import { useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused, usePreventRemove } from 'expo-router/react-navigation';
@@ -54,6 +54,8 @@ import {
 // 길찾기 경유지 상한 — 직접 고르는 지점이라 코스 샘플링(20개)과 별개다
 const MAX_USER_VIAS = 3;
 const BOTTOM_CARD_PADDING = 20;
+/** 핀과 경로를 알아볼 수 있는 최소 지도 높이 — 이보다 좁으면 하단 카드를 줄인다 */
+const MIN_MAP_H = 160;
 
 // 정한 출발지가 이보다 멀면 실주행이 아니라 경로 미리보기로 본다.
 // 걸어서 갈 만한 거리면 곧 그 자리에 서게 되므로 실주행이 맞다.
@@ -647,6 +649,14 @@ function NaviContent({ initial, continuation, previewDestination }: {
   const [topCardH, setTopCardH] = useState<number | null>(null);
   const [bottomCardH, setBottomCardH] = useState<number | null>(null);
 
+  // 작은 화면·큰 글자에서는 두 카드가 지도를 거의 다 덮는다. 다 펼친 하단 카드가
+  // 지도 자리를 MIN_MAP_H 보다 좁히면 지도·상단 카드에 이미 있는 줄을 접는다(NAV-191).
+  // 접은 뒤의 실측으로 판단하면 펼침·접힘을 오가므로 펼친 높이를 글자 배율로 계산한다.
+  const { height: windowH, fontScale } = useWindowDimensions();
+  const fullBottomCardH =
+    128 + 75 * fontScale + (effVias.length > 0 ? 12 + 34 * fontScale : 0) + insets.bottom;
+  const compactCard = topCardH !== null && windowH - topCardH - fullBottomCardH < MIN_MAP_H;
+
   // 지도에 표시할 경유지 — 실제로 요청에 쓰인 것만 그린다. 20412(도로와 안 이어짐)
   // 폴백으로 줄어든 경우 빠진 지점은 들르지 않으므로 마커도 없어야 한다.
   // 코스 모드의 경유지는 코스 경로선 자체라 점을 찍으면 오히려 어지럽다.
@@ -840,15 +850,18 @@ function NaviContent({ initial, continuation, previewDestination }: {
             코스 출발지 기준 미리보기: 현재 위치에서 이어지는 도로가 없어요
           </Text>
         )}
-        <Text style={[styles.goalName, { color: colors.text }]} numberOfLines={1}>
-          {goal.name}
-        </Text>
+        {(!compactCard || isCourseMode) && (
+          <Text style={[styles.goalName, { color: colors.text }]} numberOfLines={1}>
+            {goal.name}
+          </Text>
+        )}
 
         <RouteAlternatives
           options={alternatives}
           priority={priority}
           requestedViaCount={pairsFromFlat(effVias).length}
           horizontalInset={BOTTOM_CARD_PADDING}
+          compact={compactCard}
           disabled={starting || locationBlocked}
           onSelect={setPriority}
         />

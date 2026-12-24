@@ -43,7 +43,7 @@ function previewHarness() {
     'components/navi/PreviewMap.tsx', {
       react,
       'react/jsx-runtime': { jsx, jsxs: jsx },
-      'react-native': { StyleSheet: { absoluteFill: {} } },
+      'react-native': { useWindowDimensions: () => ({ height: 900, fontScale: 1 }), StyleSheet: { absoluteFill: {} } },
       'expo-router': { useRouter: () => ({ push: noop }) },
       '@tanstack/react-query': { useQueryClient: () => ({}) },
       '@mj-studio/react-native-naver-map': {
@@ -106,6 +106,18 @@ test('세로 경로는 지도 초기화와 상하 카드 실측 뒤 가시 영�
   assert.equal(harness.calls.length, 2, '같은 경로라도 결과 카드 높이가 바뀌면 다시 맞춘다');
   harness.render({ ...props, topCardH: 220, bottomCardH: 380 });
   assert.equal(harness.calls.length, 2, '일반 재렌더가 사용자 카메라를 되돌리지 않는다');
+});
+
+test('카드 사이가 좁으면 여백도 줄여 경로를 맞출 자리를 남긴다', () => {
+  const harness = previewHarness();
+  const map = harness.render({
+    start: null, goal: { latitude: 38, longitude: 127 }, viaMarkers: [],
+    route: { polyline: [127, 34, 127, 38] }, trafficParts: undefined, topCardH: 450, bottomCardH: 350,
+  });
+  // 카드 사이 100dp 에서 고정 여백(48+32)이면 20dp 만 남아 SDK 가 전국 단위로 멀어졌다
+  const { top, bottom } = map.mapPadding;
+  assert.ok(900 - top - bottom >= 50, `남은 높이 ${900 - top - bottom}`);
+  assert.ok(top > 450 && bottom > 350, '핀이 카드 밑으로 들어가지 않게 여백은 남긴다');
 });
 
 function overlays(map: any) {

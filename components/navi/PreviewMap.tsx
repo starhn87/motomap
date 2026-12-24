@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -98,6 +98,10 @@ export default function PreviewMap({
   const editRouteDestination = canEditDestination ? '1' : undefined;
   const colorScheme = useColorScheme();
   const mapRef = useRef<NaverMapViewRef>(null);
+  const { height: windowH } = useWindowDimensions();
+  // 카드 사이에 실제로 보이는 지도 높이. 좁으면 여백도 함께 줄인다 — 고정 여백이
+  // 이 높이를 다 쓰면 SDK 가 배율을 못 구해 전국 단위로 멀어진다(NAV-191).
+  const mapRoom = Math.max(0, windowH - (topCardH ?? 0) - (bottomCardH ?? 0));
   const userMovedCamera = useRef(false);
   const lastFit = useRef<{
     route: BikeRoute | undefined; priority: RoutePriority; pinsKey: string;
@@ -290,7 +294,12 @@ export default function PreviewMap({
       style={StyleSheet.absoluteFill}
       mapType="Basic"
       // 핀 높이와 경로선 두께까지 카드 경계에서 여유를 둔다.
-      mapPadding={{ top: (topCardH ?? 0) + 48, bottom: (bottomCardH ?? 0) + 32, left: 32, right: 32 }}
+      mapPadding={{
+        top: (topCardH ?? 0) + Math.min(48, mapRoom * 0.35),
+        bottom: (bottomCardH ?? 0) + Math.min(32, mapRoom * 0.15),
+        left: 32,
+        right: 32,
+      }}
       onInitialized={() => setMapReady(true)}
       isNightModeEnabled={colorScheme === 'dark'}
       isShowLocationButton={false}
