@@ -36,16 +36,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) UIEdgeInsets guidanceSafeAreaInsets;
 @property(nonatomic, readonly) NSArray<UIImage *> *vehicleImages;
 @property(nonatomic, copy, nullable) void (^onVehicleImagesChanged)(void);
-// GPS가 끊긴 동안 회전 카드와 지도 가운데 회전 그림의 거리, 다음 회전 카드를 숨긴다. 화살표와 동작 문구는 그대로 둔다.
-@property(nonatomic) BOOL turnDistanceHidden;
 // 안내가 끝난 뒤 지난 회전·차로·교차로 그림을 모두 숨긴다. 도착 핀과 현재 위치는 그대로 둔다.
 @property(nonatomic) BOOL guidanceHidden;
-// 유지하는 지시인데 SDK가 카드를 비웠거나 다른 지시를 넣었으면 화살표를 다시 맞춘다.
-- (void)holdArrowForGuide:(id<KNNaviTurn>)guide;
+// 유지하는 지시의 화살표와 거리를 SDK 카드에 다시 넣는다. position은 지시와 같은 경로의 마지막 확인 위치다.
+- (void)holdTurn:(id<KNNaviTurn>)turn from:(nullable KNLocation *)position;
 - (void)refreshBottomNotice;
 - (void)setLaneSuppressed:(BOOL)suppressed;
 // guide는 활성 경로에서 받은 콜백, recentGuide는 SDK가 보관한 마지막 지시다.
-// position이 활성 경로에 매칭됐을 때만 빈 지시를 복구하고, 끝내 없으면 status를 표시한다.
+// position이 활성 경로에 매칭됐을 때만 빈 지시를 복구한다. 지시나 거리를 끝내 구할 수 없으면 status를 표시한다.
 - (void)updateManeuverWithGuide:(nullable KNGuide_Route *)guide recentGuide:(nullable KNGuide_Route *)recent
                           route:(nullable KNRoute *)route position:(nullable KNLocation *)position status:(NSString *)status;
 + (BOOL)isSDKMapStateBoundaryCompatible;

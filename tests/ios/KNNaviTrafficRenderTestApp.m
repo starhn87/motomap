@@ -31,15 +31,12 @@
 @interface KNNaviViewController : UIViewController
 - (void)guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)guide;
 - (void)refreshTrafficBar;
-- (BOOL)gpsLost;
 @end
 @interface StationaryTrafficController : KNNaviViewController
 @property(nonatomic) NSUInteger locationCallbacks;
 @property(nonatomic) BOOL firstCallbackHadBar;
-@property(nonatomic) BOOL checkingLayout; // 배치 검사 동안에는 GPS가 오는 것으로 두고 거리 숨김은 검사가 직접 켠다
 @end
 @implementation StationaryTrafficController
-- (BOOL)gpsLost { return !self.checkingLayout && [super gpsLost]; }
 - (void)guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)guide {
  if(!self.locationCallbacks)self.firstCallbackHadBar=[self valueForKey:@"trafficBar"]!=nil;
  self.locationCallbacks++;
@@ -681,54 +678,6 @@ static NSDictionary *CheckUnconfirmedDirection(KNNaviRouteView *view, NSString *
            @"restoresDirection": @(restoresDirection), @"restoredTitle": status.text ?: @""};
 }
 
-// GPS가 끊겨 거리만 숨길 때 화살표·동작 문구·카드 크기가 그대로인지 확인한다.
-static NSDictionary *CheckHiddenTurnDistance(KNNaviRouteView *view, NSString *capture) {
-  UIView *banner = view.curDirView;
-  if (banner.subviews.count < 3 || !banner.layer.mask) return @{@"passed": @NO};
-  void (^layout)(void) = ^{
-    [banner setNeedsLayout]; [banner layoutIfNeeded];
-    [view setNeedsLayout]; [view layoutIfNeeded];
-  };
-  NSString *saved = [view valueForKey:@"maneuverTitle"];
-  [view setValue:@"우회전" forKey:@"maneuverTitle"];
-  layout();
-  UIView *icon = banner.subviews[1], *distance = banner.subviews[2];
-  UILabel *title = [view valueForKey:view.mapDetached ? @"browsingManeuver" : @"drivingManeuver"];
-  UIView *browsingDistance = [view valueForKey:@"browsingDistance"];
-  CAShapeLayer *next = [view valueForKey:@"nextDirectionBacking"];
-  Ivar centerField = class_getInstanceVariable(KNNaviView.class, "centerDirectionView");
-  UIView *center = centerField ? object_getIvar(view, centerField) : nil;
-  Ivar arrowField = class_getInstanceVariable(center.class, "curRgImgView");
-  Ivar distanceField = class_getInstanceVariable(center.class, "distLabel");
-  UIView *centerArrow = arrowField ? object_getIvar(center, arrowField) : nil;
-  UIView *centerDistance = distanceField ? object_getIvar(center, distanceField) : nil;
-  NSArray *(^frames)(void) = ^NSArray *{
-    return @[NSStringFromCGRect(icon.frame), NSStringFromCGRect(title.frame), NSStringFromCGRect(banner.layer.mask.frame),
-             NSStringFromCGRect([centerArrow.layer convertRect:centerArrow.layer.bounds toLayer:view.layer])];
-  };
-  NSArray *before = frames();
-  BOOL shownBefore = (view.mapDetached ? browsingDistance : distance).alpha == 1;
-  BOOL centerWasHidden = centerDistance.hidden, arrowWasHidden = centerArrow.hidden;
-  view.turnDistanceHidden = YES;
-  layout();
-  centerDistance.hidden = NO; // SDK가 깜빡이며 다시 켜는 요청
-  NSArray *during = frames();
-  BOOL hides = distance.alpha == 0 && browsingDistance.alpha == 0 && centerDistance && centerDistance.hidden &&
-      view.nextDirView.alpha == 0 && next.opacity == 0;
-  BOOL keeps = title.alpha == 1 && [title.text isEqualToString:@"우회전"] && !icon.hidden && icon.alpha == 1 &&
-      centerArrow.hidden == arrowWasHidden;
-  CaptureGuide(view, capture);
-  view.turnDistanceHidden = NO;
-  centerDistance.hidden = centerWasHidden;
-  layout();
-  BOOL restores = (view.mapDetached ? browsingDistance : distance).alpha == 1 && [frames() isEqualToArray:before];
-  [view setValue:saved forKey:@"maneuverTitle"];
-  layout();
-  BOOL still = [before isEqualToArray:during];
-  return @{@"passed": @(shownBefore && hides && keeps && still && restores), @"shownBefore": @(shownBefore), @"hides": @(hides),
-           @"keeps": @(keeps), @"still": @(still), @"restores": @(restores), @"before": before, @"during": during};
-}
-
 // 안내가 끝나면 지난 회전·차로·교차로 그림을 모두 숨기고, 다시 시작하면 SDK가 원하는 상태로 되돌린다.
 static NSDictionary *CheckEndedGuidance(KNNaviRouteView *view, NSString *capture) {
   UIView *(^part)(const char *) = ^UIView *(const char *name) {
@@ -988,6 +937,56 @@ static BOOL CheckManeuverTitles(void) {
 @end
 @implementation ManeuverGuideProbe @end
 
+// GPS가 끊긴 동안 실제 SDK 카드가 비거나 다른 거리로 바뀌어도 마지막 위치에서 잰 거리를 되살리는지 확인한다.
+static NSDictionary *CheckHeldTurnDistance(KNNaviRouteView *view, KNRoute *route, NSString *capture) {
+  UIView *banner = view.curDirView;
+  KNLocation *origin = route.mainRoadList.firstObject.fromLocation;
+  KNDirection *turn = nil, *after = nil;
+  for (KNDirection *direction in route.mainDirectionList) {
+    if (direction.rgCode == KNRGCode_Start) continue;
+    if (!turn) turn = direction;
+    else { after = direction; break; }
+  }
+  if (banner.subviews.count < 3 || !origin || !turn || !after) return @{@"passed": @NO};
+  UILabel *label = (UILabel *)banner.subviews[2];
+  KNDirection *savedDirection = [banner valueForKey:@"direction"];
+  NSAttributedString *savedDistance = label.attributedText.copy;
+  id savedTitle = [view valueForKey:@"maneuverTitle"], savedStatus = [view valueForKey:@"maneuverStatus"];
+  void (^layout)(void) = ^{ [banner setNeedsLayout]; [view setNeedsLayout]; [view layoutIfNeeded]; [banner layoutIfNeeded]; };
+  ManeuverGuideProbe *guide = [ManeuverGuideProbe new];
+  guide.curDirection = (ManeuverDirectionProbe *)turn;
+  guide.nextDirection = (ManeuverDirectionProbe *)after;
+  void (^update)(KNLocation *) = ^(KNLocation *position) {
+    [view updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:position status:KNNaviFollowRouteStatus];
+    layout();
+  };
+  [view holdTurn:(id)guide from:origin];
+  update(origin);
+  NSString *expected = label.text.copy ?: @"";
+  UILabel *visible = view.mapDetached ? [view valueForKey:@"browsingDistance"] : label;
+  BOOL shown = expected.length && visible.alpha == 1 && !visible.hidden && [visible.text isEqualToString:expected];
+  CaptureGuide(view, capture);
+  // 다른 위치로 거리가 바뀐 카드도 유지하는 위치의 거리로 돌아온다.
+  [view.curDirView setCurLocation:[origin locationAfterDist:[origin distToLocation:turn.location] / 2]];
+  NSString *moved = label.text.copy ?: @"";
+  [view holdTurn:(id)guide from:origin];
+  update(origin);
+  BOOL restores = ![moved isEqualToString:expected] && [label.text isEqualToString:expected];
+  label.text = nil;
+  update(origin);
+  BOOL refills = [label.text isEqualToString:expected] && [[view valueForKey:@"maneuverTitle"] length];
+  label.text = nil;
+  update(nil);
+  BOOL fallsBack = ![view valueForKey:@"maneuverTitle"] && [[view valueForKey:@"maneuverStatus"] isEqual:KNNaviFollowRouteStatus];
+  [banner setValue:savedDirection forKey:@"direction"];
+  label.attributedText = savedDistance;
+  [view setValue:savedTitle forKey:@"maneuverTitle"];
+  [view setValue:savedStatus forKey:@"maneuverStatus"];
+  layout();
+  return @{@"passed": @(shown && restores && refills && fallsBack), @"shown": @(shown), @"restores": @(restores),
+           @"refills": @(refills), @"fallsBack": @(fallsBack), @"distance": expected, @"moved": moved};
+}
+
 // 콜백 전에 읽은 지시를 실제 SDK 카드에 그리고, 다른 경로나 지난 지시는 거부한다.
 static NSDictionary *CheckRecoveredDirection(KNNaviRouteView *view, KNRoute *route, KNRoute *otherRoute,
                                              KNLocation *origin, KNLocation *foreignOrigin) {
@@ -1118,7 +1117,7 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
   [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:KNNaviFollowRouteStatus];
   [banner layoutIfNeeded];
   NSString *fallback = maneuver.text;
-  NSDictionary *lost = CheckHiddenTurnDistance(routeView, @"current-turn-lost-portrait.png");
+  NSDictionary *lost = CheckHeldTurnDistance(routeView, route, @"current-turn-lost-portrait.png");
   NSDictionary *ended = CheckEndedGuidance(routeView, @"current-turn-ended-portrait.png");
   NSDictionary *pending = CheckUnconfirmedDirection(routeView, @"current-turn-pending-portrait.png");
   direction.rgCode = KNRGCode_Straight;
@@ -1232,7 +1231,7 @@ static BOOL CheckSpeedGap(KNNaviRouteView *routeView) {
   return NO;
 }
 
-static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(BOOL, NSDictionary *)) {
+static void CheckDirectionBrowsing(KNNaviRouteView *routeView, KNRoute *route, void (^complete)(BOOL, NSDictionary *)) {
   UIView *banner = routeView.curDirView;
   UIView *map = routeView.mapView.subviews.firstObject;
   CALayer *mask = banner.layer.mask;
@@ -1272,7 +1271,7 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, void (^complete)(
     compass.hidden = NO;
     BOOL compassHidden = compass && compass.hidden;
     CaptureGuide(routeView, @"traffic-browsing.png");
-    NSDictionary *lost = CheckHiddenTurnDistance(routeView, @"current-turn-lost-browsing.png");
+    NSDictionary *lost = CheckHeldTurnDistance(routeView, route, @"current-turn-lost-browsing.png");
     NSDictionary *pending = CheckUnconfirmedDirection(routeView, @"current-turn-pending-browsing.png");
     [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
     [routeView layoutIfNeeded];
@@ -1525,9 +1524,10 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
   BOOL visible=bar && !bar.hidden && bar.states.count;
   BOOL colorMatched=visible && CheckVehicleGPSColors(host, bar);
   KNNaviRouteView *routeView=[host valueForKey:@"naviView"];
-  // 이 앱에는 GPS가 오지 않아 10초 뒤 거리가 숨겨져 있다. 그 카드를 기록하고, 배치 검사 동안만 GPS가 오는 것으로 둔다.
-  d[@"cardWithoutGPS"]=@{@"title":[routeView valueForKey:@"maneuverTitle"]?:@"",@"status":[routeView valueForKey:@"maneuverStatus"]?:@"",@"distanceHidden":@(routeView.turnDistanceHidden)};
-  host.checkingLayout = YES;
+  // 이 앱에는 GPS가 오지 않는다. 10초가 지난 지금도 회전과 거리, 다음 회전이 보여야 한다.
+  UILabel *turnDistance=(UILabel *)routeView.curDirView.subviews[2];
+  BOOL keptDistance=[[routeView valueForKey:@"maneuverTitle"] length] && turnDistance.text.length && turnDistance.alpha==1 && !turnDistance.hidden;
+  d[@"cardWithoutGPS"]=@{@"title":[routeView valueForKey:@"maneuverTitle"]?:@"",@"status":[routeView valueForKey:@"maneuverStatus"]?:@"",@"distance":turnDistance.text?:@"",@"nextShown":@(((CALayer *)[routeView valueForKey:@"nextDirectionBacking"]).opacity>0),@"passed":@(keptDistance)};
   [host setValue:NSDate.date forKey:@"turnConfirmedAt"];
   [host performSelector:@selector(updateBottomPanel)];
   [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer){[host setValue:NSDate.date forKey:@"turnConfirmedAt"];}];
@@ -1556,11 +1556,12 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
   d[@"directionManeuver"] = maneuver.text ?: @"";
   d[@"maneuverTitlesMatched"] = @(CheckManeuverTitles());
   d[@"result"]=visible?(colorMatched?(compactLane?@"VISIBLE":@"LANE_MISMATCH"):@"COLOR_MISMATCH"):@"INVISIBLE";
+  if (visible && !keptDistance) d[@"result"]=@"TURN_DISTANCE_MISMATCH";
   NSDictionary *sizePriority = CheckLandscapeJunctionSizePriority();
   d[@"landscapeJunctionSizePriority"] = sizePriority;
   if (![sizePriority[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_JUNCTION_SIZE_MISMATCH";
   if (visible && colorMatched && compactLane && (!compactDirection || ![d[@"maneuverTitlesMatched"] boolValue])) d[@"result"]=@"DIRECTION_MISMATCH";
-  CheckDirectionBrowsing(routeView, ^(BOOL directionBrowsing, NSDictionary *browsingChecks) {
+  CheckDirectionBrowsing(routeView, route, ^(BOOL directionBrowsing, NSDictionary *browsingChecks) {
     d[@"sdkDirectionBrowsingMatched"] = @(directionBrowsing);
     d[@"browsingChecks"] = browsingChecks;
     d[@"sdkSpeedGapMatched"] = @(CheckSpeedGap(routeView));
@@ -1596,8 +1597,8 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
           if (![centerTurn[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {
             d[@"result"] = @"LANDSCAPE_CENTER_TURN_MISMATCH";
           }
-          NSDictionary *lost = CheckHiddenTurnDistance(routeView, @"current-turn-lost-landscape.png");
-          d[@"landscapeTurnDistanceHidden"] = lost;
+          NSDictionary *lost = CheckHeldTurnDistance(routeView, route, @"current-turn-lost-landscape.png");
+          d[@"landscapeHeldTurnDistance"] = lost;
           if (![lost[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {
             d[@"result"] = @"LANDSCAPE_TURN_DISTANCE_MISMATCH";
           }
