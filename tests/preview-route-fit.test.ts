@@ -279,6 +279,17 @@ test('로고는 출발·도착 핀이 없는 아래쪽 모서리에 둔다', () 
   assert.equal(align(null), 'BottomLeft');
 });
 
+test('경유지 핀이 있는 모서리에는 로고를 두지 않는다', () => {
+  const align = (start: [number, number], vias: [number, number][]) => previewHarness().commit({
+    start, goal: { latitude: 38, longitude: 128 },
+    viaMarkers: vias.map(([longitude, latitude]) => ({ longitude, latitude })),
+    route: undefined, trafficParts: undefined, topCardH: 150, bottomCardH: 250,
+  }).logoAlign;
+  assert.equal(align([127, 37], [[127.3, 37.3], [127.6, 37.6]]), 'BottomRight', '가운데 경유지는 영향이 없다');
+  assert.equal(align([127, 37], [[127.98, 37.02]]), 'TopLeft', '아래 두 모서리가 차면 위를 쓴다');
+  assert.equal(align([127, 37], [[127.98, 37.02], [127.1, 37.9]]), 'TopLeft', '모두 차면 핀에서 가장 먼 곳');
+});
+
 test('카메라는 새 여백이 네이티브에 적용된 뒤 움직이고 겹친 요청은 마지막 것만 보낸다', () => {
   const h = previewHarness();
   const props = {
