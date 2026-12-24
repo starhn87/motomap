@@ -2414,17 +2414,28 @@ internal class KakaoGuideController(
     map.mapView.removeRoutesAll()
     // SDK가 그린 도착 핀도 함께 지워지므로 우리 핀을 따로 놓는다.
     map.removeRouteCustomObjects()
-    map.setAroundSafeties(emptyList())
     // 어린이 보호구역과 버스전용차로 표지는 단속 안내가 아니라 경로 안내로 들어와 아래 빈 안내로는 지워지지 않는다.
     // 도착한 동안에는 경로 안내를 넘기지 않으므로 다시 채워지지 않고, 새 안내가 시작되면 SDK가 다시 넣는다.
     speedSigns.filterIsInstance<KNComponentSignView>().forEach {
       it.busLane = null
       it.safetyZone = null
     }
-    guidance?.let {
-      naviView.guidanceDidUpdateSafetyGuide(it, MotoGuideArrivalSigns.safetyGuide(null))
-      naviView.didUpdateCitsGuide(it, MotoGuideArrivalSigns.noSignals())
-    }
+    guidance?.let { naviView.guidanceDidUpdateSafetyGuide(it, MotoGuideArrivalSigns.safetyGuide(null)) }
+    clearMapSigns.run()
+    handler.removeCallbacks(clearMapSigns)
+    handler.postDelayed(clearMapSigns, 500)
+  }
+
+  /**
+   * SDK는 지도 표지를 백그라운드에서 순서 보장 없이 그린다. 지우기 직전에 넘어간 목록이 나중에 그려지면
+   * 서 있는 동안에는 새 목록이 오지 않아 계속 남으므로, 그려질 시간을 두고 한 번 더 지운다.
+   */
+  private val clearMapSigns = Runnable {
+    val naviView = view ?: return@Runnable
+    val engine = guidance ?: return@Runnable
+    if (arrival == null) return@Runnable
+    naviView.mapComponent.setAroundSafeties(MotoGuideArrivalSigns.speedLimits(engine.aroundSafeties))
+    naviView.didUpdateCitsGuide(engine, MotoGuideArrivalSigns.noSignals())
   }
 
   /** 사용자가 직접 누른 재안내. 자동 복귀와 달리 위치 신뢰 표시는 보지 않는다. */
