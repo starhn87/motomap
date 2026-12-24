@@ -45,6 +45,7 @@ type Summary = {
   showZoom?: boolean;
   nextTurnNight?: boolean;
   canRouteEdit?: boolean;
+  shortcutsHidden?: boolean;
   busy?: boolean;
   volume?: number;
   lane?: GuideLanes;
@@ -320,11 +321,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const state = snapshot?.state;
   const browsing = state?.showRecenter === true;
   const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
-    !!state && !expanded && state.status === undefined);
-  // 도착한 뒤에는 이미 온 목적지보다 지금 있는 곳을 보여준다.
-  const here = state?.arrived ? state.currentLocationName?.trim() : undefined;
-  const barPlace = here || place;
-  const barDestination = !here && destination;
+    !!state && !expanded && !state.arrived && state.status === undefined, state?.arrived);
 
   useEffect(() => {
     if (!bridge) return;
@@ -392,9 +389,9 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       docked={dockedShortcuts} browsing={browsing} landscapeBottom={dockFooter ? railBottom : 72} portraitTop={snapshot.portraitShortcutTop}
       lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset}
       lookupBottomInset={snapshot.lookupBottomInset} nextTurnNight={state.nextTurnNight}
-      hidden={!supportsShortcuts || !state.canRouteEdit} menuOpen={expanded}
+      hidden={!supportsShortcuts || !state.canRouteEdit || Boolean(state.shortcutsHidden)} menuOpen={expanded}
       setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? lookupOpenValue : 0) : undefined}
-      disabled={!!state.busy || state.status !== undefined} onPress={act}>
+      disabled={!!state.busy || !!state.status} onPress={act}>
       {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion}
         bottom={railBottom} right={RAIL_RIGHT_INSET} />}
       {supportsBrowseZoom && <GuideZoomControls visible={!expanded && state.showZoom === true}
@@ -423,9 +420,9 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
             busy={state.busy} reducedMotion={reducedMotion} />}
         <View style={[styles.summary, wideFooter && styles.wideSummary]} {...sheetDrag.panHandlers}>
           <View style={[styles.inline, styles.placeRow, wideFooter && styles.wideColumn]}>
-            <Ionicons name={barDestination ? 'location-outline' : 'navigate'} size={21} color={PAPER} />
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${barDestination ? '목적지' : '현재 위치'} ${barPlace}`}
-              style={styles.place}>{barPlace}</Text>
+            <Ionicons name={destination ? 'location-outline' : 'navigate'} size={21} color={PAPER} />
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
+              style={styles.place}>{place}</Text>
           </View>
           {!state.arrived && <View style={[styles.inline, styles.metrics, wideFooter && styles.wideColumn]}>
             {valid ? <GuideSummaryMetrics seconds={time} meters={meters} color={PAPER} />

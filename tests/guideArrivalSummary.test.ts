@@ -23,6 +23,8 @@ type PanelMeasurements = {
   dockedShortcuts?: boolean;
   shortcutBrowsing?: boolean;
   shortcutTop?: number;
+  shortcutsHidden?: boolean;
+  shortcutsDisabled?: boolean;
   zoomVisible?: boolean;
   trafficTrack?: { top: number; height: number; width: number; borderWidth: number; liveHeight: number };
   trafficRail?: { frameWidth: number; markerWidth: number; stripeWidth?: number };
@@ -88,8 +90,8 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       },
     };
     if (name === './useGuidePlaceLabel') return {
-      useGuidePlaceLabel: (goal: string | undefined, location: string | undefined, active: boolean) =>
-        active && !showGoal && location ? { place: location, destination: false } :
+      useGuidePlaceLabel: (goal: string | undefined, location: string | undefined, active: boolean, arrived?: unknown) =>
+        (arrived || (active && !showGoal)) && location ? { place: location, destination: false } :
           { place: goal || '목적지', destination: true },
     };
     if (name === 'react-native') return {
@@ -150,6 +152,8 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       measurements.dockedShortcuts = node.props.docked;
       measurements.shortcutBrowsing = node.props.browsing;
       measurements.shortcutTop = node.props.portraitTop;
+      measurements.shortcutsHidden = node.props.hidden;
+      measurements.shortcutsDisabled = node.props.disabled;
       measurements.shortcutBottom = node.props.landscapeBottom;
     }
     if (measurements && node.type === 'GuideZoomControls') measurements.zoomVisible = node.props.visible;
@@ -220,6 +224,36 @@ test('길안내 버튼은 방향과 둘러보기에 맞춰 이동하고 가로 �
     }
   }
 });
+
+for (const platform of ['IOS', 'Android'] as const) {
+test(`${platform}: 도착하면 교대를 멈추고 지금 있는 곳만 보여주며 이름을 모르면 목적지를 쓴다`, () => {
+  const arrived = { ...summary, arrived: true, status: '' };
+  for (const showGoal of [false, true]) {
+    const text = renderPanel(platform, arrived, showGoal);
+    assert.match(text, /테헤란로/);
+    assert.doesNotMatch(text, /도착 카페/);
+  }
+  assert.match(renderPanel(platform, { ...arrived, currentLocationName: undefined }), /도착 카페/);
+});
+}
+
+test('Android는 도착 카드가 떠 있는 동안에만 검색·주유소 버튼을 숨긴다', () => {
+  for (const [shortcutsHidden, hidden] of [[true, true], [false, false], [undefined, false]] as const) {
+    const measurements: PanelMeasurements = { landscape: false, bridgeVersion: 125 };
+    renderPanel('Android', { ...summary, canRouteEdit: true, shortcutsHidden }, false, undefined, measurements);
+    assert.equal(measurements.shortcutsHidden, hidden);
+  }
+});
+
+for (const platform of ['IOS', 'Android'] as const) {
+test(`${platform}: 도착 뒤 문구가 비어 있으면 검색·주유소 버튼을 쓸 수 있고, 경로를 찾는 동안에는 막는다`, () => {
+  for (const [status, disabled] of [[undefined, false], ['', false], ['경로를 찾고 있어요', true]] as const) {
+    const measurements: PanelMeasurements = { landscape: false, bridgeVersion: 125 };
+    renderPanel(platform, { ...summary, canRouteEdit: true, status }, false, undefined, measurements);
+    assert.equal(measurements.shortcutsDisabled, disabled);
+  }
+});
+}
 
 test('iOS는 도착하면 시간·거리를 내리고 새로고침 자리에 안내 종료를 놓는다', () => {
   const arrived = renderPanel('IOS', { ...summary, arrived: 1 });
@@ -359,13 +393,13 @@ test(`${platform}: 남은 거리와 시간의 글자 크기·굵기가 일치한
 });
 
 test(`${platform}: 도착 대기와 복귀 경로 요청 중에도 시간·거리·목적지를 유지한다`, () => {
-  for (const status of ['', '복귀 경로를 찾고 있어요']) {
+  for (const status of ['', '경로를 찾고 있어요']) {
     for (const showGoal of [false, true]) {
       const text = renderPanel(platform, { ...summary, status, busy: !!status }, showGoal);
       assert.match(text, /1분/);
       assert.match(text, /120m/);
       assert.match(text, /도착 카페/);
-      assert.doesNotMatch(text, /테헤란로|복귀 경로를 찾고 있어요/);
+      assert.doesNotMatch(text, /테헤란로|경로를 찾고 있어요/);
     }
   }
 });
@@ -373,7 +407,7 @@ test(`${platform}: 도착 대기와 복귀 경로 요청 중에도 시간·거�
 test(`${platform}: SDK가 확인한 도착 값은 하단에 0분 0m로 표시한다`, () => {
   const arrival = { ...summary, remainingTime: 0, remainingDistance: 0 };
   assert.match(renderPanel(platform, arrival), /0분0m/);
-  for (const status of ['', '복귀 경로를 찾고 있어요']) {
+  for (const status of ['', '경로를 찾고 있어요']) {
     assert.match(renderPanel(platform, { ...arrival, status }), /도착 카페0분0m/);
   }
 });
@@ -385,8 +419,8 @@ test(`${platform}: 새 안내에서는 새 숫자를 표시하고 위치·목적
 });
 
 test(`${platform}: 확인된 경로 요약이 없으면 남은 거리와 시간을 만들지 않는다`, () => {
-  const text = renderPanel(platform, { goalName: '도착 카페', status: '복귀 경로를 찾고 있어요' });
-  assert.match(text, /도착 카페복귀 경로를 찾고 있어요/);
+  const text = renderPanel(platform, { goalName: '도착 카페', status: '경로를 찾고 있어요' });
+  assert.match(text, /도착 카페경로를 찾고 있어요/);
   assert.doesNotMatch(text, /0분|0m/);
 });
 }

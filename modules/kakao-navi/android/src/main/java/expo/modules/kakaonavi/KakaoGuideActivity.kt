@@ -755,7 +755,7 @@ internal class KakaoGuideController(
     } == true
     if (visibleTurn == null) turnCardShadow?.stopMotion() else turnCardShadow?.animateTo(visibleTurn)
     updateSpeedLabel()
-    naviView?.let(::layoutLandscapeSpeed)
+    naviView?.let(::layoutSpeed)
     hiddenNextTurn = showNext && !showDistance
     turnCardShadow?.update(visibleTurn, naviView?.nextDirComponent, showNext, hiddenNextTurn,
       currentTurnBackground.color, nextTurnBackground.color)
@@ -1282,10 +1282,8 @@ internal class KakaoGuideController(
 
   private fun updateArrivalCard() {
     val card = arrivalCardView ?: return
-    val color = if (view?.useDarkMode == true) R.color.moto_guide_current_turn_night else R.color.moto_guide_current_turn_day
-    card.update(arrivalCard.content(guideTrip?.goal?.name, guideTrip?.goal?.address, driveRecord,
-      editing = previewToken != null || pendingEdit != null),
-      card.context.getColor(color))
+    card.update(arrivalCard.content(guideTrip?.goal?.name, goalAddress, driveRecord,
+      editing = previewToken != null || pendingEdit != null), night = view?.useDarkMode == true)
   }
 
   private fun updateManeuverLabel(content: View, title: String?, showDistance: Boolean): Boolean {
@@ -1530,20 +1528,29 @@ internal class KakaoGuideController(
     if (label.currentTextColor != color) label.setTextColor(color)
   }
 
-  private fun layoutLandscapeSpeed(naviView: KNNaviView) {
+  private fun layoutSpeed(naviView: KNNaviView) {
     val speed = naviView.speedComponent
     val parent = speed.parent as? View ?: return
     val landscape = naviView.width > naviView.height && !isSafetyScreen()
-    if (!landscape && !speedDocked) return
+    // 도착 카드는 회전 카드보다 높아 세로 화면의 속도와 표지를 가리므로 카드 아래로 내린다.
+    val card = arrivalCardView?.takeIf { !landscape && it.visibility == View.VISIBLE && it.height > 0 }
+    val moved = landscape || card != null
+    if (!moved && !speedDocked) return
 
     // SDK가 배치한 속도·표지 사이 세로 간격을 유지하고 전체를 경로 막대 왼쪽에 둔다.
     val right = parent.width - parent.paddingRight - dp(44)
-    val y = ((directionStatusInset ?: naviView.statusbarHeight) + dp(24) - speed.top).toFloat()
+    val y = if (card != null) {
+      val origin = IntArray(2)
+      parent.getLocationInWindow(origin)
+      val parentTop = origin[1]
+      card.getLocationInWindow(origin)
+      maxOf(0, origin[1] + card.height + dp(8) - parentTop - speed.top).toFloat()
+    } else ((directionStatusInset ?: naviView.statusbarHeight) + dp(24) - speed.top).toFloat()
     val primarySign = speedSigns.firstOrNull()
     fun move(view: View, extraGap: Int = 0) {
       if (view.parent !== parent) return
       val x = if (landscape) (right - view.right - extraGap).toFloat() else 0f
-      val offsetY = if (landscape) y else 0f
+      val offsetY = if (moved) y else 0f
       if (view.translationX != x) view.translationX = x
       if (view.translationY != offsetY) view.translationY = offsetY
     }
@@ -1553,7 +1560,7 @@ internal class KakaoGuideController(
       val besidePrimary = primarySign != null && primarySign.visibility == View.VISIBLE && secondary.top == primarySign.top
       move(secondary, if (besidePrimary) primarySign.width + dp(8) else 0)
     }
-    speedDocked = landscape
+    speedDocked = moved
   }
 
   private fun fitTurnDistance(content: View, cardWidth: Int) {
@@ -1578,6 +1585,7 @@ internal class KakaoGuideController(
   }
 
   private var guideTrip: KNTrip? = null
+  private var goalAddress = initial.goalAddress
   private var lastRouteSummary: Pair<Number, Number>? = null
   private var activePriority = KNRoutePriority.KNRoutePriority_Recommand
   private var previewToken: Int? = null
@@ -1587,7 +1595,7 @@ internal class KakaoGuideController(
   private var pendingEdit: GuideEdit? = null
   private val editRouteTimeout = Runnable { rejectEdit("E_KNSDK_RESUME_TIMEOUT") }
   private var lastGps: KNGPSData? = null
-  private var roadName: String? = null
+  private val roadName = GuideRoadName()
   private val expireRoadName = Runnable { updatePanel() }
   private val expireTurn = Runnable {
     if (!ended) {
@@ -1837,10 +1845,6 @@ internal class KakaoGuideController(
     }
     arrivalCardView = GuideArrivalCardView(screen, ::retryGuide, ::dismissArrival).also {
       root.addView(it, FrameLayout.LayoutParams(0, -2, Gravity.TOP or Gravity.START))
-      // 카드 높이가 정해지거나 바뀌면 오른쪽 바로가기를 그 아래로 옮긴다.
-      it.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-        if (bottom - top != oldBottom - oldTop) handler.post { if (!ended) updatePanel() }
-      }
     }
     screen.setContentView(root)
     // 주 경로와 회색 대안 경로는 각각 외곽선 두께를 설정한다.
@@ -1859,11 +1863,10 @@ internal class KakaoGuideController(
     else naviView.guidance = engine
     // SDK는 경로를 비운 뒤 새로 만든 지도에 도착 핀을 그리지 않는다.
     goalPin = null
-    arrivalPin = if (arrival == null || arrivalCard.dismissed) null else trip.goal.pos.let { goal ->
-      KNMapMarker(FloatPoint(goal.x.toFloat(), goal.y.toFloat())).apply {
-        icon = BitmapFactory.decodeResource(screen.resources, NaviResources.drawable.map_pin_end)
-        naviView.mapComponent.mapView.addMarker(this)
-      }
+    arrivalPin = null
+    if (arrival != null) {
+      clearPassedRoute()
+      if (!arrivalCard.dismissed) showArrivalPin()
     }
     restoreTurnGuide()
     val guideMap = naviView.mapComponent.mapView
@@ -2235,12 +2238,12 @@ internal class KakaoGuideController(
     }
     target?.update(mapOf(
       "goalName" to guideTrip?.goal?.name,
-      "currentLocationName" to roadName?.takeIf { lastGps?.isFresh() == true },
+      "currentLocationName" to roadName.name?.takeIf { arrival != null || lastGps?.isFresh() == true },
       "arrived" to (arrival != null),
       "remainingTime" to lastRouteSummary?.first?.takeIf { arrival == null },
       "remainingDistance" to lastRouteSummary?.second?.takeIf { arrival == null },
       "status" to when {
-        arrival != null -> if (refreshing) "복귀 경로를 찾고 있어요" else ""
+        arrival != null -> if (refreshing) "경로를 찾고 있어요" else ""
         // 새로고침 중에는 시간과 거리를 그대로 두고 아이콘만 돌린다.
         refreshing && turnState.searching -> "경로를 다시 찾고 있어요"
         else -> null
@@ -2251,7 +2254,7 @@ internal class KakaoGuideController(
       "canRouteEdit" to (started && previewToken == null && remainingVias().size <= 3),
       "busy" to refreshing,
       "volume" to volume,
-      "shortcutOffset" to (arrivalCardView?.takeIf { it.visibility == View.VISIBLE }?.height ?: 0),
+      "shortcutsHidden" to (arrivalCardView?.visibility == View.VISIBLE),
     ))
   }
 
@@ -2298,13 +2301,36 @@ internal class KakaoGuideController(
       cancelRecovery()
       refreshing = false
     }
-    view?.mapComponent?.let { map ->
-      arrivalPin?.let(map.mapView::removeMarker)
-      // SDK가 안내 중에 그린 도착 핀은 경로가 끝나도 남는다.
-      map.removeRouteCustomObjects()
-    }
-    arrivalPin = null
+    hideArrivalPin()
     updatePanel()
+  }
+
+  private fun showArrivalPin() {
+    val map = view?.mapComponent?.mapView ?: return
+    val goal = guideTrip?.goal?.pos ?: return
+    arrivalPin = KNMapMarker(FloatPoint(goal.x.toFloat(), goal.y.toFloat())).apply {
+      icon = BitmapFactory.decodeResource(application.resources, NaviResources.drawable.map_pin_end)
+      map.addMarker(this)
+    }
+  }
+
+  private fun hideArrivalPin() {
+    arrivalPin?.let { view?.mapComponent?.mapView?.removeMarker(it) }
+    arrivalPin = null
+  }
+
+  /** SDK는 안내가 끝나도 지난 경로선과 주의 표지를 지우지 않는다. 다음 안내가 시작되면 SDK가 새 경로로 다시 그린다. */
+  private fun clearPassedRoute() {
+    val naviView = view ?: return
+    val map = naviView.mapComponent
+    map.mapView.removeRoutesAll()
+    // SDK가 그린 도착 핀도 함께 지워지므로 우리 핀을 따로 놓는다.
+    map.removeRouteCustomObjects()
+    map.setAroundSafeties(emptyList())
+    guidance?.let {
+      naviView.guidanceDidUpdateSafetyGuide(it, MotoGuideArrivalSigns.safetyGuide(null))
+      naviView.didUpdateCitsGuide(it, MotoGuideArrivalSigns.noSignals())
+    }
   }
 
   /** 사용자가 직접 누른 재안내. 자동 복귀와 달리 위치 신뢰 표시는 보지 않는다. */
@@ -2487,7 +2513,7 @@ internal class KakaoGuideController(
   }
 
   fun resumeGuide(
-    token: Int, lng: Double, lat: Double, name: String, vias: List<Double>,
+    token: Int, lng: Double, lat: Double, name: String, address: String?, vias: List<Double>,
     priority: KNRoutePriority, completion: Promise,
   ) {
     val engine = guidance
@@ -2501,7 +2527,7 @@ internal class KakaoGuideController(
     fun remainingIndices(passed: List<KNPOI>) =
       guideEditViaIndices(chosenPoints, originalRemaining, originalPassed, passed.map { it.pos })
 
-    val edit = GuideEdit(priority, completion)
+    val edit = GuideEdit(address, priority, completion)
     cancelRecovery()
     pendingEdit = edit
     refreshing = true
@@ -2599,6 +2625,7 @@ internal class KakaoGuideController(
     // 도착한 Trip은 도착할 때 이미 더했다.
     if (arrival == null) recordDrive()
     guideTrip = trip
+    goalAddress = edit.address
     previousPassed = edit.passed
     activePriority = edit.priority
     currentTurnGuide = null
@@ -2624,6 +2651,7 @@ internal class KakaoGuideController(
   }
 
   private class GuideEdit(
+    val address: String?,
     val priority: KNRoutePriority,
     val completion: Promise,
   ) {
@@ -2640,7 +2668,7 @@ internal class KakaoGuideController(
     arrivalCard.searchFailed()
     refreshing = false
     updatePanel()
-    if (arrivalCardView?.isShown != true) panel?.toast("복귀 경로를 찾지 못했어요.")
+    if (arrivalCardView?.isShown != true) panel?.toast("경로를 찾지 못했어요.")
   }
 
   private fun cancelRecovery() {
@@ -2812,8 +2840,7 @@ internal class KakaoGuideController(
       arrival = null
       cancelRecovery()
       arrivalCard.guidanceStarted()
-      arrivalPin?.let { view?.mapComponent?.mapView?.removeMarker(it) }
-      arrivalPin = null
+      hideArrivalPin()
       view?.curDirComponent?.visibility = View.VISIBLE
     }
     refreshing = false
@@ -2861,6 +2888,8 @@ internal class KakaoGuideController(
     refreshing = false
     view?.curDirComponent?.visibility = View.INVISIBLE
     view?.nextDirComponent?.visibility = View.INVISIBLE
+    clearPassedRoute()
+    showArrivalPin()
     updatePanel()
     KNSDK.requestLocationUpdate(arrivalGpsReceiver)
     gps?.let(::handleArrivalLocation)
@@ -2982,7 +3011,7 @@ internal class KakaoGuideController(
     lastMatched = lastLaneMatched
     handler.removeCallbacks(expireTraffic)
     handler.postDelayed(expireTraffic, 10_100)
-    roadName = locationGuide.location?.roadName?.trim()?.takeIf { it.isNotEmpty() }
+    roadName.update(locationGuide.location?.roadName, gps.pos.x.toDouble(), gps.pos.y.toDouble(), arrival != null)
     handler.removeCallbacks(expireRoadName)
     handler.postDelayed(expireRoadName, 10_100)
     updatePanel()
@@ -3006,11 +3035,12 @@ internal class KakaoGuideController(
   }
 
   override fun guidanceDidUpdateSafetyGuide(guidance: KNGuidance, safetyGuide: KNGuide_Safety?) {
-    view?.guidanceDidUpdateSafetyGuide(guidance, safetyGuide)
+    val shown = if (arrival == null) safetyGuide else MotoGuideArrivalSigns.safetyGuide(safetyGuide?.safetiesOnGuide)
+    view?.guidanceDidUpdateSafetyGuide(guidance, shown)
   }
 
   override fun guidanceDidUpdateAroundSafeties(guidance: KNGuidance, safeties: List<KNSafety>?) {
-    view?.guidanceDidUpdateAroundSafeties(guidance, safeties)
+    view?.guidanceDidUpdateAroundSafeties(guidance, if (arrival == null) safeties else MotoGuideArrivalSigns.speedLimits(safeties))
   }
 
   override fun shouldPlayVoiceGuide(guidance: KNGuidance, voiceGuide: KNGuide_Voice, newData: MutableList<ByteArray>) = true
@@ -3020,6 +3050,6 @@ internal class KakaoGuideController(
   }
 
   override fun didUpdateCitsGuide(guidance: KNGuidance, citsGuide: KNGuide_Cits) {
-    view?.didUpdateCitsGuide(guidance, citsGuide)
+    if (arrival == null) view?.didUpdateCitsGuide(guidance, citsGuide)
   }
 }

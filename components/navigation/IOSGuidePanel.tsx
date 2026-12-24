@@ -200,11 +200,8 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   const browsing = !menu && Boolean(state?.showRecenter);
   const nextTurnNight = Boolean(state?.nextTurnNight ?? (tone === DARK));
   const arrived = Boolean(state?.arrived);
-  const label = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
-    !!state && !menu && !expanded && !arrived && state.status === undefined);
-  // 도착 뒤에는 목적지 대신 지금 있는 곳만 보여준다.
-  const { place, destination } = arrived
-    ? { place: state?.currentLocationName?.trim() || '현재 위치', destination: false } : label;
+  const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
+    !!state && !menu && !expanded && !arrived && state.status === undefined, arrived);
 
   const act = (action: Action, value: number | null = null) => {
     return bridge?.iosGuidePanelAction(token, action, value).catch(() => {});
@@ -252,7 +249,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
       lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset} lookupBottomInset={lookupBottomInset}
       nextTurnNight={nextTurnNight} hidden={!supportsShortcuts || !state.canRouteEdit || Boolean(state.shortcutsHidden)} menuOpen={expanded}
       setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? lookupOpenValue : 0) : undefined}
-      disabled={!!state.busy || state.status !== undefined} onPress={act}>
+      disabled={!!state.busy || !!state.status} onPress={act}>
       {supportsBrowseZoom && <GuideZoomControls visible={Boolean(state.showZoom) && !expanded}
         night={nextTurnNight} right={0} bottom={(wideFooter ? shortcutBottom : 76) + bottomInset}
         lookupRightInset={snapshot.lookupRightInset} onPress={act} />}
@@ -278,7 +275,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         <View style={[styles.summary, wideFooter && styles.wideSummary]} {...drag.panHandlers}>
           <View style={[styles.inline, wideFooter && styles.wideColumn]}>
             <Glyph name={destination ? 'goal' : 'position'} size={21} color={tone.ink} />
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={place === '현재 위치' ? place : `${destination ? '목적지' : '현재 위치'} ${place}`}
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
               style={[styles.place, { color: tone.ink }]}>{place}</Text>
           </View>
           {!arrived && <View style={[styles.metrics, wideFooter && styles.wideColumn]}>

@@ -88,9 +88,11 @@ internal class GuideArrivalCard {
   /** [editing]은 경로 편집 화면을 열었거나 편집한 경로를 준비하는 동안이다. */
   fun content(goalName: String?, address: String?, record: GuideDriveRecord, editing: Boolean): GuideArrivalContent? {
     if (!open || editing) return null
+    val title = goalName?.trim()?.takeIf { it.isNotEmpty() } ?: "목적지"
     return GuideArrivalContent(
-      title = goalName?.trim()?.takeIf { it.isNotEmpty() } ?: "목적지",
-      address = address?.trim()?.takeIf { it.isNotEmpty() },
+      title = title,
+      // 주소로 고른 목적지는 이름이 곧 주소라 같은 줄을 두 번 쓰지 않는다.
+      address = address?.trim()?.takeIf { it.isNotEmpty() && it != title },
       distance = record.distance,
       time = record.time,
       message = when (request) {

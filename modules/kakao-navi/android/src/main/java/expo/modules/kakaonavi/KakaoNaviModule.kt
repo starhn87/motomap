@@ -22,6 +22,8 @@ class KakaoNaviModule : Module() {
   private var locationAllowed = false
   private var nextPreviewToken = 0
 
+  private val goalAddress = GuideGoalAddress()
+
   override fun definition() = ModuleDefinition {
     Name("KakaoNavi")
     Constant("bridgeVersion") { 125 }
@@ -89,12 +91,16 @@ class KakaoNaviModule : Module() {
       locationAllowed && KakaoGuideActivity.session?.controller?.returnToGuide(token) == true
     }.runOnQueue(Queues.MAIN)
 
+    AsyncFunction("setGuideGoalAddress") { address: String?, lng: Double, lat: Double ->
+      goalAddress.set(address, lng, lat)
+    }.runOnQueue(Queues.MAIN)
+
     AsyncFunction("resumeGuide") {
         token: Int, lng: Double, lat: Double, name: String, vias: List<Double>, priorityValue: Int, completion: Promise ->
       if (!validCoordinates(listOf(lng, lat) + vias)) {
         throw CodedException("GUIDE_COORDINATES", "목적지와 경유지를 확인해 주세요.", null)
       }
-      requireGuide().resumeGuide(token, lng, lat, name, vias, routePriority(priorityValue), completion)
+      requireGuide().resumeGuide(token, lng, lat, name, goalAddress.take(lng, lat), vias, routePriority(priorityValue), completion)
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("startAndroidGuide") {
@@ -117,7 +123,7 @@ class KakaoNaviModule : Module() {
 
       val session = KakaoGuideSession(
         this@KakaoNaviModule, WeakReference(activity), appKey, start[0], start[1], goal[0], goal[1],
-        goalName, vias, routePriority(priorityValue), opening, ::sendEvent,
+        goalName, goalAddress.take(goal[0], goal[1]), vias, routePriority(priorityValue), opening, ::sendEvent,
       )
       KakaoGuideActivity.session = session
       KakaoGuideController(session, activity.application).also {
@@ -158,6 +164,7 @@ internal class KakaoGuideSession(
   val goalLng: Double,
   val goalLat: Double,
   val goalName: String,
+  val goalAddress: String?,
   val vias: List<Double>,
   val priority: KNRoutePriority,
   val opening: Promise,

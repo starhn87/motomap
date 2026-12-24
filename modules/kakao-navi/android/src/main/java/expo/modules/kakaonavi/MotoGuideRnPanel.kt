@@ -212,7 +212,8 @@ internal class MotoGuideRnPanel(
   }
 
   private fun shortcutsAvailable() =
-    ready && !expanded && state["canRouteEdit"] == true && state["busy"] != true && state["status"] == null
+    ready && !expanded && state["canRouteEdit"] == true && state["busy"] != true &&
+      state["shortcutsHidden"] != true && (state["status"] as? String).isNullOrEmpty()
 
   private fun zoomAvailable() = ready && zoomSurfaceReady && !expanded && state["showZoom"] == true
 
@@ -252,10 +253,7 @@ internal class MotoGuideRnPanel(
     )
     val statusBelowRoot = ((insets?.top ?: root.paddingTop) - root.paddingTop).coerceAtLeast(0)
     val bannerOffset = if (browsing) 54 else 0
-    // 도착 카드가 떠 있으면 카드 높이만큼 내려 닫기 버튼과 겹치지 않게 한다.
-    val card = (state["shortcutOffset"] as? Number)?.toFloat() ?: 0f
-    val cardOffset = if (card > 0f) card + dp(TURN_CARD_EDGE_INSET_DP) else 0f
-    return statusBelowRoot + cardOffset + dp(TURN_CARD_EDGE_INSET_DP + bannerOffset)
+    return statusBelowRoot + dp(TURN_CARD_EDGE_INSET_DP + bannerOffset)
   }
 
   private fun portraitFuelTop(browsing: Boolean) = portraitShortcutTop(browsing) + dp(if (twoShortcuts) 54 else 66)
@@ -266,7 +264,7 @@ internal class MotoGuideRnPanel(
     drivingPosition: Boolean = false,
     requireVisibleShortcut: Boolean = false,
   ): GuideFuelButtonBounds? {
-    if (!ready || state["canRouteEdit"] != true || (!includeCovered && (expanded || previousSoftInputMode != null))) return null
+    if (!ready || state["canRouteEdit"] != true || state["shortcutsHidden"] == true || (!includeCovered && (expanded || previousSoftInputMode != null))) return null
     val width = overlay.width - if (stableLookupHost) root.paddingLeft + root.paddingRight else 0
     val height = overlay.height - if (stableLookupHost) root.paddingBottom else 0
     if (width <= 0 || width > height) return null

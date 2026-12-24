@@ -104,6 +104,12 @@ class GuideArrivalCardTest {
   }
 
   @Test
+  fun `이름과 같은 주소는 두 번 쓰지 않는다`() {
+    card.guidanceEnded(arrived = true)
+    assertNull(content("테헤란로 152", address = " 테헤란로 152 ")!!.address)
+  }
+
+  @Test
   fun `경로를 바꾼 뒤에도 달린 거리와 시간을 이어서 더한다`() {
     record.add(8_000, 1_800)
     record.add(4_340, 1_860)
