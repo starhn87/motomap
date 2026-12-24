@@ -43,7 +43,7 @@ function previewHarness() {
     'components/navi/PreviewMap.tsx', {
       react,
       'react/jsx-runtime': { jsx, jsxs: jsx },
-      'react-native': { StyleSheet: { absoluteFill: {} } },
+      'react-native': { StyleSheet: { absoluteFill: {} }, useWindowDimensions: () => ({ width: 375, height: 800 }) },
       'expo-router': { useRouter: () => ({ push: noop }) },
       '@tanstack/react-query': { useQueryClient: () => ({}) },
       '@mj-studio/react-native-naver-map': {
@@ -106,6 +106,21 @@ test('세로 경로는 지도 초기화와 상하 카드 실측 뒤 가시 영�
   assert.equal(harness.calls.length, 2, '같은 경로라도 결과 카드 높이가 바뀌면 다시 맞춘다');
   harness.render({ ...props, topCardH: 220, bottomCardH: 380 });
   assert.equal(harness.calls.length, 2, '일반 재렌더가 사용자 카메라를 되돌리지 않는다');
+});
+
+test('카드 사이가 좁으면 핀 여유를 줄여 경로를 맞출 높이를 남긴다', () => {
+  const h = previewHarness();
+  const padding = (topCardH: number, bottomCardH: number) => h.render({
+    start: [127, 37], goal: { latitude: 38, longitude: 128 }, viaMarkers: [],
+    route: undefined, trafficParts: undefined, topCardH, bottomCardH,
+  }).mapPadding;
+  assert.equal(padding(220, 420).top, 268, '160 이상 남으면 여유를 그대로 둔다');
+  for (const free of [120, 80, 40]) {
+    const { top, bottom } = padding(220, 580 - free);
+    assert.ok(Math.abs(800 - top - bottom - free / 2) < 0.01, `남은 높이 ${free} 의 절반은 경로에 쓴다`);
+  }
+  const { top, bottom } = padding(420, 420);
+  assert.deepEqual([top, bottom], [420, 420], '남는 높이가 없어도 여유가 음수가 되지 않는다');
 });
 
 function overlays(map: any) {
@@ -214,6 +229,42 @@ test('경로를 기다리거나 못 불러오면 출발지와 도착지를 먼�
   h.render({ ...located, route: { polyline: [127, 37, 129, 38] } });
   assert.equal(h.calls.length, 2);
   assert.equal(h.calls[1].coord2.longitude, 129);
+});
+
+test('교통 색 경로가 따로 도착하면 실제로 그리는 선에 맞추고 사용자가 옮긴 지도는 유지한다', () => {
+  const props = {
+    start: [127, 37] as [number, number], goal: { latitude: 38, longitude: 128 }, viaMarkers: [],
+    route: { polyline: [127, 37, 128, 38] }, priority: 0, trafficParts: undefined as any,
+    topCardH: 150, bottomCardH: 250,
+  };
+  const trafficParts = [{ state: 1, coords: [
+    { latitude: 37, longitude: 127 }, { latitude: 36.8, longitude: 128.3 }, { latitude: 38, longitude: 128 },
+  ] }];
+  const h = previewHarness();
+  h.render(props).onInitialized();
+  h.render(props);
+  h.render({ ...props, trafficParts });
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls[1].coord1.latitude, 36.8);
+  assert.equal(h.calls[1].coord2.longitude, 128.3);
+
+  const moved = previewHarness();
+  moved.render(props).onInitialized();
+  moved.render(props).onCameraChanged({ reason: 'Gesture' });
+  moved.render({ ...props, trafficParts });
+  assert.equal(moved.calls.length, 1);
+});
+
+test('로고는 출발·도착 핀이 없는 아래쪽 모서리에 둔다', () => {
+  const align = (start: [number, number] | null) => previewHarness().commit({
+    start, goal: { latitude: 37.5, longitude: 127.5 }, viaMarkers: [],
+    route: undefined, trafficParts: undefined, topCardH: 150, bottomCardH: 250,
+  }).logoAlign;
+  assert.equal(align([127, 37]), 'BottomRight');
+  assert.equal(align([128, 38]), 'BottomRight');
+  assert.equal(align([128, 37]), 'BottomLeft');
+  assert.equal(align([127, 38]), 'BottomLeft');
+  assert.equal(align(null), 'BottomLeft');
 });
 
 test('카메라는 새 여백이 네이티브에 적용된 뒤 움직이고 겹친 요청은 마지막 것만 보낸다', () => {

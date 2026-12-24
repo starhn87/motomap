@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -97,6 +97,7 @@ export default function PreviewMap({
   const queryClient = useQueryClient();
   const editRouteDestination = canEditDestination ? '1' : undefined;
   const colorScheme = useColorScheme();
+  const window = useWindowDimensions();
   const mapRef = useRef<NaverMapViewRef>(null);
   const userMovedCamera = useRef(false);
   const lastFit = useRef<{
@@ -182,8 +183,9 @@ export default function PreviewMap({
   // 경로를 기다리거나 못 불러온 동안에도 출발지를 알면 지점끼리 먼저 맞춘다.
   useEffect(() => {
     if (!mapReady || topCardH === null || bottomCardH === null) return;
+    // iOS 의 교통 색 경로는 안내 SDK 경로와 따로 받아 길이 다를 수 있다. 실제로 그리는 선에 맞춘다.
     const line = route && route.polyline.length >= 4 ? route.polyline : [];
-    if (line.length === 0 && pins.length < 2) return;
+    if (!trafficParts && line.length === 0 && pins.length < 2) return;
     // 배경 옵션이 완료되며 카드 높이가 바뀌어도 사용자가 옮긴 지도는 유지한다.
     // 다른 경로를 고르거나 지점·경로가 바뀌었을 때만 다시 맞춘다.
     if (userMovedCamera.current && lastFit.current?.route === route &&
@@ -200,7 +202,11 @@ export default function PreviewMap({
       if (lat < minLat) minLat = lat;
       if (lat > maxLat) maxLat = lat;
     };
-    for (let i = 0; i + 1 < line.length; i += 2) include(line[i], line[i + 1]);
+    if (trafficParts) {
+      for (const part of trafficParts) for (const point of part.coords) include(point.longitude, point.latitude);
+    } else {
+      for (let i = 0; i + 1 < line.length; i += 2) include(line[i], line[i + 1]);
+    }
     for (const pin of pins) include(pin.longitude, pin.latitude);
     // Android 는 같은 커밋의 뷰 명령을 prop 보다 먼저 실행한다. 새 mapPadding 이
     // 적용되기 전에 맞추면 옛 카드 높이의 배율로 남으므로 두 프레임 뒤에 보낸다.
@@ -215,7 +221,7 @@ export default function PreviewMap({
     });
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pins 는 값 비교용 pinsKey 로 본다
-  }, [route, priority, pinsKey, mapReady, topCardH, bottomCardH]);
+  }, [route, trafficParts, priority, pinsKey, mapReady, topCardH, bottomCardH]);
 
   // 탭하면 그 장소가 선택된 지도 화면을 통째로 오버레이한다(/place-preview).
   // 뒤로 가면 이 미리보기가 경로·옵션 그대로 남아 있다 — 스택이 지켜 준다.
@@ -284,13 +290,21 @@ export default function PreviewMap({
     });
   };
 
+  // 핀 높이와 경로선 두께까지 카드 경계에서 여유를 둔다. 작은 화면에서 카드가 커져 남는
+  // 높이가 좁으면 여유를 절반까지로 줄인다 — 그대로 두면 맞출 자리가 없어 전국이 보인다.
+  const freeHeight = Math.max(0, window.height - (topCardH ?? 0) - (bottomCardH ?? 0));
+  const inset = Math.min(1, freeHeight / 160);
+  // 로고는 맞춤 영역의 모서리에 놓인다. 출발·도착이 남서–북동으로 놓이면 왼쪽 아래 핀을 가리므로 반대쪽에 둔다.
+  const logoAlign = start && (start[0] - goal.longitude) * (start[1] - goal.latitude) > 0
+    ? 'BottomRight' : 'BottomLeft';
+
   return (
     <NaverMapView
       ref={mapRef}
       style={StyleSheet.absoluteFill}
       mapType="Basic"
-      // 핀 높이와 경로선 두께까지 카드 경계에서 여유를 둔다.
-      mapPadding={{ top: (topCardH ?? 0) + 48, bottom: (bottomCardH ?? 0) + 32, left: 32, right: 32 }}
+      mapPadding={{ top: (topCardH ?? 0) + 48 * inset, bottom: (bottomCardH ?? 0) + 32 * inset, left: 32, right: 32 }}
+      logoAlign={logoAlign}
       onInitialized={() => setMapReady(true)}
       isNightModeEnabled={colorScheme === 'dark'}
       isShowLocationButton={false}
