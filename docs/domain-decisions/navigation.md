@@ -5820,7 +5820,7 @@ Android 확인(360×640dp, 경유지 2·3개, 경로 실패·위치 권한 오�
 ## NAV-199 — 좁은 미리보기의 오류 화면은 시작 버튼과 경로 비교를 숨긴다
 
 - 날짜: 2026-12-24
-- 상태: 소스 구현 / Android·iOS 화면 확인 대기
+- 상태: 소스 구현·시뮬레이터 확인 (iOS, SE급·Pro Max) / Android 화면 확인 대기
 - 보완: NAV-193의 남은 한계(글자 2배에서 하단 카드가 상단 카드를 덮음)
 - 관련 구현: `app/navi.tsx`(`hidesStart`, `hidesAlternatives`), `tests/naviContinuation.test.ts`
 
