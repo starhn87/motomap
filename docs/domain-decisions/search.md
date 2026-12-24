@@ -299,6 +299,7 @@ surface 분리를 피하는 방식도 iOS에서 검색 화면이 떠 있는 카�
 - 날짜: 2026-08-21
 - 상태: 활성
 - 보완 대상: `SEARCH-006`의 이동 시작 시점
+- 보완됨: Android에서 나타남 이벤트가 빠질 때의 대기는 [`NAV-190`](./navigation.md)을 따른다.
 - 관련 구현: `components/map/MapHome.tsx`, `hooks/useMapDeepLinks.ts`
 
 ### 배경

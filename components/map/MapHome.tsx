@@ -105,6 +105,8 @@ const HOME_LOCATION_WAIT_MS = 750;
 
 const MAP_RENDER_EVENT_BRIDGE_VERSION = 55;
 const MAP_RESTORE_FALLBACK_MS = 1800;
+// Android 화면 전환(최대 약 0.4초)이 끝나고도 나타남 이벤트가 없을 때만 쓴다.
+const ROOT_APPEAR_FALLBACK_MS = 700;
 const MAP_RESTORE_FADE = FadeOut.duration(160).reduceMotion(ReduceMotion.System);
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -313,7 +315,19 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
       if (rootNavigation.isFocused()) waitForRootAppearRef.current = false;
       return;
     }
-    if (!waitForRootAppearRef.current) revealMapAfterPaint();
+    if (!waitForRootAppearRef.current) {
+      revealMapAfterPaint();
+      return;
+    }
+    if (Platform.OS !== 'android') return;
+    // 안내 화면이 덮은 채 미리보기를 올리면 지도에 사라짐 이벤트가 가지 않고, 그러면
+    // react-native-screens 가 다음 나타남도 보내지 않아 transitionEnd 를 영영 못 받는다(NAV-190).
+    const fallback = setTimeout(() => {
+      if (!waitForRootAppearRef.current) return;
+      waitForRootAppearRef.current = false;
+      revealMapAfterPaint();
+    }, ROOT_APPEAR_FALLBACK_MS);
+    return () => clearTimeout(fallback);
   }, [overlay, isMapFocused, rootNavigation, cancelRevealFrames, revealMapAfterPaint]);
 
   useEffect(() => {
