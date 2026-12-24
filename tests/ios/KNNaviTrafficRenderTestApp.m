@@ -1155,6 +1155,28 @@ static NSDictionary *CheckHeldTurnDistance(KNNaviRouteView *view, KNRoute *route
            @"refills": @(refills), @"fallsBack": @(fallsBack), @"distance": expected, @"moved": moved};
 }
 
+// SDK가 경유지에 붙인 옛 번호 대신 "경유지"만 카드에 보이는지 확인한다.
+static NSDictionary *CheckWaypointCard(KNNaviRouteView *view, KNRoute *route, NSString *capture) {
+  UILabel *maneuver = [view valueForKey:@"drivingManeuver"];
+  id savedTitle = [view valueForKey:@"maneuverTitle"], savedStatus = [view valueForKey:@"maneuverStatus"];
+  void (^layout)(void) = ^{ [view.curDirView setNeedsLayout]; [view setNeedsLayout]; [view layoutIfNeeded]; [view.curDirView layoutIfNeeded]; };
+  ManeuverDirectionProbe *via = [ManeuverDirectionProbe new];
+  via.rgCode = (KNRGCode)1029;
+  via.location = route.mainRoadList.firstObject.fromLocation;
+  via.nodeName = @"경유지1";
+  via.directionNames = @[@"경유지1"];
+  ManeuverGuideProbe *guide = [ManeuverGuideProbe new];
+  guide.curDirection = via;
+  [view updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:KNNaviFollowRouteStatus];
+  layout();
+  NSString *title = maneuver.text.copy ?: @"";
+  CaptureGuide(view, capture);
+  [view setValue:savedTitle forKey:@"maneuverTitle"];
+  [view setValue:savedStatus forKey:@"maneuverStatus"];
+  layout();
+  return @{@"passed": @([title isEqualToString:@"경유지"]), @"title": title};
+}
+
 // 콜백 전에 읽은 지시를 실제 SDK 카드에 그리고, 다른 경로나 지난 지시는 거부한다.
 static NSDictionary *CheckRecoveredDirection(KNNaviRouteView *view, KNRoute *route, KNRoute *otherRoute,
                                              KNLocation *origin, KNLocation *foreignOrigin) {
@@ -1729,6 +1751,9 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
   if (visible && !keptDistance) d[@"result"]=@"TURN_DISTANCE_MISMATCH";
   NSDictionary *sizePriority = CheckLandscapeJunctionSizePriority();
   d[@"landscapeJunctionSizePriority"] = sizePriority;
+  NSDictionary *waypoint = CheckWaypointCard(routeView, route, @"waypoint-portrait.png");
+  d[@"portraitWaypoint"] = waypoint;
+  if (![waypoint[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"WAYPOINT_MISMATCH";
   if (![sizePriority[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_JUNCTION_SIZE_MISMATCH";
   if (visible && colorMatched && compactLane && (!compactDirection || ![d[@"maneuverTitlesMatched"] boolValue])) d[@"result"]=@"DIRECTION_MISMATCH";
   CheckDirectionBrowsing(routeView, route, ^(BOOL directionBrowsing, NSDictionary *browsingChecks) {
@@ -1778,6 +1803,9 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
           if (![lost[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {
             d[@"result"] = @"LANDSCAPE_TURN_DISTANCE_MISMATCH";
           }
+          NSDictionary *waypoint = CheckWaypointCard(routeView, route, @"waypoint-landscape.png");
+          d[@"landscapeWaypoint"] = waypoint;
+          if (![waypoint[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_WAYPOINT_MISMATCH";
           NSDictionary *ended = CheckEndedGuidance(routeView, @"current-turn-ended-landscape.png");
           d[@"landscapeGuidanceEnded"] = ended;
           if (![ended[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {
