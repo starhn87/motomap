@@ -96,6 +96,7 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Pressable', ScrollView: 'ScrollView',
       StyleSheet: { create: (value: unknown) => value }, useColorScheme: () => 'light',
       PanResponder: { create: () => ({ panHandlers: {} }) },
+      Animated: { View: 'View', Value: class { interpolate() { return '0deg'; } } }, Easing: { linear: 0 },
     };
     if (name === 'expo-modules-core') return { requireOptionalNativeModule: () => measurements?.landscape === undefined
       ? null : { bridgeVersion: measurements.bridgeVersion ?? 94 } };

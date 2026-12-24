@@ -9,7 +9,7 @@ import { useGuidePlaceLabel } from './useGuidePlaceLabel';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  AccessibilityInfo, Image, PanResponder, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme,
+  AccessibilityInfo, Animated, Easing, Image, PanResponder, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme,
   type GestureResponderEvent,
 } from 'react-native';
 
@@ -26,6 +26,7 @@ type GuideState = {
   nextTurnNight?: boolean | 0 | 1;
   canRouteEdit?: boolean;
   busy?: boolean;
+  refreshing?: boolean | 0 | 1;
   arrived?: boolean | 0 | 1;
   shortcutsHidden?: boolean | 0 | 1;
   volume?: number;
@@ -69,6 +70,33 @@ function Glyph({ name, color, size }: { name: GlyphName; color: string; size: nu
     return <Image source={barIcons[name]} style={{ width: size, height: size, tintColor: color }} />;
   }
   return <Ionicons name={name === 'goal' ? 'location-outline' : 'navigate'} size={size} color={color} />;
+}
+
+// 회전 카드는 그대로 두고 아이콘만 돌린다. 확인이 금방 끝나도 누른 것이 보이게 한 바퀴는 마저 돈다.
+function RefreshGlyph({ spinning, color }: { spinning: boolean; color: string }) {
+  const [turn] = useState(() => new Animated.Value(0));
+  const wanted = useRef(false);
+  const running = useRef(false);
+  useEffect(() => {
+    wanted.current = spinning;
+    if (!spinning || running.current) return;
+    function rotate() {
+      turn.setValue(0);
+      Animated.timing(turn, { toValue: 1, duration: 800, easing: Easing.linear, useNativeDriver: true }).start(({ finished }) => {
+        if (finished && wanted.current) rotate();
+        else running.current = false;
+      });
+    }
+    running.current = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
+      if (reduced) running.current = false;
+      else rotate();
+    });
+  }, [spinning, turn]);
+  useEffect(() => () => { wanted.current = false; turn.stopAnimation(); }, [turn]);
+  return <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }}>
+    <Glyph name="refresh" size={23} color={color} />
+  </Animated.View>;
 }
 
 function Control({ label, onPress, disabled, expanded, children }: {
@@ -245,7 +273,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
           style={({ pressed }) => [styles.barEnd, wideFooter && styles.wideBarEnd, { backgroundColor: tone.action }, pressed && styles.dimmed]}>
           <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[styles.label, { color: tone.onAction }]}>안내 종료</Text>
         </Pressable> : <Control label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy}>
-          <Glyph name="refresh" size={23} color={tone.ink} />
+          <RefreshGlyph spinning={!!state.refreshing} color={tone.ink} />
         </Control>}
         <View style={[styles.summary, wideFooter && styles.wideSummary]} {...drag.panHandlers}>
           <View style={[styles.inline, wideFooter && styles.wideColumn]}>

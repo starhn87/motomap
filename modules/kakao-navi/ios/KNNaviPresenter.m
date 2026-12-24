@@ -362,7 +362,9 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
 @property(nonatomic) NSInteger returnFixes; // 이탈 뒤 활성 경로를 따라 이어서 전진한 위치 수
 @property(nonatomic) SInt32 returnStartRemaining;
 @property(nonatomic) SInt32 returnLastRemaining;
-@property(nonatomic) BOOL routeRefreshRequested; // 사용자가 누른 경로 새로고침이 끝나지 않음
+@property(nonatomic, strong, nullable) NSDate *lostTurnHoldEnd; // 이탈 뒤에도 이 시각까지는 직전 회전을 유지한다
+@property(nonatomic, strong, nullable) NSDate *routeRefreshEnd; // 사용자가 누른 경로 새로고침의 표시 기한. 끝나면 지운다
+@property(nonatomic) BOOL awaitingFirstTurn; // 새 경로에서 SDK의 첫 실제 회전 지시를 기다리는 중
 @property(nonatomic, strong, nullable) NSDate *firstPositionAfter; // 이 시각 뒤에 잰 첫 위치를 기다리는 중. 받으면 지운다
 @property(nonatomic, strong, nullable) KNGuide_Location *confirmedLocation; // 유효하거나 실제로 전진한 마지막 위치
 @property(nonatomic, weak) KNRoute *progressRoute; // progressRemaining을 잰 경로
@@ -371,7 +373,7 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
 @property(nonatomic, strong, nullable) NSDate *positionConfirmedAt; // confirmedLocation을 받은 시각. 위치를 비워도 남긴다
 @property(nonatomic, strong, nullable) NSDate *lastFixAt; // 마지막으로 받은 유효한 원본 GPS의 시각
 @property(nonatomic) BOOL lastFixOnRoute; // 그 GPS가 활성 경로에 매칭됐는지
-@property(nonatomic, strong, nullable) KNGuide_Route *confirmedTurn; // 위치나 콜백으로 확인한 마지막 지시. GPS가 끊기면 이것을 유지한다
+@property(nonatomic, strong, nullable) id<KNNaviTurn> confirmedTurn; // 위치나 콜백으로 확인한 마지막 지시. GPS가 끊기면 이것을 유지한다
 @property(nonatomic, strong, nullable) KNRoute *confirmedTurnRoute; // confirmedTurn이 속한 경로 객체
 @property(nonatomic, weak) KNRoute *confirmedTurnForRoute; // 그 지시를 유지할 활성 경로. 경로 유지로 새 객체가 오면 달라진다
 @property(nonatomic, copy) void (^onArrival)(NSDictionary *);
@@ -753,11 +755,12 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)refreshCurrentRoute {
   if (self.finished || self.changingDestination) return;
-  [self.bottomPanel showToast:@"경로 새로고침을 요청했어요"];
   if (self.arrivalRecovery.waiting) [self retryArrivalRoute];
-  else {
-    self.routeRefreshRequested = YES;
+  else if (!self.routeRefreshEnd || self.routeRefreshEnd.timeIntervalSinceNow <= 0) {
+    // 결과 문구는 SDK가 하단에 띄운다. SDK가 끝을 알리지 않아도 15초 뒤에는 다시 누를 수 있다.
+    self.routeRefreshEnd = [NSDate dateWithTimeIntervalSinceNow:15];
     [(KNDriveGuidance *)self.guidance reRoute];
+    [self updateBottomPanel];
   }
 }
 
@@ -1175,15 +1178,30 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   return [self guide:self.confirmedLocation isRecentOnRoute:route] ? self.confirmedLocation : nil;
 }
 
-// 첫 위치를 받기 전의 ‘출발’ 지시. 콜백 지시를 지운 뒤에는 SDK가 보관한 지시를 읽는다.
-- (KNGuide_Route *)departureGuideOnRoute:(KNRoute *)route {
-  if (!self.firstPositionAfter) return nil;
-  KNGuide_Route *guide = route == self.laneRoute && self.laneGuide ? self.laneGuide : self.guidance.routeGuide;
-  KNLocation *start = guide.curDirection.location;
-  if (guide.curDirection.rgCode != KNRGCode_Start || !KNNaviLocationBelongsToRoute(start, route)) return nil;
-  // 주행 중 경로를 바꾸면 시작 직전 위치가 이미 출발점을 지나 있을 수 있다. 그 위치가 오래돼도 되살리지 않는다.
-  if (route == self.progressRoute && self.progressRemaining < [route remainDistFromLocation:start]) return nil;
-  return guide;
+// 출발·새 경로 직후 SDK가 첫 회전을 알리기 전까지 경로의 안내 지점에서 첫 회전을 고른다.
+// 진행 거리를 알 때만 쓴다. 위치가 없으면 아직 출발점에 있을 때만 출발점부터 잰다.
+- (KNNaviRouteTurn *)firstTurnOnRoute:(KNRoute *)route position:(KNLocation **)position {
+  if (!self.awaitingFirstTurn) return nil;
+  NSArray<KNDirection *> *directions = route.mainDirectionList;
+  if (!*position) {
+    KNDirection *start = directions.firstObject;
+    if (start.rgCode != KNRGCode_Start || !KNNaviLocationBelongsToRoute(start.location, route)) return nil;
+    // SDK는 경로를 유지하면서 객체를 새로 만들기도 해 전체 거리로도 같은 경로인지 본다.
+    BOOL knownProgress = self.progressRoute &&
+        (self.progressRoute == route || abs(self.progressRoute.totalDist - route.totalDist) <= 2);
+    if (knownProgress && self.progressRemaining + 2 < [route remainDistFromLocation:start.location]) return nil;
+    *position = start.location;
+  }
+  SInt32 remaining = [route remainDistFromLocation:*position];
+  for (NSUInteger index = 0; index < directions.count; index++) {
+    KNDirection *direction = directions[index];
+    if (direction.rgCode == KNRGCode_Start || [route remainDistFromLocation:direction.location] > remaining) continue;
+    KNNaviRouteTurn *turn = [KNNaviRouteTurn new];
+    turn.curDirection = direction;
+    turn.nextDirection = index + 1 < directions.count ? directions[index + 1] : nil;
+    return turn;
+  }
+  return nil;
 }
 
 // 이탈 뒤에는 원본 GPS가 매칭 좌표 50m 안에서 세 번 이어서, 모두 10m 이상 전진해야 돌아온 것으로 본다(실측 근거).
@@ -1214,7 +1232,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 // 경로 확인이나 재탐색이 끝났다. 이탈했다면 돌아온 것이 확인될 때까지 routeLostAt은 남긴다.
 - (void)finishRouteCheck {
   self.trafficRouteChanging = NO;
-  self.routeRefreshRequested = NO;
+  self.routeRefreshEnd = nil;
   self.returnFixes = 0;
 }
 
@@ -1224,7 +1242,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   self.confirmedTurnForRoute = nil;
 }
 
-- (void)rememberTurn:(KNGuide_Route *)guide onRoute:(KNRoute *)route {
+- (void)rememberTurn:(id<KNNaviTurn>)guide onRoute:(KNRoute *)route {
   KNDirection *turn = guide.curDirection;
   if (!KNNaviLocationBelongsToRoute(turn.location, route) && !KNNaviRouteContainsDirection(route, turn)) return;
   self.confirmedTurn = guide;
@@ -1233,11 +1251,18 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 // 최근 위치가 없을 때 유지할 지시. 마지막 유효한 GPS가 경로 위였고 위치(추정 포함)가 회전을 지나지 않았어야 한다.
-- (KNGuide_Route *)heldTurnOnRoute:(KNRoute *)route freshTurn:(BOOL)freshTurn {
+- (id<KNNaviTurn>)heldTurnOnRoute:(KNRoute *)route freshTurn:(BOOL)freshTurn {
   if (!self.confirmedTurn || route != self.confirmedTurnForRoute || (!freshTurn && !self.lastFixOnRoute)) return nil;
   BOOL knownProgress = self.progressRoute && (self.progressRoute == route || self.progressRoute == self.confirmedTurnRoute);
   if (knownProgress && [self.confirmedTurnRoute remainDistFromLocation:self.confirmedTurn.curDirection.location] > self.progressRemaining) return nil;
   return self.confirmedTurn;
+}
+
+- (BOOL)turn:(id<KNNaviTurn>)turn isAheadOf:(KNLocation *)position onRoute:(KNRoute *)route {
+  KNDirection *direction = turn.curDirection;
+  return direction && direction.rgCode != KNRGCode_Start && position &&
+      (KNNaviLocationBelongsToRoute(direction.location, route) || KNNaviRouteContainsDirection(route, direction)) &&
+      [route remainDistFromLocation:direction.location] <= [route remainDistFromLocation:position];
 }
 
 - (void)updateManeuverInView:(KNNaviRouteView *)routeView {
@@ -1256,22 +1281,30 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   KNGuide_Route *guide = usable && freshTurn && primary == self.laneRoute && !self.trafficRouteChanging ? self.laneGuide : nil;
   // 위치가 회전을 지났으면 콜백 지시가 아직 바뀌지 않았어도 내린다.
   if (guide && position && [primary remainDistFromLocation:guide.curDirection.location] > [primary remainDistFromLocation:position]) guide = nil;
-  // 첫 위치 전의 자동 확인은 재탐색이 아니다. 이탈과 사용자가 누른 새로고침은 언제나 재탐색이다.
-  BOOL rerouting = switching || (self.trafficRouteChanging &&
-      (self.routeLostAt || self.routeRefreshRequested || !self.firstPositionAfter));
+  // ‘출발’은 할 일을 알려 주지 않으므로 회전으로 치지 않는다.
+  // 경로가 바뀐 뒤 늦게 온 이전 경로의 지시가 새 경로의 첫 회전을 막지 않게 한다.
+  KNDirection *turn = guide.curDirection;
+  if (turn.rgCode == KNRGCode_Start ||
+      (!KNNaviLocationBelongsToRoute(turn.location, primary) && !KNNaviRouteContainsDirection(primary, turn))) guide = nil;
+  if (guide) self.awaitingFirstTurn = NO;
+  // 새로고침과 교통 확인은 카드를 그대로 두고, 이탈은 직전 회전을 잠깐 유지한 뒤에만 재탐색으로 바꾼다.
+  BOOL holdingLostTurn = self.routeLostAt && self.lostTurnHoldEnd.timeIntervalSinceNow > 0;
+  BOOL rerouting = switching || (self.trafficRouteChanging && self.routeLostAt);
   NSString *status = rerouting ? KNNaviReroutingStatus : KNNaviFollowRouteStatus;
-  KNGuide_Route *recent = position ? self.guidance.routeGuide : nil;
-  KNGuide_Route *departure = !guide && usable && !rerouting ? [self departureGuideOnRoute:primary] : nil;
-  if (departure) {
-    // SDK 카드에 다른 지시가 남아 있을 수 있어 화살표와 거리도 함께 맞춘다. 최근 위치가 없으면 출발점에 있는 것으로 본다.
-    recent = departure;
-    if (!position) position = departure.curDirection.location;
+  if (switching || (self.routeLostAt && !holdingLostTurn)) [self clearConfirmedTurn];
+  if (holdingLostTurn && self.confirmedTurn) {
+    [routeView holdArrowForGuide:self.confirmedTurn];
+    [routeView updateManeuverWithGuide:self.confirmedTurn recentGuide:nil route:self.confirmedTurnRoute position:nil status:status];
+    return;
   }
-  if (switching || self.routeLostAt) [self clearConfirmedTurn];
+  id<KNNaviTurn> recent = position ? self.guidance.routeGuide : nil;
+  if (!guide && usable && ![self turn:recent isAheadOf:position onRoute:primary]) {
+    recent = [self firstTurnOnRoute:primary position:&position];
+  }
   // GPS가 끊긴 동안에는 현재 위치에 기대는 거리만 숨긴다.
   routeView.turnDistanceHidden = usable && !matched && [self gpsLost];
-  BOOL canHold = usable && !guide && !position && !(rerouting && self.firstPositionAfter);
-  KNGuide_Route *held = canHold ? [self heldTurnOnRoute:primary freshTurn:freshTurn] : nil;
+  BOOL canHold = usable && !guide && !position;
+  id<KNNaviTurn> held = canHold ? [self heldTurnOnRoute:primary freshTurn:freshTurn] : nil;
   if (held) {
     [routeView holdArrowForGuide:held];
     [routeView updateManeuverWithGuide:held recentGuide:nil route:self.confirmedTurnRoute position:nil status:status];
@@ -1314,6 +1347,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     state[@"arrived"] = @YES;
     state[@"shortcutsHidden"] = @(self.arrivalCard != nil);
   } else [state addEntriesFromDictionary:self.lastRouteSummary ?: @{}];
+  state[@"refreshing"] = @(self.routeRefreshEnd.timeIntervalSinceNow > 0);
   state[@"goalName"] = self.trip.goal.name ?: @"";
   BOOL freshGPS = self.currentLocationGPSAt && fabs(self.currentLocationGPSAt.timeIntervalSinceNow) <= 10;
   BOOL freshName = self.currentLocationAt && fabs(self.currentLocationAt.timeIntervalSinceNow) <= 10;
@@ -1350,6 +1384,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   }
   if ((!self.currentRoadAvailable || !freshName) && [self hasCurrentRegion]) {
     expiry = MIN(expiry, 120 + self.currentRegionAt.timeIntervalSinceNow);
+  }
+  for (NSDate *end in @[self.lostTurnHoldEnd ?: NSDate.distantPast, self.routeRefreshEnd ?: NSDate.distantPast]) {
+    if (end.timeIntervalSinceNow > 0) expiry = MIN(expiry, end.timeIntervalSinceNow);
   }
   if (expiry != DBL_MAX) {
     __weak KNNaviViewController *weakSelf = self;
@@ -1626,6 +1663,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (self.finished) return;
   [self finishRouteCheck];
   self.routeLostAt = nil;
+  self.awaitingFirstTurn = YES;
+  self.progressRoute = nil; // 이전 안내에서 달린 거리로 새 경로의 회전을 거르지 않는다
   self.firstPositionAfter = NSDate.date;
   if (!self.lastFixAt) self.lastFixAt = self.firstPositionAfter; // 위치가 한 번도 오지 않아도 10초 뒤 끊긴 것으로 본다
   [self clearConfirmedTurn];
@@ -1678,8 +1717,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)guidanceOutOfRoute:(KNGuidance *)aGuidance {
   self.trafficRouteChanging = YES;
+  // 이탈 콜백이 되풀이돼도 유지 시간은 처음 이탈한 때부터 잰다.
+  if (!self.routeLostAt) self.lostTurnHoldEnd = [NSDate dateWithTimeIntervalSinceNow:3];
   self.routeLostAt = NSDate.date;
-  [self clearConfirmedTurn];
   [self clearGuideLocations];
   self.laneGuide = nil;
   [self.naviView guidanceOutOfRoute:aGuidance];
@@ -1738,6 +1778,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (aToRoute != aFromRoute) {
     self.trafficRestartRoute = aToRoute;
     if (aToRoute) self.routeLostAt = nil;
+    self.awaitingFirstTurn = aToRoute != nil;
+    self.laneGuide = nil;
   }
   [self replaceTrafficRoute:aFromRoute ?: self.trafficDisplayedRoute withRoute:aToRoute];
   [self.naviView guidanceRouteChanged:aGuidance];

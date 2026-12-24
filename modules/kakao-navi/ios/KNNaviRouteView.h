@@ -3,6 +3,20 @@
 NS_ASSUME_NONNULL_BEGIN
 
 // 모토맵의 내비 인스턴스만 경로 안내·미리보기 화면으로 제한한다.
+// 카드에 그릴 회전. SDK 지시와 경로에서 직접 고른 첫 회전이 함께 쓴다.
+@protocol KNNaviTurn <NSObject>
+@property(nonatomic, readonly) KNDirection *curDirection;
+@property(nonatomic, readonly) KNDirection *nextDirection;
+@end
+
+@interface KNGuide_Route (KNNaviTurn) <KNNaviTurn>
+@end
+
+@interface KNNaviRouteTurn : NSObject <KNNaviTurn>
+@property(nonatomic, strong) KNDirection *curDirection;
+@property(nonatomic, strong) KNDirection *nextDirection;
+@end
+
 @interface KNNaviRouteView : KNNaviView
 @property(nonatomic, copy, nullable) void (^onSafetyModeBlocked)(void);
 @property(nonatomic, readonly) BOOL didBlockSafetyMode;
@@ -27,7 +41,7 @@ NS_ASSUME_NONNULL_BEGIN
 // 안내가 끝난 뒤 지난 회전·차로·교차로 그림을 모두 숨긴다. 도착 핀과 현재 위치는 그대로 둔다.
 @property(nonatomic) BOOL guidanceHidden;
 // 유지하는 지시인데 SDK가 카드를 비웠거나 다른 지시를 넣었으면 화살표를 다시 맞춘다.
-- (void)holdArrowForGuide:(KNGuide_Route *)guide;
+- (void)holdArrowForGuide:(id<KNNaviTurn>)guide;
 - (void)refreshBottomNotice;
 - (void)setLaneSuppressed:(BOOL)suppressed;
 // guide는 활성 경로에서 받은 콜백, recentGuide는 SDK가 보관한 마지막 지시다.

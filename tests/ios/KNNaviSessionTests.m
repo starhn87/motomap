@@ -1067,9 +1067,9 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
     controller.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     [controller refreshCurrentRoute];
     if (guide.refreshCalls != 1) { NSLog(@"FAIL native refresh not requested"); failures++; }
-    if (![surfaceEvents.lastObject[@"token"] isEqual:token] ||
-        ![surfaceEvents filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"toast == %@", @"경로 새로고침을 요청했어요"]].count) {
-      NSLog(@"FAIL RN footer refresh toast"); failures++;
+    if (![surfaceEvents.lastObject[@"token"] isEqual:token] || ![surfaceEvents.lastObject[@"state"][@"refreshing"] boolValue] ||
+        [surfaceEvents filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"toast != nil"]].count) {
+      NSLog(@"FAIL RN footer refresh state"); failures++;
     }
     WaitAsync(^BOOL{
       return [[panel valueForKey:@"state"][@"currentLocationStatus"] isEqual:@"GPS 수신 대기"];

@@ -59,6 +59,9 @@ static BOOL DirectionBelongsToRoute(KNDirection *direction, KNRoute *route) {
 NSString * const KNNaviFollowRouteStatus = @"안내대로";
 NSString * const KNNaviReroutingStatus = @"경로 재탐색 중";
 
+@implementation KNNaviRouteTurn
+@end
+
 @interface KNNaviRouteView ()
 @property(nonatomic, readwrite) BOOL didBlockSafetyMode;
 @property(nonatomic, readwrite) BOOL mapDetached;
@@ -1098,7 +1101,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 
 // 콜백이 준 지시가 없으면 SDK가 보관한 최근 지시를 읽는다. 안내 지점 목록은 SDK의 현재 지시와
 // 다를 수 있어(실측) 다음 회전을 고르는 데 쓰지 않는다.
-- (void)updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:(KNGuide_Route *)recent
+- (void)updateManeuverWithGuide:(id<KNNaviTurn>)guide recentGuide:(id<KNNaviTurn>)recent
                           route:(KNRoute *)route position:(KNLocation *)position status:(NSString *)status {
   KNDirection *current = guide.curDirection;
   KNDirection *next = guide.nextDirection;
@@ -1114,9 +1117,15 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
         next = recent.nextDirection;
       }
       if (current && ![self showRecoveredDirection:current position:position]) current = nil;
-      UIView *nextCard = self.nextDirView;
+      KNNextDirectionView *nextCard = self.nextDirView;
+      // SDK 카드에는 아직 ‘출발’의 다음 지점이 남아 있다. 다음 회전도 같은 경로의 것으로 맞춘다.
+      if (current && next && [recent isKindOfClass:KNNaviRouteTurn.class] &&
+          [nextCard respondsToSelector:@selector(setDirection:)] && [nextCard respondsToSelector:@selector(setCurLocation:)]) {
+        if (((UIView *)nextCard).direction != next) [(UIView *)nextCard setDirection:next];
+        [nextCard setCurLocation:current.location];
+      }
       nextUnconfirmed = !next || !DirectionBelongsToRoute(next, route) ||
-          ![nextCard respondsToSelector:@selector(direction)] || nextCard.direction != next;
+          ![nextCard respondsToSelector:@selector(direction)] || ((UIView *)nextCard).direction != next;
     }
   }
   NSInteger gapMeters = 0;
@@ -1149,7 +1158,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   [self.curDirView setNeedsLayout];
 }
 
-- (void)holdArrowForGuide:(KNGuide_Route *)guide {
+- (void)holdArrowForGuide:(id<KNNaviTurn>)guide {
   KNCurDirectionView *card = self.curDirView;
   if (![card respondsToSelector:@selector(direction)] || ![card respondsToSelector:@selector(setDirection:)]) return;
   if (((UIView *)card).direction != guide.curDirection) [(UIView *)card setDirection:guide.curDirection];
