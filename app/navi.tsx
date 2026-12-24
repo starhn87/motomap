@@ -653,8 +653,11 @@ function NaviContent({ initial, continuation, previewDestination }: {
   // 지도 자리를 MIN_MAP_H 보다 좁히면 지도·상단 카드에 이미 있는 줄을 접는다(NAV-191).
   // 접은 뒤의 실측으로 판단하면 펼침·접힘을 오가므로 펼친 높이를 글자 배율로 계산한다.
   const { height: windowH, fontScale } = useWindowDimensions();
+  // 오류 상자도 하단 카드를 키우므로 함께 센다(NAV-193).
+  const showsErrorBox = locationBlocked || (!!locationError && !start) || (!!routeError && !loading);
   const fullBottomCardH =
-    128 + 75 * fontScale + (effVias.length > 0 ? 12 + 34 * fontScale : 0) + insets.bottom;
+    128 + 75 * fontScale + (effVias.length > 0 ? 12 + 34 * fontScale : 0)
+    + (showsErrorBox ? 62 + 53 * fontScale : 0) + insets.bottom;
   const compactCard = topCardH !== null && windowH - topCardH - fullBottomCardH < MIN_MAP_H;
 
   // 지도에 표시할 경유지 — 실제로 요청에 쓰인 것만 그린다. 20412(도로와 안 이어짐)
