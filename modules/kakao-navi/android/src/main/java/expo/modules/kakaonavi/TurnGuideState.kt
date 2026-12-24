@@ -1,5 +1,34 @@
 package expo.modules.kakaonavi
 
+import kotlin.math.abs
+import kotlin.math.hypot
+
+private const val SAME_ROUTE_TOLERANCE_M = 2
+private const val ROUTE_START_TOLERANCE_M = 100
+
+/** 경로의 안내 지점. 좌표는 KATEC이고 [remaining]은 목적지까지 남은 m다. */
+internal data class RoutePoint(val code: Int, val x: Double, val y: Double, val remaining: Int)
+
+/**
+ * [to]가 [from]의 남은 길인지. 남은 안내 지점의 종류·좌표·거리가 모두 같아야 한다. 새 객체가 짧으면 [position]
+ * (from에서 목적지까지 남은 m) 근처에서 시작하고, 빠진 안내 지점은 모두 그 시작점보다 뒤에 있어야 한다.
+ */
+internal fun continuesRoute(
+  from: List<RoutePoint>, to: List<RoutePoint>, fromLength: Int, toLength: Int, position: Int?,
+): Boolean {
+  // 출발점은 새 객체가 시작하는 자리라 비교하지 않는다.
+  val before = from.filter { it.code != 100 }
+  val after = to.filter { it.code != 100 }
+  if (after.isEmpty() || before.size < after.size) return false
+  if (abs(fromLength - toLength) > SAME_ROUTE_TOLERANCE_M &&
+    (toLength > fromLength || position == null || abs(position - toLength) > ROUTE_START_TOLERANCE_M)) return false
+  return before.dropLast(after.size).all { it.remaining >= toLength } &&
+    before.takeLast(after.size).zip(after).all { (x, y) ->
+      x.code == y.code && abs(x.remaining - y.remaining) <= SAME_ROUTE_TOLERANCE_M &&
+        hypot(x.x - y.x, x.y - y.y) <= SAME_ROUTE_TOLERANCE_M
+    }
+}
+
 /** 회전 지시를 보여줘도 되는지 판단한다. 경로는 객체 동일성으로 비교하고 거리는 목적지까지 남은 m다. */
 internal class TurnGuideState {
   private enum class Phase { ON_ROUTE, SEARCHING, RETURN_UNCONFIRMED }
@@ -30,7 +59,6 @@ internal class TurnGuideState {
   private var leftAt = 0L
   private var leftRoute: Any? = null
   private var leftRemaining: Int? = null
-  private var leftCurrent = false
 
   private val keepsLostTurn get() = gpsLost && followedUntilLost
 
@@ -40,7 +68,6 @@ internal class TurnGuideState {
   fun outOfRoute(route: Any?, turnRemaining: Int, now: Long) {
     if (phase == Phase.ON_ROUTE) {
       val shown = route != null && distance(route, turnRemaining, now) != null
-      leftCurrent = shown && isCurrent(route!!, turnRemaining, now)
       leftRemaining = if (shown) knownRemaining(route!!) else null
       leftRoute = route
       leftAt = now
@@ -213,15 +240,6 @@ internal class TurnGuideState {
     return listOfNotNull(confirmed, held, left, start).filter { it >= now }.minOrNull()?.let { it - now + 1 }
   }
 
-  /** 최근에 확인된 회전인지. 차로처럼 현재 위치가 필요한 안내는 거리 표시와 달리 이 기준으로 내린다. */
-  fun isCurrent(route: Any, turnRemaining: Int, now: Long): Boolean = when {
-    distance(route, turnRemaining, now) == null -> false
-    phase != Phase.ON_ROUTE -> leftCurrent
-    hasFreshGuide(route, now) -> true
-    startsAt(route) -> now - startAt <= MAX_AGE_MS
-    else -> route === this.route && isConfirmed(now)
-  }
-
   private fun justLeft(now: Long) = leftRemaining != null && now - leftAt <= HOLD_MS
 
   /**
@@ -237,6 +255,16 @@ internal class TurnGuideState {
       else -> (route === this.route || isRenewed(route)) && (keepsLostTurn || isConfirmed(now))
     }
     return left.takeIf { shown }
+  }
+
+  /**
+   * 회전과 함께 차로를 보여줄지. 인자는 차로 끝점과 회전에서 목적지까지 남은 m다. 회전보다 앞이거나 같은 곳의
+   * 차로만, 마지막으로 아는 위치가 그 끝점을 지나지 않은 동안 보여준다. 이탈하면 회전과 달리 바로 내린다.
+   */
+  fun showsLane(route: Any, laneRemaining: Int, turnRemaining: Int, now: Long): Boolean {
+    if (phase != Phase.ON_ROUTE || turnRemaining < 0 || laneRemaining < turnRemaining) return false
+    if (distance(route, turnRemaining, now) == null) return false
+    return knownRemaining(route)?.let { it > laneRemaining } == true
   }
 
   companion object {

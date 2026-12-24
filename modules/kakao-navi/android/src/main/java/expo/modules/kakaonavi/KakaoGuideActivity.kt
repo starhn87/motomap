@@ -111,12 +111,10 @@ private const val ARRIVAL_CARD_MAX_WIDTH_DP = 420
 internal const val TURN_CARD_EDGE_INSET_DP = 12
 private const val LANE_DISTANCE_HEIGHT_DP = 26
 private const val LANE_CODE_HEIGHT_DP = 38
-private const val LANE_GPS_MAX_AGE_MS = 3_000L
 private const val TURN_MOVING_SPEED_KMH = 10
 private const val TURN_STILL_CHECK_MS = 5_000L
 private const val TURN_STILL_M = 10.0
 private const val TURN_STILL_GPS_AGE_MS = 3_000L
-private const val SAME_ROUTE_TOLERANCE_M = 2
 private const val LANE_HEIGHT_DP = LANE_DISTANCE_HEIGHT_DP + LANE_CODE_HEIGHT_DP
 // 안내 바 68dp와 시스템 내비게이션 영역 위 여백 8dp.
 internal const val GUIDE_FOOTER_OCCLUSION_DP = 76
@@ -527,6 +525,17 @@ internal fun turnCardManeuver(
   }
 }
 
+/** 회전 코드에 맞는 차로 화살표 방향. 앱이 해석하지 못하는 코드는 0이다. */
+internal fun laneHighlight(code: Int): Int = when (code) {
+  0 -> 4 // 직진
+  1 -> 2 // 좌회전
+  2 -> 6 // 우회전
+  3 -> 1 // 유턴
+  5 -> 3 // 좌측 분기
+  6 -> 5 // 우측 분기
+  else -> 0
+}
+
 internal fun laneRecommendationMatches(
   expectedHighlight: Int, turnType: Int, highlight: Int, suggestion: Int, busType: Int, hasSuggestion: Boolean,
 ): Boolean {
@@ -668,8 +677,7 @@ internal class KakaoGuideController(
   private val laneHorizontal = GuidePictureTranslation(View.TRANSLATION_X)
   private val pictureLocation = IntArray(2)
   private var laneGuide: View? = null
-  private var routeLaneGuide: KNGuide_Route? = null
-  // SDK 카드에 마지막으로 넣은 회전 지시. 차로 안내와 달리 경로 확인 중에도 유지한다.
+  // SDK 카드에 마지막으로 넣은 회전 지시. 차로도 이 지시의 것을 쓴다.
   private var currentTurnGuide: KNGuide_Route? = null
   private var maneuverTitle: String? = null
   private val turnState = TurnGuideState()
@@ -680,7 +688,6 @@ internal class KakaoGuideController(
   ).associateWith { GuidePictureTranslation(View.ALPHA) }
   private val waitingTextHorizontal = GuidePictureTranslation(View.TRANSLATION_X)
   private val waitingTextVertical = GuidePictureTranslation(View.TRANSLATION_Y)
-  private var laneRoute: WeakReference<KNRoute>? = null
   private var laneCode: View? = null
   private var laneVisible = false
   private var deferredLaneLayout = false
@@ -690,13 +697,11 @@ internal class KakaoGuideController(
   private val sdkNotices = MotoGuideSdkNotices()
   private var fallback: android.widget.Button? = null
   private var lastMatched: KNLocation? = null
-  private var lastLaneMatched: KNLocation? = null
   private var trafficStartRoute: KNRoute? = null
   private var trafficReplacedRoute: WeakReference<KNRoute>? = null
   private var awaitingUnchangedTrafficRoute = false
   private var trafficStart: KNLocation? = null
   private val expireTraffic = Runnable { updateTraffic() }
-  private val expireLane = Runnable { if (routeLaneGuide?.lane != null) updatePanel() }
   private var nativeControls = emptyList<View>()
   private var speedLabel: TextView? = null
   private var speedSigns = emptyList<View>()
@@ -1164,12 +1169,6 @@ internal class KakaoGuideController(
     return currentTurnGuide?.takeIf { turnDistance(it) != null }
   }
 
-  private fun isCurrentTurnGuide(guide: KNGuide_Route): Boolean {
-    val route = turnRoute(guide) ?: return false
-    val turn = guide.curDirection?.location ?: return false
-    return turnState.isCurrent(route, route.remainDistFromLocation(turn), android.os.SystemClock.elapsedRealtime())
-  }
-
   /** 현재 회전까지 남은 m. 아직 지나지 않았고 거리를 아는 지시만 카드에 쓴다. */
   private fun turnDistance(guide: KNGuide_Route): Int? {
     val route = turnRoute(guide) ?: return null
@@ -1198,15 +1197,13 @@ internal class KakaoGuideController(
     return (route.remainDistFromLocation(turn) - route.remainDistFromLocation(next)).takeIf { it >= 0 }
   }
 
-  /** 객체는 달라도 길이와 모든 안내 지점의 종류·좌표가 같으면 같은 경로다. */
+  /** 객체는 달라도 남은 길이 같으면 같은 경로다. SDK는 경로를 유지하면서 지금 위치에서 시작하는 새 객체를 주기도 한다. */
   private fun isSameRoute(a: KNRoute, b: KNRoute): Boolean {
-    val from = a.mainDirectionList().orEmpty()
-    val to = b.mainDirectionList().orEmpty()
-    return from.isNotEmpty() && from.size == to.size && abs(a.totalDist - b.totalDist) <= SAME_ROUTE_TOLERANCE_M &&
-      from.zip(to).all { (x, y) ->
-        x.rgCode == y.rgCode &&
-          hypot(x.location.pos.x - y.location.pos.x, x.location.pos.y - y.location.pos.y) <= SAME_ROUTE_TOLERANCE_M
-      }
+    fun points(route: KNRoute) = route.mainDirectionList().orEmpty().map {
+      RoutePoint(it.rgCode.value, it.location.pos.x.toDouble(), it.location.pos.y.toDouble(), route.remainDistFromLocation(it.location))
+    }
+    return continuesRoute(points(a), points(b), a.totalDist, b.totalDist,
+      turnState.progress(a, android.os.SystemClock.elapsedRealtime()))
   }
 
   /** 위치 콜백이 끊겨도 확인 시간이 지난 회전은 내린다. 확인되지 않은 콜백은 이 시각을 미루지 않는다. */
@@ -2082,7 +2079,6 @@ internal class KakaoGuideController(
 
   private fun resetTrafficRoute() {
     lastMatched = null
-    lastLaneMatched = null
     trafficStartRoute = null
     trafficStart = null
     awaitingUnchangedTrafficRoute = false
@@ -2094,11 +2090,8 @@ internal class KakaoGuideController(
 
   private fun replaceTrafficRoute(previous: KNRoute, next: KNRoute) {
     if (previous === next) return
-    // 같은 경로의 객체만 바뀌었으면 이전 지시를 비워도 마지막 거리를 이어받는다.
-    holdsTurn(previous, next)
-    routeLaneGuide = null
-    currentTurnGuide = null
-    lastLaneMatched = null
+    // 같은 경로의 객체만 바뀌었으면 새 지시가 올 때까지 이전 회전과 차로를 이어서 쓴다.
+    if (!holdsTurn(previous, next)) currentTurnGuide = null
     // 교체 콜백 직후에도 SDK 조회에서 직전 경로가 반환될 수 있다.
     trafficReplacedRoute = WeakReference(previous)
     if (trafficStartRoute !== next) {
@@ -2142,7 +2135,6 @@ internal class KakaoGuideController(
       val route = guidance?.routesOnGuide?.firstOrNull()
       if (!onRoute || refreshing || arrival != null || route == null || route === trafficReplacedRoute?.get()) {
         lastMatched = null
-        lastLaneMatched = null
         rail.awaitPosition()
         return
       }
@@ -2235,36 +2227,22 @@ internal class KakaoGuideController(
   }
 
   private fun canShowLane(): Boolean {
-    val engine = guidance ?: return false
-    val route = engine.routesOnGuide?.firstOrNull() ?: return false
-    val guide = routeLaneGuide ?: return false
+    // 회전 카드와 같은 지시를 쓰므로 회전을 내리면 차로도 함께 내린다.
+    val guide = verifiedTurnGuide() ?: return false
+    val route = turnRoute(guide) ?: return false
     val lane = guide.lane ?: return false
     val lanes = lane.laneInfos ?: return false
     val turn = guide.curDirection ?: return false
-    val origin = lastLaneMatched ?: return false
-    if (ended || !started || previewToken != null || refreshing || arrival != null || isSafetyScreen() || isBrowsingMap() ||
-      route !== laneRoute?.get() || route === trafficReplacedRoute?.get() ||
-      engine.guideState != KNGuideState.KNGuideState_OnRouteGuide || guide.hipassInfo != null ||
-      lastGps?.let { it.isFresh() && it.posTrust && abs(System.currentTimeMillis() - it.timestamp.timeInMillis) < LANE_GPS_MAX_AGE_MS } != true ||
-      origin.route !== route || lane.location.route !== route || turn.location.route !== route || lanes.size !in 1..10) return false
+    if (ended || !started || previewToken != null || isSafetyScreen() || isBrowsingMap() ||
+      guide.hipassInfo != null || lane.location.route !== route || lanes.size !in 1..10) return false
 
-    val remaining = route.remainDistFromLocation(origin)
     val laneEnd = route.remainDistFromLocation(lane.location)
     val turnEnd = route.remainDistFromLocation(turn.location)
-    if (turnEnd < 0 || laneEnd != turnEnd || !lane.location.isSameToLocation(turn.location) ||
-      remaining <= laneEnd || remaining > route.totalDist) return false
-    // 회전을 내렸으면 같은 지시의 차로도 내린다.
-    if (!isCurrentTurnGuide(guide)) return false
+    if (!turnState.showsLane(route, laneEnd, turnEnd, android.os.SystemClock.elapsedRealtime())) return false
 
-    val expectedHighlight = when (turn.rgCode.value) {
-      0 -> 4 // 직진
-      1 -> 2 // 좌회전
-      2 -> 6 // 우회전
-      3 -> 1 // 유턴
-      5 -> 3 // 좌측 분기
-      6 -> 5 // 우측 분기
-      else -> 0
-    }
+    // 앞 교차로의 차로는 이번 회전과 방향이 다른 것이 정상이라 SDK 추천을 그대로 쓴다.
+    val atTurn = laneEnd == turnEnd && lane.location.isSameToLocation(turn.location)
+    val expectedHighlight = if (atTurn) laneHighlight(turn.rgCode.value) else 0
     // 복합 차로에서는 SDK가 진행 화살표와 추천 차로를 따로 알려 준다.
     val hasSuggestion = lanes.any { it.suggest > 0 }
     return lanes.all { info ->
@@ -3006,8 +2984,6 @@ internal class KakaoGuideController(
   override fun guidanceCheckingRouteChange(guidance: KNGuidance) {
     awaitingUnchangedTrafficRoute = false
     refreshing = true
-    routeLaneGuide = null
-    lastLaneMatched = null
     view?.guidanceCheckingRouteChange(guidance)
     updatePanel()
   }
@@ -3045,7 +3021,6 @@ internal class KakaoGuideController(
     val turn = verifiedTurnGuide()?.curDirection?.location
     turnState.outOfRoute(turn?.route, turn?.route?.remainDistFromLocation(turn) ?: 0,
       android.os.SystemClock.elapsedRealtime())
-    routeLaneGuide = null
     view?.guidanceOutOfRoute(guidance)
     updatePanel()
     scheduleTurnExpiry()
@@ -3102,11 +3077,7 @@ internal class KakaoGuideController(
     updateDirectionBanner()
     val gps = locationGuide.gpsOrigin
     lastGps = gps
-    handler.removeCallbacks(expireLane)
-    val laneExpiry = LANE_GPS_MAX_AGE_MS + gps.timestamp.timeInMillis - System.currentTimeMillis()
-    if (laneExpiry in 1..(2 * LANE_GPS_MAX_AGE_MS)) handler.postDelayed(expireLane, laneExpiry + 20)
-    // 막대가 뒤로 보정된 거리를 거절해도 차선은 현재 회전 지점과 위치를 따로 확인한다.
-    lastLaneMatched = locationGuide.locationForPrimaryRoute?.takeIf { locationGuide.gpsMatched?.valid == true }
+    lastMatched = locationGuide.locationForPrimaryRoute?.takeIf { locationGuide.gpsMatched?.valid == true }
     locationGuide.locationForPrimaryRoute?.let { here ->
       val route = here.route ?: return@let
       // 두 좌표는 모두 KATEC이라 차이가 곧 m다.
@@ -3116,7 +3087,6 @@ internal class KakaoGuideController(
         android.os.SystemClock.elapsedRealtime())
     }
     scheduleTurnExpiry()
-    lastMatched = lastLaneMatched
     handler.removeCallbacks(expireTraffic)
     handler.postDelayed(expireTraffic, 10_100)
     roadName.update(locationGuide.location?.roadName, gps.pos.x.toDouble(), gps.pos.y.toDouble(), arrival != null)
@@ -3128,10 +3098,6 @@ internal class KakaoGuideController(
 
   override fun guidanceDidUpdateRouteGuide(guidance: KNGuidance, routeGuide: KNGuide_Route) {
     val primary = guidance.routesOnGuide?.firstOrNull()
-    routeLaneGuide = routeGuide.takeUnless {
-      refreshing || primary === trafficReplacedRoute?.get() || guidance.guideState != KNGuideState.KNGuideState_OnRouteGuide
-    }
-    laneRoute = primary?.let(::WeakReference)
     if (primary != null && primary !== trafficReplacedRoute?.get() && routeGuide.curDirection?.location?.route === primary) {
       // 다음 프레임보다 지시가 먼저 와도 같은 경로의 새 객체인지 확인해 둔다.
       currentTurnGuide?.curDirection?.location?.route?.takeIf { it !== primary }?.let { holdsTurn(it, primary) }
