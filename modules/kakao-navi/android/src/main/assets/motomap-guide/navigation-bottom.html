@@ -215,7 +215,7 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'">
   <style>
-    :root { color-scheme: light dark; --bg: #fff; --floating-bg: rgba(255,255,255,.8); --toast-bg: #18181b; --ink: #18181b; --muted: #71717a; --line: #e4e4e7; --brand: #18181b; --on-brand: #fff; --volume-blue: #1268fa; --track: #e4e4e7; --safe: 0px; --route-inactive: #b8bbc0; }
+    :root { color-scheme: light dark; --bar-text: 1; --bg: #fff; --floating-bg: rgba(255,255,255,.8); --toast-bg: #18181b; --ink: #18181b; --muted: #71717a; --line: #e4e4e7; --brand: #18181b; --on-brand: #fff; --volume-blue: #1268fa; --track: #e4e4e7; --safe: 0px; --route-inactive: #b8bbc0; }
     * { box-sizing: border-box; }
     @font-face { font-family: 'Pretendard'; src: url('Pretendard-Regular.woff2') format('woff2'); font-weight: 100 499; font-display: swap; }
     @font-face { font-family: 'Pretendard'; src: url('Pretendard-SemiBold.woff2') format('woff2'); font-weight: 500 699; font-display: swap; }
@@ -232,11 +232,12 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
     .panel.expanded { background: var(--bg); height: 100%; border-radius: 18px 18px 0 0; border-bottom: 0; padding-bottom: 0; }
     .toast { position: absolute; z-index: 2; bottom: 0; inset-inline: 0; height: 68px; display: flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: 16px; background: var(--toast-bg); color: #fafafa; font-size: 15px; font-weight: 650; text-align: center; pointer-events: none; }
     .toast[hidden] { display: none; }
-    .recenter { position: absolute; top: 0; left: calc(50% - 66px); width: 132px; height: 44px; padding: 0 10px; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--floating-bg); border: 1px solid var(--line); border-radius: 22px; font-size: 15px; font-weight: 650; }
+    .recenter { position: absolute; top: 0; left: 50%; transform: translateX(-50%); min-width: 132px; max-width: 100%; height: 44px; padding: 0 10px; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--floating-bg); border: 1px solid var(--line); border-radius: 22px; font-size: 15px; font-weight: 650; }
     .recenter { opacity: 1; visibility: visible; transition: opacity .18s ease, visibility .18s; }
     .recenter[hidden] { display: flex; opacity: 0; visibility: hidden; pointer-events: none; }
     @media (prefers-reduced-motion: reduce) { .recenter { transition: none; } }
     .recenter svg { width: 20px; height: 20px; }
+    /* 높이가 정해진 하단 막대의 글자는 RN 패널과 같이 1.15배까지만 커지게 한다(웹뷰의 글자 확대를 되돌리는 비율). */
     .bar { height: 68px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; gap: 0; padding: 0; }
     .bar button { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 24px; }
     .bar button svg { width: 23px; height: 23px; }
@@ -246,20 +247,20 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
     @keyframes refresh { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .bar #refreshButton.busy svg { animation: none; } }
     .bar #menuButton svg { width: 32px; height: 32px; stroke-width: 2; }
-    .bar .arrivedEnd { display: none; width: auto; height: 52px; margin: 0 4px 0 8px; padding: 0 16px; border-radius: 12px; background: #fafafa; color: #18181b; font-size: 16px; font-weight: 700; white-space: nowrap; }
+    .bar .arrivedEnd { display: none; width: auto; height: 52px; margin: 0 4px 0 8px; padding: 0 16px; border-radius: 12px; background: #fafafa; color: #18181b; font-size: calc(16px * var(--bar-text)); font-weight: 700; white-space: nowrap; }
     .arrived .bar { grid-template-columns: auto minmax(0, 1fr) 48px; }
     .arrived .bar .arrivedEnd { display: block; }
     .arrived .bar #refreshButton, .arrived .metrics { display: none; }
     .summary { text-align: center; min-width: 0; touch-action: pan-x; }
-    .destination { white-space: nowrap; flex-wrap: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 16px; font-weight: 600; line-height: 23px; color: var(--ink); min-width: 0; }
+    .destination { white-space: nowrap; flex-wrap: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: calc(16px * var(--bar-text)); font-weight: 600; line-height: calc(23px * var(--bar-text)); color: var(--ink); min-width: 0; }
     .placeName { min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .placeIcon { width: 21px; height: 21px; color: var(--ink); stroke-width: 2; }
     .placeIcon[hidden] { display: none; }
-    .metrics { display: flex; justify-content: center; align-items: baseline; gap: 6px; line-height: 30px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .metrics { display: flex; justify-content: center; align-items: baseline; gap: 6px; line-height: calc(30px * var(--bar-text)); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .metric { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .metricValue { font-size: 28px; font-weight: 700; letter-spacing: -.6px; }
-    .metricUnit { font-size: 18px; font-weight: 600; margin: 0 2px; }
-    .status { font-size: 14px; font-weight: 650; line-height: 24px; overflow: hidden; text-overflow: ellipsis; }
+    .metricValue { font-size: calc(28px * var(--bar-text)); font-weight: 700; letter-spacing: -.6px; }
+    .metricUnit { font-size: calc(18px * var(--bar-text)); font-weight: 600; margin: 0 2px; }
+    .status { font-size: calc(14px * var(--bar-text)); font-weight: 650; line-height: calc(24px * var(--bar-text)); overflow: hidden; text-overflow: ellipsis; }
     #drawer { display: none; height: 100%; padding: 0 20px calc(14px + var(--safe)); }
     .expanded #drawer { display: flex; flex-direction: column; }
     .expanded .bar { display: none; }
@@ -283,7 +284,7 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
     .end { flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 48px; margin-top: 14px; border-radius: 8px; background: var(--brand); color: var(--on-brand); font-size: 15px; font-weight: 650; }
     .end svg { width: 18px; height: 18px; }
     .end:active { opacity: .82; background: var(--brand); }
-    @media (max-width: 320px) { .metricValue { font-size: 24px; } .metricUnit { font-size: 16px; } }
+    @media (max-width: 320px) { .metricValue { font-size: calc(24px * var(--bar-text)); } .metricUnit { font-size: calc(16px * var(--bar-text)); } }
     @media (prefers-color-scheme: dark) { :root { --bg: #0a0a0a; --floating-bg: rgba(10,10,10,.8); --toast-bg: #0a0a0a; --ink: #fafafa; --route-inactive: #484b50; --muted: #a1a1aa; --line: #27272a; --brand: #fafafa; --on-brand: #0a0a0a; --volume-blue: #3984ff; --track: #3f3f46; } .volumeRange { color: #d4d4d8; } }
   </style>
 </head>
@@ -434,6 +435,7 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
           $('panel').classList.toggle('arrived', !!state.arrived);
           $('recenter').hidden = !browsing;
           document.documentElement.style.setProperty('--safe', Math.max(0, state.bottomInset || 0) + 'px');
+          document.documentElement.style.setProperty('--bar-text', Math.min(1, 1.15 / (state.fontScale || 1)));
           $('menuButton').setAttribute('aria-expanded', String(menuOpen));
           $('drawer').setAttribute('aria-hidden', String(!expanded));
           if (wasMenuOpen !== menuOpen) {

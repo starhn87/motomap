@@ -53,6 +53,7 @@ async function volumeFixture(initial = 0.4) {
       },
       'react-native': {
         View: 'View', Text: 'Text', Pressable: 'Pressable', useColorScheme: () => 'light',
+        useWindowDimensions: () => ({ fontScale: 1 }),
         StyleSheet: { create: (value: unknown) => value },
         PanResponder: { create: () => ({ panHandlers: {} }) },
         AccessibilityInfo: { addEventListener: () => ({ remove() {} }), isReduceMotionEnabled: async () => false },

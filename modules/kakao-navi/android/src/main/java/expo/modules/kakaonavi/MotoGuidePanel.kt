@@ -48,6 +48,11 @@ internal class MotoGuidePanel(
   override var expanded = false
     private set
 
+  /** 웹뷰가 시스템 글자 크기만큼 글자를 키우므로 "현재 위치로" 터치 폭과 메뉴 높이도 함께 키운다. */
+  private val fontScale = root.resources.configuration.fontScale.coerceAtLeast(1f)
+  private val recenterHalfWidth = (66 + 38 * (fontScale - 1f)).roundToInt()
+  private val menuHeight = (238 + 20 * (fontScale - 1f)).roundToInt()
+
   private val backdrop = View(root.context).apply {
     setBackgroundColor(0x55000000)
     visibility = View.GONE
@@ -61,7 +66,7 @@ internal class MotoGuidePanel(
         val browsing = state["showRecenter"] == true
         val inBar = event.y >= height - dp(68)
         val inRecenter = browsing && event.y <= dp(44) &&
-          kotlin.math.abs(event.x - width / 2f) <= dp(66)
+          kotlin.math.abs(event.x - width / 2f) <= dp(recenterHalfWidth)
         if (!inBar && !inRecenter) return false
       }
       return super.dispatchTouchEvent(event)
@@ -186,7 +191,7 @@ internal class MotoGuidePanel(
   private fun render() {
     if (!ready) return
     layout()
-    val json = JSONObject(state + mapOf("expanded" to expanded, "menuOpen" to expanded)).toString()
+    val json = JSONObject(state + mapOf("expanded" to expanded, "menuOpen" to expanded, "fontScale" to fontScale.toDouble())).toString()
     if (json == lastRendered) return
     lastRendered = json
     web.evaluateJavascript("window.MotoMapBottom.render(JSON.parse(${JSONObject.quote(json)}))", null)
@@ -200,7 +205,7 @@ internal class MotoGuidePanel(
     val viewportWidth = root.width - root.paddingLeft - root.paddingRight
     val viewportHeight = root.height - root.paddingTop - root.paddingBottom
     val height = when {
-      expanded -> minOf(dp(238), (viewportHeight - dp(24)).takeIf { it > 0 } ?: dp(238))
+      expanded -> minOf(dp(menuHeight), (viewportHeight - dp(24)).takeIf { it > 0 } ?: dp(menuHeight))
       else -> dp(120)
     }
     val landscape = root.width > root.height
