@@ -31,7 +31,8 @@ final class MotoGuideSdkNotices {
   void capture(KNComponentInfoType type, String message) {
     if (type == shownType) return;
     shownType = type;
-    pendingMessage = message == null ? null : message.replace('\n', ' ').trim();
+    // 경로 확인 중에는 새로고침 아이콘만 돌린다. 결과 문구는 그대로 보여준다.
+    pendingMessage = message == null || type == KNComponentInfoType.DynamicDetecting ? null : message.replace('\n', ' ').trim();
   }
 
   void showPending(Predicate<String> show) {

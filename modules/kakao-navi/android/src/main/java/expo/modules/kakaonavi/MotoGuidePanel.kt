@@ -60,7 +60,7 @@ internal class MotoGuidePanel(
       if (!expanded && event.actionMasked == MotionEvent.ACTION_DOWN) {
         val browsing = state["showRecenter"] == true
         val inBar = event.y >= height - dp(68)
-        val inRecenter = browsing && state["fullWidthStatus"] == null && event.y <= dp(44) &&
+        val inRecenter = browsing && event.y <= dp(44) &&
           kotlin.math.abs(event.x - width / 2f) <= dp(66)
         if (!inBar && !inRecenter) return false
       }

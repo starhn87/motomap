@@ -24,12 +24,26 @@ internal class TurnGuideState {
   // 끊기기 직전까지 경로를 따라가고 있었는지. 이미 벗어났을 수 있으면 끊긴 동안 회전을 남기지 않는다.
   private var followedUntilLost = false
   private var unconfirmedSamples = 0
+  // 경로가 시작된 지점. 첫 위치를 받기 전에는 진행 거리를 여기서만 안다.
+  private var startRoute: Any? = null
+  private var startRemaining = 0
+  private var startAt = 0L
+  // 이탈하기 직전에 보여주던 회전.
+  private var leftAt = 0L
+  private var leftRoute: Any? = null
+  private var leftDisplay = TurnDisplay.NONE
 
   private val keepsLostTurn get() = gpsLost && followedUntilLost
 
   val searching get() = phase == Phase.SEARCHING
 
-  fun outOfRoute() {
+  /** [route]와 [shown]은 이탈 직전에 보여주던 회전이다. 이탈이 이어져도 유지 시간을 다시 세지 않는다. */
+  fun outOfRoute(route: Any?, shown: TurnDisplay, now: Long) {
+    if (phase == Phase.ON_ROUTE) {
+      leftAt = now
+      leftRoute = route
+      leftDisplay = shown
+    }
     phase = Phase.SEARCHING
     followedUntilLost = false
     resetReturn()
@@ -43,6 +57,28 @@ internal class TurnGuideState {
   fun routeSettled() {
     phase = Phase.ON_ROUTE
   }
+
+  /** 새 안내나 새 경로가 목적지까지 [remaining]m 남은 지점에서 시작했다. */
+  fun routeStarted(route: Any, remaining: Int, now: Long) {
+    routeSettled()
+    startRoute = route
+    startRemaining = remaining
+    startAt = now
+  }
+
+  private fun startsAt(route: Any) = route === startRoute && route !== this.route
+
+  /** 지금 알고 있는 진행 위치(목적지까지 남은 m). 경로 위 위치가 확인되지 않으면 null이다. */
+  fun progress(route: Any, now: Long): Int? = when {
+    phase != Phase.ON_ROUTE -> null
+    route === this.route -> remaining.takeIf { confirmedAt?.let { now - it <= MAX_AGE_MS } == true }
+    startsAt(route) -> startRemaining
+    else -> null
+  }
+
+  /** 첫 위치를 받기 전에 경로 시작점부터 회전까지 남은 m. 위치가 오면 SDK가 거리를 쓴다. */
+  fun distanceFromStart(route: Any, turnRemaining: Int): Int? =
+    if (startsAt(route)) (startRemaining - turnRemaining).takeIf { it >= 0 } else null
 
   /** 지시는 경로에 맞춘 위치로 정해진다. 나란한 도로에서도 올 수 있어 이탈 뒤 복귀의 근거로 쓰지 않는다. */
   fun guideReceived(route: Any, now: Long) {
@@ -62,12 +98,18 @@ internal class TurnGuideState {
   ) {
     val step = if (route === this.route) this.remaining - remaining else null
     val lost = offset == null
+    val starting = startsAt(route)
     if (step == null) {
       // 끊긴 동안 같은 경로의 객체만 바뀌었으면 마지막 확인을 이어받는다.
       if (!lost || !isRenewed(route)) {
         confirmedAt = null
         followedUntilLost = false
         unconfirmedSamples = 0
+      }
+      // 시작 지점을 아는 경로는 첫 위치가 무효여도 첫 회전을 바로 내리지 않는다.
+      if (starting) {
+        confirmedAt = startAt
+        followedUntilLost = lost
       }
       resetReturn()
     }
@@ -114,7 +156,9 @@ internal class TurnGuideState {
    * 길어도 [HOLD_MS] 동안만 이전 객체의 지시를 유지한다. GPS가 끊겨 있으면 다음 위치까지 기다린다.
    */
   fun holds(from: Any, to: Any, now: Long, same: () -> Boolean): Boolean {
-    if (phase != Phase.ON_ROUTE || route === to) return false
+    if (route === to) return false
+    // 이탈 뒤 SDK의 경로가 먼저 바뀌어도 교체 콜백까지는 이전 회전을 둔다.
+    if (phase != Phase.ON_ROUTE) return from === leftRoute && justLeft(now)
     if (heldFrom !== from || heldTo !== to) {
       heldFrom = from
       heldTo = to
@@ -130,18 +174,30 @@ internal class TurnGuideState {
   fun expiresIn(now: Long): Long? {
     val confirmed = maxOf(guideAt, confirmedAt ?: 0L) + MAX_AGE_MS
     val held = if (heldSame && route !== heldTo && !keepsLostTurn) heldAt + HOLD_MS else null
-    return listOfNotNull(confirmed, held).filter { it >= now }.minOrNull()?.let { it - now + 1 }
+    val left = if (phase != Phase.ON_ROUTE && leftDisplay != TurnDisplay.NONE) leftAt + HOLD_MS else null
+    val start = if (startRoute != null && startRoute !== route) startAt + MAX_AGE_MS else null
+    return listOfNotNull(confirmed, held, left, start).filter { it >= now }.minOrNull()?.let { it - now + 1 }
   }
 
   /** 거리까지 확인된 회전인지. 차로처럼 현재 위치가 필요한 안내는 이 기준을 쓴다. */
-  fun isCurrent(route: Any, turnRemaining: Int, departure: Boolean, now: Long) =
-    display(route, turnRemaining, departure, now) == TurnDisplay.FULL
+  fun isCurrent(route: Any, turnRemaining: Int, now: Long) = display(route, turnRemaining, now) == TurnDisplay.FULL
 
-  fun display(route: Any, turnRemaining: Int, departure: Boolean, now: Long): TurnDisplay {
-    if (phase != Phase.ON_ROUTE) return TurnDisplay.NONE
+  private fun justLeft(now: Long) = leftDisplay != TurnDisplay.NONE && now - leftAt <= HOLD_MS
+
+  fun display(route: Any, turnRemaining: Int, now: Long): TurnDisplay {
+    if (phase != Phase.ON_ROUTE) {
+      val passed = this.route === route && turnRemaining > remaining
+      return if (route === leftRoute && !passed && justLeft(now)) leftDisplay else TurnDisplay.NONE
+    }
     val guideFresh = guideRoute === route && now - guideAt <= MAX_AGE_MS
-    // 첫 위치를 받기 전에는 출발 지시만 시간제한 없이 유지한다.
-    if (this.route !== route) return if (departure || guideFresh) TurnDisplay.FULL else TurnDisplay.NONE
+    if (this.route !== route) {
+      if (startsAt(route)) {
+        // 시작 지점보다 뒤에 있는 회전은 이미 지났다.
+        if (turnRemaining > startRemaining) return TurnDisplay.NONE
+        return if (guideFresh || now - startAt <= MAX_AGE_MS) TurnDisplay.FULL else TurnDisplay.WITHOUT_DISTANCE
+      }
+      return if (guideFresh) TurnDisplay.FULL else TurnDisplay.NONE
+    }
     // SDK는 위치마다 다음 지시를 먼저 알린 뒤 위치를 알린다. 위치가 회전을 지났다면 옛 지시다.
     if (turnRemaining > remaining) return TurnDisplay.NONE
     if (guideFresh || confirmedAt?.let { now - it <= MAX_AGE_MS } == true) return TurnDisplay.FULL

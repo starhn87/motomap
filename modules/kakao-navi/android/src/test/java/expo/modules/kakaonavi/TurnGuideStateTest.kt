@@ -20,14 +20,17 @@ class TurnGuideStateTest {
     state.positionUpdated(on, remaining, valid, moving, offset, now, now)
   }
 
-  private fun shown(turn: Int = 1_500, on: Any = route) = state.isCurrent(on, turn, departure = false, now = now)
+  private fun shown(turn: Int = 1_500, on: Any = route) = state.isCurrent(on, turn, now = now)
+  /** 이탈 콜백. 화면이 하듯 직전에 보여주던 회전을 함께 넘긴다. */
+  private fun leave(turn: Int = 1_500, on: Any = route) = state.outOfRoute(on, display(turn, on), now)
   private fun fallback() = turnCardFallback(state.searching)
 
   private fun leaveRoute() {
     state.guideReceived(route, now)
     repeat(3) { position() }
     assertTrue(shown())
-    state.outOfRoute()
+    leave()
+    now += 3_001
     assertFalse(shown())
     assertEquals("경로 재탐색 중", fallback())
   }
@@ -138,7 +141,8 @@ class TurnGuideStateTest {
     state.guideReceived(route, now)
     position()
     assertFalse(state.holds(route, Any(), now) { false })
-    state.outOfRoute()
+    leave()
+    now += 3_001
     assertFalse(state.holds(route, Any(), now) { true })
     state.searchEnded()
     assertFalse(state.holds(route, Any(), now) { true })
@@ -174,7 +178,7 @@ class TurnGuideStateTest {
     leaveRoute()
     state.searchEnded()
     repeat(2) { position() }
-    state.outOfRoute()
+    leave()
     assertEquals("경로 재탐색 중", fallback())
     position()
     assertFalse(shown())
@@ -247,14 +251,7 @@ class TurnGuideStateTest {
     assertFalse(shown(turn = remaining + 1))
   }
 
-  @Test fun `첫 위치 전에는 출발만 계속 보여준다`() {
-    state.guideReceived(route, now)
-    now += 60_000
-    assertTrue(state.isCurrent(route, 2_000, departure = true, now = now))
-    assertFalse(state.isCurrent(route, 1_500, departure = false, now = now))
-  }
-
-  private fun display(turn: Int = 1_500, on: Any = route) = state.display(on, turn, departure = false, now = now)
+  private fun display(turn: Int = 1_500, on: Any = route) = state.display(on, turn, now = now)
 
   /** GPS가 끊긴 뒤의 콜백. SDK가 추정 위치를 옮기지 않으면 [advance]는 0이다. */
   private fun lostPosition(advance: Int = 0, on: Any = route) = position(advance, valid = false, offset = null, on = on)
@@ -319,17 +316,19 @@ class TurnGuideStateTest {
     assertEquals(TurnDisplay.NONE, display())
   }
 
-  @Test fun `끊긴 동안 이탈하거나 다른 경로로 바뀌면 바로 내린다`() {
+  @Test fun `끊긴 동안 다른 경로로 바뀌면 바로 내리고 이탈하면 3초 뒤 내린다`() {
     loseGps()
     assertEquals(TurnDisplay.WITHOUT_DISTANCE, display())
     lostPosition(on = Any())
     assertEquals(TurnDisplay.NONE, display())
-    state.outOfRoute()
+    leave()
     assertEquals(TurnDisplay.NONE, display())
 
     position()
     loseGps()
-    state.outOfRoute()
+    leave()
+    assertEquals(TurnDisplay.WITHOUT_DISTANCE, display())
+    now += 3_001
     assertEquals(TurnDisplay.NONE, display())
     state.searchEnded()
     lostPosition()
@@ -378,5 +377,99 @@ class TurnGuideStateTest {
     assertEquals(TurnDisplay.WITHOUT_DISTANCE, display(on = renewed))
     position(on = renewed)
     assertEquals(TurnDisplay.FULL, display(on = renewed))
+  }
+
+  @Test fun `이탈한 뒤 3초 동안만 이전 회전을 유지하고 새 경로가 오면 바로 바꾼다`() {
+    state.guideReceived(route, now)
+    repeat(3) { position() }
+    leave()
+    val left = now
+    assertTrue(state.searching)
+    assertEquals(TurnDisplay.FULL, display())
+    assertEquals(3_001L, state.expiresIn(now))
+    // SDK의 경로가 교체 콜백보다 먼저 바뀌어도 이전 회전을 둔다.
+    assertTrue(state.holds(route, Any(), now) { false })
+    repeat(3) { position(advance = 0) }
+    assertEquals(left + 3_000, now)
+    assertEquals(TurnDisplay.FULL, display())
+    now++
+    assertEquals(TurnDisplay.NONE, display())
+    assertEquals("경로 재탐색 중", fallback())
+
+    val next = Any()
+    assertFalse(state.holds(route, next, now) { true })
+    state.routeStarted(next, 900, now)
+    assertFalse(state.searching)
+    assertFalse(state.holds(route, next, now) { false })
+    assertEquals(TurnDisplay.FULL, display(turn = 800, on = next))
+  }
+
+  @Test fun `이탈이 이어져도 유지 시간을 늘리지 않고 새 경로가 오면 3초 안에도 이전 회전을 내린다`() {
+    position()
+    leave()
+    now += 2_000
+    leave()
+    now += 1_001
+    assertEquals(TurnDisplay.NONE, display())
+
+    repeat(4) { position() }
+    leave()
+    assertEquals(TurnDisplay.FULL, display())
+    state.routeStarted(Any(), 900, now)
+    lostPosition(on = Any())
+    assertEquals(TurnDisplay.NONE, display())
+  }
+
+  @Test fun `이탈할 때 보이지 않던 회전이나 지난 회전은 유지하지 않는다`() {
+    position()
+    now += TurnGuideState.MAX_AGE_MS + 1
+    leave()
+    assertEquals(TurnDisplay.NONE, display())
+    state.routeSettled()
+    position()
+    leave(turn = remaining)
+    assertEquals(TurnDisplay.FULL, display(turn = remaining))
+    assertEquals(TurnDisplay.NONE, display(turn = remaining + 1))
+  }
+
+  @Test fun `새 경로는 첫 위치 전에도 시작 지점부터 첫 회전과 거리를 보여준다`() {
+    state.routeStarted(route, 2_000, now)
+    assertEquals(2_000, state.progress(route, now))
+    assertEquals(TurnDisplay.FULL, display())
+    assertEquals(500, state.distanceFromStart(route, 1_500))
+    // 시작 지점보다 뒤에 있는 회전과 다른 경로의 회전은 쓰지 않는다.
+    assertEquals(TurnDisplay.NONE, display(turn = 2_001))
+    assertEquals(TurnDisplay.NONE, display(on = Any()))
+    assertEquals(null, state.progress(Any(), now))
+    position()
+    assertEquals(null, state.distanceFromStart(route, 1_500))
+    assertEquals(remaining, state.progress(route, now))
+  }
+
+  @Test fun `새 경로의 첫 위치가 10초 넘게 없으면 거리만 숨긴다`() {
+    now += 60_000
+    state.routeStarted(route, 2_000, now)
+    assertEquals(TurnGuideState.MAX_AGE_MS + 1, state.expiresIn(now))
+    now += TurnGuideState.MAX_AGE_MS
+    assertEquals(TurnDisplay.FULL, display())
+    now++
+    assertEquals(TurnDisplay.WITHOUT_DISTANCE, display())
+    lostPosition()
+    assertEquals(TurnDisplay.WITHOUT_DISTANCE, display())
+    position()
+    assertEquals(TurnDisplay.FULL, display())
+  }
+
+  @Test fun `진행 위치가 확인되지 않으면 경로에서 회전을 고르지 않는다`() {
+    assertEquals(null, state.progress(route, now))
+    position()
+    assertEquals(remaining, state.progress(route, now))
+    now += TurnGuideState.MAX_AGE_MS + 1
+    assertEquals(null, state.progress(route, now))
+    position()
+    leave()
+    assertEquals(null, state.progress(route, now))
+    state.searchEnded()
+    assertEquals(null, state.progress(route, now))
   }
 }

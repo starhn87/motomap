@@ -73,7 +73,7 @@ internal class MotoGuideRnPanel(
           x in dp(12)..(chromeWidth - dp(12))
         val browsing = state["showRecenter"] == true
         val recenterBottom = if (landscape) footer + 10 else 84
-        val inRecenter = browsing && state["fullWidthStatus"] == null &&
+        val inRecenter = browsing &&
           event.y in (chromeHeight - dp(recenterBottom + 44))..(chromeHeight - dp(recenterBottom)) &&
           kotlin.math.abs(x - chromeWidth / 2f) <= dp(68)
         fun inButton(left: Float, top: Float) = x >= left && x < left + dp(48) &&

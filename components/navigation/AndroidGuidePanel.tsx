@@ -14,7 +14,7 @@ import {
   type GestureResponderEvent,
 } from 'react-native';
 import Animated, {
-  Easing, useAnimatedStyle, useSharedValue, withTiming,
+  Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming,
 } from 'react-native-reanimated';
 
 import { Text } from '@/components/ui/AppText';
@@ -40,7 +40,6 @@ type Summary = {
   remainingTime?: number;
   remainingDistance?: number;
   status?: string;
-  fullWidthStatus?: string;
   arrived?: boolean;
   showRecenter?: boolean;
   showZoom?: boolean;
@@ -96,14 +95,30 @@ const VOLUME_CONFIRMATION_MS = 500;
 
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
 
-function Control({ icon, label, onPress, disabled, expanded, color }: {
-  icon: Icon; label: string; onPress: () => void; disabled?: boolean; expanded?: boolean; color: string;
+/** 경로를 확인하는 동안 새로고침 아이콘만 돌린다. */
+function RefreshIcon({ spinning, color }: { spinning: boolean; color: string }) {
+  const turn = useSharedValue(0);
+  useEffect(() => {
+    if (!spinning) return;
+    turn.value = 0;
+    turn.value = withRepeat(withTiming(360, { duration: 1000, easing: Easing.linear }), -1);
+    return () => {
+      cancelAnimation(turn);
+      turn.value = 0;
+    };
+  }, [spinning, turn]);
+  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value}deg` }] }));
+  return <Animated.View style={style}><MaterialIcons name="refresh" size={26} color={color} /></Animated.View>;
+}
+
+function Control({ icon, label, onPress, busy, reducedMotion, expanded, color }: {
+  icon: Icon; label: string; onPress: () => void; busy?: boolean; reducedMotion?: boolean; expanded?: boolean; color: string;
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
-    accessibilityState={{ disabled, expanded }} disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [styles.control, (disabled || pressed) && styles.dimmed]}>
+    accessibilityState={{ disabled: busy, busy, expanded }} disabled={busy} onPress={onPress}
+    style={({ pressed }) => [styles.control, pressed && styles.dimmed]}>
     {icon === 'refresh'
-      ? <MaterialIcons name="refresh" size={26} color={color} />
+      ? <RefreshIcon spinning={!!busy && !reducedMotion} color={color} />
       : <Ionicons name={icon} size={icon === 'menu' ? 30 : 22} color={color} />}
   </Pressable>;
 }
@@ -386,7 +401,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
         night={state.nextTurnNight ?? (tone === DARK)} right={RAIL_RIGHT_INSET} bottom={railBottom} onPress={act} />}
       {legacyLanePanel && !expanded && !browsing && state.lane && <GuideLaneStrip value={state.lane}
         bottom={BAR_HEIGHT + BAR_INSET + 4} dark={tone === DARK} />}
-      {!expanded && browsing && !state.fullWidthStatus && <Pressable
+      {!expanded && browsing && <Pressable
         accessibilityRole="button" accessibilityLabel="현재 위치로"
         onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
         style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter, dockFooter && { bottom: DOCKED_BAR_HEIGHT + 10 },
@@ -399,26 +414,25 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
           dockFooter && styles.dockedBar,
           dockFooter && { bottom: -systemBottom, height: DOCKED_BAR_HEIGHT + systemBottom, paddingBottom: systemBottom },
           expanded && !landscape && styles.hidden]} testID="android-guide-bar">
-        {state.fullWidthStatus ? <Text accessibilityLiveRegion="polite" style={styles.wideStatus}>{state.fullWidthStatus}</Text> : <>
-          {state.arrived
-            ? <Pressable accessibilityRole="button" hitSlop={8} onPress={() => act('end')}
-              style={({ pressed }) => [styles.arrivedEnd, wideFooter && styles.wideArrivedEnd, pressed && styles.dimmed]}>
-              <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.arrivedEndLabel}>안내 종료</Text>
-            </Pressable>
-            : <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy} />}
-          <View style={[styles.summary, wideFooter && styles.wideSummary]} {...sheetDrag.panHandlers}>
-            <View style={[styles.inline, styles.placeRow, wideFooter && styles.wideColumn]}>
-              <Ionicons name={barDestination ? 'location-outline' : 'navigate'} size={21} color={PAPER} />
-              <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${barDestination ? '목적지' : '현재 위치'} ${barPlace}`}
-                style={styles.place}>{barPlace}</Text>
-            </View>
-            {!state.arrived && <View style={[styles.inline, styles.metrics, wideFooter && styles.wideColumn]}>
-              {valid ? <GuideSummaryMetrics seconds={time} meters={meters} color={PAPER} />
-                : <Text numberOfLines={1} style={[styles.label, styles.barLabel]}>{state.status ?? '안내 준비 중'}</Text>}
-            </View>}
+        {state.arrived
+          ? <Pressable accessibilityRole="button" hitSlop={8} onPress={() => act('end')}
+            style={({ pressed }) => [styles.arrivedEnd, wideFooter && styles.wideArrivedEnd, pressed && styles.dimmed]}>
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.arrivedEndLabel}>안내 종료</Text>
+          </Pressable>
+          : <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')}
+            busy={state.busy} reducedMotion={reducedMotion} />}
+        <View style={[styles.summary, wideFooter && styles.wideSummary]} {...sheetDrag.panHandlers}>
+          <View style={[styles.inline, styles.placeRow, wideFooter && styles.wideColumn]}>
+            <Ionicons name={barDestination ? 'location-outline' : 'navigate'} size={21} color={PAPER} />
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${barDestination ? '목적지' : '현재 위치'} ${barPlace}`}
+              style={styles.place}>{barPlace}</Text>
           </View>
-          <Control color={PAPER} icon="menu" label="길안내 메뉴 열기" onPress={() => act('menu')} expanded={false} />
-        </>}
+          {!state.arrived && <View style={[styles.inline, styles.metrics, wideFooter && styles.wideColumn]}>
+            {valid ? <GuideSummaryMetrics seconds={time} meters={meters} color={PAPER} />
+              : <Text numberOfLines={1} style={[styles.label, styles.barLabel]}>{state.status ?? '안내 준비 중'}</Text>}
+          </View>}
+        </View>
+        <Control color={PAPER} icon="menu" label="길안내 메뉴 열기" onPress={() => act('menu')} expanded={false} />
       </View>
       {/* 시트와 하단 바를 유지해 전환 프레임에서 뷰를 다시 만들지 않는다. */}
       <View pointerEvents={expanded ? 'box-none' : 'none'}
@@ -475,7 +489,6 @@ const styles = StyleSheet.create({
   place: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontWeight: '600', fontSize: 16, lineHeight: 23, includeFontPadding: false, flexShrink: 1 },
   label: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600', flexShrink: 1 },
   barLabel: { color: PAPER },
-  wideStatus: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontSize: 16, fontWeight: '600', flex: 1, textAlign: 'center' },
   recenter: { position: 'absolute', bottom: 84, width: 132, alignSelf: 'center', height: 44, borderRadius: 22, borderWidth: 1,
     backgroundColor: PAPER, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 5, paddingHorizontal: 12, elevation: 3 },
