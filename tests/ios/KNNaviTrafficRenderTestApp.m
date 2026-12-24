@@ -1083,6 +1083,9 @@ static BOOL CheckManeuverTitles(void) {
       [KNNaviManeuverTitle(KNRGCode_RightOverPathSide, KNRGCode_Straight, 0) isEqualToString:@"고가차도 옆길"] &&
       [KNNaviManeuverTitle(KNRGCode_LeftUnderPath, KNRGCode_Straight, 0) isEqualToString:@"지하차도 진입"] &&
       KNNaviManeuverTitle(KNRGCode_Direction_1, KNRGCode_Straight, 0) == nil &&
+      [KNNaviManeuverTitle(KNRGCode_Via, KNRGCode_Straight, 0) isEqualToString:@"경유지"] &&
+      [KNNaviManeuverTitle((KNRGCode)1029, KNRGCode_Straight, 0) isEqualToString:@"경유지"] &&
+      KNNaviManeuverTitle((KNRGCode)1028, KNRGCode_Straight, 0) == nil &&
       [KNNaviManeuverTitle(KNRGCode_RotaryDirection_12, KNRGCode_Straight, 0) isEqualToString:@"로터리 통과"] &&
       [KNNaviManeuverTitle(KNRGCode_RoundaboutDirection_12, KNRGCode_Straight, 0) isEqualToString:@"회전교차로 통과"] &&
       [KNNaviManeuverTitle(KNRGCode_UTurn, KNRGCode_Straight, 0) isEqualToString:@"유턴"];

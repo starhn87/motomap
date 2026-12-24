@@ -263,8 +263,8 @@ static void installBackgroundGate(void) {
   for (NSUInteger i = 0; i + 1 < flatVias.count; i += 2) {
     IntPoint pt = [sdk convertWGS84ToKATECWithLongitude:flatVias[i].doubleValue
                                                latitude:flatVias[i + 1].doubleValue];
-    NSString *name = [NSString stringWithFormat:@"경유지 %lu", (unsigned long)(i / 2 + 1)];
-    [vias addObject:[[KNPOI alloc] initWithName:name x:pt.x y:pt.y]];
+    // 하나를 지나면 순서가 바뀌므로 이름에 번호를 넣지 않는다.
+    [vias addObject:[[KNPOI alloc] initWithName:@"경유지" x:pt.x y:pt.y]];
   }
   return vias;
 }
