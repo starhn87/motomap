@@ -91,6 +91,7 @@ import com.kakaomobility.knsdk.ui.view.KNNaviView
 import com.kakaomobility.knsdk.ui.view.KNMarqueeTextView
 import com.kakaomobility.knsdk.map.uicustomsupport.renewal.theme.base.KNMapRouteTheme
 import com.kakaomobility.knsdk.ui.component.KNComponentCurPositionView
+import com.kakaomobility.knsdk.ui.component.KNComponentSignView
 import com.kakaomobility.knsdk.ui.component.MapViewCameraMode
 import com.kakaomobility.knsdk.ui.view.KNNaviView_GuideStateDelegate
 import com.kakaomobility.knsdk.ui.view.KNNaviView_StateDelegate
@@ -1258,7 +1259,7 @@ internal class KakaoGuideController(
 
   /** SDK는 지시가 바뀔 때만 콜백을 주므로, 카드가 비면 SDK에 남은 현재 지시를 직접 읽는다. */
   private fun restoreTurnGuide() {
-    if (!started || isSafetyScreen() || isTurn(verifiedTurnGuide()?.curDirection)) return
+    if (!started || arrival != null || isSafetyScreen() || isTurn(verifiedTurnGuide()?.curDirection)) return
     val engine = guidance ?: return
     val current = engine.routeGuide
     val guide = current?.takeIf { it !== currentTurnGuide && isTurn(it.curDirection) && turnDistance(it) != null }
@@ -2414,6 +2415,12 @@ internal class KakaoGuideController(
     // SDK가 그린 도착 핀도 함께 지워지므로 우리 핀을 따로 놓는다.
     map.removeRouteCustomObjects()
     map.setAroundSafeties(emptyList())
+    // 어린이 보호구역과 버스전용차로 표지는 단속 안내가 아니라 경로 안내로 들어와 아래 빈 안내로는 지워지지 않는다.
+    // 도착한 동안에는 경로 안내를 넘기지 않으므로 다시 채워지지 않고, 새 안내가 시작되면 SDK가 다시 넣는다.
+    speedSigns.filterIsInstance<KNComponentSignView>().forEach {
+      it.busLane = null
+      it.safetyZone = null
+    }
     guidance?.let {
       naviView.guidanceDidUpdateSafetyGuide(it, MotoGuideArrivalSigns.safetyGuide(null))
       naviView.didUpdateCitsGuide(it, MotoGuideArrivalSigns.noSignals())
