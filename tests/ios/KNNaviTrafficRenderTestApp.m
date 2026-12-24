@@ -679,6 +679,45 @@ static NSDictionary *CheckUnconfirmedDirection(KNNaviRouteView *view, NSString *
            @"restoresDirection": @(restoresDirection), @"restoredTitle": status.text ?: @""};
 }
 
+// 차로가 보일 때 한 번의 배치로 교차로 그림 크기가 정해져야 한다. 뒤이어 다시 바뀌면 가로 배치가 끝없이 되풀이된다.
+static NSDictionary *CheckLaneBeforeJunction(KNNaviRouteView *view) {
+  UIView *lane = object_getIvar(view, class_getInstanceVariable(KNNaviView.class, "laneView"));
+  UIView *popup = object_getIvar(view, class_getInstanceVariable(KNNaviView.class, "imgDirView"));
+  Ivar imageField = class_getInstanceVariable(lane.class, "laneView");
+  Ivar bitmapField = class_getInstanceVariable(lane.class, "laneImg");
+  if (!popup || !imageField || !bitmapField) return @{@"passed":@NO, @"reason":@"SDK view unavailable"};
+  UIImageView *image = object_getIvar(lane, imageField);
+  UIImage *bitmap = object_getIvar(lane, bitmapField), *shown = image.image;
+  NSNumber *width = [lane valueForKey:@"laneBgWidth"];
+  BOOL hidden = lane.hidden;
+  NSMutableArray<KNLane_LaneInfo *> *lanes = [NSMutableArray new];
+  for (NSUInteger index = 0; index < 4; index++) {
+    KNLane_LaneInfo *info = [KNLane_LaneInfo new];
+    [info setValue:@2 forKey:@"turnType"];
+    [lanes addObject:info];
+  }
+  UIImage *source = [lane drawLanes:lanes type:0 nightMode:NO];
+  object_setIvar(lane, bitmapField, source);
+  image.image = source;
+  lane.hidden = NO;
+  [view layoutSubviews];
+  CGRect laneFrame = [image convertRect:image.bounds toView:view], popupBounds = popup.bounds;
+  // UIKit이 이어서 하위 뷰를 배치하는 순서
+  [lane layoutSubviews];
+  [popup layoutSubviews];
+  CGRect laneAfter = [image convertRect:image.bounds toView:view], popupAfter = popup.bounds;
+  object_setIvar(lane, bitmapField, bitmap);
+  image.image = shown;
+  [lane setValue:width forKey:@"laneBgWidth"];
+  lane.hidden = hidden;
+  [view setNeedsLayout];
+  [view layoutIfNeeded];
+  BOOL settled = source && !CGRectIsEmpty(laneFrame) && !CGRectIsEmpty(popupBounds) &&
+      CGRectEqualToRect(laneFrame, laneAfter) && CGRectEqualToRect(popupBounds, popupAfter);
+  return @{@"passed":@(settled), @"lane":NSStringFromCGRect(laneFrame), @"laneAfter":NSStringFromCGRect(laneAfter),
+           @"popup":NSStringFromCGRect(popupBounds), @"popupAfter":NSStringFromCGRect(popupAfter)};
+}
+
 // 안내가 끝나면 지난 회전·차로·교차로 그림을 모두 숨기고, 다시 시작하면 SDK가 원하는 상태로 되돌린다.
 static NSDictionary *CheckEndedGuidance(KNNaviRouteView *view, NSString *capture) {
   UIView *(^part)(const char *) = ^UIView *(const char *name) {
@@ -1616,6 +1655,9 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
             d[@"result"] = @"LANDSCAPE_POCKET_TAIL_MISMATCH";
           }
           d[@"landscapePocketTail"] = landscapePocketTail;
+          NSDictionary *laneFirst = CheckLaneBeforeJunction(routeView);
+          d[@"landscapeLaneBeforeJunction"] = laneFirst;
+          if (![laneFirst[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_LANE_ORDER_MISMATCH";
           NSDictionary *centerTurn = CheckLandscapeCenterTurn(routeView);
           d[@"landscapeCenterTurn"] = centerTurn;
           if (![centerTurn[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {

@@ -1411,11 +1411,15 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
   self.layingOutSDK = NO;
   if (self.guidanceHidden) [self hideEndedGuidance]; // 끝난 뒤 새로 생긴 SDK 뷰도 숨긴다
   [self layoutLandscapeCenterTurn];
-  [self layoutJunctionImage];
+  // 교차로 그림은 차로를 피해 크기를 정한다. 차로가 나중에 움직이면 크기가 다시 바뀌어 배치가 끝없이 되풀이된다.
   if (gLaneContainer && self.compactLaneFooterTop > 0) {
     UIView *lane = object_getIvar(self, gLaneContainer);
-    if ([lane isKindOfClass:UIView.class]) [lane setNeedsLayout];
+    if ([lane isKindOfClass:UIView.class]) {
+      [lane setNeedsLayout];
+      [lane layoutIfNeeded];
+    }
   }
+  [self layoutJunctionImage];
   [self scheduleLandscapeAlignment];
 }
 

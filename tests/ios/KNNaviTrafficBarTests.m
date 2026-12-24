@@ -95,12 +95,9 @@
 @property(nonatomic) SInt32 originRemaining;
 @property(nonatomic, strong) KNLocation *origin;
 @property(nonatomic, strong) KNLocation *departureDirection;
-@property(nonatomic, strong) KNLocation *laneEnd;
-@property(nonatomic) SInt32 laneEndRemaining;
 @end
 @implementation TrafficRouteProbe
 - (SInt32)remainDistFromLocation:(KNLocation *)location {
-  if (self.laneEnd && location == self.laneEnd) return self.laneEndRemaining;
   if (location == self.departureDirection) return self.totalDist;
   return location == self.origin && self.originRemaining > 0 ? self.originRemaining : self.remaining;
 }
@@ -202,99 +199,6 @@ static uint32_t TrafficMarkerRGB(KNNaviTrafficBar *bar) {
   return TrafficRGBAtPoint(bar, CGPointMake(CGRectGetMidX(bar.bounds), floor([bar positionY])));
 }
 
-static void CheckLaneDuringTrafficCorrection(UIWindow *window, void (^check)(BOOL, NSString *)) {
-  LaneControllerProbe *controller = [LaneControllerProbe new];
-  [window.rootViewController addChildViewController:controller];
-  [window.rootViewController.view addSubview:controller.view];
-  [controller didMoveToParentViewController:window.rootViewController];
-  KNNaviTrafficBar *bar = [[KNNaviTrafficBar alloc] initWithFrame:CGRectMake(0, 0, 24, 200)];
-  [controller.view addSubview:bar];
-  [controller setValue:bar forKey:@"trafficBar"];
-
-  TrafficRouteProbe *route = [TrafficRouteProbe new];
-  route.remaining = 160;
-  route.totalOverride = 1200;
-  route.laneEnd = (KNLocation *)[TrafficLocationProbe new];
-  route.laneEndRemaining = 110;
-  TrafficGuidanceProbe *guidance = [TrafficGuidanceProbe new];
-  guidance.routesOnGuide = @[route];
-  guidance.guideState = KNGuideState_OnRouteGuide;
-  [controller setValue:guidance forKey:@"guidance"];
-
-  TrafficRouteGuideProbe *turn = [TrafficRouteGuideProbe new];
-  turn.curDirection = [TrafficDirectionProbe new];
-  turn.curDirection.location = route.laneEnd;
-  turn.curDirection.rgCode = KNRGCode_LeftTurn;
-  turn.lane = [TrafficLaneProbe new];
-  turn.lane.location = route.laneEnd;
-  KNLane_LaneInfo *recommended = [KNLane_LaneInfo new];
-  [recommended setValue:@2 forKey:@"turnType"];
-  [recommended setValue:@1 forKey:@"suggest"];
-  turn.lane.laneInfos = @[recommended];
-  [controller guidance:(KNGuidance *)guidance didUpdateRouteGuide:(KNGuide_Route *)turn];
-
-  TrafficGuideProbe *position = [TrafficGuideProbe new];
-  position.gpsOrigin = [TrafficGPSProbe new];
-  position.gpsOrigin.valid = YES;
-  position.gpsOrigin.posTrust = YES;
-  position.gpsOrigin.timestamp = [NSDate dateWithTimeIntervalSinceNow:-1];
-  position.gpsMatched = [TrafficGPSProbe new];
-  position.gpsMatched.valid = YES;
-  position.locationForPrimaryRoute = (KNLocation *)[TrafficLocationProbe new];
-  [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
-  check(bar.positionAvailable && [controller canShowLane], @"a fresh route match shows the lane before correction");
-  CGFloat verified = [bar positionY];
-
-  // 같은 교차로로 접근하는 GPS가 위치를 2m 뒤로 보정해도 차선 자체는 유효하다.
-  route.remaining += 2;
-  position.gpsOrigin.timestamp = NSDate.date;
-  [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
-  check(!bar.positionAvailable && [bar positionY] == verified, @"the traffic track keeps its last verified progress");
-  check([controller canShowLane], @"a verified lane survives a backward traffic progress correction");
-
-  // 차선 고유 검증은 새로 도착한 위치와 현재 회전 지점을 계속 확인한다.
-  position.gpsMatched.valid = NO;
-  [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
-  check(![controller canShowLane], @"a failed route match hides the lane");
-  position.gpsMatched.valid = YES;
-  position.gpsOrigin.timestamp = [NSDate dateWithTimeIntervalSinceNow:-4];
-  [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
-  check(![controller canShowLane], @"an expired lane GPS sample remains hidden");
-  position.gpsOrigin.timestamp = NSDate.date;
-  position.gpsOrigin.posTrust = NO;
-  [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
-  check(![controller canShowLane], @"untrusted raw GPS stays hidden even when mapped to the route");
-  position.gpsOrigin.posTrust = YES;
-  [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
-  check([controller canShowLane], @"a new matched sample restores lane eligibility");
-  [controller setValue:NSDate.date forKey:@"routeLostAt"];
-  check(![controller canShowLane], @"lanes stay hidden until the return to the route is confirmed");
-  [controller setValue:nil forKey:@"routeLostAt"];
-  for (NSNumber *code in @[@(KNRGCode_UnderPath), @(KNRGCode_RightOverPathSide)]) {
-    turn.curDirection.rgCode = code.intValue;
-    [recommended setValue:@8 forKey:@"turnType"];
-    [controller guidance:(KNGuidance *)guidance didUpdateRouteGuide:(KNGuide_Route *)turn];
-    check([controller canShowLane], @"a verified SDK recommendation is allowed for an underpass or elevated side road");
-  }
-  [recommended setValue:@1 forKey:@"busType"];
-  check(![controller canShowLane], @"a recommendation for a bus lane is still rejected");
-  [recommended setValue:@0 forKey:@"busType"];
-  turn.curDirection.rgCode = KNRGCode_LeftTurn;
-  check(![controller canShowLane], @"a straight-only recommendation is not shown for a left turn");
-  [recommended setValue:@2 forKey:@"turnType"];
-  turn.lane.laneInfos = @[];
-  check(![controller canShowLane], @"the app does not invent missing SDK lanes");
-  turn.lane.laneInfos = @[recommended];
-  turn.curDirection.location = (KNLocation *)[TrafficLocationProbe new];
-  [controller guidance:(KNGuidance *)guidance didUpdateRouteGuide:(KNGuide_Route *)turn];
-  check(![controller canShowLane], @"the lane and active turn must still end at the same route point");
-  [controller pauseForInactive];
-
-  [controller willMoveToParentViewController:nil];
-  [controller.view removeFromSuperview];
-  [controller removeFromParentViewController];
-}
-
 // 경로 소속과 남은 거리를 함께 가진 위치. 다른 경로에 물어도 양수를 돌려준다.
 @interface ManeuverLocationProbe : NSObject
 @property(nonatomic, strong) id route;
@@ -311,6 +215,13 @@ static BOOL ManeuverRouteHidden;
 }
 - (SInt32)distToLocation:(ManeuverLocationProbe *)location { return MAX(0, self.remaining - location.remaining); }
 - (BOOL)isSameToLocation:(id)location { return location == self; }
+// 교통 막대가 남은 구간의 소통 상태를 읽을 때 쓴다.
+- (KNLocation *)locationAfterDist:(SInt32)distance {
+  ManeuverLocationProbe *next = [ManeuverLocationProbe new];
+  next.route = self.route; next.remaining = MAX(0, self.remaining - distance);
+  return (KNLocation *)next;
+}
+- (SInt32)avrSpeedAndTrafStToLocation:(KNLocation *)location { return 504; }
 @end
 @interface ManeuverRouteProbe : NSObject
 @property(nonatomic, copy) NSArray *mainDirectionList;
@@ -357,8 +268,14 @@ static BOOL ManeuverRouteHidden;
 @interface ManeuverViewProbe : KNNaviRouteView
 @property(nonatomic, strong) ManeuverCardProbe *card;
 @property(nonatomic, strong) NSMutableArray<NSString *> *history;
+@property(nonatomic) BOOL laneShown;
+@property(nonatomic) NSInteger laneChanges;
 @end
 @implementation ManeuverViewProbe
+- (void)setLaneSuppressed:(BOOL)suppressed {
+  if (self.laneShown == suppressed) self.laneChanges++;
+  self.laneShown = !suppressed;
+}
 - (KNCurDirectionView *)curDirView { return (id)self.card; }
 - (void)guidanceGuideStarted:(KNGuidance *)guidance {}
 - (void)guidanceCheckingRouteChange:(KNGuidance *)guidance {}
@@ -983,6 +900,244 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   [controller removeFromParentViewController];
 }
 
+// 차로 표시(NAV-180). 화면에 넘긴 표시 상태와 바뀐 횟수로 검사한다.
+static void CheckLaneVisibility(UIWindow *window, void (^check)(BOOL, NSString *)) {
+  LaneControllerProbe *controller = [LaneControllerProbe new];
+  [window.rootViewController addChildViewController:controller];
+  [window.rootViewController.view addSubview:controller.view];
+  [controller didMoveToParentViewController:window.rootViewController];
+  ManeuverViewProbe *view = [[ManeuverViewProbe alloc] initWithFrame:controller.view.bounds];
+  view.history = [NSMutableArray new];
+  view.card = [ManeuverCardProbe new];
+  [controller setValue:view forKey:@"naviView"];
+  KNNaviTrafficBar *bar = [[KNNaviTrafficBar alloc] initWithFrame:CGRectMake(0, 0, 24, 200)];
+  [controller.view addSubview:bar];
+  [controller setValue:bar forKey:@"trafficBar"];
+
+  ManeuverRouteProbe *(^routeWithTurn)(SInt32) = ^(SInt32 turnEnd) {
+    ManeuverRouteProbe *route = [ManeuverRouteProbe new];
+    route.mainDirectionList = @[ManeuverTurn(route, KNRGCode_LeftTurn, turnEnd), ManeuverTurn(route, KNRGCode_RightTurn, 1000)];
+    return route;
+  };
+  __block ManeuverRouteProbe *route = routeWithTurn(3000);
+  TrafficGuidanceProbe *guidance = [TrafficGuidanceProbe new];
+  guidance.guideState = KNGuideState_OnRouteGuide;
+  guidance.routesOnGuide = @[route];
+  [controller setValue:guidance forKey:@"guidance"];
+  KNGuidance *sdk = (KNGuidance *)guidance;
+  KNLane_LaneInfo *recommended = [KNLane_LaneInfo new];
+  void (^recommend)(NSInteger, NSInteger) = ^(NSInteger turnType, NSInteger busType) {
+    [recommended setValue:@(turnType) forKey:@"turnType"];
+    [recommended setValue:@1 forKey:@"suggest"];
+    [recommended setValue:@(busType) forKey:@"busType"];
+  };
+  const NSInteger leftOnly = 1 << 1, straightOnly = 1 << 3;
+  // SDK 지시 콜백: 현재 회전은 경로의 첫 회전이고 차로 끝점만 바꾼다.
+  void (^laneAt)(SInt32) = ^(SInt32 laneEnd) {
+    ManeuverRouteGuideProbe *guide = [ManeuverRouteGuideProbe new];
+    guide.curDirection = route.mainDirectionList[0];
+    guide.lane = [TrafficLaneProbe new];
+    ManeuverLocationProbe *end = [ManeuverLocationProbe new];
+    end.route = route; end.remaining = laneEnd;
+    guide.lane.location = (KNLocation *)end;
+    guide.lane.laneInfos = @[recommended];
+    guidance.routeGuide = guide;
+    [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guide];
+  };
+  void (^move)(TrafficGuideProbe *) = ^(TrafficGuideProbe *position) {
+    guidance.locationGuide = position;
+    [controller guidance:sdk didUpdateLocation:(KNGuide_Location *)position];
+  };
+  void (^expect)(BOOL, NSString *) = ^(BOOL shown, NSString *label) { check(view.laneShown == shown, label); };
+  // 좌회전 160m 앞에서 그 회전의 차로를 보이는 기본 상태로 되돌린다.
+  void (^start)(void) = ^{
+    route = routeWithTurn(3000);
+    guidance.routesOnGuide = @[route];
+    guidance.routeGuide = nil; guidance.locationGuide = nil;
+    [controller guidanceGuideStarted:sdk];
+    recommend(leftOnly, 0);
+    laneAt(3000);
+    move(ManeuverPosition(route, 3160, @"강남대로"));
+    expect(YES, @"a lane at the current turn is shown");
+    view.laneChanges = 0;
+  };
+
+  // 규칙 1: 활성 경로에서 내 위치보다 앞이고 현재 회전을 넘지 않은 차로를 보인다.
+  start();
+  CGFloat verified = [bar positionY];
+  move(ManeuverPosition(route, 3162, @"강남대로"));
+  check(!bar.positionAvailable && [bar positionY] == verified, @"the traffic track keeps its last verified progress");
+  expect(YES, @"a lane survives a backward traffic progress correction");
+  laneAt(3093);
+  expect(YES, @"a lane ending 93m before the turn is shown");
+  move(ManeuverPosition(route, 3094, @"강남대로"));
+  expect(YES, @"a lane is shown until its end");
+  move(ManeuverPosition(route, 3093, @"강남대로"));
+  expect(NO, @"a lane is hidden once its end is reached");
+  laneAt(2999);
+  expect(NO, @"a lane beyond the current turn stays hidden");
+  laneAt(1000);
+  expect(NO, @"a lane at the turn after the current one stays hidden");
+  laneAt(-1);
+  expect(NO, @"a lane without a route distance stays hidden");
+
+  // 규칙 2: 방향은 현재 회전의 차로에서만 비교하고, 버스 전용 추천은 어디서나 숨긴다.
+  start();
+  recommend(straightOnly, 0);
+  laneAt(3000);
+  expect(NO, @"a straight-only recommendation is not shown at a left turn");
+  laneAt(3093);
+  expect(YES, @"a straight lane before the turn keeps the SDK recommendation");
+  recommend(straightOnly, 1);
+  laneAt(3093);
+  expect(NO, @"a bus lane before the turn is rejected");
+  recommend(leftOnly, 1);
+  laneAt(3000);
+  expect(NO, @"a bus lane at the turn is rejected");
+  recommend(straightOnly, 0);
+  for (NSNumber *code in @[@(KNRGCode_UnderPath), @(KNRGCode_RightOverPathSide)]) {
+    ((ManeuverTurnProbe *)route.mainDirectionList[0]).rgCode = code.intValue;
+    laneAt(3000);
+    expect(YES, @"a verified SDK recommendation is allowed for an underpass or elevated side road");
+  }
+  ((TrafficLaneProbe *)guidance.routeGuide.lane).laneInfos = @[];
+  [controller updateBottomPanel];
+  expect(NO, @"the app does not invent missing SDK lanes");
+
+  // 규칙 3: 회전 카드가 거리와 함께 유효한 동안 유지하고, 카드가 회전을 내리면 함께 내린다.
+  void (^age)(void) = ^{
+    NSDate *old = [NSDate dateWithTimeIntervalSinceNow:-20];
+    guidance.locationGuide.gpsOrigin.timestamp = old;
+    [[controller valueForKeyPath:@"confirmedLocation.gpsOrigin"] setValue:old forKey:@"timestamp"];
+    for (NSString *key in @[@"turnConfirmedAt", @"lastFixAt"]) [controller setValue:old forKey:key];
+  };
+  TrafficGuideProbe *(^estimate)(SInt32) = ^(SInt32 remaining) {
+    TrafficGuideProbe *position = ManeuverPosition(route, remaining, @"강남대로");
+    position.gpsOrigin.valid = position.gpsMatched.valid = NO;
+    return position;
+  };
+  start();
+  [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:3.3]];
+  check(view.laneShown && view.laneChanges == 0, @"a stop longer than three seconds keeps the lane");
+  age();
+  [controller updateBottomPanel];
+  check(view.laneShown && view.laneChanges == 0, @"a lost GPS keeps the lane with the held turn");
+  laneAt(3093);
+  move(estimate(3120));
+  expect(YES, @"an estimated position keeps a lane ahead");
+  move(estimate(3090));
+  expect(NO, @"an estimated position past the lane drops it");
+  check([view valueForKey:@"maneuverTitle"] != nil, @"the turn stays after its earlier lane was passed");
+  start();
+  laneAt(3093);
+  move(ManeuverPosition(route, 3100, @"강남대로"));
+  age();
+  [controller updateBottomPanel];
+  expect(YES, @"a held position before the lane keeps it");
+  view.card.distanceUnavailable = YES;
+  view.card.distance.text = nil;
+  [controller updateBottomPanel];
+  expect(NO, @"a card without a distance drops the lane");
+  view.card.distanceUnavailable = NO;
+  [controller updateBottomPanel];
+  expect(YES, @"the lane returns with the turn distance");
+  // 유효한 GPS가 경로에 맞지 않으면 10초 뒤 타이머가 회전과 차로를 함께 내린다.
+  start();
+  TrafficGuideProbe *unmatched = ManeuverPosition(route, 3160, @"강남대로");
+  unmatched.gpsMatched.valid = NO;
+  move(unmatched);
+  expect(YES, @"one unmatched position keeps the lane with the turn");
+  NSDate *almost = [NSDate dateWithTimeIntervalSinceNow:-9.7];
+  guidance.locationGuide.gpsOrigin.timestamp = almost;
+  [[controller valueForKeyPath:@"confirmedLocation.gpsOrigin"] setValue:almost forKey:@"timestamp"];
+  [controller setValue:almost forKey:@"turnConfirmedAt"];
+  [controller updateBottomPanel];
+  expect(YES, @"the lane stays until the turn expires");
+  [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.6]];
+  check(!view.laneShown && [view valueForKey:@"maneuverTitle"] == nil, @"the expiry timer drops the lane together with the turn");
+
+  // 규칙 4: 경로가 그대로면 확인 중에도, 새 객체로 바뀐 뒤에도 깜빡이지 않는다.
+  void (^keepRoute)(ManeuverRouteProbe *) = ^(ManeuverRouteProbe *next) {
+    [controller setValue:guidance.routesOnGuide.firstObject forKey:@"trafficDisplayedRoute"];
+    [controller guidanceCheckingRouteChange:sdk];
+    guidance.routesOnGuide = @[next]; guidance.routeGuide = nil; guidance.locationGuide = nil;
+    [controller guidanceRouteUnchanged:sdk];
+    [controller guidance:sdk didUpdateRoutes:@[(KNRoute *)next] multiRouteInfo:nil];
+    route = next;
+  };
+  start();
+  [controller guidanceCheckingRouteChange:sdk];
+  expect(YES, @"a route check keeps the lane");
+  laneAt(3000);
+  [controller guidance:sdk routeUnchangedWithError:nil];
+  check(view.laneShown && view.laneChanges == 0, @"a failed route check keeps the lane");
+  ManeuverRouteProbe *rounded = routeWithTurn(3001);
+  ((ManeuverLocationProbe *)((ManeuverTurnProbe *)rounded.mainDirectionList[0]).location).x = 3000;
+  rounded.total = 5002;
+  keepRoute(rounded);
+  check(view.laneShown && view.laneChanges == 0, @"an identical route object keeps the lane before its callback");
+  // 실측처럼 새 객체의 지시가 먼저 오고 위치가 뒤따른다.
+  laneAt(3001);
+  check(view.laneShown && view.laneChanges == 0, @"the refreshed lane is shown before its first position");
+  move(ManeuverPosition(route, 3150, @"강남대로"));
+  check(view.laneShown && view.laneChanges == 0, @"the refreshed lane replaces the old one without a flicker");
+  keepRoute(routeWithTurn(2900));
+  expect(NO, @"a different turn location drops the lane");
+  // 확인 중에 다른 경로 객체의 지시가 먼저 오면 이전 차로를 남기지 않는다.
+  start();
+  [controller guidanceCheckingRouteChange:sdk];
+  route = routeWithTurn(2900);
+  guidance.routesOnGuide = @[route];
+  laneAt(2900);
+  expect(NO, @"a lane from an unconfirmed route is not shown during a check");
+  // 실제 경로 변경과 이탈에서는 바로 숨긴다.
+  start();
+  ManeuverRouteProbe *other = routeWithTurn(2000);
+  guidance.routesOnGuide = @[other];
+  [controller guidanceRouteChanged:sdk fromRoute:(KNRoute *)route fromLocation:nil toRoute:(KNRoute *)other
+                        toLocation:nil reason:(KNGuideRouteChangeReason)0];
+  expect(NO, @"a changed route drops the lane");
+  start();
+  [controller guidanceOutOfRoute:sdk];
+  expect(NO, @"leaving the route hides the lane while the turn is held");
+  [controller guidance:sdk routeUnchangedWithError:nil];
+  move(ManeuverPosition(route, 3150, @"강남대로"));
+  expect(NO, @"lanes stay hidden until the return to the route is confirmed");
+  // 도착·편집·안전 화면·지도 둘러보기·일시 정지에서는 숨기고, 돌아오면 다시 보인다.
+  for (NSString *key in @[@"changingDestination", @"safetyScreenQuarantined", @"suspended", @"mapDetached"]) {
+    start();
+    [controller setValue:@YES forKey:key];
+    [controller updateBottomPanel];
+    expect(NO, [key stringByAppendingString:@" hides the lane"]);
+    [controller setValue:@NO forKey:key];
+    [controller updateBottomPanel];
+  }
+  start();
+  [controller setValue:@"도착" forKey:@"arrivalMessage"];
+  [controller updateBottomPanel];
+  expect(NO, @"arrival hides the lane");
+  [controller setValue:nil forKey:@"arrivalMessage"];
+  start();
+  guidance.routeGuide.hipassInfo = (id)[NSObject new];
+  check(![controller canShowLane], @"hipass guidance replaces the lane");
+  start();
+  [controller setValue:@YES forKey:@"preview"];
+  check(![controller canShowLane], @"a preview does not show lanes");
+  [controller setValue:@NO forKey:@"preview"];
+  // 앱을 떠나 있는 동안 숨기고, 돌아왔을 때 회전이 유효하면 함께 되살린다.
+  start();
+  [controller pauseForInactive];
+  expect(NO, @"an inactive app hides the lane");
+  [controller updateBottomPanel];
+  expect(YES, @"returning to the app restores the lane with the turn");
+
+  [controller pauseForInactive];
+  [controller setValue:nil forKey:@"naviView"];
+  [controller willMoveToParentViewController:nil];
+  [controller.view removeFromSuperview];
+  [controller removeFromParentViewController];
+}
+
 int RunKNNaviTrafficBarTests(UIWindow *window) {
   BOOL animationsEnabled = UIView.areAnimationsEnabled;
   [UIView setAnimationsEnabled:NO];
@@ -1437,7 +1592,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [KNSDKBridge setLocationUseAllowed:NO]; [controller refreshTrafficBar];
   check(activeBar.hidden && !activeBar.states.count, @"location suspension still removes route overview");
   [KNSDKBridge setLocationUseAllowed:YES];
-  CheckLaneDuringTrafficCorrection(window, check);
+  CheckLaneVisibility(window, check);
   CheckManeuverRecovery(window, check);
   [KNSDKBridge setLocationUseAllowed:allowed];
   [controller willMoveToParentViewController:nil]; [controller.view removeFromSuperview]; [controller removeFromParentViewController];

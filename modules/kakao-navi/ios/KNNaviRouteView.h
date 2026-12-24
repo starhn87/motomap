@@ -44,6 +44,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)holdTurn:(id<KNNaviTurn>)turn from:(nullable KNLocation *)position;
 - (void)refreshBottomNotice;
 - (void)setLaneSuppressed:(BOOL)suppressed;
+// 카드에 거리와 함께 보이는 회전의 제목. 상태 문구를 보이는 동안에는 nil이다.
+@property(nonatomic, copy, readonly, nullable) NSString *maneuverTitle;
 // guide는 활성 경로에서 받은 콜백, recentGuide는 SDK가 보관한 마지막 지시다.
 // position이 활성 경로에 매칭됐을 때만 빈 지시를 복구한다. 지시나 거리를 끝내 구할 수 없으면 status를 표시한다.
 - (void)updateManeuverWithGuide:(nullable KNGuide_Route *)guide recentGuide:(nullable KNGuide_Route *)recent
