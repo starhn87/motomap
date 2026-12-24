@@ -5743,7 +5743,7 @@ iPhone SE에서 경유지 2개 경로가 실패하면 오류 상자가 하단 �
 ## NAV-195 — 미리보기 로고는 경유지까지 모든 핀을 피한 모서리에 둔다
 
 - 날짜: 2026-12-24
-- 상태: 소스 구현·에뮬레이터 확인 (Android) / iOS 화면 확인 대기 (공용 JS)
+- 상태: 소스 구현·에뮬레이터 확인 (Android) / 시뮬레이터 확인 (iOS, SE급·Pro Max)
 - 보완: NAV-187의 로고 위치 결정(출발·도착만 보고 아래쪽 좌우를 고르던 규칙)을 대체
 - 관련 구현: `components/navi/PreviewMap.tsx`(`logoAlign`), `tests/preview-route-fit.test.ts`
 
