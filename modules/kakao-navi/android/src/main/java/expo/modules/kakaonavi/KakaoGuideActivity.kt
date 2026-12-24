@@ -263,10 +263,7 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) setLayerType(LAYER_TYPE_SOFTWARE, null)
   }
 
-  /** [hideNext]는 다음 회전 카드의 자리는 [showNext]대로 두고 보이지 않게만 한다. */
-  fun update(
-    mainView: View?, nextView: View?, showNext: Boolean, hideNext: Boolean, mainColor: Int, nextColor: Int,
-  ) {
+  fun update(mainView: View?, nextView: View?, showNext: Boolean, mainColor: Int, nextColor: Int) {
     val from = outgoing
     val to = incoming
     val mainChanged = if (from != null && to != null) {
@@ -282,7 +279,7 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
       main.set(to.bounds.left, to.bounds.top, right, bottom)
       changed
     } else main.readBounds(mainView, mainView?.let(::balancedCardHeight))
-    val nextAlpha = if (showNext && !hideNext) nextProgress else 0f
+    val nextAlpha = if (showNext) nextProgress else 0f
     nextView?.let { view ->
       val anchor = if (to != null) view.top else mainView?.bottom ?: main.bottom
       val anchorOffset = if (main.isEmpty) 0f else (main.bottom - anchor).toFloat()
@@ -662,7 +659,6 @@ internal class KakaoGuideController(
   private val directionTranslation = GuidePictureTranslation()
   private val directionHorizontal = GuidePictureTranslation(View.TRANSLATION_X)
   private val directionOpacity = GuidePictureTranslation(View.ALPHA)
-  private val directionDistanceOpacity = GuidePictureTranslation(View.ALPHA)
   private val directionScaleX = GuidePictureTranslation(View.SCALE_X)
   private val directionScaleY = GuidePictureTranslation(View.SCALE_Y)
   private val laneHorizontal = GuidePictureTranslation(View.TRANSLATION_X)
@@ -673,8 +669,6 @@ internal class KakaoGuideController(
   private var currentTurnGuide: KNGuide_Route? = null
   private var maneuverTitle: String? = null
   private val turnState = TurnGuideState()
-  // GPS가 끊겨 가린 다음 회전 카드의 자리를 다른 안내가 계속 비워 둔다.
-  private var hiddenNextTurn = false
   private val currentTurnDetailOpacity = listOf(
     NaviResources.id.cur_direction_img,
     NaviResources.id.cur_direction_distance,
@@ -718,8 +712,9 @@ internal class KakaoGuideController(
     val showTurn = arrival == null && !isSafetyScreen()
     val turn = naviView?.curDirComponent
     val turnContent = turn?.findViewById<View>(NaviResources.id.cur_direction_layout)
-    val turnGuide = verifiedTurnGuide()
-    val showDistance = turnGuide != null && isCurrentTurnGuide(turnGuide)
+    // 화살표와 거리는 한 번에 판단해 어느 하나만 보이는 프레임을 만들지 않는다.
+    val turnMeters = verifiedTurnGuide()?.let(::turnDistance)
+    val turnGuide = currentTurnGuide.takeIf { turnMeters != null }
     val title = maneuverTitle.takeIf { turnGuide != null }
     if (showTurn && naviView != null && turn != null) {
       val params = turn.layoutParams as? ConstraintLayout.LayoutParams
@@ -736,7 +731,7 @@ internal class KakaoGuideController(
           next.bottomToTop != ConstraintLayout.LayoutParams.UNSET || next.bottomToBottom != ConstraintLayout.LayoutParams.UNSET))
       )
       val changedContent = landscape && content != null && layoutLandscapeTurnContent(content, browsing)
-      val changedManeuver = content != null && updateManeuverLabel(content, title, showDistance)
+      val changedManeuver = content != null && updateManeuverLabel(content, title, turnMeters)
       if (params != null && (params.width != directionBannerWidth(turn) ||
           params.marginStart != inset || params.marginEnd != inset || params.topMargin != top ||
           needsLandscapeAnchors || changedContent ||
@@ -750,14 +745,16 @@ internal class KakaoGuideController(
     val visibleTurn = turn?.takeIf {
       showTurn && it.alpha > 0f && turnContent?.let { content -> content.isShown && content.alpha > 0f } == true
     }
-    val showNext = visibleTurn != null && !isBrowsingMap() && turnGuide?.nextDirection?.let {
-      it.location.route === turnGuide.curDirection?.location?.route
-    } == true
+    val nextMeters = turnGuide?.let(::nextTurnDistance)
+    val showNext = visibleTurn != null && !isBrowsingMap() && nextMeters != null
+    if (showNext && naviView != null && nextMeters != null && fillNextTurnDistance(naviView.nextDirComponent, nextMeters)) {
+      return@OnPreDrawListener false
+    }
+    if (showTurn && turnMeters != null && updatePopupDistance(turnMeters)) return@OnPreDrawListener false
     if (visibleTurn == null) turnCardShadow?.stopMotion() else turnCardShadow?.animateTo(visibleTurn)
     updateSpeedLabel()
     naviView?.let(::layoutSpeed)
-    hiddenNextTurn = showNext && !showDistance
-    turnCardShadow?.update(visibleTurn, naviView?.nextDirComponent, showNext, hiddenNextTurn,
+    turnCardShadow?.update(visibleTurn, naviView?.nextDirComponent, showNext,
       currentTurnBackground.color, nextTurnBackground.color)
     // 투명도만 바꿔 SDK가 차로 뷰의 자체 갱신과 레이아웃을 계속 수행하게 한다.
     applyLaneVisibility()
@@ -813,8 +810,7 @@ internal class KakaoGuideController(
       clearDirectionTranslation()
       null
     } else {
-      updateDirectionPopup(turn, fuel, viewport, vehicle, alignedLane, shortcuts, turnGuide != null,
-        showDistance)
+      updateDirectionPopup(turn, fuel, viewport, vehicle, alignedLane, shortcuts, turnGuide != null)
     }
     val railControls = listOfNotNull(
       fuelTravel?.button,
@@ -880,7 +876,6 @@ internal class KakaoGuideController(
     lane: GuideScreenBounds?,
     shortcuts: GuideScreenBounds?,
     verified: Boolean,
-    showDistance: Boolean,
   ): GuideScreenBounds? {
     val popup = directionPopup
     if (popup?.isShown != true) {
@@ -891,10 +886,6 @@ internal class KakaoGuideController(
       // 지도 위에도 같은 현재 회전이 표시되므로 데이터가 비면 함께 가린다.
       directionOpacity.apply(popup, -directionOpacity.base(popup))
       return if (viewport == null) turn?.let { directionPopupReservation(it, railFuel) } else landscapeDirectionBounds(popup)
-    }
-    popup.findViewById<View>(NaviResources.id.cur_direction_popup_distance)?.let {
-      if (showDistance) directionDistanceOpacity.clear()
-      else directionDistanceOpacity.apply(it, -directionDistanceOpacity.base(it))
     }
     // SDK가 회전 팝업의 내용에 적용하는 무한 투명도 반복만 제거한다.
     popup.getChildAt(0)?.let { content ->
@@ -946,15 +937,13 @@ internal class KakaoGuideController(
     directionTranslation.clear()
     directionHorizontal.clear()
     directionOpacity.clear()
-    directionDistanceOpacity.clear()
     directionScaleX.clear()
     directionScaleY.clear()
   }
 
   private fun landscapeDirectionBounds(popup: ViewGroup): GuideScreenBounds? {
     fun bounds(child: View?, left: Float, right: Float): GuideScreenBounds? {
-      // 거리를 가려도 화살표가 움직이지 않도록 자리는 그대로 센다.
-      val frame = visiblePictureBounds(child, ignoreAlpha = true) ?: return null
+      val frame = visiblePictureBounds(child) ?: return null
       return GuideScreenBounds(frame.left + left * popup.scaleX, frame.top, frame.left + right * popup.scaleX,
         frame.top + (frame.bottom - frame.top) * popup.scaleY)
     }
@@ -1003,7 +992,7 @@ internal class KakaoGuideController(
     val image = visiblePictureBounds(popup.findViewById(NaviResources.id.cur_direction_img_layout), correction)
     val distance = popup.findViewById<TextView>(NaviResources.id.cur_direction_popup_distance)
       ?.takeUnless { it.text.isNullOrBlank() }
-    val label = visiblePictureBounds(distance, correction, ignoreAlpha = true)
+    val label = visiblePictureBounds(distance, correction)
     return if (image != null && label != null) image.union(label) else image ?: label
   }
 
@@ -1104,12 +1093,10 @@ internal class KakaoGuideController(
       frame.copy(bottom = frame.top + height)
     }
 
-  private fun nextTurnCardBounds() = visiblePictureBounds(view?.nextDirComponent, ignoreAlpha = hiddenNextTurn)
+  private fun nextTurnCardBounds() = visiblePictureBounds(view?.nextDirComponent)
 
-  private fun visiblePictureBounds(
-    view: View?, correction: Float = 0f, ignoreAlpha: Boolean = false,
-  ): GuideScreenBounds? {
-    if (view == null || !view.isShown || (!ignoreAlpha && view.alpha <= 0f) || view.width <= 0 || view.height <= 0) return null
+  private fun visiblePictureBounds(view: View?, correction: Float = 0f): GuideScreenBounds? {
+    if (view == null || !view.isShown || view.alpha <= 0f || view.width <= 0 || view.height <= 0) return null
     view.getLocationOnScreen(pictureLocation)
     val left = pictureLocation[0].toFloat()
     val top = pictureLocation[1] + correction
@@ -1170,23 +1157,41 @@ internal class KakaoGuideController(
 
   private fun verifiedTurnGuide(): KNGuide_Route? {
     if (maneuverTitle == null) return null
-    return currentTurnGuide?.takeIf { turnDisplay(it) != TurnDisplay.NONE }
+    return currentTurnGuide?.takeIf { turnDistance(it) != null }
   }
 
-  private fun isCurrentTurnGuide(guide: KNGuide_Route) = turnDisplay(guide) == TurnDisplay.FULL
+  private fun isCurrentTurnGuide(guide: KNGuide_Route): Boolean {
+    val route = turnRoute(guide) ?: return false
+    val turn = guide.curDirection?.location ?: return false
+    return turnState.isCurrent(route, route.remainDistFromLocation(turn), android.os.SystemClock.elapsedRealtime())
+  }
 
-  /** 활성 경로에 속하고 아직 지나지 않은 지시만 카드에 쓴다. */
-  private fun turnDisplay(guide: KNGuide_Route): TurnDisplay {
-    if (pendingEdit != null || arrival != null) return TurnDisplay.NONE
-    val engine = guidance?.takeIf { it.guideState == KNGuideState.KNGuideState_OnRouteGuide } ?: return TurnDisplay.NONE
-    val route = engine.routesOnGuide?.firstOrNull() ?: return TurnDisplay.NONE
-    val direction = guide.curDirection ?: return TurnDisplay.NONE
-    val turn = direction.location
-    val turnRoute = turn.route ?: return TurnDisplay.NONE
-    if (route === trafficReplacedRoute?.get()) return TurnDisplay.NONE
-    val now = android.os.SystemClock.elapsedRealtime()
-    if (turnRoute !== route && !turnState.holds(turnRoute, route, now) { isSameRoute(turnRoute, route) }) return TurnDisplay.NONE
-    return turnState.display(turnRoute, turnRoute.remainDistFromLocation(turn), now)
+  /** 현재 회전까지 남은 m. 아직 지나지 않았고 거리를 아는 지시만 카드에 쓴다. */
+  private fun turnDistance(guide: KNGuide_Route): Int? {
+    val route = turnRoute(guide) ?: return null
+    val turn = guide.curDirection?.location ?: return null
+    return turnState.distance(route, route.remainDistFromLocation(turn), android.os.SystemClock.elapsedRealtime())
+  }
+
+  /** 활성 경로이거나 잠깐 이어서 쓰는 이전 경로에 속한 지시의 경로. */
+  private fun turnRoute(guide: KNGuide_Route): KNRoute? {
+    if (pendingEdit != null || arrival != null) return null
+    val engine = guidance?.takeIf { it.guideState == KNGuideState.KNGuideState_OnRouteGuide } ?: return null
+    val route = engine.routesOnGuide?.firstOrNull() ?: return null
+    val turnRoute = guide.curDirection?.location?.route ?: return null
+    if (route === trafficReplacedRoute?.get()) return null
+    return turnRoute.takeIf { it === route || holdsTurn(it, route) }
+  }
+
+  private fun holdsTurn(from: KNRoute, to: KNRoute) =
+    turnState.holds(from, to, android.os.SystemClock.elapsedRealtime()) { isSameRoute(from, to) }
+
+  /** 현재 회전에서 다음 회전까지의 m. SDK의 다음 회전 카드와 같은 기준이라 GPS와 상관없다. */
+  private fun nextTurnDistance(guide: KNGuide_Route): Int? {
+    val turn = guide.curDirection?.location ?: return null
+    val next = guide.nextDirection?.location ?: return null
+    val route = turn.route?.takeIf { it === next.route } ?: return null
+    return (route.remainDistFromLocation(turn) - route.remainDistFromLocation(next)).takeIf { it >= 0 }
   }
 
   /** 객체는 달라도 길이와 모든 안내 지점의 종류·좌표가 같으면 같은 경로다. */
@@ -1243,8 +1248,8 @@ internal class KakaoGuideController(
     if (!started || isSafetyScreen() || isTurn(verifiedTurnGuide()?.curDirection)) return
     val engine = guidance ?: return
     val current = engine.routeGuide
-    val guide = current?.takeIf { it !== currentTurnGuide && isTurn(it.curDirection) && turnDisplay(it) != TurnDisplay.NONE }
-      ?: routeTurnGuide(current)?.takeIf { turnDisplay(it) != TurnDisplay.NONE } ?: return
+    val guide = current?.takeIf { it !== currentTurnGuide && isTurn(it.curDirection) && turnDistance(it) != null }
+      ?: routeTurnGuide(current)?.takeIf { turnDistance(it) != null } ?: return
     // 화살표와 거리도 같은 지시로 맞춘 뒤 문구를 바꾼다.
     view?.guidanceDidUpdateRouteGuide(engine, guide)
     setTurnGuide(guide)
@@ -1286,16 +1291,16 @@ internal class KakaoGuideController(
       editing = previewToken != null || pendingEdit != null), night = view?.useDarkMode == true)
   }
 
-  private fun updateManeuverLabel(content: View, title: String?, showDistance: Boolean): Boolean {
+  /** [title]과 [meters]는 함께 있거나 함께 없다. 없으면 대체 문구만 보여준다. */
+  private fun updateManeuverLabel(content: View, title: String?, meters: Int?): Boolean {
     val marquee = content.findViewById<KNMarqueeTextView>(NaviResources.id.cur_direction_marquee_name)
     val label = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
     // 이전 화살표와 거리는 가리되 SDK 카드의 측정과 다음 회전 카드 배치는 유지한다.
     for ((id, opacity) in currentTurnDetailOpacity) {
       val child = content.findViewById<View>(id)
-      val shown = title != null && (showDistance || id == NaviResources.id.cur_direction_img)
-      if (shown || child == null) opacity.clear() else opacity.apply(child, -opacity.base(child))
+      if (title != null || child == null) opacity.clear() else opacity.apply(child, -opacity.base(child))
     }
-    val measured = title != null && showDistance && updateDistanceFromStart(content)
+    val measured = title != null && meters != null && updateTurnDistance(content, meters)
     val text = title ?: turnFallbackText()
     val size = if (isBrowsingMap()) 23 else 17
     val metrics = label.resources.displayMetrics
@@ -1334,11 +1339,11 @@ internal class KakaoGuideController(
     return restyle || changed || measured
   }
 
-  /** SDK 카드는 첫 위치를 받아야 거리를 쓴다. 그전에는 경로 시작점부터의 거리를 같은 형식으로 쓴다. */
-  private fun updateDistanceFromStart(content: View): Boolean {
-    val turn = currentTurnGuide?.curDirection?.location ?: return false
-    val route = turn.route ?: return false
-    val meters = turnState.distanceFromStart(route, route.remainDistFromLocation(turn)) ?: return false
+  /**
+   * SDK 카드는 위치를 받아야 거리를 쓴다. 첫 위치 전, 새 화면, 경로 객체만 바뀐 때에도 비거나 어긋나지 않게
+   * 같은 형식으로 쓴다. 위치가 계속 오면 SDK가 쓴 값과 같다.
+   */
+  private fun updateTurnDistance(content: View, meters: Int): Boolean {
     val (value, unit) = MotoGuideTurns.distance(meters)
     val distance = content.findViewById<TextView>(NaviResources.id.cur_direction_distance)
     val label = content.findViewById<TextView>(NaviResources.id.cur_direction_unit)
@@ -1346,6 +1351,26 @@ internal class KakaoGuideController(
     distance.text = value
     label.text = unit
     fitTurnDistance(content, directionBannerWidth(view?.curDirComponent ?: return true))
+    return true
+  }
+
+  /** 지도 가운데 회전 그림의 거리도 회전 카드와 같은 값으로 맞춘다. */
+  private fun updatePopupDistance(meters: Int): Boolean {
+    val label = directionPopup?.takeIf { it.isShown }
+      ?.findViewById<TextView>(NaviResources.id.cur_direction_popup_distance) ?: return false
+    val (value, unit) = MotoGuideTurns.distance(meters)
+    if (label.text.contentEquals(value + unit)) return false
+    label.text = value + unit
+    return true
+  }
+
+  /** 다음 회전 거리는 SDK가 지시와 함께 쓴다. 비어 있을 때만 채운다. */
+  private fun fillNextTurnDistance(card: View, meters: Int): Boolean {
+    val distance = card.findViewById<TextView>(NaviResources.id.next_direction_distance)
+    if (!distance.text.isNullOrBlank()) return false
+    val (value, unit) = MotoGuideTurns.distance(meters)
+    distance.text = value
+    card.findViewById<TextView>(NaviResources.id.next_direction_unit).text = unit
     return true
   }
 
@@ -1434,8 +1459,9 @@ internal class KakaoGuideController(
     val next = naviView.nextDirComponent
     val nextParams = next.layoutParams as? ConstraintLayout.LayoutParams ?: return
     if (floating) {
-      val guide = verifiedTurnGuide()
-      updateManeuverLabel(content, maneuverTitle.takeIf { guide != null }, guide != null && isCurrentTurnGuide(guide))
+      val meters = verifiedTurnGuide()?.let(::turnDistance)
+      val guide = currentTurnGuide.takeIf { meters != null }
+      updateManeuverLabel(content, maneuverTitle.takeIf { meters != null }, meters)
       if (guide?.curDirection?.rgCode?.value == 101) {
         // SDK의 원형 '도착' 표지 대신 지도와 같은 도착 핀을 쓴다. 다음 지시가 오면 SDK가 그림을 바꾼다.
         val image = content.findViewById<ImageView>(NaviResources.id.cur_direction_img)
@@ -2053,6 +2079,8 @@ internal class KakaoGuideController(
 
   private fun replaceTrafficRoute(previous: KNRoute, next: KNRoute) {
     if (previous === next) return
+    // 같은 경로의 객체만 바뀌었으면 이전 지시를 비워도 마지막 거리를 이어받는다.
+    holdsTurn(previous, next)
     routeLaneGuide = null
     currentTurnGuide = null
     lastLaneMatched = null
@@ -2982,8 +3010,8 @@ internal class KakaoGuideController(
 
   override fun guidanceOutOfRoute(guidance: KNGuidance) {
     // 새 경로가 곧 오면 바로 바꿀 수 있게 이전 회전을 잠깐 유지한다.
-    val shown = verifiedTurnGuide()
-    turnState.outOfRoute(shown?.curDirection?.location?.route, shown?.let(::turnDisplay) ?: TurnDisplay.NONE,
+    val turn = verifiedTurnGuide()?.curDirection?.location
+    turnState.outOfRoute(turn?.route, turn?.route?.remainDistFromLocation(turn) ?: 0,
       android.os.SystemClock.elapsedRealtime())
     routeLaneGuide = null
     view?.guidanceOutOfRoute(guidance)
@@ -3073,7 +3101,10 @@ internal class KakaoGuideController(
     }
     laneRoute = primary?.let(::WeakReference)
     if (primary != null && primary !== trafficReplacedRoute?.get() && routeGuide.curDirection?.location?.route === primary) {
-      turnState.guideReceived(primary, android.os.SystemClock.elapsedRealtime())
+      // 다음 프레임보다 지시가 먼저 와도 같은 경로의 새 객체인지 확인해 둔다.
+      currentTurnGuide?.curDirection?.location?.route?.takeIf { it !== primary }?.let { holdsTurn(it, primary) }
+      val here = guidance.locationGuide?.locationForPrimaryRoute?.takeIf { it.route === primary }
+      turnState.guideReceived(primary, here?.let(primary::remainDistFromLocation), android.os.SystemClock.elapsedRealtime())
       scheduleTurnExpiry()
     }
     val turnGuide = if (isTurn(routeGuide.curDirection)) routeGuide else routeTurnGuide(routeGuide) ?: routeGuide
