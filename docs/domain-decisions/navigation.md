@@ -5153,7 +5153,9 @@ SDK가 몇 초 안에 되돌린다. 목적지 30m 안의 마커를 `removeMarker
   `AndroidGuidePanel.tsx`, `navigation-bottom.html`, `GuideArrivalCardTest.kt`
 
 사용자가 네이버 지도와 다른 부분은 네이버 지도에 맞추라고 정했다. 기준은 iPhone 네이버 지도 화면이다.
-Galaxy 화면은 확인하지 못했다.
+Galaxy S22 네이버 지도에서도 정지 상태로 확인했다(2026-12-24). 도착 직전의 도착 핀, 남은 거리, '도착지
+주변'은 같았고, 안내 종료에는 확인창이 없었다. 몇 m 거리의 목적지로도 정지 상태에서는 도착 처리가 되지
+않아 도착 카드, X, '다시 안내', 자동 닫힘은 Galaxy에서 확인하지 못했다.
 
 ### 도착 직전
 
@@ -5234,7 +5236,10 @@ Galaxy 화면은 확인하지 못했다.
 - 관련 구현: `TurnGuideState.kt`, `KakaoGuideActivity.kt`, `MotoGuideTurns.java`, `MotoGuideSdkNotices.java`,
   `AndroidGuidePanel.tsx`, `navigation-bottom.html`, `TurnGuideStateTest.kt`, `TurnCardManeuverTest.kt`
 
-NAV-177과 같은 사용자 결정으로, 기준은 iPhone 네이버 지도 화면이다. Galaxy 화면은 확인하지 못했다.
+NAV-177과 같은 사용자 결정으로, 기준은 iPhone 네이버 지도 화면이다. Galaxy S22 네이버
+지도에서도 정지 상태로 확인했다(2026-12-24). 안내를 시작하면 첫 회전과 다음 회전이 바로 나왔고, 새로고침
+중에도 회전 카드가 그대로였으며 ‘기존 경로로 계속 안내합니다.’가 한 번 떴다. 새로고침 아이콘의 회전과
+경로 이탈은 Galaxy에서 확인하지 못했다.
 
 ### 출발과 새 경로 직후
 
