@@ -1459,6 +1459,20 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
                 ![[metrics attribute:NSKernAttributeName atIndex:3 effectiveRange:NULL] isEqual:@0]) {
               NSLog(@"FAIL fallback metric typography %@ %@ %@ %@", time.attributedText.string, metrics.string, value, unit); failures++;
             }
+            NSDictionary<NSNumber *, NSString *> *distances = @{@50:@"50m", @950:@"940m", @1200:@"1.2km", @12500:@"12.5km", @123400:@"123.4km"};
+            for (NSNumber *meters in distances) {
+              NSMutableDictionary *longTrip = [guiding mutableCopy];
+              longTrip[@"remainingDistance"] = meters; longTrip[@"remainingTime"] = @45240;
+              [unavailable updateState:longTrip];
+              [unavailable layoutIfNeeded];
+              CGFloat needed = distance.attributedText.size.width, width = CGRectGetWidth(distance.bounds);
+              NSLog(@"FALLBACK_DISTANCE %@ width=%g/%g", distance.attributedText.string, needed, width);
+              if (![distance.attributedText.string isEqual:distances[meters]] || width < needed * distance.minimumScaleFactor) {
+                NSLog(@"FAIL fallback clips the remaining distance %@", distances[meters]); failures++;
+              }
+            }
+            [unavailable updateState:guiding];
+            [unavailable layoutIfNeeded];
             UIButton *refresh = [unavailable valueForKey:@"fallbackRefresh"];
             UIView *bar = [unavailable valueForKey:@"fallbackBar"];
             UIStackView *row = (UIStackView *)bar.subviews.firstObject;

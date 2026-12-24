@@ -95,6 +95,20 @@ int RunKNNaviArrivalPromptTests(void) {
   if (!address.hidden || ![driven.accessibilityLabel isEqualToString:@"주행 거리 0m 주행 시간 1분"]) {
     NSLog(@"FAIL arrival card short drive %@", driven.accessibilityLabel); failures++;
   }
+  // 가장 좁은 화면(320pt)에서도 주행 거리가 잘리지 않아야 한다.
+  NSDictionary<NSNumber *, NSString *> *distances = @{@50:@"50m", @950:@"950m", @1200:@"1.2km", @12500:@"12.5km", @123400:@"123.4km"};
+  for (NSNumber *meters in distances) {
+    [card updateName:@"도착 카페" address:nil distance:meters time:@45240 message:nil requesting:NO];
+    card.frame = CGRectMake(0, 0, 296, [card heightForWidth:296]);
+    [card layoutIfNeeded];
+    CGFloat needed = [driven.attributedText boundingRectWithSize:CGSizeMake(CGRectGetWidth(driven.bounds), CGFLOAT_MAX)
+        options:NSStringDrawingUsesLineFragmentOrigin context:nil].size.height;
+    NSLog(@"ARRIVAL_DISTANCE %@ width=%g/%g height=%g/%g", distances[meters], driven.attributedText.size.width,
+        CGRectGetWidth(driven.bounds), needed, CGRectGetHeight(driven.bounds));
+    if (![driven.attributedText.string containsString:distances[meters]] || needed > CGRectGetHeight(driven.bounds) + 1) {
+      NSLog(@"FAIL arrival card clips the driven distance %@", distances[meters]); failures++;
+    }
+  }
   update(@"도착 카페", @"경로를 찾고 있어요", YES);
   if (message.hidden || retry.enabled || !close.enabled) { NSLog(@"FAIL retry stayed enabled while requesting"); failures++; }
   update(@"도착 카페", @"현재 위치를 확인할 수 없어요", NO);

@@ -131,6 +131,7 @@ static char kLaneMaskKey;
 static char kLaneBitmapsKey;
 static char kLanePixelLimitKey;
 static char kLaneDistanceAlignmentKey;
+static char kLaneDistanceWidthKey;
 
 static Ivar gLaneContainer;
 static Ivar gLaneImage;
@@ -138,12 +139,15 @@ static Ivar gLaneDistance;
 static Ivar gLaneHipass;
 static Ivar gLaneBackgroundWidth;
 static IMP gOriginalLaneLayout;
+static void (*gLabelSetFrame)(id, SEL, CGRect);
+static void (*gLabelSetText)(id, SEL, NSString *);
 typedef UIImage *(*SDKLaneDraw)(UIView *, SEL, NSArray<KNLane_LaneInfo *> *, NSUInteger, BOOL);
 static SDKLaneDraw gOriginalLaneDraw;
 static const CGFloat kLaneArtworkHeight = 38;
 static const CGFloat kLaneToFooterGap = 12;
 static const CGFloat kManeuverMinimumFontSize = 16;
 static const CGFloat kLaneArtworkEdgeGap = 8;
+static const CGFloat kLaneDistanceOutline = 4;
 static const CGFloat kLaneMinimumColumnGap = 4;
 static const uint8_t kLaneBackgroundAlpha = 230;
 static const uint8_t kLaneDividerMaxChannel = 64;
@@ -823,11 +827,35 @@ static CGRect LaneArtworkViewport(KNNaviRouteView *routeView, CGFloat footerTop)
   return viewport;
 }
 
+// SDK는 거리 라벨 폭을 고정해 12.5km부터 끝이 잘린다. 글자 외곽선까지 들어갈 폭을 돌려준다.
+static CGFloat LaneDistanceWidth(UILabel *label, CGFloat sdkWidth) {
+  CGFloat text = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width;
+  return MAX(sdkWidth, ceil(text) + kLaneDistanceOutline);
+}
+
+// SDK가 배치할 때마다 고정 폭을 다시 쓴다. 배치가 끝난 뒤 넓히면 폭이 매번 두 번 바뀌어 상위 배치가 되풀이되므로
+// 쓰는 순간에 넓혀 같은 글자에는 항상 같은 크기가 되게 한다.
+static void MotoMapLaneDistanceSetFrame(UILabel *label, SEL selector, CGRect frame) {
+  label.transform = CGAffineTransformIdentity;
+  objc_setAssociatedObject(label, &kLaneDistanceWidthKey, @(CGRectGetWidth(frame)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  CGFloat width = LaneDistanceWidth(label, CGRectGetWidth(frame));
+  gLabelSetFrame(label, selector, CGRectInset(frame, (CGRectGetWidth(frame) - width) / 2, 0));
+}
+
+static void MotoMapLaneDistanceSetText(UILabel *label, SEL selector, NSString *text) {
+  gLabelSetText(label, selector, text);
+  NSNumber *sdkWidth = objc_getAssociatedObject(label, &kLaneDistanceWidthKey);
+  if (sdkWidth && fabs(LaneDistanceWidth(label, sdkWidth.doubleValue) - CGRectGetWidth(label.bounds)) > .01) {
+    [label.superview setNeedsLayout];
+  }
+}
+
 // 가로에서는 그림 위 거리가 자차와 겹쳐 그림 옆으로 옮긴다. SDK가 차로를 배치할 때마다 원래 자리를 다시 쓰므로
-// 세로에서는 정렬만 되돌린다. 크기를 바꾸면 상위 배치를 다시 부르니 중심만 옮긴다.
+// 세로에서는 정렬만 되돌린다. 여기서 크기를 바꾸면 상위 배치를 다시 부르니 중심과 배율만 바꾼다.
 static void PlaceLaneDistance(KNNaviRouteView *view, UIView *lane, UIView *image) {
   UILabel *label = gLaneDistance ? object_getIvar(lane, gLaneDistance) : nil;
   if (![label isKindOfClass:UILabel.class] || label.superview != lane) return;
+  label.transform = CGAffineTransformIdentity;
   NSNumber *alignment = objc_getAssociatedObject(label, &kLaneDistanceAlignmentKey);
   if (!image || CGRectGetWidth(view.bounds) <= CGRectGetHeight(view.bounds)) {
     if (alignment) label.textAlignment = alignment.integerValue;
@@ -838,18 +866,11 @@ static void PlaceLaneDistance(KNNaviRouteView *view, UIView *lane, UIView *image
     objc_setAssociatedObject(label, &kLaneDistanceAlignmentKey, alignment, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   }
   CGRect art = [image convertRect:image.bounds toView:view];
-  CGSize size = [label convertRect:label.bounds toView:view].size;
+  CGSize fullSize = [label convertRect:label.bounds toView:view].size;
   CGRect vehicle = ProjectedGuideVehicle(view);
   CGRect column = CGRectIsEmpty(vehicle) ? art : vehicle;
   CGRect viewport = LaneArtworkViewport(view, view.compactLaneFooterTop);
   CGFloat gap = kLaneArtworkEdgeGap;
-  CGFloat rowY = CGRectGetMidY(art) - size.height / 2, aboveY = CGRectGetMinY(art) - gap - size.height;
-  CGRect places[] = {
-    {{CGRectGetMinX(art) - gap - size.width, rowY}, size},
-    {{CGRectGetMaxX(art) + gap, rowY}, size},
-    {{CGRectGetMinX(column) - gap - size.width, aboveY}, size},
-    {{CGRectGetMaxX(column) + gap, aboveY}, size},
-  };
   UIView *turn = SDKCenterTurn(view, NULL);
   CGRect obstacles[] = {
     view.currentDirectionBacking.path ? CGPathGetBoundingBox(view.currentDirectionBacking.path) : CGRectNull,
@@ -861,16 +882,29 @@ static void PlaceLaneDistance(KNNaviRouteView *view, UIView *lane, UIView *image
     VisibleJunctionControl(view.speedLimitSign, view),
     vehicle,
   };
-  for (NSUInteger index = 0; index < 4; index++) {
-    BOOL clear = CGRectContainsRect(viewport, places[index]);
-    for (NSUInteger each = 0; clear && each < sizeof(obstacles) / sizeof(obstacles[0]); each++) {
-      clear = CGRectIsEmpty(obstacles[each]) || !CGRectIntersectsRect(places[index], obstacles[each]);
+  // 네 자리를 평소 크기로 먼저 보고, 모두 막혔을 때만 글자를 줄여 다시 본다.
+  static const CGFloat scales[] = {1, .8, .65};
+  for (NSUInteger step = 0; step < sizeof(scales) / sizeof(scales[0]); step++) {
+    CGSize size = {fullSize.width * scales[step], fullSize.height * scales[step]};
+    CGFloat rowY = CGRectGetMidY(art) - size.height / 2, aboveY = CGRectGetMinY(art) - gap - size.height;
+    CGRect places[] = {
+      {{CGRectGetMinX(art) - gap - size.width, rowY}, size},
+      {{CGRectGetMaxX(art) + gap, rowY}, size},
+      {{CGRectGetMinX(column) - gap - size.width, aboveY}, size},
+      {{CGRectGetMaxX(column) + gap, aboveY}, size},
+    };
+    for (NSUInteger index = 0; index < 4; index++) {
+      BOOL clear = CGRectContainsRect(viewport, places[index]);
+      for (NSUInteger each = 0; clear && each < sizeof(obstacles) / sizeof(obstacles[0]); each++) {
+        clear = CGRectIsEmpty(obstacles[each]) || !CGRectIntersectsRect(places[index], obstacles[each]);
+      }
+      if (!clear) continue;
+      // 글자 수가 바뀌어도 기준이 되는 쪽 간격이 그대로이게 그쪽으로 붙인다.
+      label.textAlignment = index % 2 ? NSTextAlignmentLeft : NSTextAlignmentRight;
+      label.center = [lane convertPoint:CGPointMake(CGRectGetMidX(places[index]), CGRectGetMidY(places[index])) fromView:view];
+      label.transform = CGAffineTransformMakeScale(scales[step], scales[step]);
+      return;
     }
-    if (!clear) continue;
-    // 글자 수가 바뀌어도 기준이 되는 쪽 간격이 그대로이게 그쪽으로 붙인다.
-    label.textAlignment = index % 2 ? NSTextAlignmentLeft : NSTextAlignmentRight;
-    label.center = [lane convertPoint:CGPointMake(CGRectGetMidX(places[index]), CGRectGetMidY(places[index])) fromView:view];
-    return;
   }
   label.textAlignment = alignment.integerValue; // 빈자리가 없으면 SDK 자리에 둔다
 }
@@ -999,6 +1033,17 @@ static void InstallLaneLayout(void) {
     gLaneImage = image;
     gLaneDistance = SDKObjectIvar(laneClass, "distView");
     gLaneHipass = hipass;
+    Class distanceClass = NSClassFromString(@"NaviComponentLaneViewDist");
+    if ([distanceClass isSubclassOfClass:UILabel.class]) {
+      Method setFrame = class_getInstanceMethod(distanceClass, @selector(setFrame:));
+      Method setText = class_getInstanceMethod(distanceClass, @selector(setText:));
+      gLabelSetFrame = (void (*)(id, SEL, CGRect))method_getImplementation(setFrame);
+      gLabelSetText = (void (*)(id, SEL, NSString *))method_getImplementation(setText);
+      // SDK가 직접 구현하지 않은 메서드만 덧붙인다. 이미 있으면 SDK 동작을 그대로 둔다.
+      if (class_addMethod(distanceClass, @selector(setFrame:), (IMP)MotoMapLaneDistanceSetFrame, method_getTypeEncoding(setFrame))) {
+        class_addMethod(distanceClass, @selector(setText:), (IMP)MotoMapLaneDistanceSetText, method_getTypeEncoding(setText));
+      }
+    }
     gOriginalLaneLayout = method_getImplementation(layout);
     method_setImplementation(layout, (IMP)MotoMapLaneLayout);
     SEL draw = NSSelectorFromString(@"drawLanes:type:nightMode:");

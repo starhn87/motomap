@@ -679,7 +679,28 @@ static NSDictionary *CheckUnconfirmedDirection(KNNaviRouteView *view, NSString *
            @"restoresDirection": @(restoresDirection), @"restoredTitle": status.text ?: @""};
 }
 
-// 가로에서는 거리 글자가 차로 그림 옆에 있고, 세로에서는 SDK 자리 그대로여야 한다.
+// 짧은 거리부터 세 자리 km까지 실제로 쓰는 라벨에 넣어 '…'나 끝 잘림 없이 들어가는지 본다.
+static NSDictionary *CheckDistanceTexts(UILabel *source, UILabel *shown, void (^layout)(void)) {
+  if (![source isKindOfClass:UILabel.class] || ![shown isKindOfClass:UILabel.class]) return @{@"passed":@NO, @"reason":@"label unavailable"};
+  NSAttributedString *saved = source.attributedText;
+  NSDictionary *style = saved.length ? [saved attributesAtIndex:0 effectiveRange:NULL] : @{NSFontAttributeName:source.font};
+  NSMutableDictionary *result = [NSMutableDictionary dictionaryWithObject:@YES forKey:@"passed"];
+  for (NSString *each in @[@"50m", @"950m", @"1.2km", @"12.5km", @"123.4km"]) {
+    source.attributedText = [[NSAttributedString alloc] initWithString:each attributes:style];
+    layout();
+    CGFloat needed = shown.attributedText.size.width, width = CGRectGetWidth(shown.bounds);
+    CGFloat scale = needed > 0 ? MIN(1, width / needed) : 0;
+    CGFloat minimum = shown.adjustsFontSizeToFitWidth ? shown.minimumScaleFactor : 1;
+    BOOL good = [shown.attributedText.string isEqualToString:each] && scale > 0 && scale >= minimum;
+    result[each] = @{@"passed":@(good), @"needed":@(needed), @"width":@(width), @"scale":@(scale)};
+    if (!good) result[@"passed"] = @NO;
+  }
+  source.attributedText = saved;
+  layout();
+  return result;
+}
+
+// 가로에서는 거리 글자가 차로 그림 옆에 있고, 세로에서는 SDK가 정한 중심에 있어야 한다. 어느 쪽도 글자가 잘리면 안 된다.
 static NSDictionary *CheckLaneDistance(KNNaviRouteView *view, NSString *capture) {
   UIView *lane = object_getIvar(view, class_getInstanceVariable(KNNaviView.class, "laneView"));
   Ivar imageField = class_getInstanceVariable(lane.class, "laneView");
@@ -705,6 +726,9 @@ static NSDictionary *CheckLaneDistance(KNNaviRouteView *view, NSString *capture)
   [view setLaneSuppressed:NO];
   lane.hidden = label.hidden = NO;
   lane.alpha = 1;
+  // SDK는 같은 자리에 거리와 하이패스 로고 중 하나만 보인다. 거리를 직접 켰으니 로고를 끈다.
+  UIView *hipassLogo = [lane valueForKey:@"hipassView"];
+  hipassLogo.hidden = YES;
   // 실제로 보이는 글자의 자리. 정렬에 따라 라벨 안에서 붙는 쪽이 다르다.
   CGRect (^ink)(void) = ^CGRect {
     CGFloat fit = MIN([label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width, CGRectGetWidth(label.bounds));
@@ -726,11 +750,13 @@ static NSDictionary *CheckLaneDistance(KNNaviRouteView *view, NSString *capture)
     object_setIvar(lane, bitmapField, source);
     image.image = source;
     [lane setValue:lanesCount forKey:@"cnt"];
-    for (NSString *each in @[@"0m", @"80m", @"990m", @"1.2km", @"12.5km"]) {
+    for (NSString *each in @[@"0m", @"50m", @"80m", @"950m", @"990m", @"1.2km", @"12.5km", @"123.4km"]) {
       label.text = each;
       [lane layoutSubviews];
       CGRect art = [image convertRect:image.bounds toView:view], box = [label convertRect:label.bounds toView:view], words = ink();
-      BOOL fits = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width <= CGRectGetWidth(label.bounds) + .5;
+      // 글자 외곽선이 양쪽으로 1.5pt씩 나온다. 자리가 있으니 줄이지 않은 크기여야 한다.
+      BOOL fits = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width + 3 <= CGRectGetWidth(label.bounds) &&
+          CGAffineTransformIsIdentity(label.transform);
       BOOL side = fabs(CGRectGetMidY(box) - CGRectGetMidY(art)) < .5 && fabs(CGRectGetMinX(art) - CGRectGetMaxX(words) - 8) < .5;
       BOOL clear = !CGRectIntersectsRect(box, vehicle) && !CGRectIntersectsRect(box, art) && !CGRectIntersectsRect(box, shortcuts) &&
           !CGRectIntersectsRect(box, rail) && CGRectContainsRect(safe, box);
@@ -738,16 +764,32 @@ static NSDictionary *CheckLaneDistance(KNNaviRouteView *view, NSString *capture)
       CGRect natural = CGRectMake(CGRectGetMinX(box) - 60, CGRectGetMinY(safe) + 100, 180, 180);
       CGRect junction = landscape ? [view landscapeJunctionArtwork:natural close:CGRectMake(CGRectGetMaxX(natural) - 50, CGRectGetMaxY(natural) - 38, 50, 38) vehicle:vehicle] : CGRectNull;
       BOOL avoided = !landscape || CGRectIsEmpty(junction) || !CGRectIntersectsRect(junction, CGRectInset(box, -7.9, -7.9));
-      BOOL good = landscape ? side && clear && avoided && vehicleKnown
-                            : CGRectGetMaxY(box) <= CGRectGetMinY(art) + .5 && label.textAlignment != NSTextAlignmentRight;
+      for (NSString *key in @[@"speedMeter", @"speedLimitSign"]) {
+        UIView *control = [view valueForKey:key];
+        clear = clear && (!control || control.superview != view || control.hidden || control.alpha < .01 || !CGRectIntersectsRect(box, control.frame));
+      }
+      BOOL good = fits && clear && vehicleKnown;
+      good = good && (landscape ? side && avoided
+                            : CGRectGetMaxY(box) <= CGRectGetMinY(art) + .5 && label.textAlignment != NSTextAlignmentRight);
       [checks addObject:@{@"lanes":lanesCount, @"text":each, @"passed":@(good), @"fits":@(fits), @"side":@(side), @"clear":@(clear), @"avoided":@(avoided),
           @"box":NSStringFromCGRect(box), @"words":NSStringFromCGRect(words), @"art":NSStringFromCGRect(art), @"frame":NSStringFromCGRect(label.frame),
           @"junction":NSStringFromCGRect(junction), @"alignment":@(label.textAlignment)}];
       passed = passed && good;
-      if ([each isEqualToString:@"990m"] && ([lanesCount isEqual:@2] || [lanesCount isEqual:@10])) {
-        CaptureGuide(view, [NSString stringWithFormat:@"%@-%@.png", capture, lanesCount]);
+      if ([@[@"990m", @"12.5km", @"123.4km"] containsObject:each] && ([lanesCount isEqual:@2] || [lanesCount isEqual:@10])) {
+        CaptureGuide(view, [NSString stringWithFormat:@"%@-%@-%@.png", capture, lanesCount, each]);
       }
     }
+  }
+  // 글자만 바뀌어도 다음 배치에서 폭이 따라가고, 한 번 배치한 뒤 다시 배치를 부르지 않아야 한다.
+  NSMutableArray *changes = [NSMutableArray new];
+  for (NSString *each in @[@"50m", @"123.4km", @"12.5km", @"950m"]) {
+    label.text = each;
+    [lane layoutIfNeeded];
+    CGFloat needed = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width, width = CGRectGetWidth(label.bounds);
+    BOOL settled = !lane.layer.needsLayout;
+    BOOL good = settled && width >= needed + 3 && width <= MAX(60, needed + 5);
+    [changes addObject:@{@"text":each, @"passed":@(good), @"settled":@(settled), @"needed":@(needed), @"width":@(width)}];
+    passed = passed && good;
   }
   NSMutableArray *moved = [NSMutableArray new];
   if (landscape) {
@@ -764,6 +806,27 @@ static NSDictionary *CheckLaneDistance(KNNaviRouteView *view, NSString *capture)
       [moved addObject:@{@"passed":@(good), @"box":NSStringFromCGRect(box)}];
       passed = passed && good;
     }
+    // 그림 양옆을 60pt로 좁히고 위쪽도 막으면 그때만 글자를 줄여 넣는다. 줄여도 배치를 다시 부르지 않는다.
+    label.text = @"123.4km";
+    UIEdgeInsets narrow = view.guidanceSafeAreaInsets;
+    narrow.left = CGRectGetMinX(art) - 76;
+    narrow.right = CGRectGetWidth(view.bounds) - (CGRectGetMaxX(art) + 76 + CGRectGetMaxX(safe) - CGRectGetMinX(rail));
+    Method insetsMethod = class_getInstanceMethod(view.class, @selector(guidanceSafeAreaInsets));
+    IMP insetsOriginal = method_setImplementation(insetsMethod, imp_implementationWithBlock(^UIEdgeInsets(id each) { return narrow; }));
+    CGRect above = CGRectMake(0, CGRectGetMinY(art) - 60, CGRectGetWidth(view.bounds), 58);
+    view.junctionShortcutFrame = above;
+    [lane setNeedsLayout];
+    [lane layoutIfNeeded];
+    CGRect box = [label convertRect:label.bounds toView:view], tightArt = [image convertRect:image.bounds toView:view];
+    BOOL settled = !lane.layer.needsLayout;
+    BOOL good = settled && label.transform.a < 1 && label.transform.a >= .65 && !CGRectIntersectsRect(box, above) &&
+        !CGRectIntersectsRect(box, tightArt) && !CGRectIntersectsRect(box, vehicle) &&
+        CGRectContainsRect(UIEdgeInsetsInsetRect(view.bounds, narrow), box) &&
+        [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width + 3 <= CGRectGetWidth(label.bounds);
+    [moved addObject:@{@"passed":@(good), @"box":NSStringFromCGRect(box), @"art":NSStringFromCGRect(tightArt),
+        @"scale":@(label.transform.a), @"settled":@(settled)}];
+    passed = passed && good;
+    method_setImplementation(insetsMethod, insetsOriginal);
     view.junctionShortcutFrame = shortcuts;
   }
   object_setIvar(lane, bitmapField, bitmap);
@@ -778,7 +841,7 @@ static NSDictionary *CheckLaneDistance(KNNaviRouteView *view, NSString *capture)
   [view setNeedsLayout];
   [view layoutIfNeeded];
   return @{@"passed":@(passed), @"class":NSStringFromClass(label.class), @"vehicle":NSStringFromCGRect(vehicle), @"shortcuts":NSStringFromCGRect(shortcuts),
-           @"shrinks":@(label.adjustsFontSizeToFitWidth), @"clips":@(lane.clipsToBounds), @"checks":checks, @"moved":moved};
+           @"shrinks":@(label.adjustsFontSizeToFitWidth), @"clips":@(lane.clipsToBounds), @"checks":checks, @"changes":changes, @"moved":moved};
 }
 
 // 차로가 보일 때 한 번의 배치로 교차로 그림 크기가 정해져야 한다. 뒤이어 다시 바뀌면 가로 배치가 끝없이 되풀이된다.
@@ -1266,6 +1329,10 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
   NSString *savedText = label.text;
   NSDictionary *attributes = savedDistance.length ? [savedDistance attributesAtIndex:0 effectiveRange:NULL] : nil;
   label.attributedText = [[NSAttributedString alloc] initWithString:@"1234.5km" attributes:attributes];
+  __weak UIView *weakBanner = banner;
+  NSDictionary *turnTexts = CheckDistanceTexts(label, label, ^{ [weakBanner setNeedsLayout]; [weakBanner layoutIfNeeded]; });
+  UILabel *nextLabel = (UILabel *)routeView.nextDirView.subviews.lastObject;
+  NSDictionary *nextTexts = CheckDistanceTexts(nextLabel, nextLabel, ^{ [routeView setNeedsLayout]; [routeView layoutIfNeeded]; });
   NSString *longRoad = @"아주긴회전안내도로명이들어오는경우로";
   [(id)road setText:longRoad];
   [routeView setValue:KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightTurn, 80) forKey:@"maneuverTitle"];
@@ -1273,7 +1340,7 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
   [banner layoutIfNeeded];
   maneuverFrame = [maneuver.superview convertRect:maneuver.frame toView:banner];
   NSDictionary *longPadding = CheckCurrentDirectionPadding(routeView);
-  BOOL longContentFits = [longPadding[@"passed"] boolValue] &&
+  BOOL longContentFits = [turnTexts[@"passed"] boolValue] && [nextTexts[@"passed"] boolValue] && [longPadding[@"passed"] boolValue] &&
       [label.text isEqualToString:@"1234.5km"] && label.adjustsFontSizeToFitWidth &&
       ceil(label.attributedText.size.width * label.minimumScaleFactor) <= CGRectGetWidth(label.bounds) &&
       fabs(CGRectGetWidth(mask.frame) - expectedWidth) < 1 &&
@@ -1350,7 +1417,7 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
       [routeTitles[@(KNRGCode_Goal).stringValue] isEqualToString:@"도착지 주변"];
   ManeuverTextChecks = @{@"sign":sign ?: @"", @"node":node ?: @"", @"fallback":fallback ?: @"",
     @"longContentFits":@(longContentFits), @"compact":@(compact), @"padding":padding,
-    @"longPadding":longPadding, @"pending":pending, @"lost":lost, @"ended":ended, @"recovery":recovery, @"routeMatched": @(routeMatched),
+    @"longPadding":longPadding, @"turnTexts":turnTexts, @"nextTexts":nextTexts, @"pending":pending, @"lost":lost, @"ended":ended, @"recovery":recovery, @"routeMatched": @(routeMatched),
     @"stale":stale ?: @"", @"staleControlsHidden":@(staleControlsHidden), @"combined":combined ?: @"",
     @"foreignNext":foreignNext ?: @"", @"routeTitles":routeTitles,
     @"foreignRemaining":@(foreignRemaining), @"foreignGap": @(foreignGap)};
@@ -1461,6 +1528,8 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, KNRoute *route, v
     compass.hidden = NO;
     BOOL compassHidden = compass && compass.hidden;
     CaptureGuide(routeView, @"traffic-browsing.png");
+    UILabel *source = (UILabel *)((UIView *)banner).subviews[2];
+    NSDictionary *texts = CheckDistanceTexts(source, browsingDistance, ^{ [banner setNeedsLayout]; [banner layoutIfNeeded]; });
     NSDictionary *lost = CheckHeldTurnDistance(routeView, route, @"current-turn-lost-browsing.png");
     NSDictionary *pending = CheckUnconfirmedDirection(routeView, @"current-turn-pending-browsing.png");
     [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
@@ -1473,8 +1542,8 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, KNRoute *route, v
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       NSDictionary *checks = @{@"expanded": @(expanded), @"followed": @(followed),
         @"expandMotion": @(expandMotion), @"returnMotion": @(returnMotion), @"typography": @(typography),
-        @"compassHidden": @(compassHidden), @"padding": browsingPadding, @"pending":pending, @"lost":lost};
-      complete([lost[@"passed"] boolValue] && expanded && followed && expandMotion && returnMotion && typography && compassHidden && [pending[@"passed"] boolValue], checks);
+        @"compassHidden": @(compassHidden), @"padding": browsingPadding, @"pending":pending, @"lost":lost, @"distanceTexts":texts};
+      complete([texts[@"passed"] boolValue] && [lost[@"passed"] boolValue] && expanded && followed && expandMotion && returnMotion && typography && compassHidden && [pending[@"passed"] boolValue], checks);
     });
   });
 }
