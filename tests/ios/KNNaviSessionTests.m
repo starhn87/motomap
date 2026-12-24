@@ -34,8 +34,8 @@
 - (void)refreshFooterPosition;
 - (void)pauseFooterPosition;
 - (void)pauseForInactive;
-- (void)cancelArrivalPrompt;
-- (void)considerArrivalPromptWithGPS:(KNGPSData *)gps;
+- (void)retryArrivalRoute;
+- (void)arrivalReturnFailedForGeneration:(NSUInteger)generation;
 - (void)requestFooterPosition:(void (^)(CLLocation *))completion;
 - (void)requestManualPosition:(void (^)(CLLocation *))completion;
 - (void)lookupRegionAt:(IntPoint)point completion:(void (^)(NSString *))completion;
@@ -73,11 +73,17 @@
 @property(nonatomic, strong) UIView *bottomView;
 @property(nonatomic, strong) UIView *menuView;
 @property(nonatomic, strong) UIView *mapView;
+@property(nonatomic) BOOL guidanceHidden;
 @end
 @implementation SessionViewProbe
+- (void)setGuidanceHidden:(BOOL)hidden {
+  _guidanceHidden = hidden;
+  self.curDirView.hidden = hidden; self.nextDirView.hidden = hidden;
+}
 - (void)guidanceGuideEnded:(id)guidance isShowDriveResultDialog:(BOOL)show { self.safetyTransitions++; }
 - (void)trafficMode:(BOOL)enabled {}
 - (void)guidanceGuideStarted:(id)guidance {}
+- (void)guidance:(id)guidance didUpdateLocation:(id)guide {}
 - (void)resumeRouteModeForPreview:(BOOL)preview {}
 - (void)guidance:(KNGuidance *)guidance routeUnchangedWithError:(KNError *)error {}
 - (void)guideNewDestinations:(KNTrip *)trip priority:(KNRoutePriority)priority avoidOptions:(SInt32)avoidOptions {
@@ -122,6 +128,8 @@
 @property(nonatomic, strong) NSArray *passedVias;
 @property(nonatomic) SInt32 remainTime;
 @property(nonatomic) SInt32 remainDist;
+@property(nonatomic) SInt32 elapsedDist;
+@property(nonatomic) SInt32 elapsedTime;
 @end
 @implementation PreviewTripProbe @end
 @interface PreviewGuidanceProbe : NSObject
@@ -137,8 +145,12 @@
 
 @interface BottomStateProbe : UIView
 @property(nonatomic, copy) NSDictionary *state;
+@property(nonatomic, copy) NSString *toast;
 @end
 @implementation BottomStateProbe
+- (BOOL)failed { return NO; }
+- (BOOL)lookupOpen { return NO; }
+- (void)showToast:(NSString *)message { self.toast = message; }
 - (BOOL)ready { return YES; }
 - (void)updateState:(NSDictionary *)state { self.state = state; }
 - (void)invalidate { self.state = nil; }
@@ -183,13 +195,12 @@
 @end
 
 @interface ArrivalControllerProbe : SessionControllerProbe
-@property(nonatomic) NSUInteger promptPresentations;
+@property(nonatomic) NSUInteger modalPresentations;
 @property(nonatomic) NSUInteger finishCalls;
-@property(nonatomic, strong) UIViewController *capturedPrompt;
 @end
 @implementation ArrivalControllerProbe
 - (void)presentViewController:(UIViewController *)controller animated:(BOOL)animated completion:(void (^)(void))completion {
-  self.capturedPrompt = controller; self.promptPresentations++;
+  self.modalPresentations++;
   if (completion) completion();
 }
 - (void)finish { self.finishCalls++; [self setValue:@YES forKey:@"finished"]; }
@@ -325,6 +336,135 @@ void RunKNNaviResumeRouteTests(void (^completion)(int)) {
 + (BOOL)isUsableLocation:(CLLocation *)location;
 @end
 
+static ArrivalControllerProbe *MakeArrivalController(PreviewTripProbe *trip, PreviewGuidanceProbe *guide) {
+  ArrivalControllerProbe *controller = [ArrivalControllerProbe new];
+  SessionViewProbe *view = [SessionViewProbe new];
+  view.curDirView = [UIView new]; view.nextDirView = [NextTurnProbe new];
+  controller.naviView = (id)view;
+  [controller setValue:trip forKey:@"trip"];
+  [controller setValue:guide forKey:@"guidance"];
+  [controller setValue:[BottomStateProbe new] forKey:@"bottomPanel"];
+  [controller updateBottomPanel];
+  return controller;
+}
+
+static NSString *ArrivalMessage(KNNaviViewController *controller) {
+  UILabel *label = [[controller valueForKey:@"arrivalCard"] valueForKey:@"messageLabel"];
+  return label.hidden ? @"" : label.text;
+}
+
+static BOOL ArrivalRetryEnabled(KNNaviViewController *controller) {
+  return ((UIButton *)[[controller valueForKey:@"arrivalCard"] valueForKey:@"retryButton"]).enabled;
+}
+
+// 도착 카드의 표시·유지·닫힘·다시 안내를 실제 presenter 콜백으로 확인한다.
+static int RunArrivalCardSessionTests(PreviewTripProbe *trip, PreviewGuidanceProbe *guide, GPSProbe *gps) {
+  __block int failures = 0;
+  void (^check)(BOOL, NSString *) = ^(BOOL ok, NSString *name) {
+    if (!ok) { NSLog(@"FAIL arrival card: %@", name); failures++; }
+  };
+  guide.guideState = KNGuideState_OnSafetyGuide;
+  trip.remainTime = 45; trip.remainDist = 120;
+  trip.elapsedTime = 100; trip.elapsedDist = 1234;
+
+  // 안전운행 화면 차단용 합성 종료는 도착이 아니다.
+  ArrivalControllerProbe *controller = MakeArrivalController(trip, guide);
+  BottomStateProbe *panel = [controller valueForKey:@"bottomPanel"];
+  SessionViewProbe *view = (id)controller.naviView;
+  __block NSUInteger events = 0;
+  [controller setValue:[^(NSDictionary *event) { events++; } copy] forKey:@"onArrival"];
+  gps.posTrust = YES; gps.timestamp = NSDate.date;
+  [controller guidanceGuideEnded:nil];
+  check([ArrivalMessage(controller) isEqualToString:@"목적지까지 다시 안내할 수 있어요"], @"synthetic end message");
+  check(!events, @"synthetic end confirmed an arrival");
+
+  // 실제 종료는 위치를 신뢰할 수 없거나 목적지에서 멀어도 바로 카드를 띄운다.
+  gps.posTrust = NO;
+  [controller guidanceGuideEnded:(id)guide];
+  check([ArrivalMessage(controller) isEqualToString:@""], @"real end waited for trusted GPS");
+  UILabel *driven = [[controller valueForKey:@"arrivalCard"] valueForKey:@"drivenLabel"];
+  check([driven.accessibilityLabel isEqualToString:@"주행 거리 1.2km 주행 시간 2분"], @"recorded drive");
+  // 도착하면 남은 거리·시간을 내리고 하단에 안내 종료를 둔다. 카드가 떠 있는 동안 바로가기는 숨긴다.
+  check([panel.state[@"arrived"] boolValue] && [panel.state[@"shortcutsHidden"] boolValue] && !panel.state[@"status"] &&
+      !panel.state[@"remainingDistance"] && !panel.state[@"remainingTime"], @"arrival panel state");
+  check(view.guidanceHidden && view.curDirView.hidden && view.nextDirView.hidden, @"old guidance stayed visible");
+  check(!controller.modalPresentations, @"arrival opened a modal");
+  LocationGuideProbe *location = [LocationGuideProbe new]; location.gpsOrigin = gps;
+  gps.posTrust = YES;
+  [controller guidance:(id)guide didUpdateLocation:(id)location];
+  check(!panel.state[@"remainingDistance"], @"trusted GPS brought the summary back");
+  check(events == 1, @"arrival event count");
+
+  [controller pauseForInactive];
+  check(ArrivalMessage(controller) != nil, @"inactive app dropped the card");
+  for (NSString *key in @[@"suspended", @"changingDestination", @"previewPresentationPending"]) {
+    [controller setValue:@YES forKey:key]; [controller updateBottomPanel];
+    check(![controller valueForKey:@"arrivalCard"], [key stringByAppendingString:@" kept the card"]);
+    [controller setValue:@NO forKey:key]; [controller updateBottomPanel];
+    check(ArrivalMessage(controller) != nil, [key stringByAppendingString:@" lost the card"]);
+  }
+
+  // 닫으면 같은 도착에서는 다시 띄우지 않고 목적지는 유지한다.
+  ((KNNaviArrivalPrompt *)[controller valueForKey:@"arrivalCard"]).onClose();
+  [controller guidanceGuideEnded:(id)guide]; [controller guidanceGuideEnded:nil];
+  [controller guidance:(id)guide didUpdateLocation:(id)location];
+  check(![controller valueForKey:@"arrivalCard"] && view.guidanceHidden, @"closed card came back");
+  check([controller valueForKey:@"trip"] == trip && !controller.finishCalls && events == 1, @"close ended the destination");
+  check([panel.state[@"arrived"] boolValue] && ![panel.state[@"shortcutsHidden"] boolValue], @"close did not leave the end button and shortcuts");
+  // 닫은 뒤에는 목적지에서 멀어져도 스스로 다시 안내하지 않는다.
+  NSUInteger requestBefore = [[controller valueForKey:@"routeRequestGeneration"] unsignedIntegerValue];
+  DoublePoint arrivedAt = gps.pos;
+  for (int step = 1; step <= 6; step++) {
+    gps.pos = DoublePointMake(arrivedAt.x + 60 * step, arrivedAt.y); gps.timestamp = NSDate.date;
+    [controller guidance:(id)guide didUpdateLocation:(id)location];
+  }
+  check([[controller valueForKey:@"routeRequestGeneration"] unsignedIntegerValue] == requestBefore &&
+      ![[controller valueForKey:@"arrivalRecovery"] requesting], @"closed card still returned automatically");
+  gps.pos = arrivedAt;
+  // 새 안내가 시작되면 모두 되돌리고, 다음 도착에서는 다시 띄운다.
+  [controller guidanceGuideStarted:(id)guide];
+  check(!view.guidanceHidden && !view.curDirView.hidden && ![controller valueForKey:@"arrivalCard"], @"new guidance did not restore the turn views");
+  [controller guidanceGuideEnded:(id)guide];
+  check([controller valueForKey:@"arrivalCard"] != nil, @"next arrival showed no card");
+
+  // 미리보기는 기존대로 카드 없이 끝난다.
+  ArrivalControllerProbe *preview = MakeArrivalController(trip, guide);
+  [preview setValue:@YES forKey:@"preview"];
+  [preview guidanceGuideEnded:(id)guide];
+  check(preview.finishCalls == 1 && ![preview valueForKey:@"arrivalCard"], @"preview showed a card");
+
+  // '다시 안내'는 posTrust 없이 최근 위치로 요청하고, 실패 이유를 보인 뒤 다시 누를 수 있다.
+  ResumeSDKProbe *sdk = [ResumeSDKProbe new];
+  sdk.sharedGpsManager = [ResumeGPSManagerProbe new];
+  Method shared = class_getClassMethod(KNSDK.class, @selector(sharedInstance));
+  IMP original = method_getImplementation(shared);
+  IMP mock = imp_implementationWithBlock(^id(id instance) { return sdk; });
+  method_setImplementation(shared, mock);
+  ArrivalControllerProbe *retry = MakeArrivalController(trip, guide);
+  gps.posTrust = NO; gps.timestamp = [NSDate dateWithTimeIntervalSinceNow:-30];
+  [retry guidanceGuideEnded:(id)guide];
+  ((KNNaviArrivalPrompt *)[retry valueForKey:@"arrivalCard"]).onRetry();
+  check(!sdk.tripCalls && [ArrivalMessage(retry) isEqualToString:@"현재 위치를 확인할 수 없어요"] && ArrivalRetryEnabled(retry), @"stale GPS retry");
+  gps.timestamp = NSDate.date;
+  ((KNNaviArrivalPrompt *)[retry valueForKey:@"arrivalCard"]).onRetry();
+  check(sdk.tripCalls == 1 && [ArrivalMessage(retry) isEqualToString:@"경로를 찾고 있어요"] && !ArrivalRetryEnabled(retry), @"untrusted fresh GPS retry");
+  [retry retryArrivalRoute]; [retry guidanceGuideEnded:(id)guide];
+  check(sdk.tripCalls == 1 && !ArrivalRetryEnabled(retry), @"repeated input during a request");
+  NSUInteger generation = [[retry valueForKey:@"routeRequestGeneration"] unsignedIntegerValue];
+  [retry arrivalReturnFailedForGeneration:generation - 1];
+  check([ArrivalMessage(retry) isEqualToString:@"경로를 찾고 있어요"], @"stale response settled the request");
+  [retry arrivalReturnFailedForGeneration:generation];
+  check([ArrivalMessage(retry) isEqualToString:@"경로를 찾지 못했어요. 다시 시도해 주세요"] && ArrivalRetryEnabled(retry), @"failed retry");
+  // 요청 중에 닫았다면 카드를 되살리지 않고 실패 이유만 하단에 알린다.
+  [retry setValue:@YES forKey:@"arrivalCardClosed"];
+  gps.timestamp = [NSDate dateWithTimeIntervalSinceNow:-30];
+  [retry retryArrivalRoute];
+  check(![retry valueForKey:@"arrivalCard"] &&
+      [((BottomStateProbe *)[retry valueForKey:@"bottomPanel"]).toast isEqualToString:@"현재 위치를 확인할 수 없어요"], @"failure after close");
+  method_setImplementation(shared, original); imp_removeBlock(mock);
+  return failures;
+}
+
 int RunKNNaviSessionTests(void) {
   int failures = 0;
   CLLocationCoordinate2D coordinate=CLLocationCoordinate2DMake(37.4977,127.0276);
@@ -390,10 +530,14 @@ int RunKNNaviSessionTests(void) {
   [controller naviViewScreenState:DriveTouch];
   if (!end.hidden || !hazard.hidden) { NSLog(@"FAIL arrival touch controls remain"); failures++; }
   [controller naviViewScreenState:DriveNormal];
-  if (end.hidden || !hazard.hidden) { NSLog(@"FAIL arrival exit controls unavailable"); failures++; }
+  KNNaviArrivalPrompt *heldCard = [controller valueForKey:@"arrivalCard"];
+  if (!heldCard || !end.hidden || !hazard.hidden) { NSLog(@"FAIL arrival card did not replace the exit control"); failures++; }
   // 새 SDK 경로가 사후 Safety 통지를 보내도 SDK 화면 자체를 숨겨야 한다.
   [controller naviViewScreenState:SafetyNormal];
-  if (!view.hidden || end.hidden || !hazard.hidden) { NSLog(@"FAIL safety fallback exposed SDK UI or exit hidden"); failures++; }
+  if (!view.hidden || !end.hidden || !hazard.hidden) { NSLog(@"FAIL safety fallback exposed SDK UI or doubled the exit"); failures++; }
+  // 카드를 닫으면 하단 패널이 준비되지 않은 화면에서도 종료 버튼이 남아야 한다.
+  heldCard.onClose();
+  if ([controller valueForKey:@"arrivalCard"] || end.hidden) { NSLog(@"FAIL closed arrival card left no exit"); failures++; }
   [controller naviViewScreenState:SafetyTouch];
   if (!view.hidden) failures++;
   [controller guidanceGuideStarted:nil];
@@ -473,29 +617,31 @@ int RunKNNaviSessionTests(void) {
   if ([arrivalController respondsToSelector:NSSelectorFromString(@"setOnArrival:")]) {
     [arrivalController setValue:[^(NSDictionary *event){ arrivalEvents++; } copy] forKey:@"onArrival"];
     [arrivalController guidanceGuideEnded:nil]; [arrivalController guidanceGuideEnded:nil];
+    if (arrivalEvents) { NSLog(@"FAIL synthetic guide end was recorded as an arrival"); failures++; }
+    arrivalGuide.guideState = KNGuideState_OnSafetyGuide;
+    [arrivalController guidanceGuideEnded:(id)arrivalGuide]; [arrivalController guidanceGuideEnded:(id)arrivalGuide];
     if (arrivalEvents!=1) { NSLog(@"FAIL held guidance arrival was not recorded exactly once"); failures++; }
   } else { NSLog(@"FAIL held guidance has no arrival event before dismissal"); failures++; }
-  if (![arrivalPanel.state[@"remainingTime"] isEqual:@45] || ![arrivalPanel.state[@"remainingDistance"] isEqual:@120] ||
-      ![arrivalPanel.state[@"goalName"] isEqual:@"도착 검사"]) { NSLog(@"FAIL arrival lost bottom summary"); failures++; }
-  arrivalGuide.guideState = KNGuideState_OnSafetyGuide;
+  // 도착하면 남은 거리·시간을 하단에서 내리고 다시 안내를 요청하는 동안에도 되살리지 않는다.
+  BOOL (^summaryCleared)(void) = ^BOOL {
+    return !arrivalPanel.state[@"remainingTime"] && !arrivalPanel.state[@"remainingDistance"] &&
+        [arrivalPanel.state[@"arrived"] boolValue];
+  };
+  if (!summaryCleared() || ![arrivalPanel.state[@"goalName"] isEqual:@"도착 검사"]) {
+    NSLog(@"FAIL arrival kept the bottom summary"); failures++;
+  }
   arrivalGPS.posTrust = YES;
   arrivalGPS.pos = DoublePointMake(300400,400000);
   [arrivalController guidanceGuideEnded:(id)arrivalGuide];
-  if (![arrivalPanel.state[@"remainingDistance"] isEqual:@120]) {
-    NSLog(@"FAIL distant SDK end invented zero distance"); failures++;
-  }
   arrivalGPS.pos = DoublePointMake(300000,400000);
   [arrivalController guidanceGuideEnded:(id)arrivalGuide];
-  if (![arrivalPanel.state[@"remainingTime"] isEqual:@0] || ![arrivalPanel.state[@"remainingDistance"] isEqual:@0]) {
-    NSLog(@"FAIL confirmed SDK arrival left stale nonzero summary"); failures++;
-  }
+  if (!summaryCleared()) { NSLog(@"FAIL repeated SDK end restored the summary"); failures++; }
   KNNaviArrivalRecovery *arrivalRecovery = [arrivalController valueForKey:@"arrivalRecovery"];
   [arrivalRecovery beginManualRecoveryAtTime:NSDate.timeIntervalSinceReferenceDate];
   [arrivalController updateBottomPanel];
-  if (![arrivalPanel.state[@"remainingTime"] isEqual:@0] || ![arrivalPanel.state[@"remainingDistance"] isEqual:@0] ||
-      ![arrivalPanel.state[@"busy"] boolValue]) { NSLog(@"FAIL recovery request lost bottom summary"); failures++; }
+  if (!summaryCleared() || ![arrivalPanel.state[@"busy"] boolValue]) { NSLog(@"FAIL recovery request state"); failures++; }
   [arrivalRecovery requestFailed]; [arrivalController updateBottomPanel];
-  if (![arrivalPanel.state[@"remainingDistance"] isEqual:@0]) { NSLog(@"FAIL recovery failure lost bottom summary"); failures++; }
+  if (!summaryCleared() || [arrivalPanel.state[@"busy"] boolValue]) { NSLog(@"FAIL recovery failure state"); failures++; }
   PreviewTripProbe *replacementTrip = [PreviewTripProbe new];
   replacementTrip.goal = [[KNPOI alloc] initWithName:@"새 도착지" pos:IntPointMake(301000,400000)];
   replacementTrip.remainTime = 180; replacementTrip.remainDist = 900;
@@ -509,46 +655,7 @@ int RunKNNaviSessionTests(void) {
   }
   [arrivalController setValue:@YES forKey:@"finished"]; [arrivalController updateBottomPanel];
   arrivalGuide.trip = arrivalTrip;
-  // SDK의 실제 종료만 프롬프트를 예약한다. 300m 기록·합성 안전운행 종료는 제외한다.
-  ArrivalControllerProbe *promptController = [ArrivalControllerProbe new];
-  promptController.naviView = (id)[SessionViewProbe new];
-  [promptController setValue:arrivalTrip forKey:@"trip"];
-  [promptController setValue:arrivalGuide forKey:@"guidance"];
-  BottomStateProbe *promptPanel = [BottomStateProbe new];
-  [promptController setValue:promptPanel forKey:@"bottomPanel"];
-  [promptController updateBottomPanel];
-  UIWindow *promptWindow = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-  promptWindow.rootViewController = promptController; promptWindow.hidden = NO;
-  [promptController loadViewIfNeeded];
-  arrivalGuide.guideState = KNGuideState_OnSafetyGuide;
-  arrivalGPS.posTrust = YES;
-  [promptController guidanceGuideEnded:nil];
-  [promptController considerArrivalPromptWithGPS:(id)arrivalGPS];
-  if (promptController.promptPresentations) { NSLog(@"FAIL synthetic guide end opened arrival prompt"); failures++; }
-  arrivalGPS.posTrust = NO;
-  [promptController guidanceGuideEnded:(id)arrivalGuide];
-  if (promptController.promptPresentations || ![promptPanel.state[@"remainingDistance"] isEqual:@120]) {
-    NSLog(@"FAIL untrusted GPS confirmed arrival"); failures++;
-  }
-  arrivalGPS.posTrust = YES;
-  [promptController considerArrivalPromptWithGPS:(id)arrivalGPS];
-  if (![promptPanel.state[@"remainingTime"] isEqual:@0] || ![promptPanel.state[@"remainingDistance"] isEqual:@0]) {
-    NSLog(@"FAIL delayed trusted arrival fix did not publish zero summary"); failures++;
-  }
-  [promptController guidanceGuideEnded:(id)arrivalGuide];
-  if (promptController.promptPresentations != 1) { NSLog(@"FAIL real arrival did not open exactly one prompt"); failures++; }
-  void (^lateYes)(BOOL) = [promptController.capturedPrompt valueForKey:@"onChoice"];
-  [promptController pauseForInactive];
-  if ([promptController valueForKey:@"arrivalPrompt"]) { NSLog(@"FAIL inactive arrival prompt retained"); failures++; }
-  lateYes(YES);
-  if (promptController.finishCalls) { NSLog(@"FAIL stale arrival yes ended guide after cancellation"); failures++; }
-  [promptController setValue:@NO forKey:@"arrivalPromptShown"];
-  [promptController guidanceGuideEnded:(id)arrivalGuide];
-  void (^yesChoice)(BOOL) = [promptController.capturedPrompt valueForKey:@"onChoice"];
-  yesChoice(YES);
-  if (promptController.finishCalls != 1) { NSLog(@"FAIL explicit arrival yes did not end guide"); failures++; }
-  [promptController cancelArrivalPrompt];
-  promptWindow.hidden = YES; promptWindow.rootViewController = nil;
+  failures += RunArrivalCardSessionTests(arrivalTrip, arrivalGuide, arrivalGPS);
   // 실제 미리보기 진입 분기: GPS가 없어도 목적지 편집을 열고 새 좌표는 비워둔다.
   [KNSDKBridge setLocationUseAllowed:YES];
   KNPOI *goal = [[KNPOI alloc] initWithName:@"목적지" x:300000 y:400000];
@@ -869,6 +976,19 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
       NSLog(@"FAIL guide shortcut actions %@", actions); failures++;
     }
     [actions setArray:@[@"ready"]];
+    // 안내 중에는 접힌 하단에서 끝낼 수 없고, 도착 상태에서만 '안내 종료'가 바로 동작한다.
+    NSMutableDictionary *arrivedState = [[panel valueForKey:@"state"] mutableCopy];
+    [KNNaviBottomPanel surfaceAction:token action:@"end" value:nil];
+    arrivedState[@"arrived"] = @YES; arrivedState[@"shortcutsHidden"] = @YES;
+    [panel updateState:arrivedState];
+    [KNNaviBottomPanel surfaceAction:token action:@"fuel" value:nil];
+    [KNNaviBottomPanel surfaceAction:token action:@"end" value:nil];
+    if (![actions isEqual:@[@"ready", @"end"]] || [panel pointInside:shortcutPoint withEvent:nil]) {
+      NSLog(@"FAIL arrival panel actions %@", actions); failures++;
+    }
+    arrivedState[@"arrived"] = @NO; arrivedState[@"shortcutsHidden"] = @NO;
+    [panel updateState:arrivedState];
+    [actions setArray:@[@"ready"]];
     CGRect portraitPanel = panel.frame;
     panel.landscape = YES;
     panel.frame = CGRectMake(12, 140, 640, 166);
@@ -1098,6 +1218,14 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
             [fallback setValue:@YES forKey:@"currentRoadAvailable"];
             [fallback updateBottomPanel];
             UILabel *place = [unavailable valueForKey:@"fallbackPlace"];
+            UIButton *fallbackEnd = [unavailable valueForKey:@"fallbackEnd"];
+            NSMutableDictionary *guiding = [[unavailable valueForKey:@"state"] mutableCopy], *ended = [guiding mutableCopy];
+            ended[@"arrived"] = @YES;
+            [unavailable updateState:ended];
+            if (fallbackEnd.hidden || ![[unavailable valueForKey:@"fallbackRefresh"] isHidden] || ![place.text isEqualToString:@"테헤란로"] ||
+                !distance.superview.hidden) { NSLog(@"FAIL fallback arrival bar"); failures++; }
+            [unavailable updateState:guiding];
+            if (!fallbackEnd.hidden || distance.superview.hidden) { NSLog(@"FAIL fallback bar did not return to guidance"); failures++; }
             NSTimer *first = [unavailable valueForKey:@"fallbackPlaceTimer"];
             if (![place.text isEqualToString:@"도착 카페"] || !first || first.fireDate.timeIntervalSinceNow < 4.8 || first.fireDate.timeIntervalSinceNow > 5.01) {
               NSLog(@"FAIL fallback did not start a five-second place cycle"); failures++;
@@ -1155,11 +1283,12 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
             lostSurfaceGuide.trip = nil;
             NSTimer *beforeArrival = [unavailable valueForKey:@"fallbackPlaceTimer"];
             [fallback showArrivalUIWithMessage:@"목적지 주변입니다."];
-            if (![place.text isEqualToString:@"도착 카페"] || beforeArrival.valid || [unavailable valueForKey:@"fallbackPlaceTimer"]) {
-              NSLog(@"FAIL fallback did not pin the destination at arrival"); failures++;
+            UIButton *arrivedEnd = [unavailable valueForKey:@"fallbackEnd"];
+            if ([place.text isEqualToString:@"도착 카페"] || arrivedEnd.hidden || !distance.superview.hidden || !refresh.hidden) {
+              NSLog(@"FAIL fallback arrival place=%@ timer=%d", place.text, beforeArrival.valid); failures++;
             }
             [unavailable updateState:@{@"goalName":@"도착 카페", @"currentLocationName":@"역삼로",
-              @"status":@"복귀 경로를 찾고 있어요", @"remainingTime":@3661, @"remainingDistance":@1250}];
+              @"status":@"경로를 찾고 있어요", @"remainingTime":@3661, @"remainingDistance":@1250}];
             if (![place.text isEqualToString:@"도착 카페"] || [unavailable valueForKey:@"fallbackPlaceTimer"]) {
               NSLog(@"FAIL fallback alternated its label while finding a return route"); failures++;
             }
@@ -1177,10 +1306,9 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
             terminalLocation.gpsOrigin = arrived;
             lostSurfaceGuide.locationGuide = terminalLocation;
             lostSurfaceGuide.guideState = KNGuideState_OnSafetyGuide;
-            [fallback setValue:@YES forKey:@"arrivalPromptShown"];
             [fallback guidanceGuideEnded:(id)lostSurfaceGuide];
-            if (time.hidden || ![time.attributedText.string isEqual:@"0분"] || ![distance.attributedText.string isEqual:@"0m"]) {
-              NSLog(@"FAIL UIKit fallback did not render confirmed arrival as zero"); failures++;
+            if (!distance.superview.hidden || arrivedEnd.hidden) {
+              NSLog(@"FAIL UIKit fallback kept the trip summary after arrival"); failures++;
             }
             [unavailable invalidate];
             [fallback willMoveToParentViewController:nil]; [fallback.view removeFromSuperview]; [fallback removeFromParentViewController];

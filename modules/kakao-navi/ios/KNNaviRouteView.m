@@ -108,6 +108,7 @@ NSString * const KNNaviReroutingStatus = @"경로 재탐색 중";
 @property(nonatomic) BOOL centerTurnAdjusted;
 @property(nonatomic, strong) KNNaviHiddenViews *centerTurnLock;
 @property(nonatomic, strong) KNNaviHiddenViews *centerDistanceLock;
+@property(nonatomic, strong) KNNaviHiddenViews *guidanceLock;
 @property(nonatomic) CGRect landscapeCenterTurnFrame;
 /// 거리를 숨기며 사라진 다음 회전 카드의 행. 가로의 가운데 화살표가 튀지 않게 자리만 남긴다.
 @property(nonatomic) BOOL keepsNextTurnRow;
@@ -243,7 +244,7 @@ NSString *KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMete
     case KNRGCode_LeftStraight: return @"왼쪽으로 직진";
     case KNRGCode_RightStraight: return @"오른쪽으로 직진";
     case KNRGCode_Start: return @"출발";
-    case KNRGCode_Goal: return @"도착";
+    case KNRGCode_Goal: return @"도착지 주변";
     case KNRGCode_Via: return @"경유지";
     default: return nil;
   }
@@ -550,7 +551,9 @@ static void MotoMapDrivingMapLayout(KNNaviMapView *mapView, SEL selector) {
   [view restoreLandscapeMapTransform];
   ((void (*)(id, SEL))gOriginalMapLayout)(mapView, selector);
   UIView *map = mapView.subviews.firstObject;
-  if (!view || mapView != view.mapView || !view.directionMask || view.curDirView.layer.mask != view.directionMask ||
+  // 도착 뒤 회전 카드를 숨겨도 지도는 안내 중과 같은 자리를 채운다.
+  if (!view || mapView != view.mapView || !view.directionMask ||
+      (view.curDirView.layer.mask != view.directionMask && !view.guidanceHidden) ||
       ![map isKindOfClass:KNMapView.class]) return;
   // SDK 지도 프레임의 아래 경계는 그대로 사용한다.
   CGRect frame = map.frame;
@@ -1049,6 +1052,38 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   [self.nextDirView setNeedsLayout];
 }
 
+- (void)setGuidanceHidden:(BOOL)hidden {
+  if (_guidanceHidden == hidden) return;
+  _guidanceHidden = hidden;
+  if (hidden) {
+    InstallLaneLayout();
+    InstallJunctionLayout();
+    // 같은 뷰를 두 잠금이 겹쳐 잡으면 복원 값이 섞이므로 기존 잠금을 먼저 푼다.
+    [self restoreCenterTurnTransform];
+    [self.centerTurnLock restore];
+    [self.laneLock restore];
+    [self.junctionSpaceLock restore];
+    [self restoreJunctionImagePosition];
+    [self publishJunctionArtwork:CGRectNull close:CGRectNull];
+    self.landscapeCenterTurnFrame = CGRectNull;
+    [self hideEndedGuidance];
+  } else {
+    [self.guidanceLock restore];
+  }
+  [self setNeedsLayout];
+}
+
+- (void)hideEndedGuidance {
+  if (!self.guidanceLock) self.guidanceLock = [KNNaviHiddenViews new];
+  [self.guidanceLock hideView:self.curDirView];
+  [self.guidanceLock hideView:self.nextDirView];
+  [self.guidanceLock hideView:SDKCenterTurn(self, NULL, NULL)];
+  UIView *lane = gLaneContainer ? object_getIvar(self, gLaneContainer) : nil;
+  if ([lane isKindOfClass:NSClassFromString(@"KNLaneView")]) [self.guidanceLock hideView:lane];
+  UIView *junction = gJunctionPopup ? object_getIvar(self, gJunctionPopup) : nil;
+  if ([junction isKindOfClass:NSClassFromString(@"KNImgDirectionView")]) [self.guidanceLock hideView:junction];
+}
+
 // SDK가 지도 가운데 회전 그림을 깜빡이며 거리를 다시 켜도 숨김을 유지한다.
 - (void)refreshCenterDistance {
   UIView *distance = nil;
@@ -1218,6 +1253,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 
 - (void)setLaneSuppressed:(BOOL)suppressed {
   InstallLaneLayout();
+  if (self.guidanceHidden) { [self hideEndedGuidance]; return; }
   if (!gLaneContainer) return;
   UIView *lane = object_getIvar(self, gLaneContainer);
   if (![lane isKindOfClass:NSClassFromString(@"KNLaneView")]) return;
@@ -1242,8 +1278,10 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
       (!banner.layer.mask || banner.layer.mask == self.directionMask) && InstallDrivingLayout();
 
   BOOL wasCompact = self.directionMask && banner.layer.mask == self.directionMask;
+  // 도착 뒤에도 상태 표시줄 뒤에 안내 중과 같은 배경을 남긴다.
+  if (self.guidanceHidden) self.directionStatusBackground.frame = CGRectMake(0, 0, CGRectGetWidth(self.bounds), statusHeight);
   if (!compact && !wasCompact) return;
-  self.directionStatusBackground.hidden = !compact;
+  self.directionStatusBackground.hidden = !compact && !self.guidanceHidden;
   if (!compact) {
     [self.directionIconLock restore];
     banner.layer.mask = nil;
@@ -1348,7 +1386,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   self.layingOutSDK = YES;
   [super layoutSubviews];
   [self layoutDrivingDirection];
-  [self layoutLandscapeSpeed];
+  [self layoutSpeed];
   [self refreshBottomNotice];
   // SDK 그림과 닫기 버튼은 이미지 유무와 관계없이 팝업 bounds를 기준으로 배치된다.
   if (gJunctionPopup) {
@@ -1356,6 +1394,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     if (popup.superview == self) [popup layoutIfNeeded];
   }
   self.layingOutSDK = NO;
+  if (self.guidanceHidden) [self hideEndedGuidance]; // 끝난 뒤 새로 생긴 SDK 뷰도 숨긴다
   [self refreshCenterDistance];
   [self layoutLandscapeCenterTurn];
   [self layoutJunctionImage];
@@ -1380,6 +1419,7 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 
 - (void)layoutLandscapeCenterTurn {
   self.landscapeCenterTurnFrame = CGRectNull;
+  if (self.guidanceHidden) return;
   if (self.compactLaneFooterTop <= 0 || !self.compactDrivingDirection || self.mapDetached ||
       CGRectGetWidth(self.bounds) <= CGRectGetHeight(self.bounds)) {
     [self restoreCenterTurnTransform];
@@ -1699,7 +1739,7 @@ static CGRect VisibleJunctionControl(UIView *control, UIView *host) {
 }
 
 - (void)layoutJunctionImage {
-  if (!gJunctionPopup || self.layingOutSDK) return;
+  if (!gJunctionPopup || self.layingOutSDK || self.guidanceHidden) return;
   UIView *popup = object_getIvar(self, gJunctionPopup);
   if (![popup isKindOfClass:NSClassFromString(@"KNImgDirectionView")] || popup.superview != self) {
     [self.junctionSpaceLock restore];
@@ -1805,6 +1845,12 @@ static CGRect VisibleJunctionControl(UIView *control, UIView *host) {
   [self setNeedsLayout];
 }
 
+- (void)setPortraitSpeedTop:(CGFloat)top {
+  if (_portraitSpeedTop == top) return;
+  _portraitSpeedTop = top;
+  [self setNeedsLayout];
+}
+
 - (void)restoreSpeedLayout {
   CGPoint offset = self.speedDockOffset;
   if (CGPointEqualToPoint(offset, CGPointZero)) return;
@@ -1816,15 +1862,17 @@ static CGRect VisibleJunctionControl(UIView *control, UIView *host) {
   self.speedDockOffset = CGPointZero;
 }
 
-- (void)layoutLandscapeSpeed {
+- (void)layoutSpeed {
   CGPoint anchor = self.landscapeSpeedAnchor;
   UIView *meter = self.speedMeter;
   UIView *limit = self.speedLimitSign;
-  if (CGPointEqualToPoint(anchor, CGPointZero) || CGRectGetWidth(self.bounds) <= CGRectGetHeight(self.bounds) ||
-      !meter || meter.superview != self || CGRectIsEmpty(meter.frame) || !CGAffineTransformIsIdentity(meter.transform)) return;
+  BOOL landscape = CGRectGetWidth(self.bounds) > CGRectGetHeight(self.bounds);
+  if ((landscape ? CGPointEqualToPoint(anchor, CGPointZero) : self.portraitSpeedTop <= 0) || !meter || meter.superview != self || CGRectIsEmpty(meter.frame) || !CGAffineTransformIsIdentity(meter.transform)) return;
   BOOL includesLimit = limit && limit.superview == self && !CGRectIsEmpty(limit.frame) && CGAffineTransformIsIdentity(limit.transform);
   CGRect group = includesLimit ? CGRectUnion(meter.frame, limit.frame) : meter.frame;
-  CGPoint offset = CGPointMake(anchor.x - CGRectGetMaxX(group), anchor.y - CGRectGetMinY(group));
+  CGPoint offset = landscape ? CGPointMake(anchor.x - CGRectGetMaxX(group), anchor.y - CGRectGetMinY(group))
+                             : CGPointMake(0, MAX(0, self.portraitSpeedTop - CGRectGetMinY(group)));
+  if (CGPointEqualToPoint(offset, CGPointZero)) return;
   CGAffineTransform dock = CGAffineTransformMakeTranslation(offset.x, offset.y);
   meter.transform = dock;
   if (includesLimit) limit.transform = dock;

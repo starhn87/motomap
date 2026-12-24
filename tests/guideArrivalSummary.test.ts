@@ -220,6 +220,14 @@ test('길안내 버튼은 방향과 둘러보기에 맞춰 이동하고 가로 �
   }
 });
 
+test('iOS는 도착하면 시간·거리를 내리고 새로고침 자리에 안내 종료를 놓는다', () => {
+  const arrived = renderPanel('IOS', { ...summary, arrived: 1 });
+  assert.match(arrived, /안내 종료/);
+  assert.match(arrived, /테헤란로/);
+  assert.doesNotMatch(arrived, /1분|120m|도착 카페/);
+  assert.doesNotMatch(renderPanel('IOS', summary), /안내 종료/);
+});
+
 test('가로 안내 바를 하단에 붙여도 시스템 여백은 콘텐츠 높이에 포함하지 않는다', () => {
   for (const platform of ['IOS', 'Android'] as const) {
     for (const systemBottom of [0, 21]) {

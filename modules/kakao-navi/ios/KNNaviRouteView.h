@@ -17,11 +17,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) CGRect reservedJunctionCloseFrame;
 @property(nonatomic, copy, nullable) void (^onJunctionFramesChanged)(void);
 @property(nonatomic) CGPoint landscapeSpeedAnchor;
+/// 세로에서 도착 카드가 속도계를 덮지 않게 내려놓을 위쪽 한계. 0이면 SDK 자리를 쓴다.
+@property(nonatomic) CGFloat portraitSpeedTop;
 @property(nonatomic, readonly) UIEdgeInsets guidanceSafeAreaInsets;
 @property(nonatomic, readonly) NSArray<UIImage *> *vehicleImages;
 @property(nonatomic, copy, nullable) void (^onVehicleImagesChanged)(void);
 // GPS가 끊긴 동안 회전 카드와 지도 가운데 회전 그림의 거리, 다음 회전 카드를 숨긴다. 화살표와 동작 문구는 그대로 둔다.
 @property(nonatomic) BOOL turnDistanceHidden;
+// 안내가 끝난 뒤 지난 회전·차로·교차로 그림을 모두 숨긴다. 도착 핀과 현재 위치는 그대로 둔다.
+@property(nonatomic) BOOL guidanceHidden;
 // 유지하는 지시인데 SDK가 카드를 비웠거나 다른 지시를 넣었으면 화살표를 다시 맞춘다.
 - (void)holdArrowForGuide:(KNGuide_Route *)guide;
 - (void)refreshBottomNotice;

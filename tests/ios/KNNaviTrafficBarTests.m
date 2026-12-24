@@ -63,6 +63,8 @@
 @end
 @implementation TrafficMapProbe @end
 @interface TrafficTripProbe : NSObject
+@property(nonatomic) SInt32 elapsedDist;
+@property(nonatomic) SInt32 elapsedTime;
 @property(nonatomic) SInt32 remainDist;
 @property(nonatomic) SInt32 remainTime;
 @end
@@ -1207,8 +1209,9 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   setGuide(); [controller refreshTrafficBar];
   CGFloat beforeArrival = [activeBar positionY];
   [controller setValue:@"도착" forKey:@"arrivalMessage"]; setGuide(); [controller refreshTrafficBar];
-  check(!activeBar.hidden && activeBar.states.count && [activeBar positionY] == beforeArrival && !activeBar.positionAvailable,
-        @"arrival waiting keeps the last position visible");
+  check(activeBar.hidden, @"arrival takes the rail down with the rest of the guidance");
+  [controller setValue:nil forKey:@"arrivalMessage"]; setGuide(); [controller refreshTrafficBar];
+  check(!activeBar.hidden && [activeBar positionY] == beforeArrival, @"restarted guidance brings the rail back");
   [controller setValue:@YES forKey:@"safetyScreenQuarantined"]; [controller refreshTrafficBar];
   check(!activeBar.hidden && [activeBar positionY] == beforeArrival, @"a suppressed safety screen does not remove the rail");
   [controller setValue:@NO forKey:@"safetyScreenQuarantined"];

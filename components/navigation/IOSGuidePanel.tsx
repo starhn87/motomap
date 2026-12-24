@@ -26,6 +26,8 @@ type GuideState = {
   nextTurnNight?: boolean | 0 | 1;
   canRouteEdit?: boolean;
   busy?: boolean;
+  arrived?: boolean | 0 | 1;
+  shortcutsHidden?: boolean | 0 | 1;
   volume?: number;
   lane?: GuideLanes;
 };
@@ -169,8 +171,12 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   const shortcutBottom = dockFooter ? DOCKED_BAR_HEIGHT + 8 : 64;
   const browsing = !menu && Boolean(state?.showRecenter);
   const nextTurnNight = Boolean(state?.nextTurnNight ?? (tone === DARK));
-  const { place, destination } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
-    !!state && !menu && !expanded && state.status === undefined);
+  const arrived = Boolean(state?.arrived);
+  const label = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
+    !!state && !menu && !expanded && !arrived && state.status === undefined);
+  // 도착 뒤에는 목적지 대신 지금 있는 곳만 보여준다.
+  const { place, destination } = arrived
+    ? { place: state?.currentLocationName?.trim() || '현재 위치', destination: false } : label;
 
   const act = (action: Action, value: number | null = null) => {
     return bridge?.iosGuidePanelAction(token, action, value).catch(() => {});
@@ -216,7 +222,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
     </View> : <GuideLookupShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={landscape} dark={tone === DARK}
       docked={dockedShortcuts} browsing={browsing} landscapeBottom={shortcutBottom}
       lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset} lookupBottomInset={lookupBottomInset}
-      nextTurnNight={nextTurnNight} hidden={!supportsShortcuts || !state.canRouteEdit} menuOpen={expanded}
+      nextTurnNight={nextTurnNight} hidden={!supportsShortcuts || !state.canRouteEdit || Boolean(state.shortcutsHidden)} menuOpen={expanded}
       setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? lookupOpenValue : 0) : undefined}
       disabled={!!state.busy || state.status !== undefined} onPress={act}>
       {supportsBrowseZoom && <GuideZoomControls visible={Boolean(state.showZoom) && !expanded}
@@ -235,18 +241,21 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         { backgroundColor: tone.bar, borderColor: tone.line, paddingBottom: bottomInset },
         dockFooter && styles.dockedBar,
         dockFooter && { bottom: -lookupBottomInset, height: DOCKED_BAR_HEIGHT + lookupBottomInset, paddingBottom: lookupBottomInset }]} testID="ios-guide-bar">
-        <Control label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy}>
+        {arrived ? <Pressable accessibilityRole="button" testID="guide-end" hitSlop={8} onPress={() => act('end')}
+          style={({ pressed }) => [styles.barEnd, wideFooter && styles.wideBarEnd, { backgroundColor: tone.action }, pressed && styles.dimmed]}>
+          <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[styles.label, { color: tone.onAction }]}>안내 종료</Text>
+        </Pressable> : <Control label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy}>
           <Glyph name="refresh" size={23} color={tone.ink} />
-        </Control>
+        </Control>}
         <View style={[styles.summary, wideFooter && styles.wideSummary]} {...drag.panHandlers}>
           <View style={[styles.inline, wideFooter && styles.wideColumn]}>
             <Glyph name={destination ? 'goal' : 'position'} size={21} color={tone.ink} />
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={`${destination ? '목적지' : '현재 위치'} ${place}`}
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={place === '현재 위치' ? place : `${destination ? '목적지' : '현재 위치'} ${place}`}
               style={[styles.place, { color: tone.ink }]}>{place}</Text>
           </View>
-          <View style={[styles.metrics, wideFooter && styles.wideColumn]}>
+          {!arrived && <View style={[styles.metrics, wideFooter && styles.wideColumn]}>
             {showMetrics ? <GuideSummaryMetrics seconds={time} meters={meters} color={tone.ink} /> : <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[styles.label, { color: tone.ink }]}>{state.status ?? '안내 준비 중'}</Text>}
-          </View>
+          </View>}
         </View>
         <Control label="길안내 메뉴 열기" expanded={expanded} onPress={() => act('menu')}>
           <Glyph name="menu" size={32} color={tone.ink} />
@@ -266,6 +275,8 @@ const styles = StyleSheet.create({
   regular: { fontFamily: 'Pretendard-Regular', fontSize: 12 },
   label: { fontFamily: 'Pretendard-SemiBold', fontSize: 15, flexShrink: 1 },
   control: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  barEnd: { width: 104, height: 52, marginLeft: 4, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  wideBarEnd: { height: 40 },
   dimmed: { opacity: 0.45 },
   bar: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 68, borderRadius: 16, borderWidth: 1,
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },

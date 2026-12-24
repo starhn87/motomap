@@ -281,6 +281,8 @@ static void InstallMotoMapInfoCharacterGuard(void) {
 }
 
 static char kMotoMapBottomVisibilityContext;
+// 도착 카드와 하단 안내 바가 함께 쓰는 복귀 경로 요청 문구
+static NSString * const KNNaviArrivalSearching = @"경로를 찾고 있어요";
 
 static NSData *MotoMapStartVoiceData(void) {
   static NSData *data;
@@ -434,16 +436,20 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
 @property(nonatomic, assign) BOOL previewNoticed;
 @property(nonatomic, assign) BOOL finished;
 @property(nonatomic, strong) KNNaviArrivalRecovery *arrivalRecovery;
-@property(nonatomic, strong) KNNaviArrivalPrompt *arrivalPrompt;
-@property(nonatomic) BOOL arrivalPromptShown;
-@property(nonatomic) BOOL arrivalPromptPending;
-@property(nonatomic) NSUInteger arrivalPromptGeneration;
-@property(nonatomic, strong) UIStackView *arrivalBanner;
-@property(nonatomic, strong) UILabel *arrivalLabel;
-@property(nonatomic, strong) UIButton *arrivalRetryButton;
-@property(nonatomic) BOOL arrivalCurWasHidden;
-@property(nonatomic) BOOL arrivalNextWasHidden;
-@property(nonatomic) BOOL arrivalBottomWasHidden;
+@property(nonatomic, strong) KNNaviArrivalPrompt *arrivalCard;
+// SDK가 실제로 도착 종료를 알렸는지. 안전운행 차단용 합성 종료는 포함하지 않는다.
+@property(nonatomic) BOOL arrivalConfirmed;
+@property(nonatomic) BOOL arrivalCardClosed;
+/// 카드를 닫으며 숨긴 도착 핀. 새 안내가 시작되면 되돌린다.
+@property(nonatomic, copy) NSArray<KNMapMarker *> *hiddenArrivalPins;
+/// 이 화면에서 실제로 달린 거리(m)와 시간(초). SDK 주행 기록은 Trip마다 0부터라 앞선 Trip의 값을 더한다.
+@property(nonatomic, weak) KNTrip *drivenTrip;
+@property(nonatomic) BOOL hasDriven;
+@property(nonatomic) SInt32 drivenBaseDistance;
+@property(nonatomic) SInt32 drivenBaseTime;
+@property(nonatomic) SInt32 drivenTripDistance;
+@property(nonatomic) SInt32 drivenTripTime;
+@property(nonatomic, strong) KNNaviHiddenViews *arrivalHiddenViews;
 @property(nonatomic) NSUInteger routeRequestGeneration;
 @property(nonatomic) BOOL didPlayStartVoice;
 @property(nonatomic) BOOL changingDestination;
@@ -697,6 +703,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     vc.bottomPanel.menuView.hidden = YES;
     [vc.menuBackdrop.layer removeAllAnimations];
     vc.menuBackdrop.hidden = YES;
+    [vc restoreArrivalBottomView];
     [vc refreshHiddenViews];
     [vc updateCustomControlsVisibility];
     if (vc.arrivalMessage) [vc showArrivalUIWithMessage:vc.arrivalMessage];
@@ -706,7 +713,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     KNNaviViewController *vc = weakSelf;
     if (!vc || vc.finished) return;
     if ([action isEqualToString:@"ready"]) {
-      [vc.arrivalBanner removeFromSuperview]; vc.arrivalBanner = nil;
+      [vc restoreArrivalBottomView];
       [vc refreshHiddenViews]; [vc updateCustomControlsVisibility];
       [vc.view setNeedsLayout];
     } else if ([action isEqualToString:@"volume"]) {
@@ -879,6 +886,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
         ? 0 : guideFooterBottom - self.bottomPanel.collapsedHeight;
     [self updateJunctionShortcutFrame];
   }
+  [self layoutArrivalCardInSafeArea:safe landscape:landscape
+                          footerTop:self.bottomPanel ? guideFooterBottom - self.bottomPanel.collapsedHeight : CGRectGetMaxY(safe)];
   self.menuBackdrop.frame = self.view.bounds;
   UIView *sheet = self.bottomPanel.menuView;
   // 메뉴 배경은 화면 하단까지, 조작부는 홈 인디케이터 위에 둔다.
@@ -918,6 +927,20 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   self.trafficBar.bounds = (CGRect){CGPointZero, KNNaviTrafficBarDrawingFrame(trafficFrame).size};
   self.trafficBar.center = CGPointMake(CGRectGetMidX(trafficFrame), CGRectGetMidY(trafficFrame));
   [self refreshTrafficBar];
+}
+
+// 카드는 회전 카드 자리에만 놓고 아래 지도와 하단 패널은 그대로 만질 수 있게 둔다.
+- (void)layoutArrivalCardInSafeArea:(CGRect)safe landscape:(BOOL)landscape footerTop:(CGFloat)footerTop {
+  KNNaviArrivalPrompt *card = self.arrivalCard;
+  KNNaviRouteView *routeView = [self.naviView isKindOfClass:KNNaviRouteView.class] ? (KNNaviRouteView *)self.naviView : nil;
+  if (!card) { routeView.portraitSpeedTop = 0; return; }
+  card.hidden = self.bottomPanel.lookupOpen; // 장소 정보를 보는 동안 그 위를 덮지 않는다
+  CGFloat top = CGRectGetMinY(safe) + (landscape ? 12 : 8);
+  CGFloat width = CGRectGetWidth(safe) - 24;
+  if (landscape) width = MIN(width, 360);
+  CGFloat height = MIN([card heightForWidth:width], footerTop - 8 - top);
+  card.frame = CGRectMake(CGRectGetMinX(safe) + 12, top, MAX(0, width), MAX(0, height));
+  routeView.portraitSpeedTop = CGRectGetMaxY([self.view convertRect:card.frame toView:routeView]) + 8;
 }
 
 - (void)updateJunctionShortcutFrame {
@@ -1039,7 +1062,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   BOOL browsing = self.mapDetached || (self.hasNaviScreenState &&
       (self.naviScreenState == DriveTouch || self.naviScreenState == DriveFullRoute || self.naviScreenState == SafetyTouch));
   BOOL hasFrame = !CGRectIsEmpty(self.trafficBar.bounds);
-  BOOL guiding = self.guidance || self.trafficDisplayedRoute || self.arrivalMessage;
+  BOOL guiding = (self.guidance || self.trafficDisplayedRoute) && !self.arrivalMessage;
   [self.trafficBar setVisible:hasFrame && guiding && !browsing animated:hasFrame && guiding];
 }
 
@@ -1273,22 +1296,24 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self.currentLocationExpiryTimer invalidate];
   self.currentLocationExpiryTimer = nil;
   if (self.finished) return;
+  [self updateArrivalCard];
   [self refreshTrafficBar];
   KNTrip *trip = self.guidance.trip;
   NSMutableDictionary *state = [@{@"volume":@(self.volume), @"busy":@(self.changingDestination || self.arrivalRecovery.requesting)} mutableCopy];
   BOOL awaitingArrivalRoute = self.arrivalRecovery.waiting || self.arrivalMessage;
   if (!awaitingArrivalRoute && trip) {
+    [self recordDrivenTrip:trip];
     SInt32 distance = trip.remainDist;
     SInt32 time = trip.remainTime;
     if (distance >= 0 && time >= 0) {
       self.lastRouteSummary = @{@"remainingDistance":@(distance), @"remainingTime":@(time)};
     }
   }
-  // SDK가 도착 시 Trip을 지워도 마지막으로 확인된 하단 요약은 유지한다.
-  [state addEntriesFromDictionary:self.lastRouteSummary ?: @{}];
+  // 도착하면 남은 거리·도착 시각을 내리고 새로고침 자리에 '안내 종료'를 놓는다.
   if (awaitingArrivalRoute) {
-    state[@"status"] = self.arrivalRecovery.requesting ? @"복귀 경로를 찾고 있어요" : @"";
-  }
+    state[@"arrived"] = @YES;
+    state[@"shortcutsHidden"] = @(self.arrivalCard != nil);
+  } else [state addEntriesFromDictionary:self.lastRouteSummary ?: @{}];
   state[@"goalName"] = self.trip.goal.name ?: @"";
   BOOL freshGPS = self.currentLocationGPSAt && fabs(self.currentLocationGPSAt.timeIntervalSinceNow) <= 10;
   BOOL freshName = self.currentLocationAt && fabs(self.currentLocationAt.timeIntervalSinceNow) <= 10;
@@ -1335,6 +1360,20 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   }
 }
 
+- (void)recordDrivenTrip:(KNTrip *)trip {
+  SInt32 distance = trip.elapsedDist, time = trip.elapsedTime;
+  if (distance < 0 || time < 0) return;
+  if (trip != self.drivenTrip) {
+    self.drivenBaseDistance += self.drivenTripDistance;
+    self.drivenBaseTime += self.drivenTripTime;
+    self.drivenTripDistance = self.drivenTripTime = 0;
+    self.drivenTrip = trip;
+  }
+  self.hasDriven = YES;
+  self.drivenTripDistance = MAX(self.drivenTripDistance, distance);
+  self.drivenTripTime = MAX(self.drivenTripTime, time);
+}
+
 - (void)hazardTapped {
   if (KNNaviGuideMenuActionsEnabled && self.onMenu != nil) self.onMenu(101);
 }
@@ -1353,7 +1392,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (self.safetyScreenQuarantined && !self.preview && !self.finished && !self.bottomPanel.ready) visible = YES;
   BOOL showFallback = visible && self.bottomPanel.failed && !self.suspended;
   self.bottomPanel.hidden = !(self.bottomPanel.ready || showFallback);
-  self.endButton.hidden = !visible || showFallback;
+  self.endButton.hidden = !visible || showFallback || self.arrivalCard;
 }
 
 - (void)updateCustomControlsVisibility {
@@ -1392,7 +1431,6 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 - (void)dealloc {
-  [self.arrivalPrompt invalidate];
   [NSNotificationCenter.defaultCenter removeObserver:self];
   [self.footerPositionTimer invalidate];
   [self.footerPositionRequest cancel];
@@ -1538,10 +1576,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (void)holdDestinationAfterSafetyTransition {
   if (self.finished) return;
   if (self.preview) { [self finish]; return; }
+  // 이미 도착 카드를 보여 주고 있으면 문구와 닫힘 상태를 유지한다.
   if (!self.arrivalRecovery.waiting) [self guidanceGuideEnded:nil];
-  if (!self.arrivalRecovery.requesting) {
-    [self showArrivalUIWithMessage:@"목적지까지 다시 안내할 수 있어요."];
-  }
 }
 
 #pragma mark - KNNaviView_StateDelegate
@@ -1601,11 +1637,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     [self.naviView guidanceGuideStarted:aGuidance]; return;
   }
   if (self.pendingDestinationTrip || self.arrivalRecovery.waiting) self.trafficRestartRoute = aGuidance.routesOnGuide.firstObject;
-  [self cancelArrivalPrompt];
   self.resumeCommitting = NO;
   if (self.changingDestination && self.pendingDestinationTrip) {
-    [self cancelArrivalPrompt];
-    self.arrivalPromptShown = NO;
     [self.gasLayer resetSearch];
     self.arrivalEmitted = NO;
     self.trip = self.pendingDestinationTrip;
@@ -1686,7 +1719,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     return;
   }
   if (self.arrivalRecovery.waiting) {
-    [self showArrivalUIWithMessage:@"경로를 바꾸지 못했어요.\n다시 시도해 주세요."];
+    [self showArrivalUIWithMessage:@"경로를 바꾸지 못했어요. 다시 시도해 주세요"];
     return;
   }
   [self keepTurnOnUnchangedRoute];
@@ -1714,7 +1747,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)emitArrivalIfNear:(KNGPSData *)gps {
   if (self.finished || self.preview || self.suspended || self.changingDestination || self.arrivalEmitted ||
-      !self.onArrival || !self.trip.goal || ![KNSDKBridge isLocationUseAllowed] || ![KNNaviGasLayer isUsableSearchGPS:gps]) return;
+      !self.arrivalConfirmed || !self.onArrival || !self.trip.goal || ![KNSDKBridge isLocationUseAllowed] || ![KNNaviGasLayer isUsableSearchGPS:gps]) return;
   IntPoint target=self.trip.goal.pos;
   double distance=hypot(gps.pos.x-target.x,gps.pos.y-target.y);
   if (!isfinite(distance) || distance>300) return;
@@ -1734,58 +1767,26 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (self.preview) { [self finish]; return; }
   // SDK는 이 콜백 전에 경로를 지운다. 안전운행 UI로 전달하거나 옛 회전 안내를
   // 그대로 표시하지 않고, 목적지를 보존한 채 벗어났을 때 새 경로를 요청한다.
-  if (!self.changingDestination) self.routeRequestGeneration++;
-  if (!self.arrivalRecovery) self.arrivalRecovery = [KNNaviArrivalRecovery new];
   KNGPSData *gps = (aGuidance ?: self.guidance).locationGuide.gpsOrigin;
-  [self.arrivalRecovery guideEndedAtDistance:[self distanceToDestinationWithGPS:gps]];
-  [self emitArrivalIfNear:gps];
-  [self showArrivalUIWithMessage:@"목적지 주변입니다.\n지나치면 복귀 경로를 안내합니다."];
-  [self applyCarTheme];
-  // 안전운행 화면 차단에서 사용하는 합성 콜백(nil)은 도착 판정이 아니다.
-  if (aGuidance && !self.changingDestination) self.arrivalPromptPending = YES;
-  [self considerArrivalPromptWithGPS:gps];
-}
-
-- (KNNaviArrivalPrompt *)detachArrivalPrompt {
-  self.arrivalPromptGeneration++;
-  self.arrivalPromptPending = NO;
-  KNNaviArrivalPrompt *prompt = self.arrivalPrompt;
-  self.arrivalPrompt = nil;
-  [prompt invalidate];
-  return prompt;
-}
-
-- (void)cancelArrivalPrompt {
-  KNNaviArrivalPrompt *prompt = [self detachArrivalPrompt];
-  [prompt cancel];
-}
-
-- (void)considerArrivalPromptWithGPS:(KNGPSData *)gps {
-  if (!self.arrivalPromptPending || self.finished || self.preview || self.suspended || self.changingDestination ||
-      !self.arrivalRecovery.waiting || ![KNSDKBridge isLocationUseAllowed]) return;
-  double distance = [self distanceToDestinationWithGPS:gps];
-  // 실제 SDK 종료 이후 신선하고 신뢰할 수 있는 위치가 들어오면 도착을 확정한다.
-  if (!isfinite(distance) || distance > 300) return;
-  NSDictionary *arrived = @{@"remainingDistance":@0, @"remainingTime":@0};
-  if (![self.lastRouteSummary isEqualToDictionary:arrived]) {
-    self.lastRouteSummary = arrived;
-    [self updateBottomPanel];
+  // 종료가 겹쳐 와도 이미 보낸 복귀 요청과 이동 거리 기록을 되돌리지 않는다.
+  if (!self.arrivalRecovery.waiting) {
+    if (!self.changingDestination) self.routeRequestGeneration++;
+    if (!self.arrivalRecovery) self.arrivalRecovery = [KNNaviArrivalRecovery new];
+    [self.arrivalRecovery guideEndedAtDistance:[self distanceToDestinationWithGPS:gps]];
   }
-  if (self.arrivalPromptShown || self.arrivalPrompt ||
-      UIApplication.sharedApplication.applicationState != UIApplicationStateActive ||
-      !self.viewIfLoaded.window || self.presentedViewController || self.isBeingDismissed || self.isBeingPresented) return;
-  self.arrivalPromptPending = NO;
-  self.arrivalPromptShown = YES;
-  NSUInteger generation = self.arrivalPromptGeneration;
-  __weak typeof(self) weakSelf = self;
-  KNNaviArrivalPrompt *prompt = [[KNNaviArrivalPrompt alloc] initWithCompletion:^(BOOL endGuide) {
-    KNNaviViewController *controller = weakSelf;
-    if (!controller || generation != controller.arrivalPromptGeneration) return;
-    controller.arrivalPrompt = nil;
-    if (endGuide && !controller.finished && !controller.suspended && !controller.changingDestination) [controller finish];
-  }];
-  self.arrivalPrompt = prompt;
-  [self presentViewController:prompt animated:YES completion:nil];
+  // 안전운행 화면 차단에서 쓰는 합성 종료(nil)와 경로 교체 중의 종료는 도착이 아니다.
+  BOOL confirmed = aGuidance && !self.changingDestination && !self.arrivalConfirmed;
+  if (confirmed) self.arrivalConfirmed = YES;
+  [self emitArrivalIfNear:gps];
+  // 겹친 종료는 실패 안내 문구와 사용자가 닫은 상태도 바꾸지 않는다.
+  if (!self.arrivalMessage || (confirmed && !self.arrivalRecovery.requesting)) {
+    [self showArrivalUIWithMessage:[self arrivalDefaultMessage]];
+  }
+  [self applyCarTheme];
+}
+
+- (NSString *)arrivalDefaultMessage {
+  return self.arrivalConfirmed ? @"" : @"목적지까지 다시 안내할 수 있어요";
 }
 
 - (BOOL)usableRecoveryGPS:(KNGPSData *)gps {
@@ -1836,72 +1837,109 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   return hypot(gps.pos.x - goal.x, gps.pos.y - goal.y);
 }
 
+// 안내가 끝난 상태를 표시한다. 회전·차로·교차로 그림은 다음 안내 시작까지 숨긴다.
 - (void)showArrivalUIWithMessage:(NSString *)message {
   self.arrivalMessage = message;
-  if (self.bottomPanel.ready) {
-    self.naviView.curDirView.hidden = YES;
-    self.naviView.nextDirView.hidden = YES;
-    [self updateBottomPanel];
-    return;
+  [(KNNaviRouteView *)self.naviView setGuidanceHidden:YES];
+  if (!self.bottomPanel.ready && !self.arrivalHiddenViews) {
+    self.arrivalHiddenViews = [KNNaviHiddenViews new];
+    if (!self.bottomPanel.failed) [self.arrivalHiddenViews hideView:self.naviView.bottomView];
+    [self.naviView trafficMode:NO];
   }
-  if (!self.arrivalBanner) {
-    self.arrivalCurWasHidden = self.naviView.curDirView.hidden;
-    self.arrivalNextWasHidden = self.naviView.nextDirView.hidden;
-    self.arrivalBottomWasHidden = self.panelHiddenViews
-      ? [self.panelHiddenViews isRequestedHidden:self.naviView.bottomView] : self.naviView.bottomView.hidden;
-    self.arrivalLabel = [UILabel new];
-    self.arrivalLabel.numberOfLines = 0;
-    self.arrivalLabel.textAlignment = NSTextAlignmentCenter;
-    self.arrivalLabel.font = MMPreferredAppFont(UIFontTextStyleSubheadline);
-    self.arrivalLabel.adjustsFontForContentSizeCategory = YES;
-    self.arrivalLabel.textColor = UIColor.labelColor;
-    self.arrivalRetryButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [self.arrivalRetryButton setTitle:@"목적지까지 다시 안내" forState:UIControlStateNormal];
-    [self.arrivalRetryButton addTarget:self action:@selector(retryArrivalRoute) forControlEvents:UIControlEventTouchUpInside];
-    [self.arrivalRetryButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    self.arrivalBanner = [[UIStackView alloc] initWithArrangedSubviews:@[self.arrivalLabel, self.arrivalRetryButton]];
-    self.arrivalBanner.axis = UILayoutConstraintAxisVertical;
-    self.arrivalBanner.spacing = 4;
-    self.arrivalBanner.layoutMarginsRelativeArrangement = YES;
-    self.arrivalBanner.layoutMargins = UIEdgeInsetsMake(12, 16, 8, 16);
-    self.arrivalBanner.backgroundColor = UIColor.secondarySystemBackgroundColor;
-    self.arrivalBanner.layer.cornerRadius = 12;
-    self.arrivalBanner.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:self.arrivalBanner];
-    [NSLayoutConstraint activateConstraints:@[
-      [self.arrivalBanner.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:70],
-      [self.arrivalBanner.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
-      [self.arrivalBanner.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
-    ]];
-  }
-  self.arrivalLabel.text = message;
-  self.arrivalRetryButton.enabled = !self.arrivalRecovery.requesting && !self.preview;
-  self.naviView.curDirView.hidden = YES;
-  self.naviView.nextDirView.hidden = YES;
-  self.naviView.bottomView.hidden = YES;
-  [self.naviView trafficMode:NO];
-  if (self.bottomPanel.failed) [self updateBottomPanel];
+  [self updateBottomPanel];
   [self updateCustomControlsVisibility];
 }
 
 - (void)restoreArrivalUI {
   self.arrivalMessage = nil;
+  self.arrivalConfirmed = NO;
+  if (self.arrivalCardClosed) [self setArrivalPinHidden:NO];
+  self.arrivalCardClosed = NO;
+  [(KNNaviRouteView *)self.naviView setGuidanceHidden:NO];
   [self updateBottomPanel];
-  if (!self.arrivalBanner) return;
-  [self.arrivalBanner removeFromSuperview];
-  self.arrivalBanner = nil;
-  self.naviView.curDirView.hidden = self.arrivalCurWasHidden;
-  self.naviView.nextDirView.hidden = self.arrivalNextWasHidden;
-  self.naviView.bottomView.hidden = self.arrivalBottomWasHidden;
-  [self.naviView trafficMode:YES];
+  [self restoreArrivalBottomView];
   [self updateCustomControlsVisibility];
 }
 
+// 하단 패널이 준비되기 전에 숨긴 SDK 하단 정보를 되돌린다.
+- (void)restoreArrivalBottomView {
+  if (!self.arrivalHiddenViews) return;
+  [self.arrivalHiddenViews restore];
+  self.arrivalHiddenViews = nil;
+  [self.naviView trafficMode:YES];
+}
+
+- (void)updateArrivalCard {
+  BOOL visible = self.arrivalMessage && !self.arrivalCardClosed && !self.finished && !self.preview &&
+      !self.suspended && !self.changingDestination && !self.previewPresentationPending;
+  if (!visible) {
+    if (!self.arrivalCard) return;
+    [self.arrivalCard removeFromSuperview];
+    self.arrivalCard = nil;
+    [self updateBottomPanelVisibility];
+    [self.view setNeedsLayout];
+    return;
+  }
+  BOOL appeared = !self.arrivalCard;
+  if (appeared) {
+    __weak KNNaviViewController *weakSelf = self;
+    self.arrivalCard = [KNNaviArrivalPrompt new];
+    self.arrivalCard.onRetry = ^{ [weakSelf retryArrivalRoute]; };
+    self.arrivalCard.onClose = ^{ [weakSelf closeArrivalCard]; };
+    if (self.menuBackdrop.superview == self.view) [self.view insertSubview:self.arrivalCard belowSubview:self.menuBackdrop];
+    else [self.view addSubview:self.arrivalCard];
+  }
+  BOOL requesting = self.arrivalRecovery.requesting;
+  [self.arrivalCard updateName:self.trip.goal.name
+                       address:self.trip.goal.address
+                      distance:self.hasDriven ? @(self.drivenBaseDistance + self.drivenTripDistance) : nil
+                          time:self.hasDriven ? @(self.drivenBaseTime + self.drivenTripTime) : nil
+                       message:requesting ? KNNaviArrivalSearching : self.arrivalMessage
+                    requesting:requesting];
+  if (appeared) [self updateBottomPanelVisibility];
+  [self.view setNeedsLayout];
+}
+
+// 카드와 도착 핀만 치우고 지도·현재 위치·하단의 '안내 종료'는 남긴다.
+- (void)closeArrivalCard {
+  self.arrivalCardClosed = YES;
+  [self setArrivalPinHidden:YES];
+  [self updateBottomPanel];
+}
+
+// SDK는 도착 뒤에도 도착 핀과 목적지까지의 점선을 지도에 남긴다.
+- (void)setArrivalPinHidden:(BOOL)hidden {
+  KNMapView *map = self.poiListenerMap;
+  if (hidden) {
+    // isVisible은 SDK가 다음 갱신에서 되돌리므로 지도에서 뺐다가 새 안내 때 다시 넣는다.
+    IntPoint goal = self.trip.goal.pos;
+    NSMutableArray<KNMapMarker *> *pins = [NSMutableArray new];
+    for (KNMapMarker *marker in [map getMarkers]) {
+      if (hypot(marker.coordinate.x - goal.x, marker.coordinate.y - goal.y) < 30) [pins addObject:marker];
+    }
+    for (KNMapMarker *marker in pins) [map removeMarker:marker];
+    self.hiddenArrivalPins = pins;
+  } else if (self.hiddenArrivalPins) {
+    NSArray *shown = [map getMarkers];
+    for (KNMapMarker *marker in self.hiddenArrivalPins) if (![shown containsObject:marker]) [map addMarker:marker];
+    self.hiddenArrivalPins = nil;
+  }
+  map.userLocation.isVisibleGuideLine = !hidden;
+}
+
+// 닫은 카드는 같은 도착에서 다시 띄우지 않으므로 실패 이유를 하단에 짧게 알린다.
+- (void)showArrivalFailure:(NSString *)message {
+  [self showArrivalUIWithMessage:message];
+  if (self.arrivalCardClosed) [self.bottomPanel showToast:message];
+}
+
 - (void)retryArrivalRoute {
-  if (self.preview || self.finished || self.changingDestination || ![KNSDKBridge isLocationUseAllowed]) return;
-  KNGPSData *gps = self.guidance.locationGuide.gpsOrigin;
-  if (![self usableRecoveryGPS:gps]) {
-    [self showArrivalUIWithMessage:@"현재 위치를 확인할 수 없어요.\nGPS 수신 후 다시 시도해 주세요."];
+  if (self.preview || self.finished || self.changingDestination || self.arrivalRecovery.requesting ||
+      ![KNSDKBridge isLocationUseAllowed]) return;
+  // 직접 누른 동작이므로 자동 복귀와 달리 위치 신뢰 표시(posTrust)는 요구하지 않는다.
+  KNGPSData *gps = [self latestManualRerouteGPS];
+  if (!gps) {
+    [self showArrivalFailure:@"현재 위치를 확인할 수 없어요"];
     return;
   }
   if ([self.arrivalRecovery beginManualRecoveryAtTime:NSDate.timeIntervalSinceReferenceDate]) {
@@ -1913,20 +1951,21 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (self.finished || generation != self.routeRequestGeneration || !self.arrivalRecovery.requesting) return;
   self.routeRequestGeneration++; // 시간 초과 뒤의 늦은 응답은 안내를 재시작하지 않는다.
   [self.arrivalRecovery requestFailed];
-  [self showArrivalUIWithMessage:@"돌아가는 경로를 찾지 못했어요.\n다시 시도해 주세요."];
+  [self showArrivalFailure:@"경로를 찾지 못했어요. 다시 시도해 주세요"];
 }
 
 - (void)requestArrivalReturnWithGPS:(KNGPSData *)gps {
   if (self.finished || self.changingDestination || !self.arrivalRecovery.requesting || ![KNSDKBridge isLocationUseAllowed] ||
-      ![self usableRecoveryGPS:gps] || !self.trip.goal) {
+      ![self usableManualRerouteGPS:gps] || !self.trip.goal) {
     [self.arrivalRecovery requestFailed];
+    [self updateBottomPanel];
     return;
   }
   NSUInteger generation = ++self.routeRequestGeneration;
   KNPOI *goal = self.trip.goal;
   IntPoint start = IntPointMakeWithDoublePoint(gps.pos);
   KNPOI *origin = [[KNPOI alloc] initWithName:@"현재 위치" pos:start];
-  [self showArrivalUIWithMessage:@"목적지까지 돌아가는 경로를 찾고 있어요."];
+  [self showArrivalUIWithMessage:[self arrivalDefaultMessage]]; // 이전 실패 문구를 지운다
   __weak KNNaviViewController *weakSelf = self;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
     [weakSelf arrivalReturnFailedForGeneration:generation];
@@ -2054,7 +2093,6 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (!self.preview && [self.naviView isKindOfClass:KNNaviRouteView.class]) {
     [(KNNaviRouteView *)self.naviView setLaneSuppressed:YES];
   }
-  [self cancelArrivalPrompt];
   [self pauseFooterPosition];
 }
 
@@ -2148,8 +2186,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (!self.preview) [self.gasLayer updateGPS:aLocationGuide.gpsOrigin];
   [self updateBottomPanel];
   if (self.arrivalRecovery.waiting) [self emitArrivalIfNear:aLocationGuide.gpsOrigin];
-  [self considerArrivalPromptWithGPS:aLocationGuide.gpsOrigin];
-  if (self.arrivalRecovery.waiting && !self.preview && !self.suspended && !self.changingDestination && [self usableRecoveryGPS:aLocationGuide.gpsOrigin]) {
+  // X로 닫으면 도착을 끝낸 것이므로 지나쳐도 스스로 다시 안내하지 않는다.
+  if (self.arrivalRecovery.waiting && !self.arrivalCardClosed && !self.preview && !self.suspended && !self.changingDestination && [self usableRecoveryGPS:aLocationGuide.gpsOrigin]) {
     double distance = [self distanceToDestinationWithGPS:aLocationGuide.gpsOrigin];
     if ([self.arrivalRecovery shouldRecoverAtDistance:distance time:NSDate.timeIntervalSinceReferenceDate]) {
       [self requestArrivalReturnWithGPS:aLocationGuide.gpsOrigin];
@@ -2250,8 +2288,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (self.finished) return;
   self.finished = YES;
   [self resetTrafficBar];
-  // 모달 해제는 아래 기존 종료 체인에서 한 번만 실행한다.
-  [self detachArrivalPrompt];
+  [self.arrivalCard removeFromSuperview]; self.arrivalCard = nil;
   [self pauseFooterPosition];
   [self.footerPositionTimer invalidate]; self.footerPositionTimer = nil;
   [self.manualPositionRequest cancel]; self.manualPositionRequest = nil;
@@ -2267,6 +2304,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (gSuspendedNavi == self) gSuspendedNavi = nil;
   [self.bottomPanel invalidate];
   [self stopForwardingBottomNotice];
+  [self.arrivalHiddenViews restore]; self.arrivalHiddenViews = nil;
   [self.panelHiddenViews restore];
   [self.auxiliaryHiddenViews restore];
   [self stopObservingBottomView];
@@ -2505,10 +2543,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 + (void)suspendGuideForPreview:(KNNaviViewController *)vc completion:(void (^)(void))completion {
-  [vc detachArrivalPrompt];
   [vc pauseFooterPosition];
   vc.suspended = YES;
   vc.routeRequestGeneration++; [vc.arrivalRecovery requestFailed];
+  [vc updateBottomPanel];
   [vc dismissGuideWithCompletion:completion];
 }
 
@@ -2539,6 +2577,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (vc.onResumeError) vc.onResumeError(ManualRerouteError(@"CANCELLED", nil, @"경로 선택을 취소했어요."));
   vc.onResumeError = nil; vc.onStarted = nil; vc.changingDestination = NO; vc.pendingDestinationTrip = nil;
   vc.suspended = NO;
+  [vc updateBottomPanel];
   [top presentViewController:vc animated:YES completion:^{
     if (gSuspendedNavi == vc) gSuspendedNavi = nil;
     completion(YES);
@@ -2806,17 +2845,17 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     }
 
     NSUInteger generation = ++navi.routeRequestGeneration;
-    [navi cancelArrivalPrompt];
     [navi.arrivalRecovery requestFailed];
 
     // 출발점은 현 위치 — SDK 가 KATEC 으로 들고 있어 변환이 필요 없다
     KNGPSData *gps = [sdk sharedGpsManager].lastValidGpsData ?: [sdk sharedGpsManager].recentGpsData;
     if (gps == nil) {
+      [navi updateBottomPanel];
       completion(nil, @"현재 위치를 아직 못 잡았다");
       return;
     }
     navi.changingDestination = YES;
-    navi.arrivalRetryButton.enabled = NO;
+    [navi updateBottomPanel];
     IntPoint startPos = IntPointMakeWithDoublePoint(gps.pos);
     KNPOI *startPOI = [[KNPOI alloc] initWithName:@"출발" x:startPos.x y:startPos.y];
 
@@ -2836,7 +2875,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
                     if (error != nil || trip == nil) {
                       navi.changingDestination = NO;
                       if (navi.arrivalRecovery.waiting) {
-                        [navi showArrivalUIWithMessage:@"목적지를 바꾸지 못했어요."];
+                        [navi showArrivalUIWithMessage:@"목적지를 바꾸지 못했어요"];
                       }
                       completion([KNSDKBridge errorCodeOf:error],
                                  error ? (error.msg ?: @"경로 생성 실패") : @"경로를 만들지 못했다");

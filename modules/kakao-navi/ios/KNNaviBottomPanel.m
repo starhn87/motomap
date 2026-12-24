@@ -51,6 +51,7 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
 @property(nonatomic, strong) UILabel *fallbackTime;
 @property(nonatomic, strong) UILabel *fallbackDistance;
 @property(nonatomic, strong) UIButton *fallbackRefresh;
+@property(nonatomic, strong) UIButton *fallbackEnd;
 @end
 
 @implementation KNNaviBottomPanel
@@ -115,10 +116,10 @@ static NSMapTable<NSString *, KNNaviBottomPanel *> *panels;
   if ([action isEqualToString:@"routeEdit"]) {
     if (!panel.expanded || ![panel.state[@"canRouteEdit"] boolValue] || [panel.state[@"busy"] boolValue]) return;
   } else if ([action isEqualToString:@"fuel"] || [action isEqualToString:@"search"] || [action isEqualToString:@"voice"]) {
-    if (!panel.shortcutsReady || panel.expanded || ![panel.state[@"canRouteEdit"] boolValue] ||
+    if (![panel showsShortcuts] || panel.expanded || ![panel.state[@"canRouteEdit"] boolValue] ||
         [panel.state[@"busy"] boolValue] || panel.state[@"status"]) return;
   } else if ([action isEqualToString:@"end"]) {
-    if (!panel.expanded) return;
+    if (!panel.expanded && ![panel.state[@"arrived"] boolValue]) return;
   } else if ([action isEqualToString:@"recenter"]) {
     if (panel.expanded || ![panel.state[@"showRecenter"] boolValue]) return;
   } else if ([action isEqualToString:@"zoomIn"] || [action isEqualToString:@"zoomOut"]) {
@@ -249,10 +250,17 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   summary.alignment = UIStackViewAlignmentCenter;
   self.fallbackRefresh = [self fallbackButton:@"arrow.clockwise" label:@"현재 경로 새로고침"];
   [self.fallbackRefresh addTarget:self action:@selector(refreshFromFallback) forControlEvents:UIControlEventTouchUpInside];
+  self.fallbackEnd = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.fallbackEnd setTitle:@"안내 종료" forState:UIControlStateNormal];
+  self.fallbackEnd.accessibilityIdentifier = @"guide-end";
+  self.fallbackEnd.layer.cornerRadius = 12;
+  [self.fallbackEnd.widthAnchor constraintEqualToConstant:104].active = YES;
+  [self.fallbackEnd.heightAnchor constraintEqualToConstant:52].active = YES;
+  [self.fallbackEnd addTarget:self action:@selector(endFromFallback) forControlEvents:UIControlEventTouchUpInside];
   UIButton *menu = [self fallbackButton:@"line.3.horizontal" label:@"길안내 메뉴 열기"];
   menu.menu = [self fallbackMenu];
   menu.showsMenuAsPrimaryAction = YES;
-  UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[self.fallbackRefresh, summary, menu]];
+  UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[self.fallbackEnd, self.fallbackRefresh, summary, menu]];
   row.translatesAutoresizingMaskIntoConstraints = NO;
   row.alignment = UIStackViewAlignmentCenter;
   row.spacing = 2;
@@ -276,6 +284,10 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   if (!self.invalidated && ![self.state[@"busy"] boolValue] && self.onAction) self.onAction(@"refresh", @{});
 }
 
+- (void)endFromFallback {
+  if (!self.invalidated && self.onAction) self.onAction(@"end", @{});
+}
+
 - (NSString *)fallbackLocationName {
   NSString *name = [self.state[@"currentLocationName"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
   return name.length && ![name isEqualToString:@"현재 위치"] ? name : nil;
@@ -283,7 +295,8 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
 
 - (void)updateFallbackPlace {
   NSString *goal = [self.state[@"goalName"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-  BOOL guiding = self.state[@"status"] == nil;
+  BOOL arrived = [self.state[@"arrived"] boolValue];
+  BOOL guiding = !arrived && self.state[@"status"] == nil;
   if (!guiding) self.fallbackShownLocation = nil;
   if (!guiding || (!self.fallbackShownLocation && ![self fallbackLocationName])) {
     [self.fallbackPlaceTimer invalidate];
@@ -300,9 +313,11 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
     [NSRunLoop.mainRunLoop addTimer:self.fallbackPlaceTimer forMode:NSRunLoopCommonModes];
   }
   NSString *shown = self.fallbackShownLocation;
+  if (arrived) shown = [self fallbackLocationName] ?: @"현재 위치";
   self.fallbackPlace.text = shown ?: (goal.length ? goal : @"목적지");
   NSString *label = shown ? @"현재 위치" : @"목적지";
   self.fallbackPlace.accessibilityLabel = [NSString stringWithFormat:@"%@ %@", label, self.fallbackPlace.text];
+  if ([shown isEqualToString:label]) self.fallbackPlace.accessibilityLabel = label;
 }
 
 - (void)updateFallbackBar {
@@ -321,6 +336,13 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   self.fallbackPlace.font = MMAppSemiboldFont(16 * scale);
   self.fallbackPlace.textColor = ink;
   [self updateFallbackPlace];
+  BOOL arrived = [self.state[@"arrived"] boolValue];
+  self.fallbackEnd.hidden = !arrived;
+  self.fallbackRefresh.hidden = arrived;
+  self.fallbackEnd.backgroundColor = ink;
+  self.fallbackEnd.titleLabel.font = MMAppSemiboldFont(16 * scale);
+  [self.fallbackEnd setTitleColor:dark ? charcoal : paper forState:UIControlStateNormal];
+  self.fallbackDistance.superview.hidden = arrived;
 
   NSNumber *seconds = self.state[@"remainingTime"];
   NSNumber *meters = self.state[@"remainingDistance"];
@@ -425,7 +447,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
 }
 
 - (BOOL)showsShortcuts {
-  return self.ready && !self.failed && self.shortcutsReady &&
+  return self.ready && !self.failed && self.shortcutsReady && ![self.state[@"shortcutsHidden"] boolValue] &&
       [self.state[@"canRouteEdit"] boolValue];
 }
 - (CGRect)fuelShortcutFrameInChrome:(CGRect)chrome {

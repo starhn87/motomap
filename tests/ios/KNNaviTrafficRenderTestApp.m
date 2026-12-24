@@ -729,6 +729,41 @@ static NSDictionary *CheckHiddenTurnDistance(KNNaviRouteView *view, NSString *ca
            @"keeps": @(keeps), @"still": @(still), @"restores": @(restores), @"before": before, @"during": during};
 }
 
+// 안내가 끝나면 지난 회전·차로·교차로 그림을 모두 숨기고, 다시 시작하면 SDK가 원하는 상태로 되돌린다.
+static NSDictionary *CheckEndedGuidance(KNNaviRouteView *view, NSString *capture) {
+  UIView *(^part)(const char *) = ^UIView *(const char *name) {
+    Ivar field = class_getInstanceVariable(KNNaviView.class, name);
+    return field ? object_getIvar(view, field) : nil;
+  };
+  UIView *center = part("centerDirectionView"), *junction = part("imgDirView"), *lane = part("laneView");
+  if (!center || !junction || !lane) {
+    return @{@"passed":@NO, @"reason":@"SDK view unavailable", @"center":@(center != nil), @"junction":@(junction != nil), @"lane":@(lane != nil)};
+  }
+  NSArray<UIView *> *parts = @[view.curDirView, view.nextDirView, center, lane, junction];
+  void (^layout)(void) = ^{ [view setNeedsLayout]; [view layoutIfNeeded]; };
+  NSArray *(^hidden)(void) = ^NSArray *{ return [parts valueForKey:@"hidden"]; };
+  UIView *map = view.mapView.subviews.firstObject;
+  layout();
+  NSArray *before = hidden();
+  CGRect mapBefore = map.frame;
+  view.guidanceHidden = YES;
+  layout();
+  for (UIView *each in parts) each.hidden = NO; // SDK가 끝난 뒤에 다시 켜는 요청
+  layout();
+  BOOL hides = ![hidden() containsObject:@NO];
+  BOOL vehicle = !view.mapView.hidden && ((KNMapView *)map).userLocation.isVisible;
+  [view.mapView setNeedsLayout]; [view.mapView layoutIfNeeded];
+  BOOL mapStays = CGRectEqualToRect(map.frame, mapBefore);
+  CaptureGuide(view, capture);
+  for (NSUInteger i = 0; i < parts.count; i++) parts[i].hidden = [before[i] boolValue];
+  view.guidanceHidden = NO;
+  layout();
+  NSArray *after = hidden();
+  BOOL restores = [after isEqualToArray:before];
+  return @{@"passed":@(hides && vehicle && mapStays && restores), @"hides":@(hides), @"vehicle":@(vehicle), @"mapStays":@(mapStays),
+           @"restores":@(restores), @"before":before, @"after":after, @"map":NSStringFromCGRect(mapBefore), @"mapAfter":NSStringFromCGRect(map.frame)};
+}
+
 static NSDictionary *CheckLandscapeJunctionSizePriority(void) {
   KNNaviRouteView *view = [[KNNaviRouteView alloc] initWithFrame:CGRectMake(0, 0, 560, 320)];
   view.junctionRailFrame = CGRectMake(530, 8, 24, 294);
@@ -1084,6 +1119,7 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
   [banner layoutIfNeeded];
   NSString *fallback = maneuver.text;
   NSDictionary *lost = CheckHiddenTurnDistance(routeView, @"current-turn-lost-portrait.png");
+  NSDictionary *ended = CheckEndedGuidance(routeView, @"current-turn-ended-portrait.png");
   NSDictionary *pending = CheckUnconfirmedDirection(routeView, @"current-turn-pending-portrait.png");
   direction.rgCode = KNRGCode_Straight;
   direction.location = foreignOrigin;
@@ -1122,14 +1158,14 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
       foreignRemaining >= 0 && foreignGap > 0 && foreignGap <= 80 &&
       [stale isEqualToString:@"안내대로"] && [combined isEqualToString:@"직진 후 우회전"] &&
       [foreignNext isEqualToString:@"직진"] && [routeTitles[@(KNRGCode_Start).stringValue] isEqualToString:@"출발"] &&
-      [routeTitles[@(KNRGCode_Goal).stringValue] isEqualToString:@"도착"];
+      [routeTitles[@(KNRGCode_Goal).stringValue] isEqualToString:@"도착지 주변"];
   ManeuverTextChecks = @{@"sign":sign ?: @"", @"node":node ?: @"", @"fallback":fallback ?: @"",
     @"longContentFits":@(longContentFits), @"compact":@(compact), @"padding":padding,
-    @"longPadding":longPadding, @"pending":pending, @"lost":lost, @"recovery":recovery, @"routeMatched": @(routeMatched),
+    @"longPadding":longPadding, @"pending":pending, @"lost":lost, @"ended":ended, @"recovery":recovery, @"routeMatched": @(routeMatched),
     @"stale":stale ?: @"", @"staleControlsHidden":@(staleControlsHidden), @"combined":combined ?: @"",
     @"foreignNext":foreignNext ?: @"", @"routeTitles":routeTitles,
     @"foreignRemaining":@(foreignRemaining), @"foreignGap": @(foreignGap)};
-  longContentFits = longContentFits && routeMatched && [recovery[@"passed"] boolValue] && [pending[@"passed"] boolValue] && [lost[@"passed"] boolValue] && [sign isEqualToString:@"성수대교 방면"] &&
+  longContentFits = longContentFits && routeMatched && [recovery[@"passed"] boolValue] && [pending[@"passed"] boolValue] && [lost[@"passed"] boolValue] && [ended[@"passed"] boolValue] && [sign isEqualToString:@"성수대교 방면"] &&
       [node isEqualToString:@"용비교"] && [fallback isEqualToString:@"안내대로"];
   [routeView setValue:originalManeuver forKey:@"maneuverTitle"];
   [routeView setValue:@NO forKey:@"nextDirectionUnconfirmed"];
@@ -1564,6 +1600,11 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
           d[@"landscapeTurnDistanceHidden"] = lost;
           if (![lost[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {
             d[@"result"] = @"LANDSCAPE_TURN_DISTANCE_MISMATCH";
+          }
+          NSDictionary *ended = CheckEndedGuidance(routeView, @"current-turn-ended-landscape.png");
+          d[@"landscapeGuidanceEnded"] = ended;
+          if (![ended[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {
+            d[@"result"] = @"LANDSCAPE_GUIDANCE_ENDED_MISMATCH";
           }
           NSDictionary *pending = CheckUnconfirmedDirection(routeView, @"current-turn-pending-landscape.png");
           d[@"landscapeCurrentTurnPending"] = pending;
