@@ -5220,10 +5220,16 @@ SDK는 도착 뒤에도 `didUpdateSafetyGuide`(큰 표지)와 `didUpdateAroundSa
 순간 빈 안내로 비운다. `KNGuide_Safety`의 `initWithSafeties:`는 SDK 1.12.14 헤더에 없는 생성자라 없으면
 큰 표지를 새로 넘기지 않는다.
 
+어린이 보호구역과 버스전용차로는 단속 콜백이 아니라 경로 안내로 오므로 위 거르기에 걸리지 않는다. iOS의 보호구역
+표지는 위치가 갱신될 때마다 SDK가 다시 정해 도착 약 0.5초 뒤 스스로 사라졌다(시뮬레이터 3회). 버스전용차로는
+독립 표지가 없지만 정보가 도착 뒤에도 남아, 버스전용차로 과속 단속(89)이 오면 표지 아래에 ‘차로 이용가능’을 함께
+그렸다(정보를 넣어 재현). 도착하는 순간 `KNSafetyView`의 두 값을 모두 비운다. 새 안내에서는 SDK가 다시 채운다.
+
 시뮬레이터에서 이탈 재탐색을 거쳐 도착했을 때 `KNTrip`은 바뀌지 않았고 `elapsedDist`도 이어졌다
 (280m 경로에서 이탈, 도착 카드 630m).
 
 재검토 조건: KNSDK를 올릴 때 `KNGuide_Safety initWithSafeties:`와 `KNSafetyCode`의 과속 단속 종류, 종료 콜백 시점, `getMarkers`의 도착 핀, `removeRoutesAll`,
+`KNSafetyView`의 비공개 `setSafetyZone:`·`setBusLane:`,
 `KNTrip.elapsedDist`가 재탐색 뒤에도 이어지는지 확인한다. 목적지 직전에 완전히 멈추면 SDK가 종료 콜백을 보내지 않아
 카드도 뜨지 않는다.
 

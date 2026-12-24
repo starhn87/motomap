@@ -38,6 +38,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^onVehicleImagesChanged)(void);
 // 안내가 끝난 뒤 지난 회전·차로·교차로 그림을 모두 숨긴다. 도착 핀과 현재 위치는 그대로 둔다.
 @property(nonatomic) BOOL guidanceHidden;
+// 지난 경로의 어린이 보호구역 표지와 버스전용차로 정보를 지운다. 새 안내가 오면 SDK가 다시 채운다.
+- (void)clearRoadSigns;
 // 유지하는 지시의 화살표와 거리를 SDK 카드에 다시 넣는다. position은 지시와 같은 경로의 마지막 확인 위치다.
 - (void)holdTurn:(id<KNNaviTurn>)turn from:(nullable KNLocation *)position;
 - (void)refreshBottomNotice;
