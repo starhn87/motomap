@@ -1,5 +1,6 @@
 package expo.modules.kakaonavi
 
+import com.kakaomobility.knsdk.KNRGCode
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -19,6 +20,10 @@ class TurnCardManeuverTest {
     assertEquals("지하차도 진입", turnCardManeuver(91))
     assertEquals("로터리 통과", turnCardManeuver(41))
     assertEquals("회전교차로 통과", turnCardManeuver(81))
+  }
+
+  @Test fun `경유지는 SDK가 붙인 번호나 이름과 관계없이 경유지라고 한다`() {
+    assertEquals("경유지", turnCardManeuver(KNRGCode.KNRGCode_Via.value, directionNames = listOf("경유지1"), nodeName = "경유지 2"))
   }
 
   @Test fun `모호한 동작에는 SDK 방면명과 지점명을 우선 사용한다`() {

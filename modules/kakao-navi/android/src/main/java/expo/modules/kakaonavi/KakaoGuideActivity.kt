@@ -2475,10 +2475,11 @@ internal class KakaoGuideController(
     else android.widget.Toast.makeText(application, message, android.widget.Toast.LENGTH_SHORT).show()
   }
 
-  private fun remainingVias(): List<KNPOI> =
-    guideTrip?.let { it.vias.orEmpty().drop(it.passedVias().orEmpty().size) }.orEmpty()
+  private fun guideVias(): GuideVias<KNPOI> = guideVias(previousPassed, guideTrip?.vias, guideTrip?.passedVias())
 
-  private fun passedVias(): List<KNPOI> = previousPassed + guideTrip?.passedVias().orEmpty()
+  private fun remainingVias(): List<KNPOI> = guideVias().remaining
+
+  private fun passedVias(): List<KNPOI> = guideVias().passed
 
   private fun point(poi: KNPOI): Map<String, Any> {
     val wgs = KNSDK.convertKATECToWGS84(poi.pos.x, poi.pos.y)
