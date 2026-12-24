@@ -329,6 +329,11 @@ NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *flat, NSArray<NSDi
   return result;
 }
 
+// KNTrip.vias는 지난 경유지를 이미 뺀 목록이다(모의 주행 실측). passedVias를 다시 빼지 않는다.
+NSArray<KNPOI *> *KNNaviTripRemainingVias(KNTrip *trip) {
+  return trip.vias ?: @[];
+}
+
 // 안내 화면을 담는 뷰 컨트롤러. 델리게이트를 받아야 해서 별도 클래스로 둔다.
 // KNNaviView 는 KNGuidance 를 스스로 구독하지 않는다. 가이드 델리게이트를 여기서
 // 전부 받아 naviView 로 넘겨야 화면이 갱신된다. 게다가 델리게이트를 걸지 않으면
@@ -2702,17 +2707,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     DoublePoint start = [[KNSDK sharedInstance] convertKATECToWGS84WithX:(SInt32)gps.pos.x y:(SInt32)gps.pos.y];
     startPoint = @{@"longitude":@(start.x), @"latitude":@(start.y)};
   }
-  NSArray *passed = (vc.guidance.trip ?: vc.trip).passedVias ?: @[];
   NSMutableArray *remainingPoints = [NSMutableArray new];
   NSArray *passedPoints = [self passedPointsFor:vc];
-  NSMutableArray *unconsumed = [passed mutableCopy];
-  for (KNPOI *poi in vc.trip.vias) {
-    NSUInteger found = [unconsumed indexOfObjectPassingTest:^BOOL(KNPOI *done, NSUInteger index, BOOL *stop) {
-      return poi == done || (poi.pos.x == done.pos.x && poi.pos.y == done.pos.y);
-    }];
-    if (found != NSNotFound) [unconsumed removeObjectAtIndex:found];
-    else [remainingPoints addObject:[self pointSnapshot:poi]];
-  }
+  for (KNPOI *poi in KNNaviTripRemainingVias(vc.guidance.trip ?: vc.trip)) [remainingPoints addObject:[self pointSnapshot:poi]];
   vc.previewRemainingVias = [remainingPoints copy];
   vc.previewPassedVias = passedPoints;
   vc.previewToken = ++gPreviewToken;
@@ -2930,7 +2927,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
       navi.presentedViewController || navi.hazardSheet) { completion(-1); return; }
   NSMutableArray *options = [NSMutableArray arrayWithObject:@{@"key":@"goal", @"label":@"목적지로 설정", @"symbol":@"motomap.destination"}];
   KNTrip *trip = navi.guidance.trip ?: navi.trip;
-  BOOL viaAvailable = canAddVia && trip.vias.count <= 3 && MAX(0,(NSInteger)trip.vias.count-(NSInteger)trip.passedVias.count) < 3;
+  BOOL viaAvailable = canAddVia && KNNaviTripRemainingVias(trip).count < 3;
   if (viaAvailable) [options addObject:@{@"key":@"via", @"label":@"경유지로 추가", @"symbol":@"plus.circle"}];
   NSString *name = title.length ? [title substringToIndex:MIN(title.length,200)] : @"선택한 장소";
   __weak KNNaviViewController *weakNavi = navi;
@@ -2956,7 +2953,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
       !vc.viewIfLoaded.window || ![KNSDKBridge isLocationUseAllowed]) return nil;
   KNTrip *trip = vc.guidance.trip ?: vc.trip;
   NSMutableDictionary *context = [@{@"location":NSNull.null,
-      @"viaCount":@(MAX(0, (NSInteger)trip.vias.count - (NSInteger)trip.passedVias.count))} mutableCopy];
+      @"viaCount":@(KNNaviTripRemainingVias(trip).count)} mutableCopy];
   KNGPSData *gps = [vc latestManualRerouteGPS];
   if (!gps) return context;
   DoublePoint wgs = [[KNSDK sharedInstance] convertKATECToWGS84WithX:(SInt32)gps.pos.x y:(SInt32)gps.pos.y];
@@ -2980,7 +2977,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (!vc.gasLayer.context || vc.finished || vc.suspended || ![KNSDKBridge isLocationUseAllowed]) return nil;
   NSMutableDictionary *context = [vc.gasLayer.context mutableCopy];
   KNTrip *trip = vc.guidance.trip ?: vc.trip;
-  context[@"viaCount"] = @(MAX(0,(NSInteger)trip.vias.count - (NSInteger)trip.passedVias.count));
+  context[@"viaCount"] = @(KNNaviTripRemainingVias(trip).count);
   return context;
 }
 + (NSDictionary *)takeGuideGasSelection {

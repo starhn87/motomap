@@ -423,6 +423,39 @@ static int RunArrivalAddressTests(PreviewTripProbe *trip, PreviewGuidanceProbe *
 }
 
 // 도착하면 지난 경로선과 주의 표지를 지우고 도착 핀만 남긴다. X는 핀까지 치우고 새 안내에서 되돌린다.
+extern NSArray<KNPOI *> *KNNaviTripRemainingVias(KNTrip *trip);
+// SDK는 지난 경유지를 vias에서 빼 passedVias로 옮긴다. 편집 목록과 개수가 이를 다시 빼지 않아야 한다.
+static int RunRemainingViaTests(void) {
+  __block int failures = 0;
+  KNPOI *goal = [[KNPOI alloc] initWithName:@"목적지" x:300000 y:400000];
+  KNPOI *(^via)(SInt32) = ^(SInt32 x) { return [[KNPOI alloc] initWithName:@"경유지" x:x y:400000]; };
+  void (^check)(NSString *, NSArray *, NSUInteger) = ^(NSString *name, NSArray *vias, NSUInteger passed) {
+    PreviewTripProbe *trip = [PreviewTripProbe new]; trip.goal = goal;
+    trip.passedVias = [vias subarrayWithRange:NSMakeRange(0, passed)];
+    trip.vias = [vias subarrayWithRange:NSMakeRange(passed, vias.count - passed)];
+    PreviewGuidanceProbe *guidance = [PreviewGuidanceProbe new]; guidance.trip = trip;
+    SessionControllerProbe *controller = [SessionControllerProbe new];
+    [controller setValue:trip forKey:@"trip"]; [controller setValue:guidance forKey:@"guidance"];
+    __block NSDictionary *opened = nil;
+    [KNNaviPresenter openGuidePreviewForController:controller gps:nil completion:^(NSDictionary *snapshot, NSString *error) { opened = snapshot; }];
+    NSMutableArray *expected = [NSMutableArray new];
+    for (KNPOI *poi in trip.vias) {
+      DoublePoint point = [[KNSDK sharedInstance] convertKATECToWGS84WithX:poi.pos.x y:poi.pos.y];
+      [expected addObject:@(point.x)];
+    }
+    if (KNNaviTripRemainingVias((KNTrip *)trip).count != vias.count - passed ||
+        ![[opened[@"vias"] valueForKey:@"longitude"] isEqual:expected] || [opened[@"passedVias"] count] != passed) {
+      NSLog(@"FAIL remaining vias: %@ passed=%lu", name, (unsigned long)passed); failures++;
+    }
+    [controller setValue:@YES forKey:@"finished"];
+  };
+  NSArray *two = @[via(301000), via(302000)], *three = @[via(301000), via(302000), via(303000)];
+  for (NSUInteger passed = 0; passed <= 2; passed++) { check(@"둘", two, passed); check(@"셋", three, passed); }
+  // 같은 곳을 다시 들르는 경로에서 한 번 지나도 남은 방문은 유지한다.
+  check(@"같은 곳 재방문", @[via(301000), via(302000), via(301000)], 1);
+  return failures;
+}
+
 static int RunArrivalMapTests(PreviewTripProbe *trip, PreviewGuidanceProbe *guide) {
   __block int failures = 0;
   void (^check)(BOOL, NSString *) = ^(BOOL ok, NSString *name) {
@@ -826,6 +859,7 @@ int RunKNNaviSessionTests(void) {
   [KNSDKBridge setLocationUseAllowed:YES];
   KNPOI *goal = [[KNPOI alloc] initWithName:@"목적지" x:300000 y:400000];
   // SDK Trip 생성은 네트워크를 요구하므로 읽기 전용 속성만 제공하는 대역을 쓴다.
+  failures += RunRemainingViaTests();
   PreviewTripProbe *previewTrip = [PreviewTripProbe new]; previewTrip.goal = goal;
   PreviewControllerProbe *stagedPreview = [PreviewControllerProbe new];
   stagedPreview.previewPresenter = [UIViewController new];
