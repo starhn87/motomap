@@ -10,6 +10,8 @@ export interface GuideGoal {
   latitude: number;
   longitude: number;
   name: string;
+  /** 도착 카드에 보일 주소. 이미 알고 있을 때만 있다 */
+  address?: string;
   /** 등록 장소면 도착 후 리뷰 연결에 쓴다 */
   placeId?: string;
   /** 일반 장소면 도착 기록과 리뷰를 같은 장소에 연결한다 */

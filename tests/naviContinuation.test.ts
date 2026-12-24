@@ -10,7 +10,7 @@ let arrivalHours: any = {};
 const dialogs: { title: string; message?: string; buttons: any[] }[] = [];
 const arrivals: number[] = [];
 const goal = { name: '기존 목적지', latitude: 37.5, longitude: 127.1, placeId: 'original' };
-const nextGoal = { name: '새 목적지', latitude: 37.6, longitude: 127.2, placeId: 'new' };
+const nextGoal: { name: string; latitude: number; longitude: number; placeId: string; address?: string } = { name: '새 목적지', latitude: 37.6, longitude: 127.2, placeId: 'new' };
 
 function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading = false, previousPriority = 2, enabled = true, os = 'ios', androidGuidance = false, liveIOS = false) {
   let dirty = false, cursor = 0;
@@ -28,7 +28,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
       tasks.push(() => { previous?.cleanup?.(); effects[i] = { deps, cleanup: fn() }; }); },
   };
   react.useLayoutEffect = react.useEffect;
-  const calls = { resumed: [] as any[], started: 0, androidStarted: [] as any[], tracked: 0, marker: 0, replace: [] as string[], dismissTo: [] as string[], errors: [] as string[], blocked: false, backed: 0, gpsAttempts: 0 };
+  const calls = { order: [] as string[], addresses: [] as (string | undefined)[], resumed: [] as any[], started: 0, androidStarted: [] as any[], tracked: 0, marker: 0, replace: [] as string[], dismissTo: [] as string[], errors: [] as string[], blocked: false, backed: 0, gpsAttempts: 0 };
   let selectedPriority = 0;
   const params: Record<string, string> = os === 'android' || liveIOS ? {} : { resume: '7' };
   let kakaoAllowed = true;
@@ -37,8 +37,8 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
   let resolveResume!: (value: any) => void, rejectResume!: (error: Error) => void, rejectStart!: (error: Error) => void, finishAudit!: () => void;
   const native = {
     addListener(event: string, fn: any) { listeners[event] = fn; return { remove() { delete listeners[event]; } }; },
-    resumeGuide(...args: any[]) { calls.resumed.push(args); return new Promise((resolve, reject) => { resolveResume = resolve; rejectResume = reject; }); },
-    startGuide() { calls.started++; return new Promise<void>((_, reject) => { rejectStart = reject; }); },
+    resumeGuide(...args: any[]) { calls.order.push('resume'); calls.resumed.push(args); return new Promise((resolve, reject) => { resolveResume = resolve; rejectResume = reject; }); },
+    startGuide() { calls.order.push('start'); calls.started++; return new Promise<void>((_, reject) => { rejectStart = reject; }); },
   };
   const store: any = { goal, priority: previousPriority, viaPlaces: [], preview: { snapshot: { token: 7, start: noGPS ? null : { latitude: 37.4, longitude: 127 }, goal, vias: [], passedVias: [], priority: previousPriority }, edit, returnPending: false },
     start(g: any, p: any, vias: any) { store.goal = g; store.priority = p; store.viaPlaces = vias; },
@@ -85,7 +85,9 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/hooks/useBikeRoutes': { useBikeRoutes: () => ({ priority: selectedPriority, setPriority(value: number) { selectedPriority = value; dirty = true; }, route: routesLoading ? undefined : { distance: 1200, duration: 600 }, alternatives: [], mapRoutes: [], trafficParts: [], loading: routesLoading, courseOnly: false, flatVias: [], effVias: [], resetRoutes() {} }) },
     '@/lib/recentSearches': { loadRecentSearches: async () => [], recentTargets: () => [] },
     '@/lib/guideEvents': { markGuideStarted() { calls.marker++; } },
-    '@/lib/kakaoNaviInit': { ensureKakaoNaviReady: async () => {}, async startAndroidGuide(...args: any[]) { calls.androidStarted.push(args); } },
+    '@/lib/kakaoNaviInit': { ensureKakaoNaviReady: async () => {},
+      async passGuideGoalAddress(target: any) { calls.order.push('address'); calls.addresses.push(target.address); },
+      async startAndroidGuide(...args: any[]) { calls.androidStarted.push(args); } },
     '@/lib/analytics': { createAnalyticsId: () => 'new', track: { navigationStarted() { calls.tracked++; } } },
     '@/lib/distance': { haversine: () => 0 },
     '@/hooks/useArrivalHours': { useArrivalHours: () => arrivalHours },
@@ -178,9 +180,10 @@ test('iOS 미리보기를 닫으면 아직 SDK에 전달하지 않은 안내 시
 });
 
 test('재안내 ack 즉시 목적지를 갱신하고 감사 RPC가 끝나기 전에 복원한다. 새 라이딩 시작을 중복 기록하지 않는다', async () => {
-  const f = setup(); f.selectGoal(); f.start(); f.render();
+  const f = setup(); f.selectGoal(); f.start(); f.render(); await f.settle();
   assert.equal(f.calls.blocked, true);
   assert.equal(f.calls.resumed.length, 1);
+  assert.deepEqual(f.calls.order, ['address', 'resume']);
   f.applied(); await f.flush();
   assert.equal(f.store.goal.placeId, 'new');
   assert.equal(f.store.preview.returnPending, true);
@@ -189,7 +192,7 @@ test('재안내 ack 즉시 목적지를 갱신하고 감사 RPC가 끝나기 전
   f.finishAudit(); await f.flush();
 });
 
-test('미리보기 지도에서 도착지를 선택하면 원래 화면의 목적지와 안내 대상이 갱신된다', () => {
+test('미리보기 지도에서 도착지를 선택하면 원래 화면의 목적지와 안내 대상이 갱신된다', async () => {
   const f = setup();
   const preview = () => f.nodes().find(node => node.type === '@/components/navi/PreviewMap')!;
   const originalStart = preview().props.start;
@@ -222,7 +225,7 @@ test('미리보기 지도에서 도착지를 선택하면 원래 화면의 목�
   assert.deepEqual(preview().props.goal, target);
   assert.deepEqual(preview().props.start, originalStart);
   assert.equal(f.params.resume, '7');
-  f.start();
+  f.start(); await f.settle();
   assert.equal(f.calls.resumed[0][3], target.name);
   f.unmount();
 });
@@ -235,7 +238,7 @@ test('미리보기 뒤로는 기존 안내 복원만 요청하고 라이딩을 �
 });
 
 test('경로 변경 실패는 기존 세션을 보존하고 다시 선택할 수 있게 한다', async () => {
-  const f = setup(); f.start(); f.render(); f.failed(); await f.flush();
+  const f = setup(); f.start(); f.render(); await f.settle(); f.failed(); await f.flush();
   assert.equal(f.store.goal.placeId, 'original');
   assert.equal(f.store.preview.returnPending, false);
   assert.equal(f.calls.blocked, false);
@@ -245,13 +248,13 @@ test('경로 변경 실패는 기존 세션을 보존하고 다시 선택할 수
 test('경로 변경 실패는 위치 확인자료 후처리 중에도 재시도할 수 있고, 늦은 실패는 재시도를 해제하지 않는다', async () => {
   const f = setup();
   f.holdFailedAudit();
-  f.start(); f.render();
+  f.start(); f.render(); await f.settle();
   f.failed(); await f.flush();
   assert.equal(f.store.goal.placeId, 'original');
   assert.equal(f.calls.blocked, false);
   assert.equal(f.calls.errors.length, 1);
 
-  f.start(); f.render();
+  f.start(); f.render(); await f.settle();
   assert.equal(f.calls.resumed.length, 2);
   f.finishAudit(); await f.flush();
   assert.equal(f.calls.blocked, true);
@@ -260,31 +263,31 @@ test('경로 변경 실패는 위치 확인자료 후처리 중에도 재시도�
 });
 
 test('위치 철회/종료 뒤 늦은 ack로 세션을 되살리지 않는다', async () => {
-  const f = setup(); f.start(); f.store.goal = null; f.store.preview = null; f.applied(); await f.flush();
+  const f = setup(); f.start(); await f.settle(); f.store.goal = null; f.store.preview = null; f.applied(); await f.flush();
   assert.equal(f.store.goal, null);
   assert.equal(f.calls.replace.length, 0);
 });
 
 
-test('같은 프레임에 연속 시작해도 native 변경 요청은 한 번만 보낸다', () => {
-  const f = setup(); f.start(); f.start();
+test('같은 프레임에 연속 시작해도 native 변경 요청은 한 번만 보낸다', async () => {
+  const f = setup(); f.start(); f.start(); await f.settle();
   assert.equal(f.calls.resumed.length, 1);
 });
 
 test('새 안내 실패 이벤트는 적용 중인 경로 변경을 다시 시작할 수 있게 풀지 않는다', async () => {
   const f = setup();
   f.selectGoal();
-  f.start(); f.render();
+  f.start(); f.render(); await f.settle();
   f.listeners.onGuideFailed();
   f.render();
-  f.start();
+  f.start(); await f.settle();
   assert.equal(f.calls.resumed.length, 1);
   assert.equal(f.calls.blocked, true);
 
   f.failed(); await f.flush();
   assert.equal(f.store.goal.placeId, 'original');
   assert.equal(f.calls.blocked, false);
-  f.start();
+  f.start(); await f.settle();
   assert.equal(f.calls.resumed.length, 2);
   f.applied(); await f.flush();
   assert.equal(f.store.goal.placeId, 'new');
@@ -316,13 +319,13 @@ test('길안내 메뉴에서 바로 연 목적지 검색을 취소하면 기존 
   f.unmount();
 });
 
-test('목적지를 고른 뒤 미리보기에서 다시 연 검색 취소는 편집 초안을 보존한다', () => {
+test('목적지를 고른 뒤 미리보기에서 다시 연 검색 취소는 편집 초안을 보존한다', async () => {
   const f = setup(false, 'goal'); f.selectGoal();
   f.nodes().filter(n => n.type === 'RouteFieldRow').at(-1)!.props.onPress(); f.render();
   f.cancel(); f.render();
   assert.equal(f.calls.backed, 0);
   assert.equal(f.store.preview.returnPending, false);
-  f.start();
+  f.start(); await f.settle();
   assert.equal(f.calls.resumed[0][3], nextGoal.name);
   f.unmount();
 });
@@ -335,13 +338,13 @@ test('경로 카드가 로딩 중이어도 안내 시작 위에 별도 대기 �
 });
 
 for (const edit of [null, 'goal', 'vias'] as const) {
-  test(`기존 큰길 안내에서 ${edit ?? '다른 경로'} 미리보기는 추천을 먼저 선택하고 사용자 선택은 유지한다`, () => {
+  test(`기존 큰길 안내에서 ${edit ?? '다른 경로'} 미리보기는 추천을 먼저 선택하고 사용자 선택은 유지한다`, async () => {
     const f = setup(false, edit, false, 4);
     const options = () => f.nodes().find(n => n.type === '@/components/navi/RouteAlternatives')!;
     assert.equal(options().props.priority, 0);
     options().props.onSelect(1); f.render();
     assert.equal(options().props.priority, 1);
-    f.start();
+    f.start(); await f.settle();
     assert.equal(f.calls.resumed[0][5], 1);
     f.unmount();
   });
@@ -354,16 +357,16 @@ test('제거된 기능의 기존 미리보기에서도 native 재안내를 호�
 });
 
 
-test('도착 때 문 닫은 목적지는 확인창을 띄우고 확인해야 재안내한다', () => {
+test('도착 때 문 닫은 목적지는 확인창을 띄우고 확인해야 재안내한다', async () => {
   arrivalHours = { statusLabel: '임시 휴업' }; dialogs.length = 0;
   try {
-    const f = setup(); arrivals.length = 0; const pressed = Date.now(); f.start(); f.render();
+    const f = setup(); arrivals.length = 0; const pressed = Date.now(); f.start(); f.render(); await f.settle();
     assert.equal(f.calls.resumed.length, 0);
     // 도착 예정 = 누른 시각 + 선택한 경로의 소요 시간(초)
     assert.ok(Math.abs(arrivals[0] - pressed - 600_000) < 1000);
     assert.equal(dialogs.length, 1);
     assert.equal(dialogs[0].message, '임시 휴업 중이에요.');
-    dialogs[0].buttons.find(b => b.text === '안내 시작').onPress(); f.render();
+    dialogs[0].buttons.find(b => b.text === '안내 시작').onPress(); f.render(); await f.settle();
     assert.equal(f.calls.resumed.length, 1);
     assert.equal(dialogs.length, 1);
     f.unmount();
@@ -445,4 +448,23 @@ test('새 경로에서 GPS 확인 실패 뒤 닫지 않고 지정 출발지로 �
     assert.equal(nodes.some(n => n.props.children === '현재 위치 다시 확인'), false);
     f.unmount();
   }
+});
+
+test('주소는 안내를 시작하거나 바꾸기 직전에 넘기고 새 목적지의 주소를 세션에 남긴다', async () => {
+  const ios = setup(false, null, false, 2, true, 'ios', false, true);
+  ios.start(); ios.render(); await ios.settle();
+  assert.deepEqual(ios.calls.order, ['address', 'start']);
+  ios.unmount();
+
+  nextGoal.address = '서울시 강남구';
+  try {
+    const edit = setup();
+    edit.selectGoal(); edit.start(); edit.render(); await edit.settle();
+    assert.deepEqual(edit.calls.order, ['address', 'resume']);
+    assert.deepEqual(edit.calls.addresses, ['서울시 강남구']);
+    edit.applied(); await edit.flush();
+    assert.equal(edit.store.goal.address, '서울시 강남구');
+    edit.finishAudit(); await edit.flush();
+    edit.unmount();
+  } finally { delete nextGoal.address; }
 });

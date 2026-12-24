@@ -219,6 +219,7 @@ async function nearbyPlaces() {
       latitude: target.latitude,
       longitude: target.longitude,
       name: target.name,
+      address: target.address || undefined,
       placeId: target.id,
     });
     void KakaoNavi.showGuideNotice(`${target.name}(으)로 안내를 변경했어요.`);

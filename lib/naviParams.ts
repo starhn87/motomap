@@ -6,6 +6,7 @@ export type NaviRouteParams = {
   lng?: RouteParam;
   lat?: RouteParam;
   name?: RouteParam;
+  addr?: RouteParam;
   /** JSON "[lng,lat,...]" — 코스 안내의 경유지 */
   vias?: RouteParam;
   /** JSON NavTarget[] — 길찾기 페이지에서 미리 고른 경유지(편집 가능) */
@@ -14,6 +15,7 @@ export type NaviRouteParams = {
   slng?: RouteParam;
   slat?: RouteParam;
   sname?: RouteParam;
+  saddr?: RouteParam;
   /** 도착 후 리뷰 연결 — 등록 장소 id / 코스 id */
   pid?: RouteParam;
   gpid?: RouteParam;
@@ -25,6 +27,7 @@ export interface ParsedNaviParams {
   goal: NavTarget;
   start: [number, number] | null;
   startName: string | null;
+  startAddress?: string;
   userVias: NavTarget[];
   courseVias: number[];
   courseId?: string;
@@ -101,6 +104,7 @@ function parseNavTarget(item: unknown): NavTarget | null {
   if (!item || typeof item !== 'object') return null;
   const record = item as Record<string, unknown>;
   const name = label(typeof record.name === 'string' ? record.name : undefined);
+  const address = label(typeof record.address === 'string' ? record.address : undefined);
   const latitude = record.latitude;
   const longitude = record.longitude;
   if (
@@ -117,6 +121,7 @@ function parseNavTarget(item: unknown): NavTarget | null {
     name,
     latitude,
     longitude,
+    ...(address ? { address } : {}),
     ...(typeof record.placeId === 'string' && UUID.test(record.placeId)
       ? { placeId: record.placeId }
       : {}),
@@ -181,6 +186,9 @@ export function parseNaviParams(params: NaviRouteParams): ParsedNaviParams | nul
   const userVias = parseUserVias(params.uvias);
   if (!courseVias || !userVias) return null;
 
+  // 주소는 표시용이라 이상하면 버리고 길안내는 그대로 연다.
+  const address = label(params.addr);
+  const startAddress = label(params.saddr);
   const placeId = single(params.pid);
   const generalPlaceId = single(params.gpid);
   const courseId = single(params.cid);
@@ -193,6 +201,7 @@ export function parseNaviParams(params: NaviRouteParams): ParsedNaviParams | nul
       name: label(params.name, '목적지')!,
       latitude,
       longitude,
+      ...(address ? { address } : {}),
       ...(placeId && UUID.test(placeId) ? { placeId } : {}),
       ...(!placeId && generalPlaceId && UUID.test(generalPlaceId)
         ? { generalPlaceId }
@@ -200,6 +209,7 @@ export function parseNaviParams(params: NaviRouteParams): ParsedNaviParams | nul
     },
     start,
     startName: start ? label(params.sname, '출발지') : null,
+    ...(start && startAddress ? { startAddress } : {}),
     userVias,
     courseVias,
     ...(courseId && UUID.test(courseId) ? { courseId } : {}),

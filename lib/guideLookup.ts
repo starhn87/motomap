@@ -33,10 +33,10 @@ export async function previewGuideLookup(target: NavTarget, via: boolean, goal: 
         return;
       }
       const proposed = proposeGuidePoiPreview(snapshot, target, via, !!goal?.courseId);
-      const ids = { placeId: target.placeId, generalPlaceId: target.generalPlaceId };
+      const place = { address: target.address, placeId: target.placeId, generalPlaceId: target.generalPlaceId };
       useGuideSession.getState().setPreview({
-        snapshot: via ? { ...proposed, addedViaPlace: ids }
-          : { ...proposed, goal: { ...proposed.goal, ...ids } },
+        snapshot: via ? { ...proposed, addedViaPlace: place }
+          : { ...proposed, goal: { ...proposed.goal, ...place } },
         edit: null, returnPending: false,
       });
       router.push({ pathname: '/navi', params: { resume: String(snapshot.token) } });

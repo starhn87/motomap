@@ -42,7 +42,7 @@ import { toast } from '@/lib/toast';
 import { useGuideSession, type GuidePreviewContext } from '@/lib/guideSession';
 import { guidePreviewInitial, continuedViaPlaces, continuedGoal } from '@/lib/guidePreview';
 import { markGuideStarted } from '@/lib/guideEvents';
-import { ensureKakaoNaviReady, startAndroidGuide } from '@/lib/kakaoNaviInit';
+import { ensureKakaoNaviReady, passGuideGoalAddress, startAndroidGuide } from '@/lib/kakaoNaviInit';
 import { createAnalyticsId, track } from '@/lib/analytics';
 import {
   parseNaviParams,
@@ -124,6 +124,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
   const [locationAttempt, setLocationAttempt] = useState(0);
   // 지정 출발지의 이름 — null 이면 현재 위치 출발
   const [startName, setStartName] = useState<string | null>(initial.startName);
+  const [startAddress, setStartAddress] = useState(initial.startAddress);
   // 직접 출발지를 지정한 Android 미리보기는 기기 위치 구독이 필요 없다.
   useUserLocation(isFocused && (!previewOnly || !startName), false);
   // 길찾기 경유지(편집 가능) — 코스 경유지(vias 파라미터)와 별개.
@@ -144,7 +145,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
   const viaCountRef = useRef(userVias.length);
   viaCountRef.current = userVias.length;
   // 지점 검색 모달의 최근 검색 제안 — 검색·길찾기 화면과 같은 저장소를 공유한다
-  const [recents, setRecents] = useState<(NavTarget & { address?: string })[]>([]);
+  const [recents, setRecents] = useState<NavTarget[]>([]);
   // 드래그 중인 행(논리 인덱스: 출발 0, 경유지 1.., 도착 마지막)과 이동량
   const dragIndex = useSharedValue(-1);
   const dragY = useSharedValue(0);
@@ -256,9 +257,11 @@ function NaviContent({ initial, continuation, previewDestination }: {
       if (point === 'current') {
         // 출발지를 현재 위치로 되돌린다 — null 로 두면 아래 effect 가 다시 픽스한다
         setStartName(null);
+        setStartAddress(undefined);
         setStart(null);
       } else {
         setStartName(point.name);
+        setStartAddress(point.address);
         setStart([point.longitude, point.latitude]);
       }
     } else if (point === 'current') {
@@ -282,6 +285,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
         name: point.name,
         latitude: point.latitude,
         longitude: point.longitude,
+        address: point.address,
         placeId: point.placeId,
         generalPlaceId: point.generalPlaceId,
       });
@@ -311,8 +315,9 @@ function NaviContent({ initial, continuation, previewDestination }: {
   const swapEnds = () => {
     if (continuation || startingRef.current || !start) return; // 현재 위치를 아직 확보 중이면 바꿀 게 없다
     const prevGoal = goal;
-    setGoal({ name: startName ?? '현재 위치', latitude: start[1], longitude: start[0] });
+    setGoal({ name: startName ?? '현재 위치', latitude: start[1], longitude: start[0], address: startAddress });
     setStartName(prevGoal.name);
+    setStartAddress(prevGoal.address);
     setStart([prevGoal.longitude, prevGoal.latitude]);
     setUserVias((prev) => [...prev].reverse()); // 왕복 반전이니 들르는 순서도 뒤집는다
     setFieldDraftKeys((prev) => [...prev].reverse());
@@ -356,7 +361,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
 
     const asTarget = (row: Row): NavTarget =>
       row.kind === 'start'
-        ? { name: startName ?? '현재 위치', latitude: start[1], longitude: start[0] }
+        ? { name: startName ?? '현재 위치', latitude: start[1], longitude: start[0], address: startAddress }
         : row.kind === 'goal'
           ? goal
           : row.via!;
@@ -364,12 +369,13 @@ function NaviContent({ initial, continuation, previewDestination }: {
     if (first.kind !== 'start') {
       const t = asTarget(first);
       setStartName(t.name);
+      setStartAddress(t.address);
       setStart([t.longitude, t.latitude]);
     }
     if (last.kind !== 'goal') {
       // 도착지가 다른 지점으로 바뀌므로 placeId(리뷰 연결)도 새 지점 기준이 된다
       const t = asTarget(last);
-      setGoal({ name: t.name, latitude: t.latitude, longitude: t.longitude });
+      setGoal({ name: t.name, latitude: t.latitude, longitude: t.longitude, address: t.address });
     }
     setUserVias(rows.slice(1, -1).map((r) => (r.kind === 'via' ? r.via : asTarget(r))));
     resetRoutes();
@@ -441,6 +447,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
           latitude: goal.latitude,
           longitude: goal.longitude,
           name: goal.name,
+          address: goal.address,
           placeId: goal.placeId,
           generalPlaceId: goal.generalPlaceId,
           courseId,
@@ -568,6 +575,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
         }
       };
       void withLocationUse('navigation', 'kakao', async () => {
+        await passGuideGoalAddress(goal);
         const applied = await KakaoNavi.resumeGuide(
           context.snapshot.token, goal.longitude, goal.latitude, goal.name, usedVias, priority,
         ).catch((error) => {
@@ -611,7 +619,8 @@ function NaviContent({ initial, continuation, previewDestination }: {
     pendingLiveStart.current = (isCancelled) => {
       void ensureKakaoNaviReady().then(() => {
         if (isCancelled()) return;
-        return withLocationUse('navigation', 'kakao', () => {
+        return withLocationUse('navigation', 'kakao', async () => {
+          await passGuideGoalAddress(goal);
           if (isCancelled()) throw new Error('길안내 시작을 취소했어요.');
           return KakaoNavi.startGuide(start[0], start[1], goal.longitude, goal.latitude, goal.name, vias, priority, false);
         });

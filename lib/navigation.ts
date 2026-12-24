@@ -13,6 +13,8 @@ export interface NavTarget {
   name: string;
   latitude: number;
   longitude: number;
+  /** 이미 알고 있을 때만 채운다. 도착 카드에 보이며 새로 조회하지 않는다 */
+  address?: string;
   /** 등록 장소면 그 id — 도착 후 리뷰 연결에 쓴다 */
   placeId?: string;
   /** 등록되지 않은 일반 장소의 안정적인 id — 도착 기록·리뷰 연결에 쓴다 */
@@ -34,6 +36,7 @@ function launchInAppNavi(
       lng: String(target.longitude),
       lat: String(target.latitude),
       name: target.name,
+      ...(target.address ? { addr: target.address } : {}),
       ...(userVias && userVias.length > 0 ? { uvias: JSON.stringify(userVias) } : {}),
       ...(target.placeId ? { pid: target.placeId } : {}),
       ...(target.generalPlaceId ? { gpid: target.generalPlaceId } : {}),
@@ -42,6 +45,7 @@ function launchInAppNavi(
             slng: String(start.longitude),
             slat: String(start.latitude),
             sname: start.name,
+            ...(start.address ? { saddr: start.address } : {}),
           }
         : {}),
     },

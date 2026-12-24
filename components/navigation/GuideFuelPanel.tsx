@@ -31,7 +31,7 @@ export default function GuideFuelPanel({ visible, landscape, inline, context, ca
   onClose: () => void;
   onDismiss: () => void;
   onContextRetry: () => void;
-  onSelect: (station: Station, via: boolean) => void;
+  onSelect: (station: Station & { address?: string }, via: boolean) => void;
 }) {
   const colors = Colors[useColorScheme() ?? 'light'];
   const { spec } = useMyBike();
@@ -209,8 +209,8 @@ export default function GuideFuelPanel({ visible, landscape, inline, context, ca
               {!!detail?.address && <Text style={{ color: colors.textSecondary }}>{detail.address}</Text>}
               {detail?.carWash && <Text style={{ color: colors.textSecondary }}>세차장</Text>}
               <View style={styles.actions}>
-                {action('경유지로', () => onSelect(item, true), !canAddVia, true)}
-                {action('도착지로', () => onSelect(item, false), false, true)}
+                {action('경유지로', () => onSelect({ ...item, address: detail?.address }, true), !canAddVia, true)}
+                {action('도착지로', () => onSelect({ ...item, address: detail?.address }, false), false, true)}
               </View>
             </>}
           </View>;

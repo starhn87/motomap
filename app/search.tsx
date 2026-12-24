@@ -267,6 +267,7 @@ export default function SearchScreen() {
       name: saved.name,
       latitude: saved.latitude,
       longitude: saved.longitude,
+      address: saved.address || undefined,
     });
   };
 

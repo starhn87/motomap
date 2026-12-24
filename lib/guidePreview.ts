@@ -15,6 +15,7 @@ export function guidePreviewInitial(snapshot: GuidePreviewSnapshot, goal: GuideG
     return {
       ...via,
       placeId: inserted ? snapshot.addedViaPlace?.placeId : viaPlaces.find((place) => samePoint(place, via))?.placeId,
+      ...(inserted && snapshot.addedViaPlace?.address ? { address: snapshot.addedViaPlace.address } : {}),
       ...(inserted && snapshot.addedViaPlace?.generalPlaceId ? { generalPlaceId: snapshot.addedViaPlace.generalPlaceId } : {}),
     };
   });

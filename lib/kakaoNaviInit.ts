@@ -5,9 +5,19 @@ import { providerLocationAllowed, requireLocationUse, withLocationUse } from '@/
 import { kakaoNaviProviderError } from '@/lib/kakaoRouteErrors';
 import { ProviderError, rememberProviderFailure, requireProviderAvailable } from '@/lib/providerErrors';
 
+/** 도착 카드의 주소를 네이티브에 맡긴다. 표시용이라 실패하거나 지원하지 않아도 길안내를 막지 않는다. */
+export async function passGuideGoalAddress(goal: { longitude: number; latitude: number; address?: string }) {
+  try {
+    // 주소가 없어도 불러 이전 목적지의 주소를 지운다.
+    await KakaoNavi.setGuideGoalAddress?.(goal.address?.trim() || null, goal.longitude, goal.latitude);
+  } catch {
+    // 주소 없이 안내한다.
+  }
+}
+
 export async function startAndroidGuide(
   start: [number, number],
-  goal: { longitude: number; latitude: number; name: string },
+  goal: { longitude: number; latitude: number; name: string; address?: string },
   vias: number[],
   priority: RoutePriority,
 ): Promise<void> {
@@ -22,6 +32,7 @@ export async function startAndroidGuide(
   await withLocationUse('navigation', 'kakao', async () => {
     await KakaoNavi.setLocationUseAllowed(true);
     if (!providerLocationAllowed('kakao')) throw new Error('카카오 위치 이용이 중지됐어요.');
+    await passGuideGoalAddress(goal);
     await startNative(appKey, start, [goal.longitude, goal.latitude], goal.name, vias, priority);
   });
 }

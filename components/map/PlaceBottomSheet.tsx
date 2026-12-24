@@ -374,6 +374,7 @@ function PlaceBottomSheet({
                     olng: String(place.longitude),
                     olat: String(place.latitude),
                     oname: place.name,
+                    ...(displayPlace.address ? { oaddr: displayPlace.address } : {}),
                   },
                 })
               }
@@ -391,6 +392,7 @@ function PlaceBottomSheet({
                   name: place.name,
                   latitude: place.latitude,
                   longitude: place.longitude,
+                  address: displayPlace.address,
                   placeId: place.id,
                 })
               }

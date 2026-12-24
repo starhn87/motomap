@@ -127,7 +127,9 @@ export default function PointSearchModal({
     pick?.();
   };
   const [selectionConfirmation, setSelectionConfirmation] = useState<AppDialog | null>(null);
-  const selectPoint = (point: Point, address?: string) => {
+  const selectPoint = (selected: Point, address?: string) => {
+    // 어디서 골랐든 이미 아는 주소를 지점에 실어 도착 카드까지 가져간다.
+    const point = selected === 'current' || !address ? selected : { ...selected, address };
     if (guideCanAddVia !== undefined && point !== 'current') {
       Keyboard.dismiss();
       const apply = (via: boolean) => {

@@ -90,7 +90,7 @@ export default function GuideLookupOverlay({ mode, landscape, night, inline, onD
         : <GuideFuelPanel visible={visible} landscape={landscape} inline={inline} context={context}
           canAddVia={canAddVia} actionColor={guideControlColor(night)}
           onContextRetry={() => setAttempt(value => value + 1)} onClose={() => close()} onDismiss={finish}
-          onSelect={(station, via) => close({ name: station.name, latitude: station.latitude, longitude: station.longitude }, via)} />}
+          onSelect={(station, via) => close({ name: station.name, latitude: station.latitude, longitude: station.longitude, address: station.address }, via)} />}
     </SafeAreaProvider>
   </QueryClientProvider>;
 }

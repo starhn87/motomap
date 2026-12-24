@@ -85,3 +85,47 @@ test('초기화 대기는 공유하되 재진입마다 위치 동의를 다시 �
   resolve(true);
   await Promise.all([first,second]);
 });
+
+function guideSetup(native: Record<string, unknown>) {
+  const calls: unknown[][] = [];
+  const provider = loadModule<typeof Provider>('lib/providerErrors.ts', {});
+  const init = loadModule<typeof import('../lib/kakaoNaviInit')>('lib/kakaoNaviInit.ts', {
+    'expo-constants': { expoConfig: { extra: { kakaoNativeAppKey: 'test-key' } } },
+    '@/modules/kakao-navi': { __esModule: true, default: {
+      setLocationUseAllowed: async () => {},
+      startAndroidGuide: async (...args: unknown[]) => { calls.push(['start', ...args]); },
+      setGuideGoalAddress: async (...args: unknown[]) => { calls.push(['address', ...args]); },
+      ...native,
+    }, isKakaoNaviAvailable: () => true, supportsKakaoNaviFeature: () => true },
+    '@/stores/useLocationPrivacyStore': { ...allowedLocationPrivacy, providerLocationAllowed: () => true },
+    '@/lib/kakaoRouteErrors': {}, '@/lib/providerErrors': provider,
+  });
+  return { calls, start: (address?: string) =>
+    init.startAndroidGuide([127, 37.4], { longitude: 127.1, latitude: 37.5, name: '카페', address }, [], 0) };
+}
+
+test('목적지 주소는 안내를 시작하기 직전에 좌표와 함께 넘긴다', async () => {
+  const { calls, start } = guideSetup({});
+  await start(' 서울시 강남구 ');
+  assert.deepEqual(calls[0], ['address', '서울시 강남구', 127.1, 37.5]);
+  assert.equal(calls[1][0], 'start');
+});
+
+test('주소가 없으면 null을 넘겨 이전 목적지의 주소를 지운다', async () => {
+  const { calls, start } = guideSetup({});
+  await start();
+  await start('  ');
+  assert.deepEqual(calls.filter(([name]) => name === 'address'), [['address', null, 127.1, 37.5], ['address', null, 127.1, 37.5]]);
+});
+
+test('주소 함수가 없거나 실패해도 안내는 시작한다', async () => {
+  for (const setGuideGoalAddress of [
+    undefined,
+    async () => { throw new Error('native'); },
+    () => { throw new Error('native'); },
+  ]) {
+    const { calls, start } = guideSetup({ setGuideGoalAddress });
+    await start('서울시 강남구');
+    assert.deepEqual(calls.map(([name]) => name), ['start']);
+  }
+});

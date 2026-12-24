@@ -88,9 +88,9 @@ export interface GuidePreviewSnapshot {
   gasViaAdded?: boolean;
   unregisteredViaAdded?: boolean;
   start: { latitude: number; longitude: number } | null;
-  goal: { latitude: number; longitude: number; name: string; placeId?: string; generalPlaceId?: string };
+  goal: { latitude: number; longitude: number; name: string; address?: string; placeId?: string; generalPlaceId?: string };
   vias: { latitude: number; longitude: number; name: string }[];
-  addedViaPlace?: { placeId?: string; generalPlaceId?: string };
+  addedViaPlace?: { address?: string; placeId?: string; generalPlaceId?: string };
   passedVias: { latitude: number; longitude: number; name: string }[];
   priority: RoutePriority;
 }
@@ -118,6 +118,11 @@ interface KakaoNaviModule {
   presentGuidePreview?(token: number): Promise<boolean>;
   returnToGuide(token: number): Promise<boolean>;
   resumeGuide(token: number, lng: number, lat: number, name: string, vias: number[], priority: RoutePriority): Promise<{ vias: number[]; passedVias: GuidePreviewSnapshot['passedVias'] }>;
+  /**
+   * 도착 카드에 보일 목적지 주소. 안내를 시작·재개하기 직전에 부르고 모르면 null로 지운다.
+   * 네이티브는 목적지 좌표가 같을 때만 쓴다. 구버전 바이너리에는 없다.
+   */
+  setGuideGoalAddress?(address: string | null, lng: number, lat: number): Promise<void>;
   /** 동의 철회·일시 중지: 대기 중 경로/화면까지 취소하고 SDK 위치 구독 중단. */
   stopLocationUse(): Promise<void>;
   setLocationUseAllowed(allowed: boolean): Promise<void>;

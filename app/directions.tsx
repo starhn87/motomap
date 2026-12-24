@@ -58,6 +58,7 @@ export default function DirectionsScreen() {
     olng?: string;
     olat?: string;
     oname?: string;
+    oaddr?: string;
     dlng?: string;
     dlat?: string;
     dname?: string;
@@ -67,6 +68,7 @@ export default function DirectionsScreen() {
     params.olng && params.olat
       ? {
           name: params.oname ?? '출발지',
+          ...(params.oaddr ? { address: params.oaddr } : {}),
           longitude: Number(params.olng),
           latitude: Number(params.olat),
         }
@@ -132,7 +134,7 @@ export default function DirectionsScreen() {
         const next = await addRecentSearch({
           type: 'kakao',
           name: resolvedDest.name,
-          address: destAddress ?? '',
+          address: destAddress ?? resolvedDest.address ?? '',
           latitude: resolvedDest.latitude,
           longitude: resolvedDest.longitude,
         });
@@ -227,7 +229,7 @@ export default function DirectionsScreen() {
     const saved = myPlaces[slot];
     if (saved) {
       pickDest(
-        { name: saved.name, latitude: saved.latitude, longitude: saved.longitude },
+        { name: saved.name, latitude: saved.latitude, longitude: saved.longitude, address: saved.address || undefined },
         saved.address,
       );
     } else {

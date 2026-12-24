@@ -91,6 +91,7 @@ function PlaceCard({
             name: place.name,
             latitude: place.latitude,
             longitude: place.longitude,
+            address: place.address,
             placeId: place.id,
           });
         }}

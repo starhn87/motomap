@@ -70,7 +70,7 @@ export async function clearRecentSearches(): Promise<void> {
 }
 
 // 좌표가 있는 최근 검색만 길찾기 지점이 될 수 있다 (콘텐츠 항목은 제외)
-function recentAsTarget(entry: RecentSearch): (NavTarget & { address?: string }) | null {
+function recentAsTarget(entry: RecentSearch): NavTarget | null {
   if (entry.type === 'place') {
     return {
       name: entry.place.name,
@@ -97,9 +97,9 @@ function recentAsTarget(entry: RecentSearch): (NavTarget & { address?: string })
 // 이름+좌표(±10m)로 합친다 — 먼저 온(최신) 항목이 남는다.
 export function recentTargets(
   entries: RecentSearch[],
-): { entry: RecentSearch; target: NavTarget & { address?: string } }[] {
+): { entry: RecentSearch; target: NavTarget }[] {
   const seen = new Set<string>();
-  const out: { entry: RecentSearch; target: NavTarget & { address?: string } }[] = [];
+  const out: { entry: RecentSearch; target: NavTarget }[] = [];
   for (const entry of entries) {
     const target = recentAsTarget(entry);
     if (!target) continue;

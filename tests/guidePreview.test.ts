@@ -113,3 +113,10 @@ test('POI는 경유지 3개·고정 코스 상한과 좌표 유효성을 넘지 
   assert.throws(()=>proposeGuidePoiPreview(snapshot,goal,true,true),/via_limit/);
   assert.throws(()=>proposeGuidePoiPreview(snapshot,{...goal,latitude:NaN},false,false),/invalid_point/);
 });
+
+test('안내 중 추가한 경유지와 목적지는 미리보기로 돌아와도 주소를 잃지 않는다', () => {
+  const added = { ...remaining, address: '서울시 송파구' };
+  const initial = guidePreviewInitial({ ...snapshot, vias: [remaining], gasViaAdded: true, addedViaPlace: added }, { ...goal, address: '서울시 강남구' }, [passed, removed]);
+  assert.equal(initial.goal.address, '서울시 강남구');
+  assert.equal(initial.userVias.find((via) => via.name === added.name)?.address, '서울시 송파구');
+});

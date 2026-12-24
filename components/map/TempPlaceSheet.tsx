@@ -215,6 +215,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
         name: place.name,
         latitude: place.latitude,
         longitude: place.longitude,
+        ...(place.address ? { address: place.address } : {}),
         ...(resolved?.promotedPlaceId
           ? { placeId: resolved.promotedPlaceId }
           : resolved?.id || place.generalPlaceId
@@ -404,6 +405,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                     olng: String(place.longitude),
                     olat: String(place.latitude),
                     oname: place.name,
+                    ...(place.address ? { oaddr: place.address } : {}),
                   },
                 })
               }
