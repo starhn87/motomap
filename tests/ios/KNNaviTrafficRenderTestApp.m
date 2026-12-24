@@ -4,6 +4,7 @@
 #import <KNSDK/KNImageDirection.h>
 #import <KNSDK/KNMapView.h>
 #import <KNSDK/KNMapUserLocation.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 #import "KNNaviTheme.h"
 #import "KNSDKBridge.h"
@@ -711,6 +712,29 @@ static NSDictionary *CheckEndedGuidance(KNNaviRouteView *view, NSString *capture
   BOOL restores = [after isEqualToArray:before];
   return @{@"passed":@(hides && vehicle && mapStays && restores), @"hides":@(hides), @"vehicle":@(vehicle), @"mapStays":@(mapStays),
            @"restores":@(restores), @"before":before, @"after":after, @"map":NSStringFromCGRect(mapBefore), @"mapAfter":NSStringFromCGRect(map.frame)};
+}
+
+// 도착하면 보호구역·버스전용차로 정보를 지우고, 새 안내가 같은 정보를 주면 다시 받는다.
+static NSDictionary *CheckRoadSigns(KNNaviRouteView *view) {
+  UIView *sign = [view valueForKey:@"speedLimitSign"];
+  Class zoneClass = NSClassFromString(@"KNSafetyZone"), busClass = NSClassFromString(@"KNBusLane");
+  SEL setZone = NSSelectorFromString(@"setSafetyZone:"), setBus = NSSelectorFromString(@"setBusLane:");
+  if (!zoneClass || !busClass || ![sign respondsToSelector:setZone] || ![sign respondsToSelector:setBus])
+    return @{@"passed":@NO, @"reason":@"SDK road sign API unavailable"};
+  id zone = [zoneClass new], bus = [busClass new];
+  void (^fill)(void) = ^{
+    ((void (*)(id, SEL, id))objc_msgSend)(sign, setZone, zone);
+    ((void (*)(id, SEL, id))objc_msgSend)(sign, setBus, bus);
+  };
+  BOOL (^has)(void) = ^BOOL { return [sign valueForKey:@"safetyZone"] == zone && [sign valueForKey:@"busLane"] == bus; };
+  fill();
+  BOOL filled = has();
+  [view clearRoadSigns];
+  BOOL clears = ![sign valueForKey:@"safetyZone"] && ![sign valueForKey:@"busLane"];
+  fill();
+  BOOL restores = has();
+  [view clearRoadSigns];
+  return @{@"passed":@(filled && clears && restores), @"filled":@(filled), @"clears":@(clears), @"restores":@(restores)};
 }
 
 static NSDictionary *CheckLandscapeJunctionSizePriority(void) {
@@ -1607,6 +1631,9 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
           if (![ended[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {
             d[@"result"] = @"LANDSCAPE_GUIDANCE_ENDED_MISMATCH";
           }
+          NSDictionary *roadSigns = CheckRoadSigns(routeView);
+          d[@"roadSigns"] = roadSigns;
+          if (![roadSigns[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"ROAD_SIGNS_MISMATCH";
           NSDictionary *pending = CheckUnconfirmedDirection(routeView, @"current-turn-pending-landscape.png");
           d[@"landscapeCurrentTurnPending"] = pending;
           if (![pending[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {

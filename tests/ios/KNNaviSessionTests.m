@@ -76,8 +76,10 @@
 @property(nonatomic) BOOL guidanceHidden;
 @property(nonatomic, strong) KNGuide_Safety *safetyGuide;
 @property(nonatomic, copy) NSArray *aroundSafeties;
+@property(nonatomic) NSUInteger roadSignClears;
 @end
 @implementation SessionViewProbe
+- (void)clearRoadSigns { self.roadSignClears++; }
 - (void)guidance:(id)guidance didUpdateSafetyGuide:(KNGuide_Safety *)guide { self.safetyGuide = guide; }
 - (void)guidance:(id)guidance didUpdateAroundSafeties:(NSArray *)safeties { self.aroundSafeties = safeties; }
 - (void)setGuidanceHidden:(BOOL)hidden {
@@ -490,10 +492,12 @@ static int RunArrivalSignTests(PreviewTripProbe *trip, PreviewGuidanceProbe *gui
     };
     send();
     check(view.safetyGuide == raw && [view.aroundSafeties isEqual:all], @"driving signs were filtered");
+    check(view.roadSignClears == 0, @"road signs were cleared while driving");
     // nil 종료는 안전운행 화면을 막을 때 앱이 만든 것이다.
     [controller guidanceGuideEnded:synthetic.boolValue ? nil : (id)guide];
     check(view.safetyGuide && !view.safetyGuide.safetiesOnGuide.count && view.aroundSafeties && !view.aroundSafeties.count,
           @"old signs stayed at arrival");
+    check(view.roadSignClears == 1, @"road signs stayed at arrival");
     send();
     check([view.safetyGuide.safetiesOnGuide isEqual:speed] && [view.aroundSafeties isEqual:speed], @"signs after arrival");
     ((KNNaviArrivalPrompt *)[controller valueForKey:@"arrivalCard"]).onClose();
@@ -502,6 +506,7 @@ static int RunArrivalSignTests(PreviewTripProbe *trip, PreviewGuidanceProbe *gui
     [controller guidanceGuideStarted:(id)guide];
     send();
     check(view.safetyGuide == raw && [view.aroundSafeties isEqual:all], @"new guidance did not restore signs");
+    check(view.roadSignClears == 1, @"road signs were cleared after arrival");
   }
   return failures;
 }

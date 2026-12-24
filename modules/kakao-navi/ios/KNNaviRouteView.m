@@ -8,6 +8,7 @@
 #import <KNSDK/KNMapUserLocation.h>
 #import <KNSDK/KNGPSData.h>
 #import <math.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 #import <string.h>
 #import <stdlib.h>
@@ -1057,6 +1058,15 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     [self.guidanceLock restore];
   }
   [self setNeedsLayout];
+}
+
+- (void)clearRoadSigns {
+  UIView *sign = self.speedLimitSign;
+  // SDK의 비공개 속성이라 이름이 바뀌면 기능만 빠지게 한다.
+  for (NSString *name in @[@"setSafetyZone:", @"setBusLane:"]) {
+    SEL setter = NSSelectorFromString(name);
+    if ([sign respondsToSelector:setter]) ((void (*)(id, SEL, id))objc_msgSend)(sign, setter, nil);
+  }
 }
 
 - (void)hideEndedGuidance {

@@ -2017,6 +2017,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 - (void)clearArrivedRoute {
   // 속도 아래의 큰 표지는 마커가 아니므로 빈 안내를 넘겨 비운다.
   [self showSafetyGuide:[self safetyGuideWithSigns:@[]] around:@[] guidance:self.guidance];
+  // SDK는 끝난 안내의 버스전용차로 정보를 지우지 않아 다음 단속 표지 아래에 함께 그린다.
+  [self.naviView clearRoadSigns];
   KNMapView *map = self.poiListenerMap;
   [map removeRoutesAll];
   KNMapMarker *pin = [self arrivalPin];
