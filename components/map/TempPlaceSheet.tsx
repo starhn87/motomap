@@ -513,7 +513,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                   hitSlop={17}
                   onPress={() => { void refetchGas(); }}
                   style={({ pressed }) => [styles.providerRetry, { opacity: pressed || gasFetching ? 0.65 : 1 }]}>
-                  <Text style={[styles.tradeAt, { color: colors.textSecondary }]}>
+                  <Text style={[styles.tradeAt, styles.gasFailedText, { color: colors.textSecondary }]}>
                     {fuelPrices.length ? '이전 유가예요' : '유가를 불러오지 못했어요'}
                   </Text>
                   <View>
@@ -722,6 +722,8 @@ const styles = StyleSheet.create({
   fuelMine: { fontWeight: '700' },
   skeleton: { height: 14, borderRadius: 7 },
   tradeAt: { fontSize: 11, lineHeight: 14, minHeight: 14, textAlign: 'right' },
+  // 큰 글자에서 카드 밖으로 넘치지 않고 줄을 바꾼다.
+  gasFailedText: { flexShrink: 1 },
   priceMetadata: { gap: 4 },
   infoCard: {
     flexBasis: '48%',

@@ -477,7 +477,7 @@ function SubmitScreen() {
   }, [requestedType, submitTs]);
 
   if (!user) {
-    return <View style={{ flex: 1 }}>
+    return <View style={{ flex: 1, backgroundColor: colors.background }}>
       {backToPlace && <View style={{ paddingTop: headerInset, paddingLeft: 12 }}>{backToPlace}</View>}
       {/* 돌아가기 버튼이 헤더 자리를 이미 비웠으면 한 번 더 띄우지 않는다. */}
       <HeaderInsetContext.Provider value={backToPlace ? 0 : headerInset}>
