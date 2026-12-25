@@ -35,10 +35,10 @@ test('홈은 위치를 확인 중일 때 기본 카메라로 네이티브 지도
   const statement = ast.statements[0];
   assert.ok(ts.isExpressionStatement(statement));
   assert.ok(ts.isConditionalExpression(statement.expression), '네이티브 지도 마운트에 위치 준비 조건이 필요하다');
-  const waiting = evaluate<boolean>(statement.expression.condition.getText(ast), { initialUserLocation: undefined, startupPlace: null });
-  const waitingPlace = evaluate<boolean>(statement.expression.condition.getText(ast), { initialUserLocation: null, startupPlace: undefined });
+  const waiting = evaluate<boolean>(statement.expression.condition.getText(ast), { initialUserLocation: undefined, startupPlace: null, mapMounted: true });
+  const waitingPlace = evaluate<boolean>(statement.expression.condition.getText(ast), { initialUserLocation: null, startupPlace: undefined, mapMounted: true });
   const position = { latitude: 35.1796, longitude: 129.0756 };
-  const ready = evaluate<boolean>(statement.expression.condition.getText(ast), { initialUserLocation: position, startupPlace: null });
+  const ready = evaluate<boolean>(statement.expression.condition.getText(ast), { initialUserLocation: position, startupPlace: null, mapMounted: true });
   const camera = findSource(path, node =>
     ts.isVariableDeclaration(node) && node.name.getText() === 'initialCamera' ? node.initializer : undefined);
   const resolveCamera = evaluate<typeof position>(camera, {

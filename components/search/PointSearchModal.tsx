@@ -122,6 +122,8 @@ export default function PointSearchModal({
   // 검은 화면이 남지 않고, 검색 목록이 다시 보이지 않는다(SEARCH-043).
   const mapLayer = !isAndroid && !overlay;
   const pickingRef = useRef(false);
+  // Android는 지도와 이 창이 따로 내려가 고른 뒤 검색 목록이 비친다. 고른 순간 지도 아래에서 목록을 비운다.
+  const [pickedOnMap, setPickedOnMap] = useState(false);
   // 길안내 위의 시트는 지도가 따로 모달이다. 고른 지점은 지도 모달이 완전히 내려간 뒤에 넘긴다. iOS에서 두 모달이
   // 함께 닫히는 도중 다음 화면으로 넘어가면 검은 화면이 남는다. onDismiss가 오지 않아도 잃지 않게 타이머로 받친다.
   const pendingMapPick = useRef<(() => void) | null>(null);
@@ -404,6 +406,7 @@ export default function PointSearchModal({
     if (overlay && !visible) return;
     setSelectionConfirmation(null);
     pickingRef.current = false;
+    if (visible) setPickedOnMap(false);
     // 지도에서 고르고 닫는 중이면 지도를 띄운 채 함께 내려간다.
     if (visible || overlay) setMapPicking(false);
     setResults([]);
@@ -475,7 +478,7 @@ export default function PointSearchModal({
 
   const content = (
       <View style={[styles.modal, { backgroundColor: colors.background, paddingTop: overlay ? 0 : isAndroid ? top : 60 }]}>
-        <View style={{ flex: 1 }} accessibilityElementsHidden={!!selectionConfirmation}
+        <View style={{ flex: 1, opacity: pickedOnMap ? 0 : 1 }} accessibilityElementsHidden={!!selectionConfirmation}
           importantForAccessibility={selectionConfirmation ? 'no-hide-descendants' : 'auto'}>
         {isAndroid ? (
           <AndroidSearchBar backLabel="지점 검색 취소" onBack={onClose}
@@ -739,6 +742,7 @@ export default function PointSearchModal({
               // 고른 뒤에도 지도를 그대로 두고, 부르는 쪽이 이 창을 닫을 때 함께 내려간다.
               if (pickingRef.current) return;
               pickingRef.current = true;
+              if (isAndroid) setPickedOnMap(true);
               void Promise.resolve(pick()).finally(() => { pickingRef.current = false; });
               return;
             }

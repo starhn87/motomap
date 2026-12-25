@@ -41,6 +41,7 @@ import { getOrRequestLocationPermission } from '@/lib/userLocationTracking';
 import Colors, { androidLightControl } from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import { toast } from '@/lib/toast';
+import { waitForGuideCover } from '@/lib/guideCovered';
 import { useGuideSession, type GuidePreviewContext } from '@/lib/guideSession';
 import { guidePreviewInitial, continuedViaPlaces, continuedGoal } from '@/lib/guidePreview';
 import { markGuideStarted } from '@/lib/guideEvents';
@@ -60,6 +61,8 @@ const BOTTOM_CARD_PADDING = 20;
 const MIN_MAP_H = 160;
 /** 화면이 나타났다는 신호를 기다리는 최대 시간 */
 const SHOWN_FALLBACK_MS = 1000;
+/** Android에서 나타남 신호 뒤 화면이 실제로 그려질 때까지의 여유 */
+const ANDROID_DRAWN_MS = 150;
 /** 지도 그림을 기다리는 최대 시간 — 넘기면 그림 없이 안내를 시작한다 */
 const MAP_SHOT_TIMEOUT_MS = 800;
 /** 시작에 실패해 지도를 다시 붙일 때, 새 지도가 그려질 동안 그림을 남겨 두는 시간 */
@@ -208,7 +211,13 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
   const { checked: launchChecked, ready: launchReady } = useLaunchCheck(
     launchCheck, shown && uncovered && isFocused, editing !== null, () => router.back());
   // 그려지기만 했을 때 검색 창을 닫으면 iOS가 화면 교체를 창이 다 내려간 뒤로 미룬다. 나타난 뒤에 알린다.
-  useEffect(() => { if (shown) launchReady(); }, [shown, launchReady]);
+  // Android는 나타남 신호 뒤에도 화면이 그려지기까지 0.1~0.2초 걸린다. 그 전에 창을 닫으면 앞 화면이 오래 드러난다.
+  useEffect(() => {
+    if (!shown) return;
+    if (Platform.OS !== 'android') { launchReady(); return; }
+    const timer = setTimeout(launchReady, ANDROID_DRAWN_MS);
+    return () => clearTimeout(timer);
+  }, [shown, launchReady]);
   // 나타남 신호를 놓쳐도 안내 화면에 묶이지 않게 한다.
   // Android 길안내는 따로 떠 있는 화면이라 그 아래에서는 이 신호를 기다리지 않는다.
   const [shownOverdue, setShownOverdue] = useState(Platform.OS !== 'ios');
@@ -656,6 +665,18 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
     if (recoversLocation) setLocationAttempt((value) => value + 1);
   }, [recoversLocation]);
 
+  // Android는 홈으로 먼저 돌아가면 안내 화면이 뜰 때까지 홈이 보인다. 미리보기를 둔 채 안내 화면을 부르고 덮인 뒤에 떠난다(NAV-209).
+  const coverThenLeave = async (token: number) => {
+    const covered = waitForGuideCover();
+    const restored = await KakaoNavi.returnToGuide(token).catch(() => false);
+    const session = useGuideSession.getState();
+    if (restored) {
+      if (session.preview?.snapshot.token === token) session.setPreview(null);
+      await covered;
+    } else session.requestGuideReturn(token); // 홈이 다시 시도한다
+    setGuideStarted(true);
+  };
+
   const startGuide = (closureConfirmed = false) => {
     if (continuationRef.current && (!GUIDE_ROUTE_EDITING_ENABLED || !supportsKakaoNaviFeature('guide_route_editing'))) {
       toast.error('안내 중 경로 변경은 이번 버전에서 지원하지 않습니다', GUIDE_MENU_UNAVAILABLE_MESSAGE);
@@ -717,6 +738,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
         startGuideSession(continuedGoal(context.snapshot, previous.goal!, goal, applied.vias, applied.passedVias), priority,
           continuedViaPlaces(committedSnapshot, previous.viaPlaces, userVias, applied.vias));
         resumedRef.current = true;
+        if (Platform.OS === 'android') { void coverThenLeave(context.snapshot.token); return; }
         setGuideStarted(true);
         current.requestGuideReturn(context.snapshot.token);
       }).catch(handleResumeFailure);
@@ -837,12 +859,14 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
       return;
     }
     returningRef.current = true;
-    void KakaoNavi.returnToGuide(pendingPresentation).catch(() => false).then(restored => {
+    const covered = Platform.OS === 'android' ? waitForGuideCover() : undefined;
+    void KakaoNavi.returnToGuide(pendingPresentation).catch(() => false).then(async restored => {
       const session = useGuideSession.getState();
       if (session.preview?.snapshot.token !== pendingPresentation) return;
       if (restored) {
         resumedRef.current = true;
         session.setPreview(null);
+        if (covered) await covered;
       } else session.requestGuideReturn(pendingPresentation);
       leavePreview();
     });

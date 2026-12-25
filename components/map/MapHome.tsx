@@ -58,6 +58,7 @@ import { useProviderLocationAllowed } from '@/hooks/useProviderLocationAllowed';
 import { useAuthStore } from '@/stores/useAuthStore';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
 import type { NavTarget } from '@/lib/navigation';
+import { useFirstFrameCover } from '@/components/map/useFirstFrameCover';
 import { usePlaceSheetHandoff } from '@/components/map/usePlaceSheetHandoff';
 import MapOverlayLayer from '@/components/map/MapOverlayLayer';
 import GasStationMarker from '@/components/map/GasStationMarker';
@@ -143,7 +144,9 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     reportPlaceId?: string;
     focusTs?: string;
     detailExpanded?: string;
+    kakaoName?: string;
   }>();
+  const clearedFocusRef = useRef<string | null>(null);
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const tabSelectedPlaceId = useMapStore((state) => state.selectedPlaceId);
@@ -238,6 +241,10 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   const secondRevealFrameRef = useRef<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [restoringMap, setRestoringMap] = useState(false);
+  // 홈은 앱을 켠 뒤 처음 한 번, 장소 미리보기 지도는 열 때마다 덮는다(Android).
+  const { mapMounted, cover } = useFirstFrameCover({
+    mapReady, backgroundColor: colors.background, waitForTransition: overlay,
+  });
   const [mapPresentationReady, setMapPresentationReady] = useState(false);
   const didCenterOnUserRef = useRef(false);
   const [locationRetry, setLocationRetry] = useState(0);
@@ -682,7 +689,23 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     }
   }, [selectedPlace, selectedPlaceQuery.data, selectedPlaceQuery.isSuccess, handleBottomSheetClose]);
 
+  // 다른 화면에서 링크·검색·알림으로 새 장소를 열며 돌아오면, 전환을 기다리는 동안 이전 장소의 시트를 먼저 보이지 않는다.
+  // 화면에 그려지기 전에 치우고, 같은 장소면 그대로 둔다(SHARE-004).
+  const [droppingStale, setDroppingStale] = useState(false);
+  useLayoutEffect(() => {
+    const { focusTs, focusPlaceId, kakaoName, kakaoLat } = overlayParams;
+    if (overlay || !isMapFocused || !focusTs || clearedFocusRef.current === focusTs) return;
+    clearedFocusRef.current = focusTs;
+    if (mapPresentationReady || (!focusPlaceId && !kakaoName)) return;
+    const same = focusPlaceId ? selectedPlace?.id === focusPlaceId
+      : tempPlace?.name === kakaoName && tempPlace?.latitude === Number(kakaoLat);
+    if ((!selectedPlace && !tempPlace) || same) return;
+    setDroppingStale(true);
+    handleBottomSheetClose();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 새 요청이 온 순간의 선택만 본다
+  }, [overlay, isMapFocused, overlayParams.focusTs]);
   const placeDetailOpen = selectedPlace !== null || tempPlace !== null;
+  useEffect(() => { if (placeDetailOpen) setDroppingStale(false); }, [placeDetailOpen]);
   const sheetHandoff = usePlaceSheetHandoff(placeDetailOpen, openInstantlyRef);
 
   // 지도 위 바텀시트는 한 번에 하나만 연다. 장소가 외부 딥링크 등 어느 경로로
@@ -922,7 +945,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   );
 
   const mapContent =
-    initialUserLocation === undefined || startupPlace === undefined ? (
+    initialUserLocation === undefined || startupPlace === undefined || !mapMounted ? (
       <View style={[styles.map, styles.initialLocationWait, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="small" color={colors.tint} accessibilityLabel={startupPlace === undefined ? '장소 확인 중' : '현재 위치 확인 중'} />
       </View>
@@ -1146,6 +1169,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
         </MarkerMotionContext.Provider>
       </MapLocationTracking>
       {!suspendMap && <MarkerMotionHost name={markerMotion.controller.hostName} onLayout={markerMotion.layoutChanged} />}
+      {!suspendMap && cover}
       {!suspendMap && restoringMap && (
         <Animated.View
           accessible
@@ -1254,7 +1278,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
       <PlaceBottomSheet
         place={selectedPlace}
         handoff={sheetHandoff}
-        replacing={tempPlace !== null || selectedStation !== null || weatherOpen}
+        replacing={tempPlace !== null || selectedStation !== null || weatherOpen || droppingStale}
         onClose={closePlaceDetail}
         onDestination={onDestination}
         openChangeReport={isMapFocused && !!selectedPlace && selectedPlace.id === overlayParams.reportPlaceId
@@ -1268,7 +1292,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
         place={tempPlace}
         onDestination={onDestination}
         handoff={sheetHandoff}
-        replacing={selectedPlace !== null || selectedStation !== null || weatherOpen}
+        replacing={selectedPlace !== null || selectedStation !== null || weatherOpen || droppingStale}
         onClose={closePlaceDetail}
         highlightReview={highlightReview?.kind === 'general' ? highlightReview : null}
         openExpanded={overlay && overlayParams.detailExpanded === '1'}

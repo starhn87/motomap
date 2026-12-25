@@ -1,0 +1,48 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Platform, StyleSheet } from 'react-native';
+import { useNavigation, type NativeStackNavigationProp } from 'expo-router';
+import type { ParamListBase } from 'expo-router/react-navigation';
+import Animated, { FadeOut, ReduceMotion } from 'react-native-reanimated';
+
+// Android 지도는 첫 프레임 전까지 검은 화면이라 배경색으로 덮는다. iOS 는 검은 화면이 없고, 덮으면 지도 자리가 오히려 더 오래
+// 비어 보여 덮지 않는다(NAV-210).
+const IS_ANDROID = Platform.OS === 'android';
+const COVER_FADE = FadeOut.duration(180).reduceMotion(ReduceMotion.System);
+const COVER_LIMIT_MS = 2500;
+// Android 에는 첫 프레임을 알리는 이벤트가 없다. 지도 준비가 끝난 뒤 첫 프레임이 나오기까지의 여유다.
+const ANDROID_FIRST_FRAME_MS = 300;
+// 화면 전환이 끝났다는 이벤트를 받지 못해도 지도를 붙인다.
+const ANDROID_MOUNT_FALLBACK_MS = 500;
+
+/**
+ * 화면을 열며 지도를 새로 만들 때만 덮는다. 한 번 걷은 덮개는 화면이 살아 있는 동안 다시 나오지 않는다.
+ * 지도는 화면이 나타나는 동안 붙으면 덮개가 있어도 그 자리가 검게 비친다. [waitForTransition]이면 전환이 끝난 뒤
+ * 덮개 아래에서 붙인다.
+ */
+export function useFirstFrameCover({ mapReady, backgroundColor, waitForTransition = true }: {
+  mapReady: boolean;
+  backgroundColor: string;
+  waitForTransition?: boolean;
+}): { mapMounted: boolean; cover: ReactNode } {
+  const [covered, setCovered] = useState(IS_ANDROID);
+  const [mapMounted, setMapMounted] = useState(!IS_ANDROID || !waitForTransition);
+  const navigation = useNavigation<NativeStackNavigationProp<ParamListBase>>();
+  useEffect(() => {
+    if (mapMounted) return;
+    const unsubscribe = navigation.addListener('transitionEnd', ({ data }) => { if (!data.closing) setMapMounted(true); });
+    const timer = setTimeout(() => setMapMounted(true), ANDROID_MOUNT_FALLBACK_MS);
+    return () => { unsubscribe(); clearTimeout(timer); };
+  }, [mapMounted, navigation]);
+  useEffect(() => {
+    if (!covered) return;
+    // 타일을 못 받거나 이벤트가 빠져도 덮개가 남지 않는다.
+    const delay = mapReady ? ANDROID_FIRST_FRAME_MS : COVER_LIMIT_MS;
+    const timer = setTimeout(() => setCovered(false), delay);
+    return () => clearTimeout(timer);
+  }, [covered, mapReady]);
+  return {
+    mapMounted,
+    cover: covered ? <Animated.View pointerEvents="none" exiting={COVER_FADE}
+      style={[StyleSheet.absoluteFill, { backgroundColor }]} /> : null,
+  };
+}

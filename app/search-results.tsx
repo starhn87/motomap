@@ -38,6 +38,7 @@ import { CATEGORIES } from '@/constants/categories';
 import { placeMarkerImage } from '@/constants/markerImages';
 import PlaceMarkerTransition from '@/components/map/PlaceMarkerTransition';
 import { SEARCH_RADIUS_M } from '@/lib/api/search';
+import { useFirstFrameCover } from '@/components/map/useFirstFrameCover';
 import { useSearchAnchor } from '@/hooks/useSearchAnchor';
 import {
   compactPlaceName, exactKakaoRows, exactPlaceTargets, isCompleteKakaoPage, nearbyExternalRows, openExactPlace,
@@ -123,6 +124,7 @@ export default function SearchResultsScreen() {
   const mapRef = useRef<NaverMapViewRef>(null);
   const markerMotion = useMapMarkerMotion(mapRef);
   const [mapReady, setMapReady] = useState(false);
+  const { mapMounted, cover } = useFirstFrameCover({ mapReady, backgroundColor: colors.background });
   const exactFocusHandledQueryRef = useRef<string | null>(null);
   const zoomRef = useRef(13);
   // 결과에서 고른 장소 — 화면을 떠나지 않고 이 지도 위에서 상세 시트를 띄운다.
@@ -572,7 +574,7 @@ export default function SearchResultsScreen() {
         if (layout.height > 0) setResultsHeight(layout.height);
       }}>
       <MarkerMotionContext.Provider value={markerMotion.controller}>
-      <NaverMapView
+      {mapMounted && <NaverMapView
         ref={mapRef}
         style={StyleSheet.absoluteFill}
         mapType="Basic"
@@ -629,7 +631,8 @@ export default function SearchResultsScreen() {
             />
           );
         })}
-      </NaverMapView>
+      </NaverMapView>}
+      {cover}
       </MarkerMotionContext.Provider>
       <MarkerMotionHost name={markerMotion.controller.hostName} onLayout={markerMotion.layoutChanged} />
 
