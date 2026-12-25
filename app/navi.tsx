@@ -42,7 +42,7 @@ import { toast } from '@/lib/toast';
 import { useGuideSession, type GuidePreviewContext } from '@/lib/guideSession';
 import { guidePreviewInitial, continuedViaPlaces, continuedGoal } from '@/lib/guidePreview';
 import { markGuideStarted } from '@/lib/guideEvents';
-import { ensureKakaoNaviReady, passGuideGoalAddress, startAndroidGuide } from '@/lib/kakaoNaviInit';
+import { ensureKakaoNaviReady, findGuideGoalAddress, passGuideGoalAddress, startAndroidGuide } from '@/lib/kakaoNaviInit';
 import { createAnalyticsId, track } from '@/lib/analytics';
 import {
   parseNaviParams,
@@ -121,6 +121,10 @@ function NaviContent({ initial, continuation, previewDestination }: {
   const [goal, setGoal] = useState<NavTarget>(initial.goal);
   // 안내 시작 때 쓸 목적지 시간표 — 미리보기 동안 미리 받아 둔다
   const arrivalHours = useArrivalHours(goal);
+  // 도착 표시에 쓸 주소도 없으면 미리 찾아 둔다
+  useEffect(() => {
+    if (!previewOnly) void findGuideGoalAddress(goal);
+  }, [goal, previewOnly]);
   const [start, setStart] = useState<[number, number] | null>(initial.start); // [lng, lat]
   const [locationError, setLocationError] = useState<'permission' | 'services' | 'unavailable' | null>(null);
   const [locationChecking, setLocationChecking] = useState(false);

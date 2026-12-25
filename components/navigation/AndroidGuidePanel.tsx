@@ -36,6 +36,7 @@ type Traffic = {
 
 type Summary = {
   goalName?: string;
+  goalAddress?: string;
   currentLocationName?: string;
   remainingTime?: number;
   remainingDistance?: number;
@@ -323,7 +324,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const state = snapshot?.state;
   const browsing = state?.showRecenter === true;
   const { place, destination, label } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
-    !!state && !expanded && !state.arrived && state.status === undefined, state?.arrived);
+    !!state && !expanded && !state.arrived && state.status === undefined, state?.arrived, state?.goalAddress);
 
   useEffect(() => {
     if (!bridge) return;
@@ -475,7 +476,7 @@ const styles = StyleSheet.create({
   arrivedEnd: { height: 52, marginLeft: 8, marginRight: 4, paddingHorizontal: 16, borderRadius: 12, backgroundColor: PAPER,
     alignItems: 'center', justifyContent: 'center' },
   wideArrivedEnd: { height: 40, borderRadius: 10 },
-  arrivedEndLabel: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 16, fontWeight: '700', includeFontPadding: false },
+  arrivedEndLabel: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 18, fontWeight: '700', includeFontPadding: false },
   dimmed: { opacity: 0.45 },
   hidden: { opacity: 0 },
   bar: { position: 'absolute', bottom: BAR_INSET, left: 12, right: 12, height: BAR_HEIGHT,

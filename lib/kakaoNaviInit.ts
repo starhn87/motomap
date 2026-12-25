@@ -2,14 +2,40 @@ import Constants from 'expo-constants';
 
 import KakaoNavi, { isKakaoNaviAvailable, supportsKakaoNaviFeature, type RoutePriority } from '@/modules/kakao-navi';
 import { providerLocationAllowed, requireLocationUse, withLocationUse } from '@/stores/useLocationPrivacyStore';
+import { coordToAddress } from '@/lib/api/kakaoLocal';
 import { kakaoNaviProviderError } from '@/lib/kakaoRouteErrors';
 import { ProviderError, rememberProviderFailure, requireProviderAvailable } from '@/lib/providerErrors';
 
-/** 도착 카드의 주소를 네이티브에 맡긴다. 표시용이라 실패하거나 지원하지 않아도 길안내를 막지 않는다. */
-export async function passGuideGoalAddress(goal: { longitude: number; latitude: number; address?: string }) {
+/** 주소 조회가 늦을 때 안내 시작을 기다리게 하는 최대 시간. */
+const ADDRESS_WAIT_MS = 1000;
+
+type GoalAddress = { longitude: number; latitude: number; address?: string };
+let addressLookup: { longitude: number; latitude: number; result: Promise<string | null> } | null = null;
+
+/** 목적지에 주소가 없으면 좌표로 찾는다. 경로 미리보기에서 미리 불러 두면 안내를 시작할 때 기다리지 않는다. */
+export function findGuideGoalAddress({ longitude, latitude, address }: GoalAddress): Promise<string | null> {
+  if (address?.trim()) return Promise.resolve(address.trim());
+  if (addressLookup?.longitude !== longitude || addressLookup.latitude !== latitude) {
+    const lookup = { longitude, latitude, result: coordToAddress(latitude, longitude) };
+    addressLookup = lookup;
+    // 찾지 못했으면 다음에 다시 찾는다.
+    void lookup.result.then((found) => { if (!found && addressLookup === lookup) addressLookup = null; });
+  }
+  return addressLookup.result;
+}
+
+/** 도착 표시에 쓸 주소를 네이티브에 맡긴다. 표시용이라 실패하거나 지원하지 않아도 길안내를 막지 않는다. */
+export async function passGuideGoalAddress(goal: GoalAddress) {
   try {
+    if (!KakaoNavi.setGuideGoalAddress) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const address = await Promise.race([
+      findGuideGoalAddress(goal),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ADDRESS_WAIT_MS); }),
+    ]);
+    clearTimeout(timer);
     // 주소가 없어도 불러 이전 목적지의 주소를 지운다.
-    await KakaoNavi.setGuideGoalAddress?.(goal.address?.trim() || null, goal.longitude, goal.latitude);
+    await KakaoNavi.setGuideGoalAddress(address, goal.longitude, goal.latitude);
   } catch {
     // 주소 없이 안내한다.
   }

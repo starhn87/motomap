@@ -368,10 +368,11 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
             showLocation();
           }, 5000);
         }
-        // 도착한 뒤에는 이미 온 목적지보다 지금 있는 곳을 보여준다.
-        const location = latestState.arrived ? readLocation() : shownLocation;
+        // 도착한 뒤에는 목적지 주소를, 모르면 이름을 보여준다.
+        const location = latestState.arrived ? '' : shownLocation;
+        const goalAddress = latestState.arrived ? (latestState.goalAddress || '').trim() : '';
         const displayGoal = !location;
-        $('placeName').textContent = displayGoal ? ((latestState.goalName || '').trim() || '목적지') : location;
+        $('placeName').textContent = displayGoal ? (goalAddress || (latestState.goalName || '').trim() || '목적지') : location;
         $('currentIcon').toggleAttribute('hidden', displayGoal);
         $('goalIcon').toggleAttribute('hidden', !displayGoal);
         $('destination').setAttribute('aria-label', (displayGoal ? '목적지 ' : '현재 위치 ') + $('placeName').textContent);

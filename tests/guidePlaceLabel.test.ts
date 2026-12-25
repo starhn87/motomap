@@ -44,9 +44,9 @@ function fixture() {
   let label = '';
   return {
     label: () => label,
-    render(location?: string, enabled = true, arrived = false) {
+    render(location?: string, enabled = true, arrived = false, address?: string, goal = '공개 목적지') {
       step = 0;
-      const result = useLabel('공개 목적지', location, enabled, arrived);
+      const result = useLabel(goal, location, enabled, arrived, address);
       for (const effect of effects.splice(0)) effect();
       label = result.label;
       return result.place;
@@ -94,17 +94,21 @@ test('메뉴에서 복귀하면 목적지부터 새로 5초 표시한다', () =>
   assert.equal(guide.render('현재 도로'), '현재 도로');
 });
 
-test('도착하면 지금 있는 곳을 고정하고 이름을 몰라도 목적지로 돌아가지 않는다', () => {
+test('도착하면 목적지 주소를 고정하고 지금 있는 곳은 보여주지 않는다', () => {
   const guide = fixture();
-  assert.equal(guide.render('현재 도로', false, true), '현재 도로');
-  guide.at(5_000);
-  assert.equal(guide.render('현재 도로', false, true), '현재 도로');
-  assert.equal(guide.render('새 도로', false, true), '새 도로');
-  assert.equal(guide.label(), '현재 위치 새 도로');
-  for (const unknown of [undefined, ' ', '현재 위치']) {
-    assert.equal(guide.render(unknown, false, true), '현재 위치');
-    assert.equal(guide.label(), '현재 위치');
+  for (const location of ['현재 도로', undefined, '현재 위치']) {
+    assert.equal(guide.render(location, false, true, ' 대전 유성구 대학로 99 '), '대전 유성구 대학로 99');
+    assert.equal(guide.label(), '목적지 대전 유성구 대학로 99');
+    guide.at(5_000);
   }
-  assert.equal(guide.render('현재 도로'), '공개 목적지');
-  assert.equal(guide.label(), '목적지 공개 목적지');
+  // 주소를 모르거나 네이티브가 보내지 않으면 이름을 쓴다.
+  for (const address of [undefined, ' ']) {
+    assert.equal(guide.render('현재 도로', false, true, address), '공개 목적지');
+    assert.equal(guide.label(), '목적지 공개 목적지');
+  }
+  assert.equal(guide.render('현재 도로', false, true, undefined, ' '), '목적지');
+  // 새 안내에서는 다시 이름부터 번갈아 보여준다.
+  assert.equal(guide.render('현재 도로', true, false, '대전 유성구 대학로 99'), '공개 목적지');
+  guide.at(10_000);
+  assert.equal(guide.render('현재 도로', true, false, '대전 유성구 대학로 99'), '현재 도로');
 });
