@@ -17,7 +17,7 @@ const buttons = [
 export type GuideLookupShortcut = (typeof buttons)[number]['action'];
 
 const portraitMotion = {
-  duration: 270,
+  duration: 450,
   easing: Easing.bezier(0.42, 0, 0.58, 1),
   reduceMotion: ReduceMotion.System,
 };
