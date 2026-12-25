@@ -25,6 +25,7 @@ test('등록 장소와 기본 POI의 전환은 처음 열린 높이를 그대로
   const general = sheet('general');
   const handoff: PlaceSheetHandoff = {
     position: { current: null },
+    instant: { current: false },
     hasSelectedPlace: true,
     presented: null,
     setPresented(kind) { handoff.presented = kind; },
@@ -64,4 +65,14 @@ test('등록 장소와 기본 POI의 전환은 처음 열린 높이를 그대로
   ]);
   assert.equal(scrolls, 4);
   assert.equal(frames.length, 0);
+
+  // 제보에서 보던 장소로 돌아오면 첫 열림도 움직임 없이 보이고, 다음 열림부터는 원래대로다.
+  commands.length = 0;
+  handoff.instant.current = true;
+  for (let i = 0; i < 2; i++) {
+    handoff.position.current = null;
+    show(general, '식당');
+    frames.shift()?.();
+  }
+  assert.deepEqual(commands.map(command => Object.assign({}, command.at(-1))), [{ duration: 0 }, {}]);
 });

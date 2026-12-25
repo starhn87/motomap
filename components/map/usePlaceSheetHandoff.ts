@@ -7,6 +7,8 @@ type SheetKind = 'registered' | 'general';
 type Position = { sheet: SheetRef; index: number };
 export type PlaceSheetHandoff = {
   position: RefObject<Position | null>;
+  /** 방금 보던 장소로 돌아올 때 켜 두면 첫 열림을 움직임 없이 보인다. */
+  instant: RefObject<boolean>;
   hasSelectedPlace: boolean;
   presented: SheetKind | null;
   setPresented: (kind: SheetKind | null) => void;
@@ -14,8 +16,10 @@ export type PlaceSheetHandoff = {
 
 const IMMEDIATE = { duration: 0 };
 
-export function usePlaceSheetHandoff(hasSelectedPlace: boolean): PlaceSheetHandoff {
+export function usePlaceSheetHandoff(hasSelectedPlace: boolean, openInstantly?: RefObject<boolean>): PlaceSheetHandoff {
   const position = useRef<Position | null>(null);
+  const animated = useRef(false);
+  const instant = openInstantly ?? animated;
   const [presented, setPresented] = useState<SheetKind | null>(null);
   useLayoutEffect(() => {
     if (!hasSelectedPlace) {
@@ -23,7 +27,7 @@ export function usePlaceSheetHandoff(hasSelectedPlace: boolean): PlaceSheetHando
       setPresented(null);
     }
   }, [hasSelectedPlace]);
-  return useMemo(() => ({ position, hasSelectedPlace, presented, setPresented }), [hasSelectedPlace, presented]);
+  return useMemo(() => ({ position, instant, hasSelectedPlace, presented, setPresented }), [hasSelectedPlace, presented, instant]);
 }
 
 export function usePlaceSheetPosition({
@@ -41,7 +45,7 @@ export function usePlaceSheetPosition({
   scrollRef: RefObject<{ scrollTo(options: { y: number; animated: boolean }): void } | null>;
   animatedIndex: SharedValue<number>;
 }) {
-  const { position, setPresented } = handoff;
+  const { position, instant, setPresented } = handoff;
   const closeImmediately = selectionKey === null && replacing;
   useLayoutEffect(() => {
     if (!ready) return;
@@ -53,6 +57,8 @@ export function usePlaceSheetPosition({
 
     scrollRef.current?.scrollTo({ y: 0, animated: false });
     const previous = position.current;
+    const openInstantly = instant.current;
+    instant.current = false;
     const index = reviewKey ? initialIndex : previous?.index ?? initialIndex;
     const request = { sheet, index };
     position.current = request;
@@ -64,10 +70,10 @@ export function usePlaceSheetPosition({
     }
     // 첫 열림은 핸들과 컨테이너의 레이아웃이 적용된 뒤 시작한다.
     const frame = requestAnimationFrame(() => {
-      if (position.current === request) sheet.current?.snapToIndex(index);
+      if (position.current === request) sheet.current?.snapToIndex(index, openInstantly ? IMMEDIATE : undefined);
     });
     return () => cancelAnimationFrame(frame);
-  }, [selectionKey, initialIndex, reviewKey, closeImmediately, holding, ready, position, setPresented, kind, sheet, scrollRef, animatedIndex]);
+  }, [selectionKey, initialIndex, reviewKey, closeImmediately, holding, ready, position, instant, setPresented, kind, sheet, scrollRef, animatedIndex]);
 
   return (index: number) => {
     if (selectionKey !== null && index >= 0 && position.current?.sheet === sheet) {

@@ -546,6 +546,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     [mapViewportHeight],
   );
 
+  const openInstantlyRef = useRef(false);
   // 라우트 파라미터(검색·푸시·내 리뷰·카카오 일반 장소) 진입 처리
   const {
     tempPlace,
@@ -581,6 +582,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     },
     onSelectPlace: handleSearchSelect,
     onSelectPoint: handleSearchPointSelect,
+    onInstantOpen: () => { openInstantlyRef.current = true; },
     clearSelection: () => {
       followingRef.current = false;
       setSelectedPlaceId(null);
@@ -681,7 +683,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   }, [selectedPlace, selectedPlaceQuery.data, selectedPlaceQuery.isSuccess, handleBottomSheetClose]);
 
   const placeDetailOpen = selectedPlace !== null || tempPlace !== null;
-  const sheetHandoff = usePlaceSheetHandoff(placeDetailOpen);
+  const sheetHandoff = usePlaceSheetHandoff(placeDetailOpen, openInstantlyRef);
 
   // 지도 위 바텀시트는 한 번에 하나만 연다. 장소가 외부 딥링크 등 어느 경로로
   // 선택되더라도 열려 있던 날씨가 닫혀, 장소를 닫을 때 다시 나타나지 않게 한다.

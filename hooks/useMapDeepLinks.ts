@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -21,6 +21,7 @@ export function useMapDeepLinks({
   onSelectPlace,
   onSelectPoint,
   clearSelection,
+  onInstantOpen,
 }: {
   mapReady: boolean;
   /** 스택 아래에서 분리된 네이티브 지도에는 카메라 명령을 보내지 않는다 */
@@ -35,13 +36,16 @@ export function useMapDeepLinks({
   onSelectPoint: (place: TempPlace) => void;
   /** 카카오 임시 핀을 띄우기 전 기존 장소 선택 해제 */
   clearSelection: () => void;
+  /** 방금 보던 장소로 돌아온 요청 — 시트를 여는 움직임 없이 바로 보인다 */
+  onInstantOpen: () => void;
 }) {
   const queryClient = useQueryClient();
-  const { focusPlaceId, focusTs, focusSource, focusReviewId, kakaoName, kakaoAddress, kakaoLat, kakaoLng, kakaoPhone, kakaoId, kakaoUrl, generalPlaceId, followTs } =
+  const { focusPlaceId, focusTs, focusSource, focusInstant, focusReviewId, kakaoName, kakaoAddress, kakaoLat, kakaoLng, kakaoPhone, kakaoId, kakaoUrl, generalPlaceId, followTs } =
     useLocalSearchParams<{
       focusPlaceId?: string;
       focusTs?: string;
       focusSource?: string;
+      focusInstant?: string;
       focusReviewId?: string;
       kakaoName?: string;
       kakaoAddress?: string;
@@ -73,16 +77,17 @@ export function useMapDeepLinks({
   // 검색의 "일반 장소"(카카오 로컬) 선택 — DB 에 없는 임시 목적지
   const [tempPlace, setTempPlace] = useState<TempPlace | null>(null);
   const handledKakaoRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (
-      !kakaoName ||
-      !kakaoLat ||
-      !kakaoLng ||
-      !mapReady ||
-      !isMapFocused ||
-      !isMapPresented
-    ) return;
+  const movedKakaoRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!kakaoName || !kakaoLat || !kakaoLng || !isMapFocused) return;
+    const presented = mapReady && isMapPresented;
+    // 제보에서 보던 장소로 돌아오면 지도가 그대로라 전환을 기다리지 않고 시트부터 보인다.
+    if (!presented && focusInstant !== '1') return;
     const key = `${kakaoName}-${focusTs ?? ''}`;
+    if (presented && movedKakaoRef.current !== key) {
+      movedKakaoRef.current = key;
+      onSelectPoint({ name: kakaoName, address: kakaoAddress ?? '', latitude: Number(kakaoLat), longitude: Number(kakaoLng) });
+    }
     if (handledKakaoRef.current === key) return;
     handledKakaoRef.current = key;
     const place: TempPlace = {
@@ -97,6 +102,7 @@ export function useMapDeepLinks({
     };
     clearSelection();
     setHighlightReview(focusReviewId ? { id: focusReviewId, key, kind: 'general' } : null);
+    if (focusInstant === '1') onInstantOpen();
     setTempPlace(place);
     // 주소 없이 오는 경우가 있다(미리보기의 기본 POI 탭) — 역지오코딩으로 채운다
     if (!place.address) {
@@ -109,9 +115,8 @@ export function useMapDeepLinks({
         );
       });
     }
-    onSelectPoint(place);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kakaoName, kakaoAddress, kakaoLat, kakaoLng, kakaoPhone, kakaoId, kakaoUrl, generalPlaceId, focusReviewId, focusTs, mapReady, isMapFocused, isMapPresented]);
+  }, [kakaoName, kakaoAddress, kakaoLat, kakaoLng, kakaoPhone, kakaoId, kakaoUrl, generalPlaceId, focusReviewId, focusTs, focusInstant, mapReady, isMapFocused, isMapPresented]);
 
   // 앱을 켠 공유 링크는 지도 라우트로 바로 들어온다. 켜진 앱의 링크는 focusPlaceOnMap 이 기록한다.
   const trackedLinkRef = useRef(false);

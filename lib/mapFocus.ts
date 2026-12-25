@@ -84,6 +84,7 @@ export function focusPlaceOnMap(
     reportPlaceId: opts?.placeChangeReport ? placeId : undefined,
     focusTs: String(Date.now()),
     focusSource: undefined,
+    focusInstant: undefined,
     focusReviewId: opts?.reviewId,
     kakaoName: undefined,
     kakaoAddress: undefined,
@@ -123,6 +124,7 @@ export function focusPointOnMap(point: {
     generalPlaceId: point.generalPlaceId ?? '',
     focusTs: String(Date.now()),
     focusSource: undefined,
+    focusInstant: undefined,
   };
   if (opts?.preview) {
     router.push({ pathname: '/place-preview', params: { ...params, detailExpanded: '1' } });

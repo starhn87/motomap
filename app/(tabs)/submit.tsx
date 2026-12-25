@@ -443,7 +443,8 @@ function SubmitScreen() {
         if (prefillName && prefillLat && prefillLng) router.navigate({ pathname: '/', params: {
           kakaoName: prefillName, kakaoAddress: prefillAddress, kakaoLat: prefillLat, kakaoLng: prefillLng,
           kakaoPhone: returnPhone, kakaoId: returnProviderId, kakaoUrl: returnPlaceUrl,
-          generalPlaceId: returnGeneralPlaceId, focusTs: String(Date.now()),
+          generalPlaceId: returnGeneralPlaceId, focusTs: String(Date.now()), focusInstant: '1',
+          focusPlaceId: undefined, focusReviewId: undefined, focusSource: undefined,
         } });
       }}
       style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
