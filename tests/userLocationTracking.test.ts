@@ -50,6 +50,20 @@ function fixture() {
   };
 }
 
+test('첫 위치 조회가 실패해도 한 번만 알리고 구독을 이어 가 나중 위치를 받는다', async () => {
+  const f = fixture();
+  f.source.lastKnown = async () => null;
+  f.source.current = async () => { throw new Error('위치를 아직 모름'); };
+  const stop = f.start(false);
+  await flush();
+  assert.equal(f.counts().errors, 1);
+  assert.equal(f.positions.length, 0);
+  f.emit();
+  assert.deepEqual(f.positions, [coords]);
+  stop();
+  assert.equal(f.counts().positionRemoved, 1);
+});
+
 test('활성 추적은 유지하고 종료 후 구독과 늦은 콜백을 모두 정리한다', async () => {
   const f = fixture();
   const stop = f.start();

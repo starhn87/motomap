@@ -129,7 +129,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
   const [startName, setStartName] = useState<string | null>(initial.startName);
   const [startAddress, setStartAddress] = useState(initial.startAddress);
   // 직접 출발지를 지정한 Android 미리보기는 기기 위치 구독이 필요 없다.
-  useUserLocation(isFocused && (!previewOnly || !startName), false);
+  useUserLocation(isFocused && (!previewOnly || !startName), false, 0, undefined, false);
   // 길찾기 경유지(편집 가능) — 코스 경유지(vias 파라미터)와 별개.
   // null 은 + 로 만든 빈 줄: 탭해서 채우기 전까지 경로에는 안 들어간다.
   const [userVias, setUserVias] = useState<(NavTarget | null)[]>(
@@ -565,6 +565,12 @@ function NaviContent({ initial, continuation, previewDestination }: {
       subscription.remove();
     };
   }, [awaitsSettings]);
+
+  // 위치를 막 켠 직후의 첫 확인은 실패할 수 있다. 화면의 위치 구독이 나중에 위치를 받으면 이어 간다.
+  const recoversLocation = !!userLocation && !!locationError && !start && !locationBlocked && !continuation;
+  useEffect(() => {
+    if (recoversLocation) setLocationAttempt((value) => value + 1);
+  }, [recoversLocation]);
 
   const startGuide = (closureConfirmed = false) => {
     if (continuationRef.current && (!GUIDE_ROUTE_EDITING_ENABLED || !supportsKakaoNaviFeature('guide_route_editing'))) {

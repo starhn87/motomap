@@ -20,7 +20,7 @@ const HOME_LOCATION_CACHE = { maxAge: 30_000, requiredAccuracy: 250 };
  * 쓰이지도 않으면서 위치·나침반 콜백마다 리렌더를 일으켜 발열만 보탠다.
  * 지도 마커의 방위는 수신 품질과 작은 각도 변화를 걸러서 표시한다.
  */
-export function useUserLocation(enabled = true, trackHeading = true, retry = 0, releaseHomeStartup?: () => void) {
+export function useUserLocation(enabled = true, trackHeading = true, retry = 0, releaseHomeStartup?: () => void, notifyFailure = true) {
   const setUserLocation = useMapStore((s) => s.setUserLocation);
   const [heading, setHeading] = useState(0);
   const guiding = useGuideSession((s) => !!s.goal);
@@ -88,6 +88,8 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
       (error) => {
         if (!currentLease()) return;
         releaseHomeStartup?.();
+        // 길찾기는 하단 카드에서 원인과 버튼을 알리고, 내 위치 버튼도 없다(NAV-201).
+        if (!notifyFailure) return;
         if (error instanceof LocationUsageLimitError) {
           toast.info(error.message, '잠시 후 내 위치 버튼을 눌러 주세요.');
           return;
@@ -96,7 +98,7 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
       },
       trackHeading,
     );
-  }, [setUserLocation, tracking, trackHeading, revision, retry, releaseHomeStartup]);
+  }, [setUserLocation, tracking, trackHeading, revision, retry, releaseHomeStartup, notifyFailure]);
 
   return { heading, tracking };
 }

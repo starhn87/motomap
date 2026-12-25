@@ -217,6 +217,8 @@ export default function WeatherSheet({
   return (
     <BottomSheet
       ref={bottomSheetRef}
+      // iOS 화면 낭독기가 시트 전체를 한 요소로 묶지 않고 안의 버튼을 각각 읽게 한다.
+      accessible={false}
       index={-1}
       snapPoints={[snapHeight]}
       animateOnMount={false}
@@ -252,7 +254,7 @@ export default function WeatherSheet({
                 {failed ? '이전 예보' : `라이딩 ${weather.grade}`}
               </Text>
               <Text style={[styles.gradeScore, { color: colors.textSecondary }]}>
-                {failed ? '이전 ' : ''}{weather.score}점
+                {weather.score}점
               </Text>
               {/* 발효 중인 특보 — 점수 줄 우측 끝. 조회가 늦어도 이 줄 높이는
                   이미 있어서 나타날 때 레이아웃 시프트가 없다 */}

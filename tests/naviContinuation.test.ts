@@ -14,6 +14,7 @@ let windowHeight = 900;
 let routeFailure: { alternatives: any[] } | null = null;
 // 기기 위치 상태 — 기본은 권한 있음, 위치 켜짐, GPS 실패
 let device = { permission: 'granted', services: true, gps: false };
+let trackedLocation: { latitude: number; longitude: number } | null = null;
 let appStateListeners: ((state: string) => void)[] = [];
 const opened: string[] = [];
 const goal = { name: '기존 목적지', latitude: 37.5, longitude: 127.1, placeId: 'original' };
@@ -91,7 +92,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/lib/guideSession': { useGuideSession: useSession }, '@/lib/guidePreview': previewHelpers,
     '@/lib/naviParams': { ...naviParams, parseNaviParams() { return { goal, start: noGPS ? null : [127, 37.4], startName: null, userVias: [], courseVias: [] }; } },
     '@/lib/navigation': {}, '@/lib/mapFocus': { hasMapOverlayInStack: () => false },
-    '@/stores/useMapStore': { useMapStore: Object.assign((s: any) => s({ userLocation: null, requestMapReset() {} }), { getState: () => ({ userLocation: null, requestMapReset() {} }) }) },
+    '@/stores/useMapStore': { useMapStore: Object.assign((s: any) => s({ userLocation: trackedLocation, requestMapReset() {} }), { getState: () => ({ userLocation: trackedLocation, requestMapReset() {} }) }) },
     '@/hooks/useUserLocation': { useUserLocation() {} },
     '@/lib/userLocationTracking': { getOrRequestLocationPermission: async () => ({ status: device.permission }) },
     '@/hooks/useBikeRoutes': { useBikeRoutes: () => ({ priority: selectedPriority, setPriority(value: number) { selectedPriority = value; dirty = true; }, route: routesLoading ? undefined : { distance: 1200, duration: 600 }, alternatives: [], mapRoutes: [], trafficParts: [], loading: routesLoading, courseOnly: false, flatVias: [], effVias: [], resetRoutes() {},
@@ -392,6 +393,23 @@ test('위치 문제는 원인에 맞는 제목과 버튼을 보이고 설정에�
       f.unmount();
     }
   } finally { device = { permission: 'granted', services: true, gps: false }; appStateListeners = []; }
+});
+
+test('첫 위치 확인이 실패해도 화면의 위치 구독이 위치를 받으면 버튼 없이 이어 간다', async () => {
+  device = { permission: 'granted', services: true, gps: false };
+  try {
+    const f = setup(true, null, false, 2, true, 'ios', true, true);
+    await f.flush();
+    const has = (text: string) => f.nodes().some(n => n.props.children === text);
+    assert.ok(has('현재 위치를 찾지 못했어요'));
+    const attempts = f.calls.gpsAttempts;
+    trackedLocation = { latitude: 37.4, longitude: 127 };
+    f.render(); await f.flush();
+    assert.equal(has('현재 위치를 찾지 못했어요'), false);
+    assert.ok(has('안내 시작'));
+    assert.equal(f.calls.gpsAttempts, attempts);
+    f.unmount();
+  } finally { trackedLocation = null; appStateListeners = []; }
 });
 
 test('좁은 화면에서 조회가 실패하면 시작 버튼을 빼고 경로 비교는 갈아탈 경로가 있을 때만 남긴다', () => {

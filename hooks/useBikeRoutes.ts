@@ -122,7 +122,7 @@ export function useBikeRoutes(args: {
     };
     let cancelled = false;
     const controller = useRestPreview ? new AbortController() : null;
-    let timeoutMessage = '응답이 늦어지고 있어요. 다시 시도해 주세요.';
+    let timeoutMessage = '응답이 늦어지고 있어요.';
     const timeout = setTimeout(() => {
       if (cancelled) return;
       cancelled = true;
@@ -200,7 +200,7 @@ export function useBikeRoutes(args: {
         } catch (err) {
           if (cancelled) return;
           if (err instanceof LocationUsageLimitError) {
-            fail(`${err.message} 잠시 후 다시 시도해 주세요.`, true);
+            fail(err.message, true);
             return;
           }
           const failure = kakaoNaviProviderError(err, 'route');
@@ -290,7 +290,8 @@ export function useBikeRoutes(args: {
       route: allowed && routes[p.value]?.context === context ? routes[p.value]?.route : undefined,
       vias: allowed && routes[p.value]?.context === context ? routes[p.value]?.vias : undefined,
       error: errors[p.value]?.context === context ? errors[p.value]?.message : undefined,
-      loading: allowed && enabled && !!effStart && routes[p.value]?.context !== context &&
+      // 출발 위치를 찾는 동안에는 눌러도 조회할 수 없으므로 기다리는 중으로 보인다.
+      loading: allowed && enabled && routes[p.value]?.context !== context &&
         errors[p.value]?.context !== context && (requestPriority === p.value || !hasFailure),
     })),
     /** 선택된 옵션의 혼잡 구간 — 없으면 단색으로 그린다 */

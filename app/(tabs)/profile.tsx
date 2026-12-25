@@ -256,9 +256,8 @@ function ProfileScreen() {
   // 로그인 폼이 자신의 스크롤과 키보드 회피를 처리하므로 중첩 스크롤을 만들지 않는다.
   if (!user) {
     return (
-      <View style={[styles.container, { backgroundColor: colors.background, paddingTop: headerInset }]}>
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
         <LoginPrompt message="로그인하고 마이페이지를 확인하세요." />
-        <TabScrollSpacer />
       </View>
     );
   }

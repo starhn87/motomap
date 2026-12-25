@@ -453,7 +453,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
             expanded={hoursExpanded} onToggle={() => setHoursExpanded(value => !value)} />
 
           {(showPriceLoading || gasFailed || fuelPrices.length > 0) && (
-            <View style={[styles.priceRows, { borderColor: colors.border }]}>
+            <View style={[styles.priceRows, { borderColor: colors.border }, !showPriceLoading && !fuelPrices.length && styles.priceRowsFailed]}>
               {showPriceLoading
                 ? [0, 1, 2].map((i) => (
                     <View key={i} style={styles.priceRow}>
@@ -510,7 +510,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                   accessibilityLabel="이 장소의 유가 다시 확인"
                   accessibilityState={{ disabled: gasFetching, busy: gasFetching }}
                   disabled={gasFetching}
-                  hitSlop={16}
+                  hitSlop={17}
                   onPress={() => { void refetchGas(); }}
                   style={({ pressed }) => [styles.providerRetry, { opacity: pressed || gasFetching ? 0.65 : 1 }]}>
                   <Text style={[styles.tradeAt, { color: colors.textSecondary }]}>
@@ -709,6 +709,8 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 14,
   },
+  // 가격 없이 실패 줄만 있을 때는 빈자리를 남기지 않는다.
+  priceRowsFailed: { minHeight: 0 },
   priceRow: { minHeight: 20, flexDirection: 'row', justifyContent: 'space-between' },
   fuelLabel: { fontSize: 14, lineHeight: 20 },
   fuelPrice: {

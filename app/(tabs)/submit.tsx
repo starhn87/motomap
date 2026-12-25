@@ -479,7 +479,10 @@ function SubmitScreen() {
   if (!user) {
     return <View style={{ flex: 1 }}>
       {backToPlace && <View style={{ paddingTop: headerInset, paddingLeft: 12 }}>{backToPlace}</View>}
-      <LoginPrompt message="로그인하고 제보하세요." />
+      {/* 돌아가기 버튼이 헤더 자리를 이미 비웠으면 한 번 더 띄우지 않는다. */}
+      <HeaderInsetContext.Provider value={backToPlace ? 0 : headerInset}>
+        <LoginPrompt message="로그인하고 제보하세요." />
+      </HeaderInsetContext.Provider>
     </View>;
   }
 

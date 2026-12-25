@@ -196,6 +196,14 @@ test('설정 실패 후 수동 재시도·다른 경로 옵션도 네이티브 �
   hook.unmount();
 });
 
+test('출발 위치를 찾는 동안 옵션은 조회할 수 있는 것처럼 보이지 않는다', async () => {
+  const hook = setup(async () => route, false, true, 'ios', { start: null });
+  const view = await hook.settle();
+  assert.equal(hook.calls(), 0);
+  assert.ok(view.alternatives.every((option) => option.loading));
+  hook.unmount();
+});
+
 test('20초 제한 뒤 도착한 응답은 오류 상태를 덮거나 경유지 요청을 이어가지 않는다', async () => {
   let resolve!: (value: BikeRoute) => void;
   const hook = setup(() => new Promise((done) => { resolve = done; }), false);

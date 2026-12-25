@@ -858,10 +858,20 @@ export default function SearchResultsScreen() {
             </Text>
           ) : null}
           ListHeaderComponent={
-            <Text style={[styles.countText, { color: colors.textSecondary }]}>
-              {loading ? '검색 중…' : `검색 결과 ${items.length}개`}
-              {searchIncomplete ? ' · 일부는 불러오지 못했어요' : ''}
-            </Text>
+            <View style={searchIncomplete && styles.countRow}>
+              <Text style={[styles.countText, { color: colors.textSecondary }, searchIncomplete && styles.countTextInRow]}>
+                {loading ? '검색 중…' : `검색 결과 ${items.length}개`}
+                {searchIncomplete ? ' · 일부는 불러오지 못했어요' : ''}
+              </Text>
+              {searchIncomplete && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => { void resultsQuery.refetch(); void kakaoQuery.refetch(); }}
+                  style={({ pressed }) => [styles.countRetry, { opacity: pressed ? 0.65 : 1 }]}>
+                  <Text style={[styles.countRetryText, { color: colors.tint }]}>다시 시도</Text>
+                </Pressable>
+              )}
+            </View>
           }
           ListEmptyComponent={
             loading ? (
@@ -1045,6 +1055,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
   },
+  countRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingRight: 20 },
+  countTextInRow: { flex: 1, paddingBottom: 0 },
+  countRetry: { minHeight: 48, justifyContent: 'center' },
+  countRetryText: { fontSize: 13, fontWeight: '700' },
   countText: {
     fontSize: 12,
     fontWeight: '600',

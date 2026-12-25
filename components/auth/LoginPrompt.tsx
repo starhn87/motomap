@@ -45,6 +45,8 @@ import {
   socialProviderFromIdentity,
 } from '@/lib/pendingAccountLink';
 import { appAlert } from '@/lib/dialog';
+import { useContentHeaderInset } from '@/components/navigation/headerInset';
+import { useTabOcclusion } from '@/components/navigation/tabOcclusion';
 
 const AnimatedScrollView = Animated.createAnimatedComponent(ScrollView);
 
@@ -94,6 +96,9 @@ function AgreementRow({
 }
 
 export default function LoginPrompt({ message }: { message?: string }) {
+  // 탭에서는 고정 헤더와 떠 있는 탭 바가 화면을 덮는다. 탭 밖에서는 둘 다 0이다.
+  const headerInset = useContentHeaderInset();
+  const tabOcclusion = useTabOcclusion();
   const keyboardScrollRef = useRef<ScrollView>(null);
   const keyboardInput = useRevealKeyboardInput(keyboardScrollRef);
   const colorScheme = useColorScheme();
@@ -272,11 +277,11 @@ export default function LoginPrompt({ message }: { message?: string }) {
     <KeyboardAvoidingView
       enabled={Platform.OS === 'android'}
       behavior="height"
-      style={[styles.keyboardAvoiding, { backgroundColor: colors.background }]}>
+      style={[styles.keyboardAvoiding, { backgroundColor: colors.background, paddingTop: headerInset }]}>
       <AnimatedScrollView
         ref={keyboardScrollRef}
         automaticallyAdjustKeyboardInsets
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: tabOcclusion }]}
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>

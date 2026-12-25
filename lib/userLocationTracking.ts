@@ -79,6 +79,12 @@ export function startUserLocationTracking(
   let headingSub: Subscription | null = null;
   let shownHeading: number | null = null;
   let precedingHeading: Heading | undefined;
+  let reported = false;
+  const report = (error: unknown) => {
+    if (stopped || reported) return;
+    reported = true;
+    onUnavailable(error);
+  };
 
   const updatePosition = (position: Position) => {
     if (!stopped) onPosition({ latitude: position.coords.latitude, longitude: position.coords.longitude });
@@ -96,9 +102,14 @@ export function startUserLocationTracking(
       } catch {}
       if (stopped) return;
 
-      const current = await source.current();
+      // 기기 위치를 막 켠 직후에는 첫 조회가 실패할 수 있다. 알리되 구독은 이어 가서
+      // 나중에 잡힌 위치를 받는다(NAV-201).
+      try {
+        updatePosition(await source.current());
+      } catch (error) {
+        report(error);
+      }
       if (stopped) return;
-      updatePosition(current);
 
       const position = await source.watchPosition(updatePosition);
       if (stopped) {
@@ -124,7 +135,7 @@ export function startUserLocationTracking(
       }
       headingSub = heading;
     } catch (error) {
-      if (!stopped) onUnavailable(error);
+      report(error);
     }
   })();
 
