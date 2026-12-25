@@ -50,6 +50,7 @@ import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
+import com.kakaomobility.knsdk.KNRGCode
 import com.kakaomobility.knsdk.KNCarType
 import com.kakaomobility.knsdk.KNLanguageType
 import com.kakaomobility.knsdk.KNRouteAvoidOption
@@ -104,10 +105,15 @@ import kotlin.math.roundToInt
 
 private const val TRAFFIC_RAIL_WIDTH_DP = 24
 private const val TRAFFIC_RAIL_SIDE_INSET_DP = 12
-/** 주행 중 회전 카드의 최소 폭. 문구가 기본 크기로 들어가지 않을 때만 [TURN_CARD_EXTRA_WIDTH_DP]까지 넓힌다. */
+/** 주행 중 회전 카드의 최소 폭. 글자가 기본 크기로 들어가지 않으면 [turnCardMaximum]까지 넓힌다. */
 private const val TURN_CARD_WIDTH_DP = 212
-private const val TURN_CARD_EXTRA_WIDTH_DP = 32
-private const val TURN_TEXT_END_INSET_DP = 10
+/** 글자 오른쪽 끝과 카드 오른쪽 끝 사이. 글자가 길거나 커도 줄이지 않는다. */
+private const val TURN_TEXT_END_INSET_DP = 16
+/** 세로 화면에서 오른쪽 검색·주유 버튼이 차지하는 폭. 버튼 48dp와 화면 여백 12dp다. */
+private const val TURN_CARD_PORTRAIT_END_DP = 60
+/** 가로 화면에서 오른쪽 경로 막대와 그 왼쪽에 나란히 놓이는 속도 표지 두 개(각 86dp)가 차지하는 폭. */
+private const val TURN_CARD_LANDSCAPE_END_DP = 44 + 86 + 8 + 86
+private const val TURN_CARD_CLEARANCE_DP = 8
 /** 회전 문구를 줄이는 하한. 이보다 작아져야 들어가는 문구는 쓰지 않는다. */
 internal const val MANEUVER_MINIMUM_DP = 14
 private const val ARRIVAL_CARD_MAX_WIDTH_DP = 420
@@ -127,7 +133,6 @@ private const val NEXT_TURN_DURATION_MS = 140L
 private const val LANE_FOOTER_GAP_DP = 12
 private const val TURN_SEARCHING_TEXT = "경로 재탐색 중"
 private const val TURN_OFF_ROUTE_TEXT = "경로 이탈"
-private const val TURN_CHECKING_TEXT = "경로 확인 중"
 private const val TURN_UNNAMED_TEXT = "다음 지점"
 /** 안내 중인 경로선 굵기. SDK 기본값 5에 1을 더한 값이며, SDK가 화면 밀도에 맞춰 키운다. */
 private const val ROUTE_LINE_WIDTH = 6f
@@ -371,9 +376,10 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     val label = resizedLabel ?: return
     val from = outgoing ?: return
     val to = incoming ?: return
-    val line = label.layout?.takeIf { it.lineCount > 0 }?.getLineWidth(0) ?: return
+    // 가운데에 놓인 상태 문구는 왼쪽 빈자리와 옮긴 거리까지 문구의 오른쪽 끝으로 친다.
+    val line = label.layout?.takeIf { it.lineCount > 0 }?.getLineRight(0) ?: return
     val end = to.bounds.right - interpolate(from.bounds.right, to.bounds.right)
-    val room = label.width - label.compoundPaddingLeft - label.compoundPaddingRight - end
+    val room = label.width - label.compoundPaddingLeft - label.compoundPaddingRight - end - label.translationX
     val scale = if (line > room && room > 0) room / line else 1f
     label.pivotX = label.compoundPaddingLeft.toFloat()
     label.pivotY = label.height / 2f
@@ -530,12 +536,29 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
   }
 }
 
-/** 회전을 보여줄 수 없을 때 카드에 쓸 경로 상태. 안내할 경로가 없으면([onRoute]) null이고 카드를 숨긴다. */
-internal fun turnCardStatus(searching: Boolean, offRoute: Boolean, onRoute: Boolean): String? = when {
+/** 회전을 보여줄 수 없을 때 카드에 쓸 경로 상태. 둘 다 아니면 null이고 [routeDestination]을 쓴다. */
+internal fun turnCardStatus(searching: Boolean, offRoute: Boolean): String? = when {
   searching -> TURN_SEARCHING_TEXT
   offRoute -> TURN_OFF_ROUTE_TEXT
-  onRoute -> TURN_CHECKING_TEXT
   else -> null
+}
+
+/** 회전 대신 보여줄 경로의 지점. [short]은 이름이 한 줄에 들어가지 않을 때 쓴다. */
+internal data class RouteDestination(val name: String, val short: String, val meters: Int, val via: Boolean = false)
+
+/**
+ * 회전 정보가 없을 때 활성 경로에서 아는 값. [remaining]은 지금 위치에서 목적지까지 남은 m이고, 모르면 경로 전체
+ * 거리([total])를 쓴다. [vias]는 경로에 놓인 경유지에서 목적지까지 남은 m, [viaNames]는 남은 경유지 이름이다.
+ */
+internal fun routeDestination(
+  remaining: Int?, total: Int, vias: List<Int>, viaNames: List<String?>, goalName: String?,
+): RouteDestination? {
+  fun named(name: String?, short: String) = name?.trim()?.takeIf { it.isNotEmpty() && it != "-" } ?: short
+  if (remaining == null) return RouteDestination("전체 경로", "전체 경로", total).takeIf { total > 0 }
+  val ahead = vias.filter { it in 1 until remaining }
+  val next = ahead.maxOrNull() ?: return RouteDestination(named(goalName, "목적지"), "목적지", remaining)
+  // SDK가 지난 경유지를 목록에서 늦게 빼도 이름이 어긋나지 않게 뒤에서부터 센다.
+  return RouteDestination(named(viaNames.getOrNull(viaNames.size - ahead.size), "경유지"), "경유지", remaining - next, via = true)
 }
 
 /** 카드에 쓸 수 있는 실제 지시인지. 출발점과, 동작도 지명도 없는 지점은 아니다. */
@@ -580,6 +603,11 @@ internal fun fitManeuverOrShort(
 /** 문구([text]px)와 나머지 자리([inset]px)가 들어가는 회전 카드 폭. [minimum]과 [maximum] 사이에서 필요한 만큼만 쓴다. */
 internal fun turnCardWidth(text: Float, inset: Int, minimum: Int, maximum: Int): Int =
   (inset + ceil(text).toInt() + 1).coerceAtMost(maximum).coerceAtLeast(minimum)
+
+/** 회전 카드가 쓸 수 있는 최대 폭. [available]은 안전 영역의 폭이고 오른쪽 버튼·속도·표지와 겹치지 않는다. */
+internal fun turnCardMaximum(available: Int, landscape: Boolean, dp: (Int) -> Int): Int =
+  available - dp(TURN_CARD_EDGE_INSET_DP + (if (landscape) TURN_CARD_LANDSCAPE_END_DP else TURN_CARD_PORTRAIT_END_DP) +
+    TURN_CARD_CLEARANCE_DP)
 
 /** 이름 대신 쓸 짧은 동작. 코드에도 이름이 없으면 ‘다음 지점’이다. */
 internal fun shortManeuver(code: Int): String = turnCardManeuver(code) ?: TURN_UNNAMED_TEXT
@@ -663,6 +691,9 @@ internal fun laneRecommendationMatches(
     (hasSuggestion || highlight == expectedHighlight) && (turnType and (1 shl (expectedHighlight - 1))) != 0
   )
 }
+
+/** 회전 카드에 쓸 내용. [meters]가 없으면 그림과 거리 없이 경로 상태만 쓴다. [pin]은 회전 화살표 대신 놓을 그림이다. */
+private data class TurnCardText(val title: String, val short: String, val meters: Int? = null, val pin: Int? = null)
 
 class KakaoGuideActivity : AppCompatActivity() {
   companion object {
@@ -800,12 +831,17 @@ internal class KakaoGuideController(
   private var maneuverShort = TURN_UNNAMED_TEXT
   private var maneuverRequest = emptyList<Any?>()
   private var maneuverFit: ManeuverFit? = null
-  // 회전 카드 폭은 문구로만 정한다. 거리가 줄어드는 동안에는 바뀌지 않는다.
-  private var turnCardTitle: String? = null
+  // 회전 카드 폭은 문구와 글자 크기로만 정한다. 거리가 줄어드는 동안에는 바뀌지 않는다.
+  private var turnCardText: TurnCardText? = null
+  private var turnDistanceRequest = emptyList<Any?>()
+  private var turnDistanceWidth = 0
   private var turnCardRequest = emptyList<Any?>()
   private var turnCardWidth = 0
   private var appliedTurnCardWidth = 0
   private val turnState = TurnGuideState()
+  // 회전 대신 놓은 핀과, 같은 회전이 돌아오면 되돌릴 SDK 화살표.
+  private var routePin: Pair<Int, Drawable>? = null
+  private var replacedTurnImage: Drawable? = null
   private val currentTurnDetailOpacity = listOf(
     NaviResources.id.cur_direction_img,
     NaviResources.id.cur_direction_distance,
@@ -852,7 +888,6 @@ internal class KakaoGuideController(
     // 화살표와 거리는 한 번에 판단해 어느 하나만 보이는 프레임을 만들지 않는다.
     val turnMeters = verifiedTurnGuide()?.let(::turnDistance)
     val turnGuide = currentTurnGuide.takeIf { turnMeters != null }
-    val title = maneuverTitle.takeIf { turnGuide != null }
     if (showTurn && naviView != null && turn != null) {
       val params = turn.layoutParams as? ConstraintLayout.LayoutParams
       val content = turnContent
@@ -868,7 +903,7 @@ internal class KakaoGuideController(
           next.bottomToTop != ConstraintLayout.LayoutParams.UNSET || next.bottomToBottom != ConstraintLayout.LayoutParams.UNSET))
       )
       val changedContent = landscape && content != null && layoutLandscapeTurnContent(content, browsing)
-      val changedManeuver = content != null && updateManeuverLabel(content, title, turnMeters)
+      val changedManeuver = content != null && updateManeuverLabel(content, turnMeters)
       if (params != null && (params.width != directionBannerWidth(turn) ||
           params.marginStart != inset || params.marginEnd != inset || params.topMargin != top ||
           needsLandscapeAnchors || changedContent ||
@@ -1296,25 +1331,64 @@ internal class KakaoGuideController(
     return true
   }
 
+  /** 회전 카드 폭. 주행 중에는 문구가 기본 크기로 들어갈 만큼 넓힌다. */
   private fun directionBannerWidth(banner: View): Int {
-    val minimum = minimumBannerWidth(banner)
-    val title = turnCardTitle
-    if (title == null || minimum <= 0 || isSafetyScreen() || isBrowsingMap()) return minimum
+    val minimum = distanceBannerWidth(banner)
+    if (isSafetyScreen() || isBrowsingMap()) return minimum
+    val card = turnCardText ?: return minimum
     val content = banner.findViewById<View>(NaviResources.id.cur_direction_layout) ?: return minimum
     val label = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
-    val available = ((banner.parent as? View)?.width ?: 0) - dp(44)
-    val maximum = minOf(minimum + dp(TURN_CARD_EXTRA_WIDTH_DP), available)
+    val maximum = maxOf(minimum, turnCardMaximum(banner))
     val inset = maneuverTextInset(content)
     val size = maneuverTextSize(label)
-    val request = listOf(title, maneuverShort, minimum, maximum, inset, size, label.typeface)
+    val request = listOf(card.title, card.short, minimum, maximum, inset, size, label.typeface)
     if (request != turnCardRequest) {
       val paint = TextPaint(label.paint)
       fun measure(line: String, size: Int) = Layout.getDesiredWidth(line, paint.apply { textSize = size.toFloat() })
-      val fit = fitManeuverOrShort(title, maneuverShort, maximum - inset, size, minOf(size, dp(MANEUVER_MINIMUM_DP)), ::measure)
+      val fit = fitManeuverOrShort(card.title, card.short, maximum - inset, size, minOf(size, dp(MANEUVER_MINIMUM_DP)), ::measure)
       turnCardWidth = turnCardWidth(measure(fit.text, fit.size), inset, minimum, maximum)
       turnCardRequest = request
     }
     return turnCardWidth
+  }
+
+  private fun turnCardMaximum(banner: View): Int {
+    val parent = banner.parent as? View ?: return 0
+    return turnCardMaximum(parent.width - parent.paddingLeft - parent.paddingRight, parent.width > parent.height, ::dp)
+  }
+
+  /**
+   * 거리까지 들어가는 폭. 숫자가 바뀔 때마다 움직이지 않게 실제 거리가 아니라 가장 넓은 형식으로 잰다. 기본 글자
+   * 크기에서는 [TURN_CARD_WIDTH_DP]다.
+   */
+  private fun distanceBannerWidth(banner: View): Int {
+    val minimum = minimumBannerWidth(banner)
+    if (isSafetyScreen() || isBrowsingMap()) return minimum
+    val content = banner.findViewById<View>(NaviResources.id.cur_direction_layout) ?: return minimum
+    val distance = content.findViewById<TextView>(NaviResources.id.cur_direction_distance)
+    val unit = content.findViewById<TextView>(NaviResources.id.cur_direction_unit)
+    val request = listOf(distance.textSize, distance.typeface, unit.textSize, unit.typeface)
+    if (request != turnDistanceRequest) {
+      turnDistanceWidth = listOf("888" to "m", "8.8" to "km", "88" to "km").maxOf { (value, suffix) ->
+        naturalTextWidth(distance, value) + naturalTextWidth(unit, suffix)
+      } + 1
+      turnDistanceRequest = request
+    }
+    return (turnDistanceWidth + turnDistanceInset(content)).coerceAtMost(turnCardMaximum(banner)).coerceAtLeast(minimum)
+  }
+
+  private fun naturalTextWidth(label: TextView, text: CharSequence): Int =
+    ceil(Layout.getDesiredWidth(text, TextPaint(label.paint).apply { textScaleX = 1f })).toInt()
+
+  /** 카드 폭에서 거리가 쓰지 못하는 자리. */
+  private fun turnDistanceInset(content: View): Int {
+    val icon = content.findViewById<View>(NaviResources.id.cur_direction_img)
+    fun horizontalSpace(id: Int) = content.findViewById<TextView>(id).let {
+      (it.layoutParams as ViewGroup.MarginLayoutParams).marginStart + it.compoundPaddingLeft + it.compoundPaddingRight
+    }
+    return dp(10) + (icon.layoutParams as ViewGroup.MarginLayoutParams).marginStart + icon.layoutParams.width +
+      horizontalSpace(NaviResources.id.cur_direction_distance) + horizontalSpace(NaviResources.id.cur_direction_unit) +
+      dp(TURN_TEXT_END_INSET_DP)
   }
 
   private fun minimumBannerWidth(banner: View): Int {
@@ -1457,9 +1531,23 @@ internal class KakaoGuideController(
     updateDirectionBanner()
   }
 
-  /** 새로고침이나 자동 확인은 재탐색으로 표시하지 않는다. */
-  private fun turnStatusText(): String? =
-    if (!started) null else turnCardStatus(turnState.searching || pendingEdit != null, turnState.offRoute, isOnRoute())
+  /**
+   * 회전 카드에 쓸 내용. [turnMeters]는 확인된 회전까지의 거리다. 회전이 없으면 경로 상태, 그것도 아니면 경로에서 아는
+   * 지점과 거리를 쓴다. 새로고침이나 자동 확인은 재탐색으로 표시하지 않는다.
+   */
+  private fun turnCardContent(turnMeters: Int?): TurnCardText? {
+    val title = maneuverTitle
+    if (title != null && turnMeters != null) return TurnCardText(title, maneuverShort, turnMeters)
+    if (!started) return null
+    turnCardStatus(turnState.searching || pendingEdit != null, turnState.offRoute)?.let { return TurnCardText(it, it) }
+    if (!isOnRoute()) return null
+    val route = guidance?.let(::activeRoute) ?: return null
+    val vias = route.mainDirectionList().orEmpty().filter { it.rgCode == KNRGCode.KNRGCode_Via }
+      .map { route.remainDistFromLocation(it.location) }
+    return routeDestination(turnState.progress(route), route.totalDist, vias, remainingVias().map { it.name }, guideTrip?.goal?.name)
+      ?.let { TurnCardText(it.name, it.short, it.meters,
+        if (it.via) NaviResources.drawable.map_pin_via else NaviResources.drawable.map_pin_end) }
+  }
 
   private fun isOnRoute(): Boolean = arrival == null &&
     guidance?.let { it.guideState == KNGuideState.KNGuideState_OnRouteGuide && !it.routesOnGuide.isNullOrEmpty() } == true
@@ -1491,21 +1579,39 @@ internal class KakaoGuideController(
       editing = previewToken != null || pendingEdit != null), night = view?.useDarkMode == true)
   }
 
-  /** [title]과 [meters]는 함께 있거나 함께 없다. 없으면 경로 상태만 보여주고, 안내할 경로가 없으면 카드를 숨긴다. */
-  private fun updateManeuverLabel(content: View, title: String?, meters: Int?): Boolean {
+  /** 회전 대신 경로의 지점을 보여줄 때만 [pin]을 놓고, SDK가 그림을 바꾸지 않은 채 회전이 돌아오면 화살표를 되돌린다. */
+  private fun updateRoutePin(image: ImageView, pin: Int?) {
+    val shown = routePin
+    if (shown != null && shown.first == pin && image.drawable === shown.second) return
+    if (shown == null || image.drawable !== shown.second) replacedTurnImage = image.drawable
+    if (pin != null) {
+      val drawable = image.context.getDrawable(pin) ?: return
+      image.setImageDrawable(drawable)
+      routePin = pin to drawable
+    } else {
+      if (shown != null && image.drawable === shown.second) image.setImageDrawable(replacedTurnImage)
+      routePin = null
+      replacedTurnImage = null
+    }
+  }
+
+  /** 회전이나 경로의 지점은 그림·거리와 함께, 경로 상태는 문구만 보여준다. 보여줄 값이 없으면 카드를 숨긴다. */
+  private fun updateManeuverLabel(content: View, turnMeters: Int?): Boolean {
+    val card = turnCardContent(turnMeters)
+    val meters = card?.meters
+    turnCardText = card
+    updateRoutePin(content.findViewById(NaviResources.id.cur_direction_img), card?.pin)
     val marquee = content.findViewById<KNMarqueeTextView>(NaviResources.id.cur_direction_marquee_name)
     val label = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
     // 이전 화살표와 거리는 가리되 SDK 카드의 측정과 다음 회전 카드 배치는 유지한다.
     for ((id, opacity) in currentTurnDetailOpacity) {
       val child = content.findViewById<View>(id)
-      if (title != null || child == null) opacity.clear() else opacity.apply(child, -opacity.base(child))
+      if (meters != null || child == null) opacity.clear() else opacity.apply(child, -opacity.base(child))
     }
-    turnCardTitle = title
-    val measured = title != null && meters != null && updateTurnDistance(content, meters)
-    val text = title ?: turnStatusText()
+    val measured = meters != null && updateTurnDistance(content, meters)
     // 내용을 채우는 프레임에 함께 나타나고, 숨길 때는 마지막 내용을 바꾸지 않는다.
-    if (text == null) turnCardOpacity.apply(content, -turnCardOpacity.base(content)) else turnCardOpacity.clear()
-    content.importantForAccessibility = if (text == null) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    if (card == null) turnCardOpacity.apply(content, -turnCardOpacity.base(content)) else turnCardOpacity.clear()
+    content.importantForAccessibility = if (card == null) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
       else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     if (marquee.visibility != View.INVISIBLE) marquee.visibility = View.INVISIBLE
     if (label.visibility != View.VISIBLE) label.visibility = View.VISIBLE
@@ -1518,8 +1624,8 @@ internal class KakaoGuideController(
       label.typeface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) Typeface.create(label.typeface, 600, false)
         else Typeface.create(label.typeface, Typeface.BOLD)
     }
-    val fitted = text != null && fitManeuverLabel(content, label, marquee, text, if (title != null) maneuverShort else text, title != null)
-    centerWaitingText(content, label, title == null && text != null)
+    val fitted = card != null && fitManeuverLabel(content, label, marquee, card.title, card.short, meters != null)
+    centerWaitingText(content, label, card != null && meters == null)
     return restyle || fitted || measured
   }
 
@@ -1592,7 +1698,7 @@ internal class KakaoGuideController(
     if (distance.text.contentEquals(value) && label.text.contentEquals(unit)) return false
     distance.text = value
     label.text = unit
-    fitTurnDistance(content, minimumBannerWidth(view?.curDirComponent ?: return true))
+    fitTurnDistance(content, distanceBannerWidth(view?.curDirComponent ?: return true))
     return true
   }
 
@@ -1704,7 +1810,7 @@ internal class KakaoGuideController(
     if (floating) {
       val meters = verifiedTurnGuide()?.let(::turnDistance)
       val guide = currentTurnGuide.takeIf { meters != null }
-      updateManeuverLabel(content, maneuverTitle.takeIf { meters != null }, meters)
+      updateManeuverLabel(content, meters)
       if (guide?.curDirection?.rgCode?.value == 101) {
         // SDK의 원형 '도착' 표지 대신 지도와 같은 도착 핀을 쓴다. 다음 지시가 오면 SDK가 그림을 바꾼다.
         val image = content.findViewById<ImageView>(NaviResources.id.cur_direction_img)
@@ -1738,8 +1844,8 @@ internal class KakaoGuideController(
         }
       }
     }
-    // 카드 폭이 움직여도 거리 글자는 그대로이도록 최소 폭에 맞춘다.
-    fitTurnDistance(content, minimumBannerWidth(banner))
+    // 문구 때문에 카드 폭이 움직여도 거리 글자는 그대로이도록 거리로 정한 폭에 맞춘다.
+    fitTurnDistance(content, distanceBannerWidth(banner))
     if (params.width != width || params.marginStart != start || params.marginEnd != start || params.topMargin != top ||
       (landscape && (params.height != ViewGroup.LayoutParams.WRAP_CONTENT || params.bottomToTop != ConstraintLayout.LayoutParams.UNSET ||
         params.bottomToBottom != ConstraintLayout.LayoutParams.UNSET))) {
@@ -1842,17 +1948,10 @@ internal class KakaoGuideController(
     val unit = content.findViewById<TextView>(NaviResources.id.cur_direction_unit)
     var scale = 1f
     if (cardWidth > 0) {
-      val icon = content.findViewById<View>(NaviResources.id.cur_direction_img)
-      val iconParams = icon.layoutParams as ViewGroup.MarginLayoutParams
-      fun horizontalSpace(label: TextView) = (label.layoutParams as ViewGroup.MarginLayoutParams).marginStart +
-        label.compoundPaddingLeft + label.compoundPaddingRight
-      val available = cardWidth - content.paddingLeft - iconParams.marginStart - iconParams.width - dp(18) -
-        horizontalSpace(distance) - horizontalSpace(unit)
-      fun naturalWidth(label: TextView): Float =
-        Layout.getDesiredWidth(label.text, TextPaint(label.paint).apply { textScaleX = 1f })
-      val natural = ceil(naturalWidth(distance)) + ceil(naturalWidth(unit))
+      val available = cardWidth - turnDistanceInset(content)
+      val natural = naturalTextWidth(distance, distance.text) + naturalTextWidth(unit, unit.text)
       // 거리와 단위가 길 때만 가로 폭을 함께 줄여 카드가 커지지 않게 한다.
-      if (natural > available) scale = (available - 1).coerceAtLeast(1) / natural
+      if (natural > available) scale = (available - 1).coerceAtLeast(1).toFloat() / natural
     }
     if (distance.textScaleX != scale) distance.textScaleX = scale
     if (unit.textScaleX != scale) unit.textScaleX = scale

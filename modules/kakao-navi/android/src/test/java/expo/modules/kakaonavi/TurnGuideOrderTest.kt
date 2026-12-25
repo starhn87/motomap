@@ -42,19 +42,23 @@ class TurnGuideOrderTest {
     assertTrue(body("private fun replaceTrafficRoute(").contains("if (!holdsTurn(previous, next)) currentTurnGuide = null"))
   }
 
-  @Test fun `회전이 없으면 상태만 쓰고 안내할 경로가 없으면 카드를 숨긴다`() {
-    val status = body("private fun turnStatusText(")
+  @Test fun `회전이 없으면 상태, 경로의 지점 순으로 쓰고 안내할 경로가 없으면 카드를 숨긴다`() {
+    val status = body("private fun turnCardContent(")
     val label = body("private fun updateManeuverLabel(")
-    assertTrue(source.contains("turnCardStatus(turnState.searching || pendingEdit != null, turnState.offRoute, isOnRoute())"))
+    assertOrder(status, "if (title != null && turnMeters != null) return", "if (!started) return null",
+      "turnCardStatus(turnState.searching || pendingEdit != null, turnState.offRoute)", "if (!isOnRoute()) return null",
+      "routeDestination(turnState.progress(route), route.totalDist,")
+    // 경로에서 읽는 값은 모두 교체가 반영된 활성 경로의 것이다.
+    assertTrue(status.contains("val route = guidance?.let(::activeRoute) ?: return null") && !status.contains("lastRouteSummary"))
     assertTrue(source.contains("private fun isOnRoute(): Boolean = arrival == null &&"))
     assertTrue(!status.contains("roadName"))
-    assertOrder(label, "val text = title ?: turnStatusText()", "if (text == null) turnCardOpacity.apply(",
-      "text != null && fitManeuverLabel(")
+    assertOrder(label, "val card = turnCardContent(turnMeters)", "if (card == null) turnCardOpacity.apply(",
+      "card != null && fitManeuverLabel(")
   }
 
   @Test fun `거리를 잴 수 있는 회전만 카드에 쓰고 SDK가 비운 거리도 앱이 다시 쓴다`() {
     assertTrue(body("private fun updateDirectionBanner(")
-      .contains("updateManeuverLabel(content, maneuverTitle.takeIf { meters != null }, meters)"))
+      .contains("updateManeuverLabel(content, meters)"))
     assertTrue(body("private fun updateManeuverLabel(").contains("meters != null && updateTurnDistance(content, meters)"))
     assertOrder(body("private fun updateTurnDistance("), "MotoGuideTurns.distance(meters)", "distance.text = value",
       "label.text = unit")
@@ -63,6 +67,6 @@ class TurnGuideOrderTest {
   @Test fun `제품 코드에는 모호한 대기 문구가 없다`() {
     val files = File("src/main").walk().filter { it.isFile && it.extension in listOf("kt", "xml") }.toList()
     assertTrue(files.isNotEmpty())
-    assertEquals(emptyList<String>(), files.filter { it.readText().contains("안내대로") }.map { it.name })
+    assertEquals(emptyList<String>(), files.filter { file -> listOf("안내대로", "경로 확인 중").any { it in file.readText() } }.map { it.name })
   }
 }
