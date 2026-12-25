@@ -144,17 +144,19 @@ function hazardWarning(hazards: RoadHazard[]): LaunchWarning | null {
   };
 }
 
-/** 경고를 차례로 묻는다. 하나라도 취소하면 false */
-export async function confirmLaunchWarnings(warnings: LaunchWarning[]): Promise<boolean> {
+/** 경고를 차례로 묻는다. 하나라도 취소하면 false, 답하기 전에 signal로 거두면 창을 치우고 null */
+export async function confirmLaunchWarnings(warnings: LaunchWarning[], signal?: AbortSignal): Promise<boolean | null> {
   for (const [index, { title, message }] of warnings.entries()) {
     if (index) await new Promise((resolve) => setTimeout(resolve, MODAL_CLOSE_MS));
-    const go = await new Promise<boolean>((resolve) => {
-      appAlert(title, message, [
+    if (signal?.aborted) return null;
+    const go = await new Promise<boolean | null>((resolve) => {
+      const close = appAlert(title, message, [
         { text: '취소', style: 'cancel', onPress: () => resolve(false) },
         { text: '출발', onPress: () => resolve(true) },
       ]);
+      signal?.addEventListener('abort', () => { close(); resolve(null); });
     });
-    if (!go) return false;
+    if (!go) return go;
   }
   return true;
 }
