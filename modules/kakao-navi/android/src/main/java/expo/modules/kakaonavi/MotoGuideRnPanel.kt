@@ -57,6 +57,7 @@ internal class MotoGuideRnPanel(
   private var traffic: MotoTrafficSnapshot? = null
   private val overlayLocation = IntArray(2)
   private var fuelShortcut: View? = null
+  private var searchShortcut: View? = null
   private var recenterButton: View? = null
   override var expanded = false
     private set
@@ -291,6 +292,18 @@ internal class MotoGuideRnPanel(
     return GuideFuelButtonBounds(button, bottomLimit)
   }
 
+  /** 검색 버튼이 지금 그려질 자리. [container] 안의 좌표다. */
+  fun searchShortcutBounds(container: View): GuideScreenBounds? {
+    val button = visibleButton("길안내 장소 검색", searchShortcut).also { searchShortcut = it } ?: return null
+    button.getLocationInWindow(overlayLocation)
+    val x = overlayLocation[0].toFloat()
+    val y = overlayLocation[1].toFloat()
+    container.getLocationInWindow(overlayLocation)
+    val left = x - overlayLocation[0]
+    val top = y - overlayLocation[1]
+    return GuideScreenBounds(left, top, left + button.width, top + button.height)
+  }
+
   private fun visibleFuelShortcut() = visibleButton("주변 주유소", fuelShortcut).also { fuelShortcut = it }
 
   private fun visibleButton(label: String, known: View?): View? {
@@ -354,6 +367,7 @@ internal class MotoGuideRnPanel(
     root.clipToPadding = true
     ready = false
     fuelShortcut = null
+    searchShortcut = null
     recenterButton = null
     handler.removeCallbacks(timeout)
     surface?.let {

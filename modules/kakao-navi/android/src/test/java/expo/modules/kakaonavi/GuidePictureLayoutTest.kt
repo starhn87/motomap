@@ -159,4 +159,17 @@ class GuidePictureLayoutTest {
     assertEquals(GuideScreenBounds(516f, 410f, 771f, 719f), plan.frame)
     assertNull(landscapeManeuverPlan(artwork, viewport.copy(left = 750f), vehicle, next.centerY, lane, controls, 24f))
   }
+
+  @Test
+  fun turnCardEdgeKeepsItsRoundedCornerAwayFromTheSearchButton() {
+    val button = GuideScreenBounds(352f, 100f, 400f, 148f)
+    // 아랫변이 버튼 가운데보다 낮으면 곧은 옆변끼리 띄운다.
+    assertEquals(348f, cardEdgeBesideShortcut(button, 160f, 14f, 4f), .01f)
+    // 모서리가 버튼을 비스듬히 지나는 동안은 두 원 사이가 정확히 4dp다.
+    val edge = cardEdgeBesideShortcut(button, 112f, 14f, 4f)
+    assertEquals(4f, kotlin.math.hypot(376f - (edge - 14f), 124f - 98f) - 24f - 14f, .01f)
+    assertTrue(edge > 348f)
+    // 버튼이 충분히 내려가면 제한하지 않는다.
+    assertEquals(Float.POSITIVE_INFINITY, cardEdgeBesideShortcut(button, 90f, 14f, 4f), 0f)
+  }
 }
