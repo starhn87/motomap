@@ -242,4 +242,31 @@ class TurnCardManeuverTest {
       assertEquals(wide, fitManeuverOrShort(name, "우회전", width - 100, 17, 14, measure))
     }
   }
+
+  /** 전환 시각의 카드 폭. 화면에서 쓰는 AccelerateDecelerateInterpolator와 같은 식이다. */
+  private fun shownWidth(from: Int, to: Int, time: Float) =
+    from + (to - from) * (kotlin.math.cos((time + 1) * Math.PI) / 2 + .5)
+
+  @Test fun `폭이 바뀌는 동안 이전 문구와 새 문구는 겹치지 않고 카드 밖으로 나가지 않는다`() {
+    for (resumed in listOf(false, true)) for ((from, to) in listOf(212 to 224, 212 to 251, 251 to 212, 212 to 470, 470 to 212, 312 to 280)) {
+      // 카드에는 언제나 오른쪽 여백 16dp가 있다.
+      val oldEnd = from - 16f
+      val newEnd = to - 16f
+      val fade = turnLabelFade(from, to, oldEnd, newEnd, resumed)
+      assertTrue(fade.outEnd <= fade.inStart)
+      assertTrue(fade.outEnd >= .05f && fade.inStart <= .9f)
+      assertTrue(shownWidth(from, to, fade.outEnd) >= oldEnd - .01)
+      assertTrue(shownWidth(from, to, fade.inStart) >= newEnd - .01)
+    }
+  }
+
+  @Test fun `여백이 넉넉하면 절반에서 문구를 바꾸고 도중에 바뀌면 이전 문구를 더 빨리 지운다`() {
+    assertEquals(TurnLabelFade(.5f, .5f), turnLabelFade(251, 212, 130f, 120f, resumed = false))
+    assertEquals(TurnLabelFade(.3f, .5f), turnLabelFade(251, 212, 130f, 120f, resumed = true))
+  }
+
+  @Test fun `지울 문구가 없으면 새 문구를 들어가는 대로 보인다`() {
+    assertEquals(0f, turnLabelFade(281, 212, null, 150f, resumed = false).inStart)
+    assertTrue(turnLabelFade(212, 281, null, 265f, resumed = false).inStart > .5f)
+  }
 }
