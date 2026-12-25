@@ -34,18 +34,22 @@ export const useDialogStore = create<DialogState>((set) => ({
   hide: () => set({ dialog: null }),
 }));
 
-/** Alert.alert 대체 — 버튼을 안 주면 [확인] 하나 */
+/** Alert.alert 대체 — 버튼을 안 주면 [확인] 하나. 돌려주는 함수는 이 창이 아직 떠 있을 때만 답 없이 치운다. */
 export function appAlert(
   title: string,
   message?: string,
   buttons?: DialogButton[],
   options?: { maskMessage?: boolean; dismissible?: boolean },
-) {
-  useDialogStore.getState().show({
+): () => void {
+  const dialog: AppDialog = {
     title,
     message,
     buttons: buttons?.length ? buttons : [{ text: '확인' }],
     maskMessage: options?.maskMessage,
     dismissible: options?.dismissible ?? true,
-  });
+  };
+  useDialogStore.getState().show(dialog);
+  return () => {
+    if (useDialogStore.getState().dialog === dialog) useDialogStore.getState().hide();
+  };
 }

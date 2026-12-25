@@ -7,28 +7,39 @@ import { guideControlColor } from '@/components/navigation/guideControlColor';
 type Element = { type: string | ((props: Record<string, unknown>) => Element); props: Record<string, any> };
 const jsx = (type: Element['type'], props: Element['props']): Element => ({ type, props });
 
+/** 양 끝이 (0,0)과 (1,1)인 베지어 */
+function bezier(x1: number, y1: number, x2: number, y2: number) {
+  const at = (t: number, a: number, b: number) => 3 * (1 - t) ** 2 * t * a + 3 * (1 - t) * t * t * b + t ** 3;
+  return (x: number) => {
+    let low = 0, high = 1;
+    for (let i = 0; i < 40; i += 1) { const t = (low + high) / 2; if (at(t, x1, x2) < x) low = t; else high = t; }
+    return at(low, y1, y2);
+  };
+}
+
 function fixture(bridgeVersion = 100) {
-  const motion: { target: number; duration: number; reduceMotion: string }[] = [];
-  let shared: { value: number } | undefined;
+  let frame: ((time: number) => void) | null = null;
+  let now = 1000, reduced = false;
+  const shared: { value: any }[] = [];
+  let cursor = 0;
   let lastTop: unknown;
+  let position = (): any => null;
   const { default: Shortcuts } = loadModule<{ default: (props: Record<string, unknown>) => Element }>(
     'components/navigation/GuideShortcuts.tsx',
     {
       'react/jsx-runtime': { jsx, jsxs: jsx },
-      react: { useEffect: (apply: () => void, [, top]: unknown[]) => {
+      'react-native-worklets': { scheduleOnUI: (work: () => void) => work() },
+      react: { useEffect: (apply: () => void, deps: unknown[]) => {
+        const top = deps.at(-1);
         if (lastTop !== top) apply();
         lastTop = top;
       } },
       'react-native': { Pressable: 'Pressable', View: 'View', StyleSheet: { create: (style: unknown) => style } },
       'react-native-reanimated': {
         __esModule: true, default: { View: 'Animated.View' },
-        Easing: { bezier: () => 'ease-in-out' }, ReduceMotion: { System: 'system' },
-        useSharedValue: (value: number) => shared ??= { value },
-        useAnimatedStyle: (read: () => unknown) => read(),
-        withTiming: (target: number, options: { duration: number; reduceMotion: string }) => {
-          motion.push({ target, duration: options.duration, reduceMotion: options.reduceMotion });
-          return target;
-        },
+        Easing: { bezierFn: bezier }, useReducedMotion: () => reduced,
+        useSharedValue: (value: unknown) => shared[cursor++] ??= { value },
+        useAnimatedStyle: (read: () => unknown) => { position = read; return read(); },
       },
       '@expo/vector-icons/Ionicons': 'Ionicons',
       '@expo/vector-icons/MaterialIcons': 'MaterialIcons',
@@ -40,25 +51,90 @@ function fixture(bridgeVersion = 100) {
         getKakaoNaviCapabilities: () => ({ bridgeVersion }),
       },
     },
+    { requestAnimationFrame: (callback: (time: number) => void) => { frame = callback; } },
   );
   const layout = (props: Record<string, unknown>) => Shortcuts({ docked: true, onPress() {}, ...props });
   const render = (props: Record<string, unknown>) => {
     const tree = layout(props);
+    cursor = 0;
     return typeof tree.type === 'function' ? tree.type(tree.props) : tree;
   };
-  return { layout, render, motion };
+  /** step ms마다 한 프레임씩 ms만큼 진행한 뒤 버튼의 윗선 */
+  const run = (ms: number, step = 10) => {
+    const tick = () => { const callback = frame; frame = null; callback?.(now); };
+    for (const end = now + ms; now < end;) { now += step; tick(); }
+    return position().transform[0].translateY as number;
+  };
+  const start = () => { const callback = frame; frame = null; callback?.(now); };
+  return { layout, render, run, start, moving: () => frame !== null, reduce: () => { reduced = true; } };
 }
 
-test('세로 단축 버튼은 iOS 둘러보기와 복귀에서 같은 타이밍으로 움직인다', () => {
+test('세로 단축 버튼은 끌 때 먼저 비키고 복귀할 때 카드가 비킨 뒤 올라온다', () => {
   const f = fixture();
-  for (const browsing of [false, true, false]) f.render({ browsing });
-  assert.deepEqual(f.motion, [12, 80, 12].map(target => ({ target, duration: 450, reduceMotion: 'system' })));
+  f.render({ browsing: false });
+  assert.equal(f.moving(), false);
+  f.render({ browsing: true }); f.start();
+  assert.equal(f.run(0), 12);
+  assert.ok(f.run(150) > 60, '전환의 3분의 1에서 거의 다 비킨다');
+  assert.equal(f.run(150), 80);
+  assert.equal(f.run(150), 80);
+  assert.equal(f.moving(), false);
+  f.render({ browsing: false }); f.start();
+  assert.equal(f.run(200), 80);
+  assert.equal(Math.round(f.run(130)), 44);
+  assert.equal(f.run(120), 12);
+  assert.equal(f.moving(), false);
+});
+
+test('도중에 되돌려도 버튼은 튀거나 멈추지 않고 이어서 움직인다', () => {
+  const f = fixture();
+  f.render({ browsing: false });
+  f.render({ browsing: true }); f.start();
+  const path = [f.run(80)];
+  f.render({ browsing: false });
+  assert.equal(f.run(0), path[0]);
+  for (let i = 0; i < 45; i += 1) path.push(f.run(10));
+  assert.ok(path[3] > path[0], '가던 움직임은 이어진다');
+  assert.ok(path.every((top, i) => top <= 80.001 && top >= 11.999 && (!i || Math.abs(top - path[i - 1]) < 8)));
+  assert.equal(path.at(-1), 12);
+});
+
+test('올라오기 전이나 도중에 다시 끌어도 버튼은 제자리를 지나쳐 내려가지 않는다', () => {
+  for (const wait of [50, 140, 260, 380]) {
+    const f = fixture();
+    f.render({ browsing: true });
+    f.render({ browsing: false }); f.start();
+    f.run(wait);
+    f.render({ browsing: true });
+    for (let i = 0; i < 45; i += 1) { const top = f.run(10); assert.ok(top <= 80 && top >= 12, `${wait}ms ${top}`); }
+    assert.equal(f.run(0), 80);
+  }
+});
+
+test('화면이 밀려도 버튼은 밀린 시간을 한 번에 건너뛰지 않는다', () => {
+  const f = fixture();
+  f.render({ browsing: false });
+  f.render({ browsing: true }); f.start();
+  assert.ok(f.run(120, 120) < 25, '120ms 멈춘 뒤에도 거의 처음 자리에서 이어 간다');
+  assert.equal(f.run(450), 80);
+});
+
+test('동작 줄이기에서는 버튼을 바로 옮긴다', () => {
+  const f = fixture();
+  f.reduce();
+  f.render({ browsing: false });
+  f.render({ browsing: true });
+  assert.equal(f.moving(), false);
+  assert.equal(f.run(0), 80);
 });
 
 test('Android 세로 단축 버튼의 시작과 끝은 네이티브 터치 좌표를 사용한다', () => {
   const f = fixture();
-  for (const portraitTop of [36, 90, 36]) f.render({ portraitTop });
-  assert.deepEqual(f.motion.map(frame => frame.target), [36, 90, 36]);
+  f.render({ portraitTop: 36 });
+  f.render({ portraitTop: 90 }); f.start();
+  assert.deepEqual([f.run(0), f.run(450)], [36, 90]);
+  f.render({ portraitTop: 36 }); f.start();
+  assert.deepEqual([f.run(0), f.run(450)], [90, 36]);
 });
 
 test('가로와 세로의 검색·주유소는 유리 표면 안에서 탭을 받고 폴백은 회전 카드 색을 쓴다', () => {
@@ -87,7 +163,7 @@ test('가로와 세로의 검색·주유소는 유리 표면 안에서 탭을 �
       const layout = Object.assign({}, ...row.props.style);
       assert.equal(layout.flexDirection, 'row');
       assert.equal(layout.gap, 14);
-      assert.equal(f.motion.length, 0);
+      assert.equal(f.moving(), false);
     }
   }
 });
