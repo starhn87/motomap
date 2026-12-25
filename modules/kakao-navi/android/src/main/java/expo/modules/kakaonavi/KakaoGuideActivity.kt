@@ -129,10 +129,12 @@ internal const val GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP = 64
 internal const val GUIDE_DOCKED_FOOTER_HEIGHT_DP = 48
 internal const val GUIDE_LANDSCAPE_PANEL_WIDTH_DP = 328
 private const val SPEED_FRESH_MS = 2_000L
-private const val TURN_CARD_DURATION_MS = 270L
-/** 문구가 바뀌어 회전 카드의 폭만 달라지는 시간. */
-private const val TURN_CARD_RESIZE_DURATION_MS = 450L
-private const val NEXT_TURN_DELAY_MS = 205L
+/** 회전 카드가 둘러보기를 오가거나 문구에 맞춰 폭을 바꾸는 시간. 검색·주유 버튼(GuideShortcuts.tsx)과 같다. */
+private const val TURN_CARD_DURATION_MS = 450L
+/** 문구가 바뀌던 중에 카드가 다시 움직이면 이전 문구를 다 지우는 때. 전환 시간의 비율이다. */
+internal const val TURN_LABEL_RESUME_FADE = .3f
+/** 복귀하는 회전 카드가 거의 자리를 잡은 뒤에 다음 회전을 보인다. */
+private const val NEXT_TURN_DELAY_MS = 340L
 private const val NEXT_TURN_DURATION_MS = 140L
 private const val LANE_FOOTER_GAP_DP = 12
 private const val TURN_SEARCHING_TEXT = "경로 재탐색 중"
@@ -182,7 +184,7 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
   private class DrawnLabel(val text: String, val paint: TextPaint, val x: Float, val baseline: Float, val end: Float, val alpha: Float)
   private class LabelChange(var old: DrawnLabel?)
   private inner class ElementMotion(from: Element, private val to: Element) {
-    private val view = to.view
+    val view = to.view
     private val startX = from.x - to.x
     private val startY = from.y - to.y
     private val scale = from.size / to.size
@@ -277,6 +279,9 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
   private var labelChange: LabelChange? = null
   private var fading = false
   private var resumed = false
+  // 폭이 움직이던 중에 둘러보기로 바뀌면 이어받는, 그때 보이던 새 문구의 진하기.
+  private var labelStart = 0f
+  private var labelShownAt: Float? = null
   private var outgoingLabel: DrawnLabel? = null
   private var outgoingAlpha = 0f
   private var motion: ValueAnimator? = null
@@ -297,8 +302,9 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     val to = incoming
     val mainChanged = if (from != null && to != null) {
       // 움직이는 글자까지 카드 배경 안에 담고, 카드 크기로 글자를 자르지 않는다.
+      // 아직 나타나지 않은 문구는 카드를 넓히지 않는다.
       val right = maxOf(interpolate(from.bounds.right, to.bounds.right),
-        to.bounds.left + ceil(movingElements.maxOfOrNull { it.right } ?: 0f).toInt())
+        to.bounds.left + ceil(movingElements.filter { it.view.alpha > 0f || it.view !== resizedLabel }.maxOfOrNull { it.right } ?: 0f).toInt())
       val movingBottom = movingElements.maxOfOrNull { it.bottom } ?: 0f
       val movingTop = (movingElements.minOfOrNull { it.top } ?: 0f).coerceAtLeast(0f)
       val bottom = maxOf(interpolate(from.bounds.bottom, to.bounds.bottom),
@@ -359,8 +365,16 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     val frame = if (ValueAnimator.areAnimatorsEnabled() && turn.isShown && turn.width > 0 && turn.height > 0) {
       capture(turn, if (incoming != null) main else null)
     } else null
+    val label = resizedLabel
+    val alpha = label?.alpha ?: 1f
+    val old = label?.takeIf { alpha <= .01f }?.let { drawnLabel(turn, it) }
     stopMotion()
     outgoing = frame
+    if (frame != null && label != null) {
+      fading = true
+      labelStart = alpha.takeIf { it > .01f } ?: 0f
+      outgoingLabel = old
+    }
     revealNext = frame != null && returning
     nextProgress = if (revealNext) 0f else 1f
   }
@@ -426,6 +440,15 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     val label = resizedLabel ?: return
     val from = outgoing ?: return
     val to = incoming ?: return
+    if (!resizing) {
+      outgoingAlpha = (outgoingLabel?.alpha ?: 0f) * (1f - time / TURN_LABEL_RESUME_FADE).coerceIn(0f, 1f)
+      // 보이지 않던 문구는 이전 문구가 다 사라지고 카드가 새 문구를 담은 때부터 보인다.
+      val end = movingElements.firstOrNull { it.view === label }?.right ?: 0f
+      val fits = end <= interpolate(from.bounds.right, to.bounds.right) - to.bounds.left
+      if (labelShownAt == null && (labelStart > 0f || (fits && time >= TURN_LABEL_RESUME_FADE))) labelShownAt = time
+      label.alpha = labelShownAt?.let { resumedLabelAlpha(labelStart, time, it) } ?: 0f
+      return
+    }
     val fade = turnLabelFade(from.bounds.width(), to.bounds.width(), outgoingLabel?.end, labelEnd(turn, label) ?: 0f, resumed)
     outgoingAlpha = (outgoingLabel?.alpha ?: 0f) * (1f - time / fade.outEnd).coerceIn(0f, 1f)
     label.alpha = if (fade.inStart == 0f) 1f else ((time - fade.inStart) / (1f - fade.inStart)).coerceIn(0f, 1f)
@@ -438,6 +461,8 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     outgoingAlpha = 0f
     fading = false
     resumed = false
+    labelStart = 0f
+    labelShownAt = null
   }
 
   fun animateTo(turn: View) {
@@ -469,15 +494,14 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
       resizedLabel = turn.findViewById(NaviResources.id.cur_direction_name)
       fadeLabels(turn, 0f)
     }
-    val cardDuration = if (resizing) TURN_CARD_RESIZE_DURATION_MS else TURN_CARD_DURATION_MS
     val currentEasing = AccelerateDecelerateInterpolator()
     val nextEasing = DecelerateInterpolator()
     motion = ValueAnimator.ofFloat(0f, 1f).apply {
-      duration = if (revealNext) maxOf(cardDuration, NEXT_TURN_DELAY_MS + NEXT_TURN_DURATION_MS) else cardDuration
+      duration = if (revealNext) NEXT_TURN_DELAY_MS + NEXT_TURN_DURATION_MS else TURN_CARD_DURATION_MS
       interpolator = LinearInterpolator()
       addUpdateListener {
         val elapsed = it.currentPlayTime
-        val time = (elapsed.toFloat() / cardDuration).coerceAtMost(1f)
+        val time = (elapsed.toFloat() / TURN_CARD_DURATION_MS).coerceAtMost(1f)
         progress = currentEasing.getInterpolation(time)
         if (revealNext) nextProgress = nextEasing.getInterpolation(
           ((elapsed - NEXT_TURN_DELAY_MS).toFloat() / NEXT_TURN_DURATION_MS).coerceIn(0f, 1f),
@@ -600,12 +624,16 @@ internal data class TurnLabelFade(val outEnd: Float, val inStart: Float)
  */
 internal fun turnLabelFade(from: Int, to: Int, oldEnd: Float?, newEnd: Float, resumed: Boolean): TurnLabelFade {
   val change = abs(to - from).toFloat()
-  var outEnd = if (resumed) .3f else .5f
+  var outEnd = if (resumed) TURN_LABEL_RESUME_FADE else .5f
   var inStart = if (oldEnd == null) 0f else .5f
   if (to < from && oldEnd != null) outEnd = minOf(outEnd, turnCardTime((from - oldEnd) / change)).coerceAtLeast(.05f)
   if (to > from) inStart = maxOf(inStart, turnCardTime((newEnd - from) / change)).coerceAtMost(.9f)
   return TurnLabelFade(outEnd, inStart)
 }
+
+/** 흐리던 문구를 [start]에서 이어 진하게 한다. [shownAt]은 나타나기 시작한 때이고 전환 시간의 비율이다. */
+internal fun resumedLabelAlpha(start: Float, time: Float, shownAt: Float): Float =
+  if (shownAt >= 1f) 1f else start + (1f - start) * ((time - shownAt) / (1f - shownAt)).coerceIn(0f, 1f)
 
 /** 카드가 [progress]만큼 움직인 시각의 비율. AccelerateDecelerateInterpolator의 역함수다. */
 internal fun turnCardTime(progress: Float): Float = (acos(1f - 2f * progress.coerceIn(0f, 1f)) / PI).toFloat()

@@ -52,7 +52,7 @@ function fixture(bridgeVersion = 100) {
 test('세로 단축 버튼은 iOS 둘러보기와 복귀에서 같은 타이밍으로 움직인다', () => {
   const f = fixture();
   for (const browsing of [false, true, false]) f.render({ browsing });
-  assert.deepEqual(f.motion, [12, 80, 12].map(target => ({ target, duration: 270, reduceMotion: 'system' })));
+  assert.deepEqual(f.motion, [12, 80, 12].map(target => ({ target, duration: 450, reduceMotion: 'system' })));
 });
 
 test('Android 세로 단축 버튼의 시작과 끝은 네이티브 터치 좌표를 사용한다', () => {
