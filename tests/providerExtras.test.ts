@@ -273,8 +273,8 @@ test('일 최저·최고는 한국 날짜가 같은 공식 극값을 사용하�
   const hour = withDaily.hours[0];
   const colder = await fixture({ ...withDaily, hours: [{ ...hour, tmp: -5.5 }, { ...hour, tmp: -8.2 },
     { ...hour, date: '20261012', tmp: -12 }] }).weather.fetchRidingWeather(37.5, 127);
-  assert.equal(colder.daily.min, -8);
-  assert.equal(colder.daily.max, 21);
+  assert.equal(colder.daily?.min, -8);
+  assert.equal(colder.daily?.max, 21);
   const old = await fixture(hourlyOnly).weather.fetchRidingWeather(37.5, 127);
   assert.equal(old.daily, undefined);
 });
