@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
 
 import { confirmLaunchWarnings, getLaunchCheck, MODAL_CLOSE_MS, type LaunchWarning } from '@/lib/navigation';
 
@@ -25,9 +24,8 @@ export function useLaunchCheck(token: unknown, shown: boolean, modalOpen: boolea
       if (found.length) setWarnings(found);
       else {
         setChecked(true);
-        // 끝났다고 알리면 덮고 있던 검색 창이 닫힌다. 조회가 화면보다 먼저 끝나도 Android는 화면이 나타난 뒤에 알린다.
-        if (Platform.OS === 'android') setSettleWhenShown(true);
-        else check.settle(true);
+        // 끝났다고 알리면 덮고 있던 검색 창이 닫힌다. 조회가 화면보다 먼저 끝나도 화면이 나타난 뒤에 알린다.
+        setSettleWhenShown(true);
       }
     });
     // 묻기 전에 닫고 나가도 미리보기에는 들어왔던 것이다.

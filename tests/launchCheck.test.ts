@@ -60,7 +60,7 @@ test('날씨와 위험을 차례로 묻고 하나라도 취소하면 들어가�
 });
 
 /** 훅의 상태와 효과를 순서대로 실행하는 최소 대역. */
-function hook(warnings: { title: string; message: string }[], confirm: () => Promise<boolean>, os = 'ios') {
+function hook(warnings: { title: string; message: string }[], confirm: () => Promise<boolean>) {
   const slots: any[] = [], effects: any[] = [], tasks: (() => void)[] = [], settled: boolean[] = [];
   let cursor = 0, ec = 0, dirty = false, cancelled = 0, asked = 0, ready = 0;
   const react = {
@@ -72,7 +72,7 @@ function hook(warnings: { title: string; message: string }[], confirm: () => Pro
       tasks.push(() => { old?.cleanup?.(); effects[i] = { deps, cleanup: fn() }; }); },
   };
   const { useLaunchCheck } = loadModule<any>('hooks/useLaunchCheck.ts', {
-    react, 'react-native': { Platform: { OS: os } }, '@/lib/navigation': { MODAL_CLOSE_MS: 0, confirmLaunchWarnings: () => { asked++; return confirm(); },
+    react, '@/lib/navigation': { MODAL_CLOSE_MS: 0, confirmLaunchWarnings: () => { asked++; return confirm(); },
       getLaunchCheck: () => ({ warnings: Promise.resolve(warnings), ready() { ready++; }, settle(v: boolean) { settled.push(v); } }) },
   });
   const props = { shown: false, modalOpen: false };
@@ -104,8 +104,8 @@ test('경고를 취소하면 앞 화면으로 돌아가고, 경고가 없으면 
   assert.equal(clear.state().checked, true);
 });
 
-test('Android는 조회가 먼저 끝나도 화면이 나타난 뒤에 끝났다고 알려 검색 창이 일찍 닫히지 않는다', async () => {
-  const f = hook([], async () => true, 'android');
+test('조회가 먼저 끝나도 화면이 나타난 뒤에 끝났다고 알려 검색 창이 일찍 닫히지 않는다', async () => {
+  const f = hook([], async () => true);
   await f.flush();
   assert.equal(f.state().checked, true);
   assert.deepEqual(f.settled, []);
