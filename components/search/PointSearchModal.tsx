@@ -751,6 +751,8 @@ export default function PointSearchModal({
     <Modal
       visible={visible}
       animationType="slide"
+      // 전체 화면 모달은 아래 화면을 창에서 떼어내, 덮인 동안 미리보기를 붙일 수 없다(NAV-209).
+      presentationStyle="overFullScreen"
       statusBarTranslucent={isAndroid}
       onShow={handleShow}
       onDismiss={onDismiss}

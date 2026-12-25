@@ -22,6 +22,7 @@ import CloseIcon from '@/components/ui/CloseIcon';
 import { useColorScheme } from '@/components/useColorScheme';
 import { openNavigation, useNavLaunching, type NavTarget } from '@/lib/navigation';
 import PointSearchModal, { type Point } from '@/components/search/PointSearchModal';
+import { useMapStore } from '@/stores/useMapStore';
 import { useMyPlacesStore, type MyPlaceSlot } from '@/stores/useMyPlacesStore';
 import {
   addRecentSearch,
@@ -119,6 +120,7 @@ export default function DirectionsScreen() {
     nextDest: Point | null,
     destAddress?: string,
     nextVias: (NavTarget | null)[] = viaPoints,
+    fromSearch = false,
   ) => {
     if (!nextDest || previewBlocked()) return;
     previewPending.current = true;
@@ -128,7 +130,9 @@ export default function DirectionsScreen() {
       const resolvedOrigin =
         nextOrigin === 'current' ? undefined : nextOrigin; // undefined → /navi 가 현재 위치 사용
       const vias = nextVias.filter((v): v is NavTarget => v !== null);
-      const entered = await openNavigation(resolvedDest, resolvedOrigin, vias);
+      // 검색 창에서 골랐으면 그 아래에서 미리보기를 먼저 그리고 창을 닫는다. 이 화면이 다시 보이지 않는다(NAV-209).
+      const entered = await openNavigation(resolvedDest, resolvedOrigin, vias,
+        fromSearch ? () => setEditing(null) : undefined);
       if (entered && nextDest !== 'current') {
         // 검색 화면과 같은 최근 검색 목록에 쌓는다
         const next = await addRecentSearch({
@@ -143,6 +147,7 @@ export default function DirectionsScreen() {
     } catch {
       toast.error('현재 위치를 확인할 수 없습니다');
     } finally {
+      if (fromSearch) setEditing(null);
       previewPending.current = false;
       setResolving(false);
     }
@@ -169,10 +174,10 @@ export default function DirectionsScreen() {
     void preview(nextOrigin, nextDest, undefined, nextVias);
   };
 
-  const pickDest = (point: Point, address?: string) => {
+  const pickDest = (point: Point, address?: string, fromSearch = false) => {
     if (previewBlocked()) return;
     setDest(point);
-    void preview(origin, point, address);
+    void preview(origin, point, address, undefined, fromSearch);
   };
 
   // + 버튼 — 빈 경유지 줄만 만든다. 탭해서 검색으로 채운다.
@@ -198,18 +203,19 @@ export default function DirectionsScreen() {
   const handleModalSelect = (point: Point, address?: string) => {
     if (previewBlocked()) return;
     const kind = editing;
-    setEditing(null);
+    // 미리보기로 이어지지 않는 선택만 바로 닫는다. 이어지면 미리보기가 그려진 뒤 preview가 닫는다.
+    if (!dest && (typeof kind === 'number' || kind === 'origin')) setEditing(null);
     if (typeof kind === 'number') {
-      if (point === 'current') return;
+      if (point === 'current') { setEditing(null); return; }
       const nextVias = viaPoints.map((v, i) => (i === kind ? point : v));
       setViaPoints(nextVias);
       // 도착지가 이미 있으면 채워진 경유지를 반영해 바로 미리보기로
-      if (dest) void preview(origin, dest, undefined, nextVias);
+      if (dest) void preview(origin, dest, undefined, nextVias, true);
     } else if (kind === 'origin') {
       setOrigin(point);
-      void preview(point, dest);
+      void preview(point, dest, undefined, undefined, true);
     } else if (kind === 'dest') {
-      pickDest(point, address);
+      pickDest(point, address, true);
     } else if ((kind === 'home' || kind === 'work') && point !== 'current' && myPlacesEnabled) {
       void saveMyPlace(kind, {
         name: point.name,
@@ -219,8 +225,8 @@ export default function DirectionsScreen() {
       }).then(saved => {
         if (!saved) toast.error('저장하지 못했어요. 다시 시도해 주세요.');
       });
-      pickDest(point, address);
-    }
+      pickDest(point, address, true);
+    } else setEditing(null);
   };
 
   // 집/회사 칩 — 설정돼 있으면 바로 도착지로, 없으면 설정 검색부터
@@ -442,6 +448,9 @@ export default function DirectionsScreen() {
 
 async function currentAsTarget(): Promise<NavTarget> {
   return withLocationUse('route','device',async () => {
+  // 지도가 이미 받아 둔 위치가 있으면 검색 창에서 새 위치를 기다리지 않는다.
+  const cached = useMapStore.getState().userLocation;
+  if (cached) return { name: '현재 위치', latitude: cached.latitude, longitude: cached.longitude };
   const { status } = await Location.requestForegroundPermissionsAsync();
   if (status !== 'granted') throw new Error('permission');
   const { coords } = await Location.getCurrentPositionAsync({
