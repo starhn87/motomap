@@ -68,7 +68,7 @@ test('즐겨찾기 버튼은 날씨 버튼과 크기가 같고 꺼짐·켜짐을
     const outline = nodes(off).find(node => node.props.name === 'star-outline').props.color;
     assert.equal(outline, style.borderColor);
     assert.ok(contrast(outline, style.backgroundColor) >= 3, scheme);
-    const fill = flat(on.props.children[0].props.style), star = nodes(on).find(node => node.props.name === 'star');
+    const fill = flat(on.props.children[0].props.style), star = nodes(on).findLast(node => node.props.name === 'star');
     assert.equal(fill.opacity, 1);
     assert.equal(flat(off.props.children[0].props.style).opacity, 0);
     assert.ok(contrast(fill.backgroundColor, star.props.color) >= 4.5);

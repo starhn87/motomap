@@ -46,6 +46,9 @@ export default function FavoritesFab({ selected, onPress, top }: Props) {
     opacity: fill.value,
     transform: [{ scale: 0.5 + fill.value * 0.5 }],
   }));
+  // 바탕이 다 차기 전에 어두운 별만 남아 사라져 보이지 않게 두 별을 겹쳐 바꾼다.
+  const offStarStyle = useAnimatedStyle(() => ({ opacity: 1 - fill.value }));
+  const onStarStyle = useAnimatedStyle(() => ({ opacity: fill.value }));
   const starStyle = useAnimatedStyle(() => ({ transform: [{ scale: starScale.value }] }));
 
   const handlePress = () => {
@@ -69,16 +72,15 @@ export default function FavoritesFab({ selected, onPress, top }: Props) {
       style={[styles.fab, animatedStyle, { top, backgroundColor: Colors[colorScheme].background, borderColor: outline }]}>
       <Animated.View pointerEvents="none" style={[styles.fill, fillStyle]} />
       <Animated.View pointerEvents="none" style={[styles.star, starStyle]}>
-        {selected ? (
+        <Animated.View style={offStarStyle}>
+          <Ionicons name="star" size={26} color={FAVORITE_YELLOW} style={styles.paleStar} />
+          <View style={styles.overlaidStar}>
+            <Ionicons name="star-outline" size={26} color={outline} />
+          </View>
+        </Animated.View>
+        <Animated.View style={[styles.overlaidStar, onStarStyle]}>
           <Ionicons name="star" size={26} color={FAVORITE_SELECTED_STAR} />
-        ) : (
-          <>
-            <Ionicons name="star" size={26} color={FAVORITE_YELLOW} style={styles.paleStar} />
-            <View style={styles.outlineStar}>
-              <Ionicons name="star-outline" size={26} color={outline} />
-            </View>
-          </>
-        )}
+        </Animated.View>
       </Animated.View>
     </AnimatedPressable>
   );
@@ -113,5 +115,5 @@ const styles = StyleSheet.create({
   },
   star: { width: 26, height: 26 },
   paleStar: { opacity: 0.45 },
-  outlineStar: { position: 'absolute', top: 0, left: 0 },
+  overlaidStar: { position: 'absolute', top: 0, left: 0 },
 });
