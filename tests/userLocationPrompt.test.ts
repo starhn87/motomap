@@ -6,7 +6,7 @@ import * as tracking from '../lib/userLocationTracking';
 const flush = () => new Promise<void>((done) => setImmediate(done));
 
 // 기기 위치가 꺼진 Android처럼, 창을 띄울 수 있으면 앱이 비활성이 됐다가 취소 후 돌아온다.
-function setup(status = 'granted', onFailure?: (failed: true) => void) {
+function setup(status = 'granted', onFailure?: (failed: true) => void, home?: { cached: any; startup: object }) {
   const slots: any[] = [];
   const effects: { deps: any[]; cleanup?: () => void }[] = [];
   let slot = 0, effect = 0, retry = 0, dirty = false;
@@ -30,7 +30,9 @@ function setup(status = 'granted', onFailure?: (failed: true) => void) {
   };
   const away = () => { listener('background'); render(); listener('active'); render(); };
   const privacy = { revision: 1 };
-  const mapStore = { setUserLocation() {} };
+  const located: any[] = [];
+  let complete = () => {};
+  const mapStore = { setUserLocation(location: any) { located.push(location); } };
   const { useUserLocation } = loadModule<any>('hooks/useUserLocation.ts', {
     react,
     'react-native': { AppState: { currentState: 'active', addEventListener(_: string, fn: any) { listener = fn; return { remove() {} }; } } },
@@ -38,7 +40,7 @@ function setup(status = 'granted', onFailure?: (failed: true) => void) {
       Accuracy: { High: 4 },
       getForegroundPermissionsAsync: async () => ({ ...permission }),
       requestForegroundPermissionsAsync: async () => { permission.status = 'granted'; away(); return { ...permission }; },
-      getLastKnownPositionAsync: async () => null,
+      getLastKnownPositionAsync: async () => home?.cached ?? null,
       getCurrentPositionAsync: async (options: any) => {
         prompts.push(options.mayShowUserSettingsDialog);
         if (options.mayShowUserSettingsDialog) away();
@@ -53,18 +55,22 @@ function setup(status = 'granted', onFailure?: (failed: true) => void) {
     '@/stores/useLocationPrivacyStore': {
       useLocationPrivacyStore: Object.assign((select: any) => select(privacy), { getState: () => privacy }),
       locationUseAllowed: () => true,
-      withLocationUse: async (_: string, __: string, run: any) => run(),
+      withLocationUse: async (_: string, __: string, run: any) => {
+        const result = await run();
+        if (home) await new Promise<void>((resolve) => { complete = resolve; });
+        return result;
+      },
     },
   });
   function render() {
     do {
       dirty = false; slot = 0; effect = 0;
-      useUserLocation(true, false, retry, undefined, onFailure);
+      useUserLocation(true, false, retry, home?.startup, onFailure);
       const run = pending; pending = [];
       run.forEach((fn) => fn());
     } while (dirty);
   }
-  return { prompts, toasts, away, render, pressMyLocation() { retry += 1; render(); } };
+  return { prompts, toasts, located, complete: () => complete(), away, render, pressMyLocation() { retry += 1; render(); } };
 }
 const settle = async () => { for (let i = 0; i < 6; i++) await flush(); };
 
@@ -108,4 +114,20 @@ test('권한이 거부된 경우도 실패를 받는 화면에 알린다', async
   await settle();
   assert.deepEqual(failures, [true]);
   assert.deepEqual(navi.prompts, []);
+});
+
+test('홈은 최근 위치를 이용 기록의 완료 응답 전에 바로 쓰고, 오래되거나 넓은 위치는 예비로만 넘긴다', async () => {
+  const coords = { latitude: 36.35, longitude: 127.38 };
+  const at = (minutes: number, accuracy: number) => ({ timestamp: Date.now() - minutes * 60_000, coords: { ...coords, accuracy } });
+  for (const [cached, recent] of [[at(5, 100), true], [at(60, 20), false], [at(1, 5000), false]] as const) {
+    const fallback: any[] = []; let released = 0;
+    const f = setup('granted', undefined, { cached, startup: { fallback: (location: any) => fallback.push({ ...location }), release: () => { released++; } } });
+    f.render();
+    await settle();
+    assert.deepEqual(f.located.map((location) => ({ ...location })), recent ? [coords] : []);
+    assert.deepEqual(fallback, recent ? [] : [coords]);
+    f.complete();
+    await settle();
+    assert.ok(released > 0, '현재 위치 조회가 실패하면 더 기다리지 않게 한다');
+  }
 });

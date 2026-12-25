@@ -38,6 +38,8 @@ import { useWeather, weatherGridCoordinate } from '@/hooks/useWeather';
 import { useMapDeepLinks } from '@/hooks/useMapDeepLinks';
 import { focusPlaceOnMap, setMapFocusOverride } from '@/lib/mapFocus';
 import { getHeldPlaceLink, setPlaceLinkHandler, takeHeldPlaceLink } from '@/lib/placeLinks';
+import type { HomeStartup } from '@/hooks/useUserLocation';
+import { haversine } from '@/lib/distance';
 import { getStartupNotificationPlaceId } from '@/lib/push';
 import { queryClient } from '@/lib/queryClient';
 import { queryKeys } from '@/lib/queryKeys';
@@ -63,7 +65,6 @@ import { usePlaceSheetHandoff } from '@/components/map/usePlaceSheetHandoff';
 import MapOverlayLayer from '@/components/map/MapOverlayLayer';
 import GasStationMarker from '@/components/map/GasStationMarker';
 import GasStationCard from '@/components/map/GasStationCard';
-import FavoritesFab from '@/components/map/FavoritesFab';
 import WeatherFab from '@/components/map/WeatherFab';
 import MapControlButton from '@/components/map/MapControlButton';
 import WeatherSheet from '@/components/map/WeatherSheet';
@@ -107,7 +108,13 @@ const MAP_LOGO_MARGIN = { left: 8, right: 0, top: 0, bottom: 0 };
 const HIDDEN_MAP_LOCATION_OVERLAY = { isVisible: false };
 const EMPTY_MARKER_LIST: never[] = [];
 const EMPTY_OPERATIONAL_STATUSES: Record<string, PlaceOperationalStatus> = {};
+// 이 시간 안에 정확한 위치가 없으면 휴대폰이 기억하는 오래된 위치에서라도 시작한다.
 const HOME_LOCATION_WAIT_MS = 750;
+// 기억하는 위치도 없을 때의 상한. 넘기면 기본 지도를 연다.
+const HOME_LOCATION_LIMIT_MS = 3000;
+// 첫 위치를 바로잡을 때 이만큼은 그대로 두고(오차), 화면을 벗어날 거리면 지나가는 모습 없이 바로 옮긴다.
+const HOME_CENTER_TOLERANCE_M = 50;
+const HOME_CENTER_GLIDE_M = 3000;
 // 장소 링크·알림으로 앱을 켰을 때 그 자리에서 지도를 시작하려고 좌표를 기다리는 한도.
 const STARTUP_PLACE_WAIT_MS = 1200;
 
@@ -200,21 +207,29 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     return () => clearTimeout(timer);
   }, [startupPlaceId]);
   const hasPlaceTarget = !!(overlayParams.focusPlaceId || overlayParams.kakaoLat || startupPlaceId);
-  const isAndroidHome = Platform.OS === 'android' && !overlay;
   const [initialUserLocation, setInitialUserLocation] = useState(() => {
     const location = useMapStore.getState().userLocation;
-    if (location || !isAndroidHome || mapCameraAtMount || hasPlaceTarget || !isMapFocused
+    if (location || overlay || mapCameraAtMount || hasPlaceTarget || !isMapFocused
       || !rootNavigation.isFocused() || !providerLocationAllowed('naver')) return location;
     // undefined는 첫 좌표 대기, null은 기본 카메라로 시작할 상태다.
     return undefined;
   });
-  const releaseHomeStartup = useCallback(() => {
-    setInitialUserLocation((initial) => initial === undefined ? null : initial);
+  const startupFallbackRef = useRef<{ latitude: number; longitude: number } | null>(null);
+  const startupWaitedRef = useRef(false);
+  const homeStartup = useMemo<HomeStartup>(() => {
+    const release = () => setInitialUserLocation((initial) => initial === undefined ? startupFallbackRef.current : initial);
+    return {
+      release,
+      fallback: (location) => {
+        startupFallbackRef.current = location;
+        if (startupWaitedRef.current) release();
+      },
+    };
   }, []);
   useEffect(() => {
     if (initialUserLocation !== undefined) return;
     if (!isMapFocused || hasPlaceTarget || !rootNavigation.isFocused()) {
-      releaseHomeStartup();
+      homeStartup.release();
       return;
     }
     const acceptPosition = ({ userLocation }: ReturnType<typeof useMapStore.getState>) => {
@@ -223,9 +238,13 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     };
     const unsubscribe = useMapStore.subscribe(acceptPosition);
     acceptPosition(useMapStore.getState());
-    const timer = setTimeout(releaseHomeStartup, HOME_LOCATION_WAIT_MS);
-    return () => { unsubscribe(); clearTimeout(timer); };
-  }, [initialUserLocation, isMapFocused, hasPlaceTarget, rootNavigation, releaseHomeStartup]);
+    const wait = setTimeout(() => {
+      startupWaitedRef.current = true;
+      if (startupFallbackRef.current) homeStartup.release();
+    }, HOME_LOCATION_WAIT_MS);
+    const limit = setTimeout(homeStartup.release, HOME_LOCATION_LIMIT_MS);
+    return () => { unsubscribe(); clearTimeout(wait); clearTimeout(limit); };
+  }, [initialUserLocation, isMapFocused, hasPlaceTarget, rootNavigation, homeStartup]);
   const [mapCenter, setMapCenter] = useState<MapCenter | null>(() => {
     const camera = mapCameraAtMount;
     return camera
@@ -246,6 +265,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   // 홈은 앱을 켠 뒤 처음 한 번, 장소 미리보기 지도는 열 때마다 덮는다(Android).
   const { mapMounted, cover } = useFirstFrameCover({
     mapReady, backgroundColor: colors.background, waitForTransition: overlay,
+    paused: initialUserLocation === undefined || startupPlace === undefined,
   });
   const [mapPresentationReady, setMapPresentationReady] = useState(false);
   // 지도가 없을 때 받아 맡아 둔 공유 링크를 지도가 나타난 뒤 연다.
@@ -330,7 +350,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
       waitForRootAppearRef.current = true;
       cancelRevealFrames();
       setMapPresentationReady(false);
-      releaseHomeStartup();
+      homeStartup.release();
     });
     const unsubscribeTransitionEnd = rootNavigation.addListener('transitionEnd', (event) => {
       if (event.data.closing || !waitForRootAppearRef.current) return;
@@ -344,7 +364,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
       unsubscribeTransitionEnd();
       cancelRevealFrames();
     };
-  }, [overlay, rootNavigation, cancelRevealFrames, revealMapAfterPaint, releaseHomeStartup]);
+  }, [overlay, rootNavigation, cancelRevealFrames, revealMapAfterPaint, homeStartup]);
 
   useEffect(() => {
     if (overlay) return;
@@ -456,17 +476,23 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     const syncCameraToLocation = (userLocation: ReturnType<typeof useMapStore.getState>['userLocation']) => {
       if (!isMapFocusedRef.current || !userLocation) return;
       if (!overlay && !didCenterOnUserRef.current) {
-        didCenterOnUserRef.current = true;
+        // 가려진 지도는 카메라 명령을 버린다. 화면에 나타난 뒤 맞춘다.
+        if (!mapPresentationReady) return;
         // 복원 카메라와 콜드 스타트 딥링크가 최초 위치보다 우선한다.
-        if (!mapCameraAtMount && !hasPlaceTarget && (!isAndroidHome || rootNavigation.isFocused())) {
-          if (isAndroidHome && initialUserLocation?.latitude === userLocation.latitude
-            && initialUserLocation.longitude === userLocation.longitude) return;
-          mapRef.current?.animateCameraTo({
-            ...userLocation, zoom: DEFAULT_ZOOM, duration: isAndroidHome ? 320 : 0,
-            easing: isAndroidHome ? 'EaseOut' : undefined,
-          });
+        if (!mapCameraAtMount && !hasPlaceTarget) {
+          const moved = initialUserLocation ? haversine(initialUserLocation, userLocation) : Infinity;
+          // 첫 지도를 연 위치 그대로다. 정확한 위치가 오면 한 번 더 맞춘다.
+          if (moved === 0) return;
+          didCenterOnUserRef.current = true;
+          if (moved > HOME_CENTER_TOLERANCE_M) {
+            const glide = moved <= HOME_CENTER_GLIDE_M;
+            mapRef.current?.animateCameraTo({
+              ...userLocation, zoom: DEFAULT_ZOOM, duration: glide ? 320 : 0, easing: glide ? 'EaseOut' : undefined,
+            });
+          }
           return;
         }
+        didCenterOnUserRef.current = true;
       }
       if (followingRef.current) {
         mapRef.current?.animateCameraTo({ ...userLocation, duration: 600 });
@@ -477,7 +503,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     return useMapStore.subscribe((state, previous) => {
       if (state.userLocation !== previous.userLocation) syncCameraToLocation(state.userLocation);
     });
-  }, [isMapFocused, mapReady, overlay, mapCameraAtMount, hasPlaceTarget, rootNavigation, initialUserLocation, isAndroidHome]);
+  }, [isMapFocused, mapReady, overlay, mapCameraAtMount, hasPlaceTarget, initialUserLocation, mapPresentationReady]);
 
   // 즐겨찾기 지도 표시 — 켜면 뷰포트·필터와 무관하게 즐겨찾기가 별 마커로 보인다.
   // 일반 장소보다 높은 우선순위의 개별 마커로 그려 탭·선택 강조를 유지한다.
@@ -942,7 +968,18 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   );
   // 저장값을 읽은 뒤에 보여, 꺼짐에서 켜짐으로 바뀌는 모습이 시작할 때 보이지 않게 한다.
   const favoritesAction = !!user && favoritesSelected !== null && (
-    <FavoritesFab selected={showFavorites} onPress={toggleShowFavorites} top={android ? 0 : 158} />
+    <MapControlButton homeMap
+      accessibilityLabel={showFavorites ? '즐겨찾기 장소 숨기기' : '즐겨찾기 장소 보기'}
+      accessibilityRole="button"
+      onPress={toggleShowFavorites}
+      containerStyle={[styles.favFabPosition, { top: android ? 4 : 162 }]}
+      style={styles.favFab}>
+      <Ionicons
+        name={showFavorites ? 'star' : 'star-outline'}
+        size={20}
+        color={showFavorites ? '#FACC15' : colors.textSecondary}
+      />
+    </MapControlButton>
   );
 
   const mapContent =
@@ -1164,7 +1201,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
       <MapLocationTracking
         enabled={!suspendMap && isMapFocused && (overlay || mapPresentationReady)}
         retry={locationRetry}
-        releaseHomeStartup={isAndroidHome ? releaseHomeStartup : undefined}>
+        homeStartup={overlay ? undefined : homeStartup}>
         <MarkerMotionContext.Provider value={Platform.OS === 'android' && !isMapFocused ? null : markerMotion.controller}>
           {!suspendMap && mapContent}
         </MarkerMotionContext.Provider>
@@ -1380,6 +1417,25 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 4,
     elevation: 3,
+  },
+  favFabPosition: {
+    position: 'absolute',
+    right: 16,
+    zIndex: 5,
+  },
+  favFab: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    // Glass가 가장자리를 그린다. 별도 테두리는 내부 최소44pt 버튼을 오른쪽으로 민다.
+    borderWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 4,
   },
   // 44pt 버튼의 중심을 내 위치 버튼(bottom 12 + 높이 48)의 중심과 맞춘다.
   gasRefreshAnchor: {

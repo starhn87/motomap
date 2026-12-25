@@ -102,8 +102,10 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private const val TRAFFIC_RAIL_WIDTH_DP = 24
 private const val TRAFFIC_RAIL_SIDE_INSET_DP = 12
@@ -116,6 +118,10 @@ private const val TURN_CARD_PORTRAIT_END_DP = 60
 /** 가로 화면에서 오른쪽 경로 막대와 그 왼쪽에 나란히 놓이는 속도 표지 두 개(각 86dp)가 차지하는 폭. */
 private const val TURN_CARD_LANDSCAPE_END_DP = 44 + 86 + 8 + 86
 private const val TURN_CARD_CLEARANCE_DP = 8
+/** 움직이는 동안 카드의 둥근 모서리와 검색 버튼 사이의 최소 간격. */
+private const val TURN_CARD_SHORTCUT_GAP_DP = 4
+/** 버튼 때문에 덜 넓어진 카드 안에서 움직이는 문구가 오른쪽에 남기는 여백. */
+private const val TURN_LABEL_MOVING_INSET_DP = 8
 /** 회전 문구를 줄이는 하한. 이보다 작아져야 들어가는 문구는 쓰지 않는다. */
 internal const val MANEUVER_MINIMUM_DP = 14
 private const val ARRIVAL_CARD_MAX_WIDTH_DP = 420
@@ -169,7 +175,7 @@ private class TurnCardBackground {
   }
 }
 
-private class TurnCardShadow(context: Context, radius: Float, private val blur: Float, private val drop: Float) : View(context) {
+private class TurnCardShadow(context: Context, private val radius: Float, private val blur: Float, private val drop: Float) : View(context) {
   private data class Element(
     val view: View,
     val x: Float,
@@ -190,7 +196,7 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     private val scale = from.size / to.size
     private val pivotX = view.pivotX
     private val pivotY = view.pivotY
-    private val roadLabel = view.id == NaviResources.id.cur_direction_marquee_name ||
+    val roadLabel = view.id == NaviResources.id.cur_direction_marquee_name ||
       view.id == NaviResources.id.cur_direction_name
     val right get() = to.x + view.translationX + to.width * view.scaleX
     val top get() = to.y + view.translationY + to.contentTop * view.scaleY
@@ -226,6 +232,12 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
       view.scaleY = factor
     }
 
+    /** 글자의 오른쪽 끝을 [limit] 안에 둔다. 카드가 버튼을 피해 덜 넓어진 동안 문구가 밖으로 나가지 않는다. */
+    fun keepWithin(limit: Float) {
+      val over = right - limit
+      if (over > 0f) view.translationX -= over
+    }
+
     fun finish() {
       update(0f)
       // 가운데 맞춤은 같은 프레임을 그리기 전에 카드가 이어받는다.
@@ -243,6 +255,8 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
   /** 둘러보기와 주행 배치를 오가는 전환. 문구에 맞춰 폭만 바꾸는 동안은 아니다. */
   val isTransitioning get() = outgoing != null && !resizing
   private val next = Rect()
+  private val lastMain = Rect()
+  private val shortcutGap = TURN_CARD_SHORTCUT_GAP_DP * resources.displayMetrics.density
   private val turnContent = listOf(
     NaviResources.id.cur_direction_img,
     NaviResources.id.cur_direction_distance,
@@ -285,6 +299,8 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
   private var outgoingLabel: DrawnLabel? = null
   private var outgoingAlpha = 0f
   private var motion: ValueAnimator? = null
+  // 전환 없이 바뀐 카드가 아직 버튼에 막혀 문구를 담지 못하는 동안 숨긴 문구.
+  private var heldLabel: TextView? = null
   private var labelRestX = 0f
   private var labelRestY = 0f
 
@@ -296,11 +312,14 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) setLayerType(LAYER_TYPE_SOFTWARE, null)
   }
 
-  fun update(mainView: View?, nextView: View?, showNext: Boolean, mainColor: Int, nextColor: Int) {
+  /** [shortcut]은 세로 화면의 검색 버튼이다. 그리는 순간의 자리를 받아 카드의 모서리가 닿지 않는 데까지만 넓힌다(NAV-211). */
+  fun update(mainView: View?, nextView: View?, showNext: Boolean, mainColor: Int, nextColor: Int, shortcut: GuideScreenBounds?) {
     labelChange = null
+    releaseLabel()
+    lastMain.set(main)
     val from = outgoing
     val to = incoming
-    val mainChanged = if (from != null && to != null) {
+    if (from != null && to != null) {
       // 움직이는 글자까지 카드 배경 안에 담고, 카드 크기로 글자를 자르지 않는다.
       // 아직 나타나지 않은 문구는 카드를 넓히지 않는다.
       val right = maxOf(interpolate(from.bounds.right, to.bounds.right),
@@ -309,11 +328,19 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
       val movingTop = (movingElements.minOfOrNull { it.top } ?: 0f).coerceAtLeast(0f)
       val bottom = maxOf(interpolate(from.bounds.bottom, to.bounds.bottom),
         to.bounds.top + ceil(movingBottom + movingTop).toInt())
-      val changed = main.left != to.bounds.left || main.top != to.bounds.top ||
-        main.right != right || main.bottom != bottom
       main.set(to.bounds.left, to.bounds.top, right, bottom)
-      changed
     } else main.readBounds(mainView, mainView?.let(::balancedCardHeight))
+    if (shortcut != null && !main.isEmpty) {
+      val edge = cardEdgeBesideShortcut(shortcut, main.bottom.toFloat(), radius, shortcutGap)
+      if (main.right > edge) {
+        main.right = floor(edge).toInt().coerceAtLeast(main.left + 1)
+        if (from != null && to != null) {
+          val limit = main.width() - TURN_LABEL_MOVING_INSET_DP * resources.displayMetrics.density
+          movingElements.forEach { if (it.roadLabel) it.keepWithin(limit) }
+        } else if (mainView != null) holdLabel(mainView)
+      }
+    }
+    val mainChanged = main != lastMain
     val nextAlpha = if (showNext) nextProgress else 0f
     nextView?.let { view ->
       val anchor = if (to != null) view.top else mainView?.bottom ?: main.bottom
@@ -353,6 +380,19 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
       nextShape.addRoundRect(shapeBounds, lower, Path.Direction.CW)
     }
     invalidate()
+  }
+
+  /** 동작 줄이기에서는 카드가 버튼보다 한두 프레임 먼저 바뀐다. 문구가 카드 밖에 그려지는 동안만 숨긴다. */
+  private fun holdLabel(turn: View) {
+    val label = turn.findViewById<TextView>(NaviResources.id.cur_direction_name)?.takeIf { it.isShown && it.alpha == 1f } ?: return
+    if ((labelEnd(turn, label) ?: return) <= main.width()) return
+    label.alpha = 0f
+    heldLabel = label
+  }
+
+  private fun releaseLabel() {
+    heldLabel?.alpha = 1f
+    heldLabel = null
   }
 
   /** 전환이 끝날 때 동작 문구가 놓일 위치. 정상 회전 지시는 0이다. */
@@ -530,6 +570,7 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
 
   fun stopMotion() {
     motion?.cancel()
+    releaseLabel()
     finishLabels()
     resizing = false
     outgoing = null
@@ -613,6 +654,17 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     label.paint.alpha = (255 * outgoingAlpha).roundToInt()
     canvas.drawText(label.text, label.x, label.baseline, label.paint)
   }
+}
+
+/**
+ * 아랫변이 [bottom]인 카드의 오른쪽 끝이 갈 수 있는 곳. 둥근 모서리([corner])와 동그란 [button] 사이를 [gap] 이상 띄운다.
+ * 버튼이 카드 아래로 충분히 비켰으면 제한이 없다.
+ */
+internal fun cardEdgeBesideShortcut(button: GuideScreenBounds, bottom: Float, corner: Float, gap: Float): Float {
+  val radius = (button.right - button.left) / 2
+  val reach = radius + corner + gap
+  val below = ((button.top + button.bottom) / 2 - (bottom - corner)).coerceAtLeast(0f)
+  return if (below >= reach) Float.POSITIVE_INFINITY else button.left + radius + corner - sqrt(reach * reach - below * below)
 }
 
 /** 카드 폭이 움직이는 동안 이전 문구가 다 사라지는 때와 새 문구가 나타나기 시작하는 때. 전환 시간의 비율이다. */
@@ -1020,6 +1072,7 @@ internal class KakaoGuideController(
     naviView?.nextDirComponent?.findViewById<View>(NaviResources.id.next_direction_end_line)?.let {
       if (it.visibility == View.VISIBLE) it.visibility = View.INVISIBLE
     }
+    val rnPanel = panel as? MotoGuideRnPanel
     val visibleTurn = turn?.takeIf {
       showTurn && it.alpha > 0f && turnContent?.let { content -> content.isShown && content.alpha > 0f } == true
     }
@@ -1036,7 +1089,9 @@ internal class KakaoGuideController(
     updateSpeedLabel()
     naviView?.let(::layoutSpeed)
     turnCardShadow?.update(visibleTurn, naviView?.nextDirComponent, showNext,
-      currentTurnBackground.color, nextTurnBackground.color)
+      currentTurnBackground.color, nextTurnBackground.color,
+      rnPanel?.takeIf { naviView != null && naviView.width <= naviView.height }
+        ?.let { panel -> (turn?.parent as? View)?.let(panel::searchShortcutBounds) })
     // 투명도만 바꿔 SDK가 차로 뷰의 자체 갱신과 레이아웃을 계속 수행하게 한다.
     applyLaneVisibility()
     val lane = laneGuide?.takeIf { it.visibility == View.VISIBLE && it.alpha > 0f }
@@ -1051,7 +1106,6 @@ internal class KakaoGuideController(
     }
     if (!laneNeedsLayout) deferredLaneLayout = false
     updateNativeNotices()
-    val rnPanel = panel as? MotoGuideRnPanel
     bottomOverlays.forEach { overlay ->
       if (overlay.visibility != View.VISIBLE) return@forEach
       val parent = overlay.parent as? View ?: return@forEach

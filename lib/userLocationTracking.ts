@@ -20,7 +20,6 @@ export function shouldTrackUserLocation(enabled: boolean, appState: string | nul
 
 export interface UserLocationSource {
   requestPermission(): Promise<{ status: string }>;
-  lastKnown(): Promise<Position | null>;
   current(): Promise<Position>;
   watchPosition(callback: (position: Position) => void): Promise<Subscription>;
   watchHeading(callback: (heading: Heading) => void): Promise<Subscription>;
@@ -94,13 +93,6 @@ export function startUserLocationTracking(
     try {
       const { status } = await source.requestPermission();
       if (stopped || status !== 'granted') return;
-
-      // 캐시 조회 실패는 최신 위치 조회를 막지 않는다.
-      try {
-        const lastKnown = await source.lastKnown();
-        if (lastKnown) updatePosition(lastKnown);
-      } catch {}
-      if (stopped) return;
 
       // 기기 위치를 막 켠 직후에는 첫 조회가 실패할 수 있다. 알리되 구독은 이어 가서
       // 나중에 잡힌 위치를 받는다(NAV-201).

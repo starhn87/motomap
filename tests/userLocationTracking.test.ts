@@ -34,7 +34,6 @@ function fixture() {
   const headingSub = { remove: () => { headingRemoved += 1; } };
   const source: UserLocationSource = {
     requestPermission: async () => { calls.push('permission'); return { status: 'granted' }; },
-    lastKnown: async () => { calls.push('cached'); return { coords }; },
     current: async () => { calls.push('current'); return { coords }; },
     watchPosition: async (callback) => { calls.push('position'); positionCallback = callback; return positionSub; },
     watchHeading: async (callback) => { calls.push('heading'); headingCallback = callback; return headingSub; },
@@ -52,7 +51,6 @@ function fixture() {
 
 test('첫 위치 조회가 실패해도 한 번만 알리고 구독을 이어 가 나중 위치를 받는다', async () => {
   const f = fixture();
-  f.source.lastKnown = async () => null;
   f.source.current = async () => { throw new Error('위치를 아직 모름'); };
   const stop = f.start(false);
   await flush();
@@ -69,12 +67,12 @@ test('활성 추적은 유지하고 종료 후 구독과 늦은 콜백을 모두
   const stop = f.start();
   await flush();
   f.emit();
-  assert.equal(f.positions.length, 3);
+  assert.equal(f.positions.length, 2);
   assert.deepEqual(f.headings, [45]);
   stop();
   stop();
   f.emit();
-  assert.equal(f.positions.length, 3);
+  assert.equal(f.positions.length, 2);
   assert.deepEqual(f.headings, [45]);
   assert.deepEqual(f.counts(), { errors: 0, positionRemoved: 1, headingRemoved: 1 });
 });
@@ -100,8 +98,8 @@ test('현재 위치 대기 중 종료하면 늦은 위치를 반영하거나 센
   stop();
   current.resolve({ coords });
   await flush();
-  assert.deepEqual(f.calls, ['permission', 'cached']);
-  assert.equal(f.positions.length, 1);
+  assert.deepEqual(f.calls, ['permission']);
+  assert.equal(f.positions.length, 0);
 });
 
 test('늦게 만들어진 위치 구독은 즉시 해제하고 방향 구독은 시작하지 않는다', async () => {
@@ -149,36 +147,14 @@ test('권한 거절은 조용히 멈추고 권한 조회 실패는 처리된 오
   stop();
 });
 
-test('캐시 조회 실패는 최신 위치 추적을 막지 않는다', async () => {
-  const f = fixture();
-  f.source.lastKnown = async () => { throw new Error('cache unavailable'); };
-  const stop = f.start();
-  await flush();
-  assert.equal(f.positions.length, 1);
-  assert.deepEqual(f.calls, ['permission', 'current', 'position', 'heading']);
-  assert.equal(f.counts().errors, 0);
-  stop();
-});
-
-test('캐시 대기 중 종료와 활성 상태의 권한 거절도 센서를 시작하지 않는다', async () => {
-  const cached = deferred<{ coords: typeof coords } | null>();
-  const f = fixture();
-  f.source.lastKnown = () => cached.promise;
-  const stop = f.start();
-  await flush();
-  stop();
-  cached.resolve({ coords });
-  await flush();
-  assert.deepEqual(f.positions, []);
-  assert.ok(!f.calls.includes('current'));
-
+test('활성 상태의 권한 거절은 센서를 시작하지 않는다', async () => {
   const denied = fixture();
   denied.source.requestPermission = async () => ({ status: 'denied' });
-  const stopDenied = denied.start();
+  const stop = denied.start();
   await flush();
   assert.deepEqual(denied.calls, []);
   assert.equal(denied.counts().errors, 0);
-  stopDenied();
+  stop();
 });
 
 test('종료된 첫 세션의 늦은 위치가 새 세션으로 새지 않는다', async () => {
@@ -192,8 +168,8 @@ test('종료된 첫 세션의 늦은 위치가 새 세션으로 새지 않는다
   const stopNext = next.start();
   current.resolve({ coords });
   await flush();
-  assert.equal(old.positions.length, 1);
-  assert.equal(next.positions.length, 2);
+  assert.equal(old.positions.length, 0);
+  assert.equal(next.positions.length, 1);
   assert.ok(!old.calls.includes('position'));
   stopNext();
 });
@@ -216,9 +192,9 @@ test('경로 미리보기는 위치 구독을 유지하고 방향 센서를 생�
   const f = fixture();
   const stop = f.start(false);
   await flush();
-  assert.deepEqual(f.calls, ['permission', 'cached', 'current', 'position']);
+  assert.deepEqual(f.calls, ['permission', 'current', 'position']);
   f.emit();
-  assert.equal(f.positions.length, 3);
+  assert.equal(f.positions.length, 2);
   assert.deepEqual(f.headings, []);
   stop();
   assert.deepEqual(f.counts(), { errors: 0, positionRemoved: 1, headingRemoved: 0 });
