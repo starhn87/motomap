@@ -91,7 +91,7 @@ export async function searchExternalPlaces(
 
 export function externalPlaceAttribution(results: { source?: string; placeUrl?: string }[]): string {
   const sources = new Set(results.map((row) => externalPlaceSource(row) === 'naver' ? '네이버' : '카카오'));
-  return `장소 정보 제공: ${[...sources].join(' · ')}`;
+  return `장소 정보 제공: ${[...sources].join(', ')}`;
 }
 
 export function externalPlaceSource(row: { source?: string; placeUrl?: string }): 'naver' | 'kakao' {

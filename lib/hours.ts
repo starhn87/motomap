@@ -206,7 +206,7 @@ export function describeArrivalClosure(
   const sameDay = arrival.toDateString() === now.toDateString();
   const when = `${sameDay ? '' : '내일 '}${hhmm(arrival)} 도착`;
   if (state.dayOff) return { title: '휴무일에 도착해요', message: when };
-  if (state.opensAt) return { title: '영업 시작 전에 도착해요', message: `${when} · ${state.opensAt} 오픈` };
+  if (state.opensAt) return { title: '영업 시작 전에 도착해요', message: `${when}, ${state.opensAt} 오픈` };
   const closedAt = lastCloseBefore(place.hours, arrival);
-  return { title: '영업 종료 후에 도착해요', message: closedAt ? `${when} · ${closedAt} 마감` : when };
+  return { title: '영업 종료 후에 도착해요', message: closedAt ? `${when}, ${closedAt} 마감` : when };
 }

@@ -301,7 +301,7 @@ export default function RecommendedPlaces() {
                 <Text style={[styles.bikeEmptyText, { color: colors.textSecondary }]}>
                   {matchedBikePlaces.length > 0
                     ? '새 기록이 쌓이면 추천해 드려요.'
-                    : '같은 기종·유형 라이더 2명 이상이 다녀가면 추천해요.'}
+                    : '기종이나 유형이 같은 라이더 2명 이상이 다녀가면 추천해요.'}
                 </Text>
               </View>
             )

@@ -120,7 +120,7 @@ export default function RiderPlaceFacts({ placeId, showRideSummary, onReportPlac
           { borderColor: colors.border, opacity: pressed ? 0.65 : 1 },
         ]}>
         <MaterialIcons name="outlined-flag" size={19} color={colors.textSecondary} />
-        <Text style={[styles.changeReportTitle, { color: colors.text }]}>폐업·이전 등 장소 정보 제보</Text>
+        <Text style={[styles.changeReportTitle, { color: colors.text }]}>폐업, 이전 등 장소 정보 제보</Text>
         <MaterialIcons name="chevron-right" size={21} color={colors.textSecondary} />
       </Pressable>
     </View>

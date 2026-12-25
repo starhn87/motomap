@@ -50,7 +50,7 @@ test('날씨와 위험을 차례로 묻고 하나라도 취소하면 들어가�
   const check = f.nav.getLaunchCheck(f.pushed[0].check)!;
   const warnings = await check.warnings;
   assert.deepEqual(Array.from(warnings, (w) => w.title), ['경로에 비 예보가 있어요', '경로 주변에 노면 위험이 있어요']);
-  assert.equal(warnings[0].message, '강남구 · 강수확률 80%');
+  assert.equal(warnings[0].message, '강남구, 강수확률 80%');
   const go = f.nav.confirmLaunchWarnings(warnings);
   f.dialogs[0].press('출발');
   await new Promise((resolve) => setTimeout(resolve, f.nav.MODAL_CLOSE_MS + 50));

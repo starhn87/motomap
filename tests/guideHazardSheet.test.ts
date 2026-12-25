@@ -26,7 +26,7 @@ function setup(custom = true, pendingGPS = false) {
       showGuideToast: async (message: string) => { notices.push(message); }, showGuideNotice: async (message: string) => { notices.push(message); },
     }, HAZARD_BUTTON_ID: 101, MOTOMAP_MENU_ID: 100, supportsKakaoNaviFeature: () => custom, friendlyRouteError: String },
     'expo-location': { Accuracy: { Balanced: 1 }, getCurrentPositionAsync: async () => { order.push('gps'); return pendingGPS ? new Promise(resolve => { resolveGPS = resolve; }) : { coords: { ...position } }; } },
-    '@/constants/hazards': { HAZARD_LIST: [{ key: 'sand', label: '모래·자갈' }, { key: 'ice', label: '결빙' }] },
+    '@/constants/hazards': { HAZARD_LIST: [{ key: 'sand', label: '모래/자갈' }, { key: 'ice', label: '결빙' }] },
     '@/lib/api/hazards': { submitHazard: async (report: any) => { reports.push(report); } },
     '@/lib/guideSession': { useGuideSession: { getState: () => session } },
     '@/lib/guideArrival': {},

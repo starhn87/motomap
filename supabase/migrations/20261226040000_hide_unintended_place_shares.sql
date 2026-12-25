@@ -60,7 +60,7 @@ begin
   loop
     notice_body := recipient.places ||
       case when (ascii(right(recipient.last_label, 1)) - 44032) % 28 > 0 then '은' else '는' end ||
-      ' 라이더가 들를 만한 곳으로 보기 어려웠어요. 맛집·카페·명소를 추천해 주세요!';
+      ' 라이더가 들를 만한 곳으로 보기 어려웠어요. 맛집, 카페, 명소를 추천해 주세요!';
 
     insert into public.notifications (user_id, type, title, body, data)
     values (recipient.user_id, 'notice', notice_title, notice_body, null);

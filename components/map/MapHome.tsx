@@ -856,7 +856,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
 
   const handleMyLocation = async () => {
     if (!locationUseAllowed()) {
-      toast.info('위치 이용·전달에 동의해 주세요');
+      toast.info('위치 이용과 전달에 동의해 주세요');
       router.push('/location-privacy' as Href);
       return;
     }

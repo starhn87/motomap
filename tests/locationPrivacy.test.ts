@@ -264,7 +264,7 @@ test('위치정보 관리와 하위 화면의 제목은 스택 헤더에만 두�
   const root = readFileSync(new URL('../components/ActiveRootLayout.tsx', import.meta.url), 'utf8');
   const panel = readFileSync(new URL('../components/LocationPrivacyPanel.tsx', import.meta.url), 'utf8');
   for (const [path, title] of [['location-privacy', '위치정보 관리'],
-    ['location-privacy/consent', '동의 범위 변경'], ['location-privacy/records', '내 기록 열람·삭제']]) {
+    ['location-privacy/consent', '동의 범위 변경'], ['location-privacy/records', '내 기록 열람 및 삭제']]) {
     assert.ok(root.includes(`name="${path}" options={{ title: '${title}' }}`));
   }
   for (const path of ['consent', 'records']) {

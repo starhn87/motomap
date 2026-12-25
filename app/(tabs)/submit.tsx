@@ -324,14 +324,14 @@ function SubmitPlace() {
           onPress={() => setAddressModalVisible(true)}
           style={({ pressed }) => [...inputStyle, { opacity: pressed ? 0.7 : 1 }]}>
           <Text style={{ color: address ? colors.text : colors.textSecondary, fontSize: 15 }}>
-            {address || '탭해서 상호·주소 검색'}
+            {address || '탭해서 상호나 주소 검색'}
           </Text>
         </Pressable>
         {address ? (
           <TextInput
             onFocus={keyboardInput.onFocus}
             style={[inputStyle, { marginTop: 8 }]}
-            placeholder="상세 주소 (동·호수·층 등, 선택)"
+            placeholder="상세 주소 (동, 호수, 층 등, 선택)"
             placeholderTextColor={colors.textSecondary}
             value={addressDetail}
             onChangeText={setAddressDetail}

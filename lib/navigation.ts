@@ -92,7 +92,7 @@ async function routeWeatherWarning(
   const expected = warning.worstCondition === '강수 예보' ? '비나 눈' : warning.worstCondition;
   return {
     title: `경로에 ${expected} 예보가 있어요`,
-    message: warning.maxPop > 0 ? `${where} · 강수확률 ${warning.maxPop}%` : where,
+    message: warning.maxPop > 0 ? `${where}, 강수확률 ${warning.maxPop}%` : where,
   };
 }
 
