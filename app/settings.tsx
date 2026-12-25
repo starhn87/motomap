@@ -191,7 +191,7 @@ export default function SettingsScreen() {
   const handleDeleteAccount = () => {
     appAlert(
       '회원 탈퇴',
-      '탈퇴 시 계정 정보가 익명 처리되며, 프로필 사진과 닉네임이 제거됩니다.\n\n작성하신 리뷰와 제보는 유지될 수 있습니다.',
+      '계정 정보는 익명 처리되고 프로필 사진과 닉네임은 삭제돼요.\n작성한 리뷰와 제보는 남을 수 있어요.',
       [
         { text: '취소', style: 'cancel' },
         {
@@ -200,7 +200,7 @@ export default function SettingsScreen() {
           onPress: () => {
             appAlert(
               '정말 탈퇴하시겠습니까?',
-              '이 작업은 되돌릴 수 없습니다.',
+              '되돌릴 수 없어요.',
               [
                 { text: '취소', style: 'cancel' },
                 {

@@ -77,7 +77,7 @@ export function useBikeRoutes(args: {
   const activeVias = option?.vias ?? null;
   const failure = errors[priority]?.context === context ? errors[priority] : undefined;
   const routeError = !allowed
-    ? '위치정보 설정에서 현재 위치 이용과 카카오 위치 전달을 선택해 주세요.'
+    ? '위치정보 설정에서 위치 이용과 카카오 전달을 켜 주세요.'
     : failure?.message ?? null;
   const canRetryRoute = allowed && (failure?.canRetry ?? true);
   const loading = allowed && !route && !routeError;
@@ -122,7 +122,7 @@ export function useBikeRoutes(args: {
     };
     let cancelled = false;
     const controller = useRestPreview ? new AbortController() : null;
-    let timeoutMessage = '길안내 응답이 늦어지고 있어요. 잠시 후 다시 시도해 주세요.';
+    let timeoutMessage = '응답이 늦어지고 있어요. 다시 시도해 주세요.';
     const timeout = setTimeout(() => {
       if (cancelled) return;
       cancelled = true;
@@ -186,7 +186,7 @@ export function useBikeRoutes(args: {
           const result = preview.route;
           if (cancelled) return;
           if (tryVias.length < requestVias.length) {
-            if (requestedPriority === priority) toast.info('일부 경유지를 뺀 경로예요', '경로가 코스와 다를 수 있어요.');
+            if (requestedPriority === priority) toast.info('일부 경유지를 뺀 경로예요');
           }
           setRoutes((prev) => ({ ...prev, [requestedPriority]: { ...preview, vias: tryVias, context } }));
           if (requestedPriority === priority) track.navigationPreviewed({

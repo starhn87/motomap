@@ -145,7 +145,7 @@ export default function FavoritesScreen() {
         <EmptyState
           icon={<Ionicons name="star-outline" size={44} color={colors.textSecondary} />}
           title="즐겨찾기한 장소가 없습니다"
-          hint="지도에서 장소를 탭하고 별 버튼을 눌러보세요."
+          hint="장소의 별 버튼을 누르면 여기에 모여요."
           actionLabel="지도에서 찾아보기"
           onAction={() => router.navigate('/')}
         />

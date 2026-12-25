@@ -211,10 +211,10 @@ export default function RecommendedPlaces() {
     return (
       <View style={styles.empty}>
         <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-          아직 추천할 장소가 없습니다.
+          아직 추천할 장소가 없어요
         </Text>
         <Text style={[styles.emptyHint, { color: colors.textSecondary }]}>
-          제보 탭에서 장소를 추가하면 여기에 추천돼요!
+          좋은 곳을 제보해 주세요.
         </Text>
       </View>
     );
@@ -289,13 +289,13 @@ export default function RecommendedPlaces() {
                 ]}>
                 <Text style={[styles.bikeEmptyTitle, { color: colors.text }]}>
                   {matchedBikePlaces.length > 0
-                    ? '추천된 장소를 이미 모두 다녀왔어요'
-                    : '추천 기록을 모으는 중이에요'}
+                    ? '추천 장소를 모두 다녀왔어요'
+                    : '아직 추천할 기록이 부족해요'}
                 </Text>
                 <Text style={[styles.bikeEmptyText, { color: colors.textSecondary }]}>
                   {matchedBikePlaces.length > 0
-                    ? '새로운 라이더 기록이 쌓이면 다음 목적지를 바로 보여드릴게요.'
-                    : `${bikeMatches.activeBike.model} 기준으로, 같은 기종·유형의 라이더 2명 이상이 다녀간 곳부터 추천해 드려요.`}
+                    ? '새 기록이 쌓이면 추천해 드려요.'
+                    : '같은 기종·유형 라이더 2명 이상이 다녀가면 추천해요.'}
                 </Text>
               </View>
             )
@@ -307,8 +307,8 @@ export default function RecommendedPlaces() {
                 { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
                 pressed && { opacity: 0.7 },
               ]}>
-              <Text style={[styles.bikeEmptyTitle, { color: colors.text }]}>내 바이크를 먼저 등록해 주세요</Text>
-              <Text style={[styles.bikeEmptyText, { color: colors.textSecondary }]}>기종에 맞는 라이더 목적지를 골라 드릴게요.</Text>
+              <Text style={[styles.bikeEmptyTitle, { color: colors.text }]}>내 바이크를 등록해 주세요</Text>
+              <Text style={[styles.bikeEmptyText, { color: colors.textSecondary }]}>기종에 맞는 장소를 추천해 드려요.</Text>
             </Pressable>
           )}
         </View>

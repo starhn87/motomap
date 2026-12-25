@@ -47,13 +47,13 @@ export function canFallbackToCourseStart(error: unknown): boolean {
 /** 공급자 원문을 노출하지 않는 길안내 오류 안내. */
 export function friendlyRouteError(error: unknown, knCode?: string | null): string {
   const rawCode = (error as {code?:unknown} | null)?.code;
-  if (rawCode === 'GUIDE_LOCATION_PERMISSION') return '안드로이드 앱 설정의 위치 권한에서 정확한 위치를 켜 주세요.';
+  if (rawCode === 'GUIDE_LOCATION_PERMISSION') return '위치 권한에서 정확한 위치를 켜 주세요.';
   // 원문/좌표를 읽지 않고 재안내에서 정의한 단계 코드만 안내한다.
-  if (rawCode === 'E_KNSDK_RESUME_GPS') return '현재 위치를 확인하지 못했어요. GPS 수신 후 다시 시도해 주세요.';
-  if (rawCode === 'E_KNSDK_RESUME_STATE') return '안내 상태가 변경됐어요. 기존 길안내로 돌아가 다시 선택해 주세요.';
-  if (rawCode === 'E_KNSDK_RESUME_TIMEOUT') return '경로 변경 시간이 초과됐어요. 잠시 후 다시 시도해 주세요.';
+  if (rawCode === 'E_KNSDK_RESUME_GPS') return '현재 위치를 찾지 못했어요. 잠시 후 다시 시도해 주세요.';
+  if (rawCode === 'E_KNSDK_RESUME_STATE') return '안내 상태가 바뀌었어요. 길안내에서 다시 선택해 주세요.';
+  if (rawCode === 'E_KNSDK_RESUME_TIMEOUT') return '경로 변경이 늦어져 멈췄어요. 다시 시도해 주세요.';
   if (rawCode === 'E_KNSDK_RESUME_CANCELLED') return '경로 변경을 취소했어요.';
-  if (rawCode === 'E_KNSDK_RESUME_UNAVAILABLE') return '이번 버전에서는 안내 중 경로 변경을 지원하지 않아요.';
+  if (rawCode === 'E_KNSDK_RESUME_UNAVAILABLE') return '이 버전에서는 안내 중에 경로를 바꿀 수 없어요.';
   const code = knCode ? Number(knCode) : routeErrorCode(error);
   if (code === 20413) {
     return '자동차 전용도로 없이 갈 수 있는 길이 없어요.';
@@ -64,13 +64,13 @@ export function friendlyRouteError(error: unknown, knCode?: string | null): stri
   if (code === 104) return '출발지와 도착지가 너무 가까워요.';
   if (code === 1) return '이륜차로 갈 수 있는 길이 없어요.';
   const failure = kakaoNaviProviderError(error, 'route');
-  if (failure.vendorCode === 'UNSUPPORTED') return '이 기기에서는 앱 내 길안내를 지원하지 않습니다.';
+  if (failure.vendorCode === 'UNSUPPORTED') return '이 기기에서는 길안내를 쓸 수 없어요.';
   if (failure.kind === 'configuration' || failure.kind === 'rate_limited') return friendlyProviderError(failure);
   if (typeof rawCode === 'string' && /^E_KNSDK_RESUME_TRIP_(?:[CG]\d{3}|\d{5}|UNKNOWN)$/.test(rawCode)) {
-    return '새 경로를 만들지 못했어요. 경유지나 목적지를 다시 선택해 주세요.';
+    return '새 경로를 만들지 못했어요. 목적지나 경유지를 바꿔 주세요.';
   }
   if (typeof rawCode === 'string' && /^E_KNSDK_RESUME_APPLY_(?:[CG]\d{3}|\d{5}|UNKNOWN)$/.test(rawCode)) {
-    return '새 경로를 안내에 적용하지 못했어요. 지금 화면에서 다시 시도해 주세요.';
+    return '새 경로로 바꾸지 못했어요. 다시 시도해 주세요.';
   }
   return '경로를 불러오지 못했어요.';
 }

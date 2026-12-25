@@ -35,7 +35,7 @@ export default function PendingAccountLinkPrompt() {
         const label = SOCIAL_PROVIDER_LABELS[provider];
         appAlert(
           `${label} 로그인 연결`,
-          `기존 모토맵 계정으로 로그인했습니다. 지금 ${label} 로그인을 이 계정에 연결하면 어느 방식으로 로그인해도 같은 기록을 사용합니다.`,
+          `이 계정에 연결하면 ${label}로도 로그인할 수 있어요.`,
           [
             {
               text: '지금 연결',

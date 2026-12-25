@@ -137,10 +137,10 @@ export default function PlaceChangeReportSheet({
       // 내부에서 실패를 삼키므로 제보 접수 결과에는 영향을 주지 않는다.
       await registerPushToken(true);
 
-      toast.success('장소 정보 제보가 접수되었습니다.', '확인 후 안전하게 반영할게요.');
+      toast.success('장소 정보를 제보했어요.', '확인 후 반영할게요.');
       bottomSheetRef.current?.close();
     } catch (error: any) {
-      toast.error('장소 정보 제보에 실패했습니다.', error.message);
+      toast.error('제보하지 못했어요.', error.message);
     } finally {
       setSubmitting(false);
     }
@@ -183,7 +183,7 @@ export default function PlaceChangeReportSheet({
         showsVerticalScrollIndicator={false}>
           <Text style={[styles.title, { color: colors.text }]}>장소 정보 제보</Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]} numberOfLines={2}>
-            {placeName}의 달라진 정보를 알려주세요.
+            {placeName}
           </Text>
 
           <View style={styles.reasonList} accessibilityRole={Platform.OS === 'android' ? 'radiogroup' : undefined}>
@@ -220,9 +220,11 @@ export default function PlaceChangeReportSheet({
                     <Text style={[styles.reasonLabel, { color: colors.text }]}>
                       {option.label}
                     </Text>
-                    <Text style={[styles.reasonDescription, { color: colors.textSecondary }]}>
-                      {option.description}
-                    </Text>
+                    {!!option.description && (
+                      <Text style={[styles.reasonDescription, { color: colors.textSecondary }]}>
+                        {option.description}
+                      </Text>
+                    )}
                   </View>
                 </Pressable>
               );
@@ -253,7 +255,7 @@ export default function PlaceChangeReportSheet({
           />
 
           <Text style={[styles.notice, { color: colors.textSecondary }]}>
-            제보만으로 장소가 바로 변경되거나 숨겨지지 않아요. 운영자가 직접 확인한 뒤 반영합니다.
+            운영자가 확인한 뒤 반영해요.
           </Text>
 
           <View style={styles.buttons}>
@@ -310,7 +312,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   reasonItem: {
-    minHeight: 58,
+    minHeight: 48,
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 12,

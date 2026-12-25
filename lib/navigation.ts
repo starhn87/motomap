@@ -82,12 +82,12 @@ async function confirmRouteWeather(
       : `경로 위 ${warning.count}개 지점`;
   const caution =
     warning.worstCondition === '천둥·번개'
-      ? '낙뢰 위험이 있으니 가능하면 출발을 미뤄주세요.'
-      : '노면이 미끄러울 수 있으니 주의하세요.';
+      ? '낙뢰 위험이 있으니 출발을 미뤄 주세요.'
+      : '노면이 미끄러울 수 있어요.';
   return new Promise((resolve) => {
     appAlert(
       '경로 날씨 주의',
-      `${where}에 ${warning.worstCondition} 소식이 있어요${popText}. ${caution} 그래도 출발할까요?`,
+      `${where}에 ${warning.worstCondition} 소식이 있어요${popText}.\n${caution}`,
       [
         { text: '취소', style: 'cancel', onPress: () => resolve(false) },
         { text: '출발', onPress: () => resolve(true) },
@@ -137,7 +137,7 @@ async function confirmHazards(hazards: RoadHazard[]): Promise<boolean> {
   return new Promise((resolve) => {
     appAlert(
       '경로 주의 구간',
-      `경로 주변에 ${summary}이 제보돼 있어요. 감속해서 지나가세요. 그래도 출발할까요?`,
+      `경로 주변에 ${summary}이 제보됐어요. 감속해서 지나가세요.`,
       [
         { text: '취소', style: 'cancel', onPress: () => resolve(false) },
         { text: '출발', onPress: () => resolve(true) },

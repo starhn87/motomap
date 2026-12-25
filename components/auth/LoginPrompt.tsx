@@ -210,7 +210,7 @@ export default function LoginPrompt({ message }: { message?: string }) {
 
     appAlert(
       '기존 계정에 연결',
-      `방금 만든 미완성 ${label} 계정을 정리하고 로그인 화면으로 돌아갑니다. 기존 모토맵 계정으로 로그인하면 ${label} 연결을 바로 이어서 안내할게요.`,
+      `만들던 계정은 삭제돼요. 기존 계정으로 로그인하면 ${label} 로그인을 연결할 수 있어요.`,
       [
         {
           text: '계속하기',
@@ -236,7 +236,7 @@ export default function LoginPrompt({ message }: { message?: string }) {
 
     appAlert(
       '가입을 취소할까요?',
-      `모토맵에 방금 생성된 미완성 ${label} 로그인 계정이 삭제됩니다. ${label} 계정 자체에는 영향을 주지 않으며, 나중에 다시 가입할 수 있습니다.`,
+      `모토맵에 만들던 계정만 삭제돼요. ${label} 계정은 그대로예요.`,
       [
         {
           text: '가입 취소',
@@ -288,7 +288,7 @@ export default function LoginPrompt({ message }: { message?: string }) {
       </Text>
       <Text style={[styles.message, { color: colors.textSecondary }]}>
         {needsOnboarding
-          ? '사용할 닉네임과 필수 약관을 확인해주세요.'
+          ? '닉네임과 약관만 확인하면 끝나요.'
           : message ?? '로그인하고 라이더 커뮤니티에 참여하세요.'}
       </Text>
 
@@ -325,7 +325,7 @@ export default function LoginPrompt({ message }: { message?: string }) {
                     <Text style={[styles.existingAccountTitle, { color: colors.text }]}>이미 모토맵 계정이 있나요?</Text>
                   </View>
                   <Text style={[styles.existingAccountText, { color: colors.textSecondary }]}>
-                    새 프로필을 만들면 기존 바이크와 주행 기록이 나뉠 수 있습니다.
+                    새로 만들면 바이크와 주행 기록이 나뉘어요.
                   </Text>
                   <Pressable onPress={handleUseExistingAccount} style={styles.existingAccountButton}>
                     <Text style={[styles.existingAccountButtonText, { color: colors.tint }]}>기존 계정에 연결하기</Text>

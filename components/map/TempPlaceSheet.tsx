@@ -513,9 +513,9 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                   onPress={() => { void refetchGas(); }}
                   style={({ pressed }) => [styles.providerRetry, { opacity: pressed || gasFetching ? 0.65 : 1 }]}>
                   <Text style={[styles.tradeAt, { color: colors.textSecondary }]}>
-                    {fuelPrices.length ? '갱신하지 못해 이전 유가를 표시하고 있어요.' : '유가를 확인하지 못했어요.'}
+                    {fuelPrices.length ? '이전 유가예요' : '유가를 불러오지 못했어요'}
                   </Text>
-                  <View style={{ alignSelf: 'flex-end' }}>
+                  <View>
                     <Text accessible={false} style={[styles.tradeAt, { color: colors.tint, opacity: gasFetching ? 0 : 1 }]}>다시 시도</Text>
                     {gasFetching && <ActivityIndicator size="small" color={colors.tint} style={StyleSheet.absoluteFill} />}
                   </View>
@@ -562,7 +562,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                 <Text
                   style={[styles.communityShareDescription, { color: colors.textSecondary }]}
                 >
-                  바이크 특화 장소는 아니지만, 라이더가 가볼 만한 곳으로 추천해요.
+                  바이크 특화 장소가 아니어도 추천할 수 있어요
                 </Text>
               </View>
             </Pressable>
@@ -581,7 +581,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                   바이크 특화 장소로 제보하기
                 </Text>
                 <Text style={[styles.submitDescription, { color: colors.textSecondary }]}>
-                  이 장소를 설명해서 알려주시면 모토맵 장소로 검토해요
+                  검토 후 모토맵 장소로 등록해요
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={20} color={colors.tint} />
@@ -627,8 +627,8 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
               ) : (
                 <Text style={[styles.emptyReviews, { color: colors.textSecondary }]}>
                   {pickAction ? '아직 리뷰가 없어요.'
-                    : user ? '아직 리뷰가 없어요. 첫 리뷰를 남겨보세요.'
-                    : '아직 리뷰가 없어요. 로그인하고 첫 리뷰를 남겨보세요.'}
+                    : user ? '첫 리뷰를 남겨보세요.'
+                    : '로그인하고 첫 리뷰를 남겨보세요.'}
                 </Text>
               )}
             </View>
@@ -648,7 +648,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
 }
 
 const styles = StyleSheet.create({
-  providerRetry: { gap: 6 },
+  providerRetry: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   sheetContainer: { zIndex: 20 },
   content: { padding: 20, paddingBottom: 120 },
   handleContainer: {

@@ -120,12 +120,7 @@ export default function RiderPlaceFacts({ placeId, showRideSummary, onReportPlac
           { borderColor: colors.border, opacity: pressed ? 0.65 : 1 },
         ]}>
         <MaterialIcons name="outlined-flag" size={19} color={colors.textSecondary} />
-        <View style={styles.changeReportCopy}>
-          <Text style={[styles.changeReportTitle, { color: colors.text }]}>장소 정보 제보</Text>
-          <Text style={[styles.changeReportDescription, { color: colors.textSecondary }]}>
-            폐업·휴업·이전 또는 달라진 정보를 알려주세요.
-          </Text>
-        </View>
+        <Text style={[styles.changeReportTitle, { color: colors.text }]}>폐업·이전 등 장소 정보 제보</Text>
         <MaterialIcons name="chevron-right" size={21} color={colors.textSecondary} />
       </Pressable>
     </View>
@@ -188,26 +183,19 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   changeReportButton: {
-    minHeight: 58,
+    minHeight: 48,
     marginTop: 10,
     paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingVertical: 8,
     borderRadius: 12,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
-  changeReportCopy: {
-    flex: 1,
-    gap: 2,
-  },
   changeReportTitle: {
+    flex: 1,
     fontSize: 13,
     fontWeight: '700',
-  },
-  changeReportDescription: {
-    fontSize: 12,
-    lineHeight: 17,
   },
 });

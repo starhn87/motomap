@@ -579,11 +579,14 @@ export default function SearchScreen() {
         ) : (
           <FlatList
             ListHeaderComponent={(unifiedSearch.isError || !!results?.failedSources?.length) ? (
-              <Text style={[styles.rowSub, { color: colors.textSecondary, padding: 20 }]}>
-                {unifiedSearch.isError
-                  ? '검색 결과를 불러오지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.'
-                  : '일부 검색 결과를 불러오지 못했어요. 확인된 결과만 표시해요.'}
-              </Text>
+              <View style={styles.searchIssue}>
+                <Text style={[styles.searchIssueText, { color: colors.textSecondary }]}>
+                  {unifiedSearch.isError ? '검색 결과를 불러오지 못했어요.' : '일부 결과를 불러오지 못했어요.'}
+                </Text>
+                <Pressable accessibilityRole="button" onPress={() => { void unifiedSearch.refetch(); }} style={styles.searchRetry}>
+                  <Text style={{ color: colors.tint, fontWeight: '700' }}>다시 시도</Text>
+                </Pressable>
+              </View>
             ) : null}
             data={favoritesFirst([
               // 정렬은 searchAll 이 지도 중심(없으면 내 위치) 기준으로 이미 했다 —
@@ -937,6 +940,9 @@ const styles = StyleSheet.create({
   listContent: {
     paddingBottom: 40,
   },
+  searchIssue: { minHeight: 52, paddingHorizontal: 20, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  searchIssueText: { flex: 1, fontSize: 13 },
+  searchRetry: { minHeight: 44, justifyContent: 'center' },
   noResult: {
     padding: 24,
     textAlign: 'center',

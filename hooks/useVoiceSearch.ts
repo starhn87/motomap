@@ -41,7 +41,7 @@ export function useVoiceSearch(onResult: (text: string, isFinal: boolean) => voi
     setListening(false);
     if (e.error === 'aborted') return;
     if (e.error === 'no-speech') {
-      onIssue?.('음성을 듣지 못했어요. 마이크를 눌러 다시 시도해 주세요.');
+      onIssue?.('음성을 듣지 못했어요. 마이크를 다시 눌러 주세요.');
       return;
     }
     if (e.error === 'not-allowed') {

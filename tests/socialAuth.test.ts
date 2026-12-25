@@ -141,5 +141,5 @@ test('알 수 없는 실패는 취소로 숨기지 않고 안내에는 원문을
   await assert.rejects(auth.signInWithSocialProvider('kakao'), (actual) => actual === error);
   assert.equal(recent.length, 0);
   assert.equal(authErrors.friendlySocialAuthError(error).includes('private'), false);
-  assert.match(authErrors.friendlySocialAuthError({ code: 'identity_already_exists' }), /기존 로그인/);
+  assert.match(authErrors.friendlySocialAuthError({ code: 'identity_already_exists' }), /기존 방식으로 로그인/);
 });

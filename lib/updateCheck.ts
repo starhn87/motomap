@@ -79,7 +79,7 @@ async function checkStoreUpdate(
     if (!latest || compareVersions(latest, current) <= 0) return false;
     await promptUpdateOnce(
       latest,
-      `모토맵 ${latest} 버전이 나왔어요. 업데이트하면 새 기능을 바로 쓸 수 있어요.`,
+      `모토맵 ${latest} 버전이 나왔어요.`,
       getStoreUrl(Platform.OS),
     );
     return true;

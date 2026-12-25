@@ -192,8 +192,8 @@ export default function ReviewList({ target, reviewQuery, allowWriting, highligh
     return (
       <Text style={[styles.empty, { color: colors.textSecondary }]}>
         {!allowWriting ? '아직 리뷰가 없어요.'
-          : user ? '아직 리뷰가 없어요. 첫 리뷰를 남겨보세요.'
-          : '아직 리뷰가 없어요. 로그인하고 첫 리뷰를 남겨보세요.'}
+          : user ? '첫 리뷰를 남겨보세요.'
+          : '로그인하고 첫 리뷰를 남겨보세요.'}
       </Text>
     );
   }
