@@ -484,7 +484,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   const favoritesSelected = useMapStore((s) => s.showFavorites);
   const toggleShowFavorites = useMapStore((s) => s.toggleShowFavorites);
   const user = useAuthStore((s) => s.user);
-  const showFavorites = !!user && favoritesSelected;
+  const showFavorites = !!user && favoritesSelected === true;
   const { data: favoritePlaces } = useFavoritePlaces(showFavorites);
   const favIds = useMemo(
     () => new Set((favoritePlaces?.places ?? []).map((p) => p.id)),
@@ -940,7 +940,8 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
       top={android ? 0 : undefined}
     />
   );
-  const favoritesAction = !!user && (
+  // 저장값을 읽은 뒤에 보여, 꺼짐에서 켜짐으로 바뀌는 모습이 시작할 때 보이지 않게 한다.
+  const favoritesAction = !!user && favoritesSelected !== null && (
     <FavoritesFab selected={showFavorites} onPress={toggleShowFavorites} top={android ? 0 : 158} />
   );
 
