@@ -61,22 +61,54 @@ class TurnCardManeuverTest {
     }
   }
 
-  @Test fun `회전이 없으면 재탐색, 이탈, 경로 확인 순으로 알리고 안내할 경로가 없으면 카드를 숨긴다`() {
-    for (onRoute in listOf(true, false)) {
-      assertEquals("경로 재탐색 중", turnCardStatus(searching = true, offRoute = false, onRoute = onRoute))
-      assertEquals("경로 재탐색 중", turnCardStatus(searching = true, offRoute = true, onRoute = onRoute))
-      assertEquals("경로 이탈", turnCardStatus(searching = false, offRoute = true, onRoute = onRoute))
+  @Test fun `회전이 없으면 재탐색, 이탈 순으로 알리고 둘 다 아니면 상태 문구를 쓰지 않는다`() {
+    assertEquals("경로 재탐색 중", turnCardStatus(searching = true, offRoute = false))
+    assertEquals("경로 재탐색 중", turnCardStatus(searching = true, offRoute = true))
+    assertEquals("경로 이탈", turnCardStatus(searching = false, offRoute = true))
+    assertEquals(null, turnCardStatus(searching = false, offRoute = false))
+  }
+
+  @Test fun `회전 정보가 없으면 다음 경유지나 목적지의 이름과 그곳까지 남은 거리를 쓴다`() {
+    val vias = listOf(6_000, 2_000)
+    val names = listOf("성심당", "한밭수목원")
+    assertEquals(RouteDestination("성심당", "경유지", 2_000, via = true), routeDestination(8_000, 9_000, vias, names, "대전역"))
+    // SDK가 지난 경유지를 아직 목록에 두어도 앞에 남은 경유지의 이름을 쓴다.
+    for (left in listOf(names, names.drop(1))) {
+      assertEquals(RouteDestination("한밭수목원", "경유지", 3_000, via = true), routeDestination(5_000, 9_000, vias, left, "대전역"))
     }
-    assertEquals("경로 확인 중", turnCardStatus(searching = false, offRoute = false, onRoute = true))
-    assertEquals(null, turnCardStatus(searching = false, offRoute = false, onRoute = false))
+    assertEquals(RouteDestination("대전역", "목적지", 1_500), routeDestination(1_500, 9_000, vias, emptyList(), " 대전역 "))
+    assertEquals(RouteDestination("대전역", "목적지", 0), routeDestination(0, 9_000, emptyList(), emptyList(), "대전역"))
+  }
+
+  @Test fun `이름을 모르면 경유지나 목적지라고 쓴다`() {
+    for (name in listOf(null, "", " ", "-")) {
+      assertEquals("목적지", routeDestination(1_500, 9_000, emptyList(), emptyList(), name)?.name)
+      assertEquals("경유지", routeDestination(1_500, 9_000, listOf(500), listOf(name), "대전역")?.name)
+    }
+    assertEquals("경유지", routeDestination(1_500, 9_000, listOf(500), emptyList(), "대전역")?.name)
+  }
+
+  @Test fun `경로에서의 자리를 모르면 경로 전체 거리를 쓰고 그것도 모르면 카드를 숨긴다`() {
+    assertEquals(RouteDestination("전체 경로", "전체 경로", 9_000), routeDestination(null, 9_000, listOf(500), listOf("성심당"), "대전역"))
+    assertEquals(null, routeDestination(null, 0, emptyList(), emptyList(), "대전역"))
+  }
+
+  @Test fun `새 경로에는 이전 경로에서 잰 거리를 쓰지 않는다`() {
+    val state = TurnGuideState()
+    val old = Any()
+    val new = Any()
+    state.routeStarted(old, 9_000)
+    state.positionUpdated(old, 5_000, true, 5.0, 1_000)
+    assertEquals(5_000, routeDestination(state.progress(old), 9_000, emptyList(), emptyList(), "대전역")?.meters)
+    assertEquals(12_000, routeDestination(state.progress(new), 12_000, emptyList(), emptyList(), "대전역")?.meters)
   }
 
   // Noto Sans KR처럼 한글은 글자 크기의 0.92배, 띄어쓰기는 0.25배, 나머지는 0.6배 폭으로 잰다.
   private fun em(text: String) = text.sumOf { if (it in '가'..'힣') .92 else if (it == ' ') .25 else .6 }.toFloat()
 
-  /** 주행 카드는 화면 크기·방향과 관계없이 212dp라 문구 폭이 112dp다. 이보다 좁은 카드는 없다. */
+  /** 주행 카드는 화면 크기·방향과 관계없이 212dp 이상이라 문구 폭이 106dp 이상이다. 이보다 좁은 카드는 없다. */
   private fun fit(text: String, scale: Float, size: Int = 17, short: String = text): ManeuverFit {
-    val width = 112 * DENSITY
+    val width = 106 * DENSITY
     val maximum = (size * scale * DENSITY).toInt()
     val minimum = minOf(maximum, MANEUVER_MINIMUM_DP * DENSITY)
     val fit = fitManeuverOrShort(text, short, width, maximum, minimum) { line, pixels -> em(line) * pixels }
@@ -87,11 +119,10 @@ class TurnCardManeuverTest {
 
   @Test fun `앱이 정한 모든 회전 문구와 상태는 가장 좁은 카드와 가장 큰 글자에서도 바뀌지 않고 한 줄에 들어간다`() {
     val texts = ((0..1_000).mapNotNull { turnCardManeuver(it) } + turnCardManeuver(0, 2, 40)!! +
-      turnCardStatus(searching = true, offRoute = false, onRoute = true)!! +
-      turnCardStatus(searching = false, offRoute = true, onRoute = true)!! +
-      turnCardStatus(searching = false, offRoute = false, onRoute = true)!! + shortManeuver(-1)).toSet()
+      turnCardStatus(searching = true, offRoute = false)!! + turnCardStatus(searching = false, offRoute = true)!! +
+      routeDestination(null, 1_000, emptyList(), emptyList(), null)!!.name + shortManeuver(-1)).toSet()
     assertTrue(texts.containsAll(listOf("도시고속 입구", "직진 후 우회전", "목적지", "경유지", "경로 이탈", "경로 재탐색 중",
-      "경로 확인 중", "다음 지점")))
+      "전체 경로", "다음 지점")))
     for (text in texts) for (scale in listOf(.85f, 1f, 1.3f, 2f)) for (size in listOf(17, 23)) {
       assertEquals("$text $scale", text, fit(text, scale, size).text)
     }
@@ -184,13 +215,23 @@ class TurnCardManeuverTest {
   }
 
   @Test fun `카드는 문구가 들어갈 만큼만 넓어지고 최대 폭을 넘지 않는다`() {
-    // 212dp 카드의 문구 자리는 112dp이고 나머지는 100dp다.
-    assertEquals(212, turnCardWidth(40f, inset = 100, minimum = 212, maximum = 244))
-    assertEquals(212, turnCardWidth(111f, inset = 100, minimum = 212, maximum = 244))
-    assertEquals(222, turnCardWidth(120.4f, inset = 100, minimum = 212, maximum = 244))
-    assertEquals(244, turnCardWidth(300f, inset = 100, minimum = 212, maximum = 244))
+    // 212dp 카드의 문구 자리는 106dp이고 나머지는 오른쪽 여백 16dp를 포함해 106dp다.
+    assertEquals(212, turnCardWidth(40f, inset = 106, minimum = 212, maximum = 312))
+    assertEquals(212, turnCardWidth(105f, inset = 106, minimum = 212, maximum = 312))
+    assertEquals(228, turnCardWidth(120.4f, inset = 106, minimum = 212, maximum = 312))
+    assertEquals(257, turnCardWidth(150f, inset = 106, minimum = 212, maximum = 312))
+    assertEquals(312, turnCardWidth(300f, inset = 106, minimum = 212, maximum = 312))
     // 화면이 좁아 최대 폭이 최소 폭보다 작으면 최소 폭을 지킨다.
-    assertEquals(212, turnCardWidth(300f, inset = 100, minimum = 212, maximum = 200))
+    assertEquals(212, turnCardWidth(300f, inset = 106, minimum = 212, maximum = 200))
+  }
+
+  @Test fun `카드의 최대 폭은 오른쪽 버튼과 속도 표지 앞에서 끝난다`() {
+    // 세로: 왼쪽 여백 12dp + 카드 + 간격 8dp + 버튼 48dp + 여백 12dp.
+    assertEquals(312, turnCardMaximum(392, landscape = false) { it })
+    assertEquals(280, turnCardMaximum(360, landscape = false) { it })
+    // 가로: 왼쪽 여백 12dp + 카드 + 간격 8dp + 표지 두 개와 간격 180dp + 경로 막대 44dp.
+    assertEquals(396, turnCardMaximum(640, landscape = true) { it })
+    assertTrue(turnCardMaximum(320, landscape = false) { it } >= 212)
   }
 
   @Test fun `정한 폭에서 다시 맞춰도 같은 문구와 크기가 나온다`() {
