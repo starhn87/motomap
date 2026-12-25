@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.Layout
 import android.text.TextPaint
@@ -28,6 +29,8 @@ private enum class Tone(val sheet: Int, val ink: Int, val muted: Int, val button
   DAY(0xFFFFFFFF.toInt(), 0xFF18181B.toInt(), 0xFF71717A.toInt(), 0xFFF4F4F5.toInt()),
   NIGHT(0xFF0A0A0A.toInt(), 0xFFFAFAFA.toInt(), 0xFFA1A1AA.toInt(), 0xFF27272A.toInt()),
 }
+
+private const val RETRY_INSET_DP = 2
 
 /** 회전 카드 자리에 놓는 도착 카드. 카드 밖의 터치는 받지 않는다. */
 @SuppressLint("ViewConstructor")
@@ -53,11 +56,13 @@ internal class GuideArrivalCardView(
     isAllCaps = false
     gravity = Gravity.CENTER
     stateListAnimator = null
-    // 장갑을 끼고도 누를 수 있는 높이.
-    minHeight = dp(56)
-    minimumHeight = dp(56)
+    // 누르는 영역은 48dp이고, 보이는 버튼은 위아래로 2dp씩 작다.
+    minHeight = dp(48)
+    minimumHeight = dp(48)
+    background = RippleDrawable(ColorStateList.valueOf(0x33808080),
+      InsetDrawable(retryShape, 0, dp(RETRY_INSET_DP), 0, dp(RETRY_INSET_DP)), null)
+    // 배경이 여백을 바꾸므로 배경 다음에 정한다.
     setPadding(dp(8), dp(8), dp(8), dp(8))
-    background = RippleDrawable(ColorStateList.valueOf(0x33808080), retryShape, null)
     setOnClickListener { onRetry() }
   }
   private val close = CloseButton(context).apply { setOnClickListener { onDismiss() } }
@@ -73,13 +78,13 @@ internal class GuideArrivalCardView(
     visibility = GONE
     addView(LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(dp(16), dp(18), dp(16), dp(16))
+      setPadding(dp(16), dp(18), dp(16), dp(16 - RETRY_INSET_DP))
       // 닫기 버튼과 겹치지 않으면서 카드 가운데에 오도록 양쪽을 똑같이 비운다.
       addRow(title, top = 0, side = 40)
       addRow(address, top = 6, side = 40)
       addRow(metrics, top = 12)
       addRow(message, top = 10)
-      addRow(retry, top = 16)
+      addRow(retry, top = 16 - RETRY_INSET_DP)
     }, LayoutParams(-1, -2))
     addView(close, LayoutParams(dp(52), dp(52), Gravity.TOP or Gravity.END))
   }

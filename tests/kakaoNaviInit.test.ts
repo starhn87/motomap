@@ -15,6 +15,7 @@ function setup(initialize: (key: string) => Promise<boolean>, key: string | unde
       isKakaoNaviAvailable: () => available, supportsKakaoNaviFeature: () => true },
     '@/stores/useLocationPrivacyStore': allowedLocationPrivacy,
     '@/lib/kakaoRouteErrors': errors,
+    '@/lib/api/kakaoLocal': {},
     '@/lib/providerErrors': provider,
   });
   return { ...init, provider };
@@ -86,7 +87,7 @@ test('초기화 대기는 공유하되 재진입마다 위치 동의를 다시 �
   await Promise.all([first,second]);
 });
 
-function guideSetup(native: Record<string, unknown>) {
+function guideSetup(native: Record<string, unknown>, coordToAddress: () => Promise<string | null> = async () => null) {
   const calls: unknown[][] = [];
   const provider = loadModule<typeof Provider>('lib/providerErrors.ts', {});
   const init = loadModule<typeof import('../lib/kakaoNaviInit')>('lib/kakaoNaviInit.ts', {
@@ -98,7 +99,7 @@ function guideSetup(native: Record<string, unknown>) {
       ...native,
     }, isKakaoNaviAvailable: () => true, supportsKakaoNaviFeature: () => true },
     '@/stores/useLocationPrivacyStore': { ...allowedLocationPrivacy, providerLocationAllowed: () => true },
-    '@/lib/kakaoRouteErrors': {}, '@/lib/providerErrors': provider,
+    '@/lib/kakaoRouteErrors': {}, '@/lib/providerErrors': provider, '@/lib/api/kakaoLocal': { coordToAddress },
   });
   return { calls, start: (address?: string) =>
     init.startAndroidGuide([127, 37.4], { longitude: 127.1, latitude: 37.5, name: '카페', address }, [], 0) };
@@ -111,7 +112,7 @@ test('목적지 주소는 안내를 시작하기 직전에 좌표와 함께 넘�
   assert.equal(calls[1][0], 'start');
 });
 
-test('주소가 없으면 null을 넘겨 이전 목적지의 주소를 지운다', async () => {
+test('주소를 찾지 못하면 null을 넘겨 이전 목적지의 주소를 지운다', async () => {
   const { calls, start } = guideSetup({});
   await start();
   await start('  ');
@@ -128,4 +129,25 @@ test('주소 함수가 없거나 실패해도 안내는 시작한다', async () 
     await start('서울시 강남구');
     assert.deepEqual(calls.map(([name]) => name), ['start']);
   }
+});
+
+test('주소가 없는 목적지는 좌표로 찾은 주소를 넘기고, 찾은 뒤에는 다시 묻지 않는다', async () => {
+  let lookups = 0;
+  const { calls, start } = guideSetup({}, async () => { lookups++; return lookups === 1 ? null : '대전 유성구 대학로 99'; });
+  await start();
+  await start();
+  await start('서울시 강남구');
+  await start();
+  assert.equal(lookups, 2);
+  assert.deepEqual(calls.filter(([name]) => name === 'address').map(([, address]) => address),
+    [null, '대전 유성구 대학로 99', '서울시 강남구', '대전 유성구 대학로 99']);
+});
+
+test('주소 조회가 끝나지 않아도 1초 안에 안내를 시작한다', async () => {
+  const { calls, start } = guideSetup({}, () => new Promise(() => {}));
+  const began = Date.now();
+  await start();
+  assert.ok(Date.now() - began < 1500);
+  assert.deepEqual(calls.map(([name]) => name), ['address', 'start']);
+  assert.equal(calls[0][1], null);
 });

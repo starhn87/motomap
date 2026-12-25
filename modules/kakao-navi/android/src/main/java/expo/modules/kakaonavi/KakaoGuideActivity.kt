@@ -125,6 +125,10 @@ private const val NEXT_TURN_DURATION_MS = 140L
 private const val LANE_FOOTER_GAP_DP = 12
 private const val TURN_SEARCHING_TEXT = "경로 재탐색 중"
 private const val TURN_OFF_ROUTE_TEXT = "경로 이탈"
+private const val TURN_CHECKING_TEXT = "경로 확인 중"
+private const val TURN_UNNAMED_TEXT = "다음 지점"
+/** 안내 중인 경로선 굵기. SDK 기본값 5에 1을 더한 값이며, SDK가 화면 밀도에 맞춰 키운다. */
+private const val ROUTE_LINE_WIDTH = 6f
 
 private class TurnCardBackground {
   private val shape = PaintDrawable()
@@ -474,10 +478,11 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
   }
 }
 
-/** 회전을 보여줄 수 없을 때 카드에 쓸 경로 상태. 알릴 상태가 없으면 null이고 카드를 숨긴다. */
-internal fun turnCardStatus(searching: Boolean, offRoute: Boolean): String? = when {
+/** 회전을 보여줄 수 없을 때 카드에 쓸 경로 상태. 안내할 경로가 없으면([onRoute]) null이고 카드를 숨긴다. */
+internal fun turnCardStatus(searching: Boolean, offRoute: Boolean, onRoute: Boolean): String? = when {
   searching -> TURN_SEARCHING_TEXT
   offRoute -> TURN_OFF_ROUTE_TEXT
+  onRoute -> TURN_CHECKING_TEXT
   else -> null
 }
 
@@ -507,18 +512,27 @@ internal fun maneuverTexts(text: String): List<String> {
     .filterIndexed { index, it -> index == 0 || (name.isNotEmpty() && it.length > 1) }.distinct()
 }
 
-/** [width]px 한 줄에 [minimum] 이상으로 들어가는 첫 문구와 크기. 없으면 null이고 그림과 거리만 보여준다. */
+/** [width]px 한 줄에 [minimum] 이상으로 들어가는 첫 문구와 크기. 없으면 null이다. */
 internal fun fitManeuver(texts: List<String>, width: Int, maximum: Int, minimum: Int, measure: (String, Int) -> Float): ManeuverFit? =
   texts.firstNotNullOfOrNull { text ->
     // 글자 폭은 크기에 정확히 비례하지 않으므로 실제 크기로 잰다.
     (maximum downTo minimum).firstOrNull { measure(text, it) <= width - 1 }?.let { ManeuverFit(text, it) }
   }
 
+/** 이름이 한 줄에 들어가지 않으면 [short]을 쓴다. 카드에 빈 문구가 남지 않게 마지막에는 [minimum]보다 작게라도 넣는다. */
+internal fun fitManeuverOrShort(
+  text: String, short: String, width: Int, maximum: Int, minimum: Int, measure: (String, Int) -> Float,
+): ManeuverFit = fitManeuver(maneuverTexts(text) + short, width, maximum, minimum, measure)
+  ?: fitManeuver(listOf(short), width, minimum, 1, measure) ?: ManeuverFit(short, 1)
+
+/** 이름 대신 쓸 짧은 동작. 코드에도 이름이 없으면 ‘다음 지점’이다. */
+internal fun shortManeuver(code: Int): String = turnCardManeuver(code) ?: TURN_UNNAMED_TEXT
+
 /** 회전 카드의 동작 문구. 동작도 지명도 모르는 지점은 null이다. */
 internal fun turnCardManeuver(
   current: Int, next: Int? = null, gapMeters: Int = 0, directionNames: List<String>? = null, nodeName: String? = null,
 ): String? = when (current) {
-  0 -> if (next == 2 && gapMeters in 1..80) "직진→우회전" else "직진"
+  0 -> if (next == 2 && gapMeters in 1..80) "직진 후 우회전" else "직진"
   1 -> "좌회전"
   2 -> "우회전"
   3 -> "유턴"
@@ -726,6 +740,8 @@ internal class KakaoGuideController(
   // SDK 카드에 마지막으로 넣은 회전 지시. 차로도 이 지시의 것을 쓴다.
   private var currentTurnGuide: KNGuide_Route? = null
   private var maneuverTitle: String? = null
+  // 이름이 한 줄에 들어가지 않을 때 대신 쓸 동작.
+  private var maneuverShort = TURN_UNNAMED_TEXT
   private var maneuverRequest = emptyList<Any?>()
   private var maneuverFit: ManeuverFit? = null
   private val turnState = TurnGuideState()
@@ -1313,6 +1329,7 @@ internal class KakaoGuideController(
       val nextRemaining = route.remainDistFromLocation(next.location)
       if (nextRemaining >= 0 && currentRemaining <= route.totalDist) currentRemaining - nextRemaining else 0
     } else 0
+    maneuverShort = shortManeuver(current?.rgCode?.value ?: -1)
     // 출발점은 지시가 아니다.
     maneuverTitle = current?.takeIf { it.rgCode.value != 100 }?.let {
       turnCardManeuver(it.rgCode.value, next?.rgCode?.value, gap, it.directionNames, it.nodeName)
@@ -1360,7 +1377,10 @@ internal class KakaoGuideController(
 
   /** 새로고침이나 자동 확인은 재탐색으로 표시하지 않는다. */
   private fun turnStatusText(): String? =
-    if (!started) null else turnCardStatus(turnState.searching || pendingEdit != null, turnState.offRoute)
+    if (!started) null else turnCardStatus(turnState.searching || pendingEdit != null, turnState.offRoute, isOnRoute())
+
+  private fun isOnRoute(): Boolean = arrival == null &&
+    guidance?.let { it.guideState == KNGuideState.KNGuideState_OnRouteGuide && !it.routesOnGuide.isNullOrEmpty() } == true
 
   /** 도착 카드는 회전 카드와 같은 자리에서 시작한다. */
   private fun layoutArrivalCard(): Boolean {
@@ -1389,7 +1409,7 @@ internal class KakaoGuideController(
       editing = previewToken != null || pendingEdit != null), night = view?.useDarkMode == true)
   }
 
-  /** [title]과 [meters]는 함께 있거나 함께 없다. 없으면 경로 상태만 보여주고, 상태도 없으면 카드를 숨긴다. */
+  /** [title]과 [meters]는 함께 있거나 함께 없다. 없으면 경로 상태만 보여주고, 안내할 경로가 없으면 카드를 숨긴다. */
   private fun updateManeuverLabel(content: View, title: String?, meters: Int?): Boolean {
     val marquee = content.findViewById<KNMarqueeTextView>(NaviResources.id.cur_direction_marquee_name)
     val label = content.findViewById<TextView>(NaviResources.id.cur_direction_name)
@@ -1415,30 +1435,31 @@ internal class KakaoGuideController(
       label.typeface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) Typeface.create(label.typeface, 600, false)
         else Typeface.create(label.typeface, Typeface.BOLD)
     }
-    val fitted = text != null && fitManeuverLabel(content, label, marquee, text, title != null)
+    val fitted = text != null && fitManeuverLabel(content, label, marquee, text, if (title != null) maneuverShort else text, title != null)
     centerWaitingText(content, label, title == null && text != null)
     return restyle || fitted || measured
   }
 
-  /** 한 줄에 들어가는 문구와 크기로 쓴다. 줄이거나 감춘 이름은 화면 낭독에 그대로 남긴다. */
-  private fun fitManeuverLabel(content: View, label: TextView, marquee: View, text: String, turn: Boolean): Boolean {
+  /** 한 줄에 들어가는 문구와 크기로 쓴다. 줄이거나 바꾼 이름은 화면 낭독에 그대로 남긴다. */
+  private fun fitManeuverLabel(content: View, label: TextView, marquee: View, text: String, short: String, turn: Boolean): Boolean {
     val banner = view?.curDirComponent ?: return false
     val width = maneuverTextWidth(content, banner)
     if (width <= 0) return false
     val maximum = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, if (isBrowsingMap()) 23f else 17f,
       label.resources.displayMetrics).roundToInt()
     val minimum = minOf(maximum, dp(MANEUVER_MINIMUM_DP))
-    val request = listOf(text, width, maximum, minimum)
+    val request = listOf(text, short, width, maximum, minimum)
     if (request != maneuverRequest) {
       val paint = TextPaint(label.paint)
-      maneuverFit = fitManeuver(maneuverTexts(text), width, maximum, minimum) { line, size ->
+      maneuverFit = fitManeuverOrShort(text, short, width, maximum, minimum) { line, size ->
         Layout.getDesiredWidth(line, paint.apply { textSize = size.toFloat() })
       }
       maneuverRequest = request
     }
-    val shown = maneuverFit?.text.orEmpty()
-    val size = (maneuverFit?.size ?: maximum).toFloat()
-    val description = text.replace("→", " 후 ").takeIf { it != shown }
+    val fit = maneuverFit ?: return false
+    val shown = fit.text
+    val size = fit.size.toFloat()
+    val description = text.takeIf { it != shown }
     // SDK 글꼴은 줄 높이가 글자보다 훨씬 크다. 가장 큰 글자의 줄 높이를 남겨 문구가 줄어도 카드 높이를 유지한다.
     val height = Paint(label.paint).apply { textSize = maximum.toFloat() }.fontMetricsInt.let { it.descent - it.ascent }
     val gravity = if (turn) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
@@ -2017,6 +2038,7 @@ internal class KakaoGuideController(
     val driveDay = KNMapRouteTheme.driveDay().apply { lineColors = trafficDay.lineColors }
     val driveNight = KNMapRouteTheme.driveNight().apply { lineColors = trafficNight.lineColors }
     listOf(driveDay, driveNight, trafficDay, trafficNight).forEach { theme ->
+      theme.lineWidth = ROUTE_LINE_WIDTH
       theme.strokeWidth = 0f
       theme.alterRouteInfo.strokeWidth = 0f
     }
@@ -2395,6 +2417,7 @@ internal class KakaoGuideController(
     }
     target?.update(mapOf(
       "goalName" to guideTrip?.goal?.name,
+      "goalAddress" to goalAddress,
       "currentLocationName" to currentPlaceName(),
       "arrived" to (arrival != null),
       "remainingTime" to lastRouteSummary?.first?.takeIf { arrival == null },

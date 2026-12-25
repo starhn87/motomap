@@ -101,8 +101,8 @@ function renderPanel(platform: 'IOS' | 'Android', state: Record<string, unknown>
       },
     };
     if (name === './useGuidePlaceLabel') return {
-      useGuidePlaceLabel: (goal: string | undefined, location: string | undefined, active: boolean, arrived?: unknown) =>
-        arrived ? useGuidePlaceLabel(goal, location, active, true) :
+      useGuidePlaceLabel: (goal: string | undefined, location: string | undefined, active: boolean, arrived?: unknown, address?: string) =>
+        arrived ? useGuidePlaceLabel(goal, location, active, true, address) :
           active && !showGoal && location ? { place: location, destination: false, label: `현재 위치 ${location}` } :
             { place: goal || '목적지', destination: true, label: `목적지 ${goal || '목적지'}` },
     };
@@ -248,26 +248,31 @@ test('길안내 버튼은 방향과 둘러보기에 맞춰 이동하고 가로 �
 });
 
 for (const platform of ['IOS', 'Android'] as const) {
-test(`${platform}: 도착하면 교대를 멈추고 지금 있는 곳만 보여주며 이름을 몰라도 목적지로 돌아가지 않는다`, () => {
+test(`${platform}: 도착하면 교대를 멈추고 목적지만 보여준다`, () => {
   const arrived = { ...summary, arrived: true, status: '' };
-  for (const showGoal of [false, true]) {
-    const text = renderPanel(platform, arrived, showGoal);
-    assert.match(text, /테헤란로/);
-    assert.doesNotMatch(text, /도착 카페/);
-  }
-  for (const [currentLocationName, place, label] of [
-    ['서초구 서초3동', '서초구 서초3동', '현재 위치 서초구 서초3동'],
-    [undefined, '현재 위치', '현재 위치'],
-  ] as const) {
-    const measurements: PanelMeasurements = { textLabels: new Map(), icons: [] };
-    const text = renderPanel(platform, { ...arrived, currentLocationName }, false, undefined, measurements);
-    assert.match(text, new RegExp(place));
-    assert.doesNotMatch(text, /도착 카페/);
-    assert.equal(measurements.textLabels?.get(place), label);
-    assert.ok(measurements.icons?.includes(platform === 'IOS' ? 'position' : 'navigate'));
+  for (const currentLocationName of ['테헤란로', undefined]) {
+    for (const showGoal of [false, true]) {
+      const measurements: PanelMeasurements = { textLabels: new Map(), icons: [] };
+      const text = renderPanel(platform, { ...arrived, currentLocationName }, showGoal, undefined, measurements);
+      assert.match(text, /도착 카페/);
+      assert.doesNotMatch(text, /테헤란로|현재 위치/);
+      assert.equal(measurements.textLabels?.get('도착 카페'), '목적지 도착 카페');
+    }
   }
 });
 }
+
+test('Android는 도착하면 네이티브가 보낸 목적지 주소를 목적지 아이콘과 함께 보여준다', () => {
+  const measurements: PanelMeasurements = { textLabels: new Map(), icons: [], textStyles: new Map() };
+  const text = renderPanel('Android', { ...summary, goalAddress: '서울 강남구 테헤란로 1', arrived: true, status: '' }, false, undefined, measurements);
+  assert.match(text, /서울 강남구 테헤란로 1/);
+  assert.doesNotMatch(text, /도착 카페/);
+  assert.equal(measurements.textLabels?.get('서울 강남구 테헤란로 1'), '목적지 서울 강남구 테헤란로 1');
+  assert.ok(!measurements.icons?.includes('navigate'));
+  assert.equal(measurements.textStyles?.get('안내 종료')?.fontSize, 18);
+  // 안내 중에는 주소가 있어도 이름을 쓴다.
+  assert.doesNotMatch(renderPanel('Android', { ...summary, goalAddress: '서울 강남구 테헤란로 1' }, true), /강남구/);
+});
 
 test('Android는 도착 카드가 떠 있는 동안에만 검색·주유소 버튼을 숨긴다', () => {
   for (const [shortcutsHidden, hidden] of [[true, true], [false, false], [undefined, false]] as const) {
@@ -290,8 +295,8 @@ test(`${platform}: 도착 뒤 문구가 비어 있으면 검색·주유소 버�
 test('iOS는 도착하면 시간·거리를 내리고 새로고침 자리에 안내 종료를 놓는다', () => {
   const arrived = renderPanel('IOS', { ...summary, arrived: 1 });
   assert.match(arrived, /안내 종료/);
-  assert.match(arrived, /테헤란로/);
-  assert.doesNotMatch(arrived, /1분|120m|도착 카페/);
+  assert.match(arrived, /도착 카페/);
+  assert.doesNotMatch(arrived, /1분|120m|테헤란로/);
   assert.doesNotMatch(renderPanel('IOS', summary), /안내 종료/);
 });
 

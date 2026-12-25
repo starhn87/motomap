@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 
 const LABEL_INTERVAL_MS = 5000;
 
-/** 안내 중에는 목적지와 지금 있는 곳을 번갈아, 도착 뒤에는 지금 있는 곳만 보여준다. */
-export function useGuidePlaceLabel(goalName?: string, currentName?: string, enabled = false, arrived = false) {
+/** 안내 중에는 목적지와 지금 있는 곳을 번갈아, 도착 뒤에는 목적지 주소(없으면 이름)만 보여준다. */
+export function useGuidePlaceLabel(
+  goalName?: string, currentName?: string, enabled = false, arrived = false, goalAddress?: string,
+) {
   const goal = goalName?.trim() || '목적지';
   const name = currentName?.trim();
   const location = name && name !== '현재 위치' ? name : '';
@@ -28,8 +30,9 @@ export function useGuidePlaceLabel(goalName?: string, currentName?: string, enab
     return () => clearTimeout(timer);
   }, [canSchedule, enabled, shownLocation]);
 
-  // 도착한 뒤에는 이름을 몰라도 이미 지나온 목적지로 돌아가지 않는다.
-  const shown = arrived ? location || '현재 위치' : enabled ? shownLocation : '';
-  if (!shown) return { place: goal, destination: true, label: `목적지 ${goal}` };
-  return { place: shown, destination: false, label: shown === '현재 위치' ? shown : `현재 위치 ${shown}` };
+  if (!arrived && enabled && shownLocation) {
+    return { place: shownLocation, destination: false, label: `현재 위치 ${shownLocation}` };
+  }
+  const place = (arrived && goalAddress?.trim()) || goal;
+  return { place, destination: true, label: `목적지 ${place}` };
 }

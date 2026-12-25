@@ -25,8 +25,8 @@ class TurnGuideStateTest {
   private fun lane(end: Int = 1_500, turn: Int = 1_500, on: Any = route) = state.showsLane(on, end, turn, now)
   /** 이탈 콜백. 화면이 하듯 직전에 보여주던 회전을 함께 넘긴다. */
   private fun leave(turn: Int = 1_500, on: Any = route) = state.outOfRoute(on, turn, now)
-  /** 회전이 없을 때 카드에 쓸 상태. null이면 카드를 숨긴다. */
-  private fun fallback() = turnCardStatus(state.searching, state.offRoute)
+  /** 회전이 없을 때 카드에 쓸 탐색 상태. null이면 경로가 있을 때 ‘경로 확인 중’, 없으면 카드를 숨긴다. */
+  private fun fallback() = turnCardStatus(state.searching, state.offRoute, onRoute = false)
 
   private fun leaveRoute() {
     state.guideReceived(route, remaining)
@@ -667,7 +667,8 @@ class TurnGuideStateTest {
             if (random.nextBoolean()) { state.routeStarted(route, remaining); known = true }
           }
         }
-        val status = turnCardStatus(state.searching, state.offRoute)
+        val status = turnCardStatus(state.searching, state.offRoute, onRoute = false)
+        assertTrue(!turnCardStatus(state.searching, state.offRoute, onRoute = true).isNullOrBlank())
         if (known) assertTrue(status != null || state.distance(route, remaining - 900, now) == 900)
         for (on in listOf(route, previous)) for (ahead in listOf(-1, 0, 100, 900)) {
           val meters = state.distance(on, remaining - ahead, now)

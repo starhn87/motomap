@@ -39,8 +39,8 @@ class TurnCardManeuverTest {
   }
 
   @Test fun `직진 뒤 80미터 이내의 실제 우회전만 합친다`() {
-    assertEquals("직진→우회전", turnCardManeuver(0, 2, 1))
-    assertEquals("직진→우회전", turnCardManeuver(0, 2, 80))
+    assertEquals("직진 후 우회전", turnCardManeuver(0, 2, 1))
+    assertEquals("직진 후 우회전", turnCardManeuver(0, 2, 80))
     for (gap in listOf(-1, 0, 81)) assertEquals("직진", turnCardManeuver(0, 2, gap))
     assertEquals("직진", turnCardManeuver(0, 6, 40))
     assertEquals("좌회전", turnCardManeuver(1, 2, 40))
@@ -61,22 +61,25 @@ class TurnCardManeuverTest {
     }
   }
 
-  @Test fun `회전이 없으면 재탐색이나 이탈만 알리고 알릴 상태가 없으면 카드를 숨긴다`() {
-    assertEquals("경로 재탐색 중", turnCardStatus(searching = true, offRoute = false))
-    assertEquals("경로 재탐색 중", turnCardStatus(searching = true, offRoute = true))
-    assertEquals("경로 이탈", turnCardStatus(searching = false, offRoute = true))
-    assertEquals(null, turnCardStatus(searching = false, offRoute = false))
+  @Test fun `회전이 없으면 재탐색, 이탈, 경로 확인 순으로 알리고 안내할 경로가 없으면 카드를 숨긴다`() {
+    for (onRoute in listOf(true, false)) {
+      assertEquals("경로 재탐색 중", turnCardStatus(searching = true, offRoute = false, onRoute = onRoute))
+      assertEquals("경로 재탐색 중", turnCardStatus(searching = true, offRoute = true, onRoute = onRoute))
+      assertEquals("경로 이탈", turnCardStatus(searching = false, offRoute = true, onRoute = onRoute))
+    }
+    assertEquals("경로 확인 중", turnCardStatus(searching = false, offRoute = false, onRoute = true))
+    assertEquals(null, turnCardStatus(searching = false, offRoute = false, onRoute = false))
   }
 
   // Noto Sans KR처럼 한글은 글자 크기의 0.92배, 띄어쓰기는 0.25배, 나머지는 0.6배 폭으로 잰다.
   private fun em(text: String) = text.sumOf { if (it in '가'..'힣') .92 else if (it == ' ') .25 else .6 }.toFloat()
 
   /** 주행 카드는 화면 크기·방향과 관계없이 212dp라 문구 폭이 112dp다. 이보다 좁은 카드는 없다. */
-  private fun fit(text: String, scale: Float, size: Int = 17): ManeuverFit? {
+  private fun fit(text: String, scale: Float, size: Int = 17, short: String = text): ManeuverFit {
     val width = 112 * DENSITY
     val maximum = (size * scale * DENSITY).toInt()
     val minimum = minOf(maximum, MANEUVER_MINIMUM_DP * DENSITY)
-    val fit = fitManeuver(maneuverTexts(text), width, maximum, minimum) { line, pixels -> em(line) * pixels } ?: return null
+    val fit = fitManeuverOrShort(text, short, width, maximum, minimum) { line, pixels -> em(line) * pixels }
     assertTrue("$text → ${fit.text}", fit.text.length > 1 && '\n' !in fit.text && '…' !in fit.text)
     assertTrue("$text → ${fit.text} (${fit.size})", em(fit.text) * fit.size <= width && fit.size in minimum..maximum)
     return fit
@@ -84,35 +87,53 @@ class TurnCardManeuverTest {
 
   @Test fun `앱이 정한 모든 회전 문구와 상태는 가장 좁은 카드와 가장 큰 글자에서도 바뀌지 않고 한 줄에 들어간다`() {
     val texts = ((0..1_000).mapNotNull { turnCardManeuver(it) } + turnCardManeuver(0, 2, 40)!! +
-      turnCardStatus(searching = true, offRoute = false)!! + turnCardStatus(searching = false, offRoute = true)!!).toSet()
-    assertTrue(texts.containsAll(listOf("도시고속 입구", "직진→우회전", "목적지", "경유지", "경로 이탈", "경로 재탐색 중")))
+      turnCardStatus(searching = true, offRoute = false, onRoute = true)!! +
+      turnCardStatus(searching = false, offRoute = true, onRoute = true)!! +
+      turnCardStatus(searching = false, offRoute = false, onRoute = true)!! + shortManeuver(-1)).toSet()
+    assertTrue(texts.containsAll(listOf("도시고속 입구", "직진 후 우회전", "목적지", "경유지", "경로 이탈", "경로 재탐색 중",
+      "경로 확인 중", "다음 지점")))
     for (text in texts) for (scale in listOf(.85f, 1f, 1.3f, 2f)) for (size in listOf(17, 23)) {
-      assertEquals("$text $scale", text, fit(text, scale, size)?.text)
+      assertEquals("$text $scale", text, fit(text, scale, size).text)
     }
   }
 
   @Test fun `들어가는 문구는 줄이지 않고 원래 크기로 쓴다`() {
-    for (text in listOf("우회전", "목적지", "경유지", "경로 이탈", "성수대교 방면")) assertEquals(ManeuverFit(text, 17 * DENSITY), fit(text, 1f))
+    for (text in listOf("직진 후 우회전", "우회전", "목적지", "경유지", "경로 이탈", "성수대교 방면")) assertEquals(ManeuverFit(text, 17 * DENSITY), fit(text, 1f))
   }
 
   @Test fun `긴 SDK 이름은 괄호, 두 번째 이름, 방면, 뒤쪽 낱말 순으로 빼며 처음 들어가는 것을 쓴다`() {
     assertEquals(listOf("판교(분당구), 성남 시청 방면", "판교, 성남 시청 방면", "판교 방면", "판교"), maneuverTexts("판교(분당구), 성남 시청 방면"))
-    assertEquals("국립과학관 방면", fit("국립과학관(대전 유성구) 방면", 1f)?.text)
-    assertEquals("엑스포공원 방면", fit("엑스포공원, 대덕연구단지 방면", 1f)?.text)
-    assertEquals("국립중앙과학관", fit("국립중앙과학관 방면", 1f)?.text)
-    assertEquals("대전시립미술관", fit("대전시립미술관 이응노미술관 한밭수목원 방면", 2f)?.text)
+    assertEquals("국립과학관 방면", fit("국립과학관(대전 유성구) 방면", 1f).text)
+    assertEquals("엑스포공원 방면", fit("엑스포공원, 대덕연구단지 방면", 1f).text)
+    assertEquals("국립중앙과학관", fit("국립중앙과학관 방면", 1f).text)
+    assertEquals("대전시립미술관", fit("대전시립미술관 이응노미술관 한밭수목원 방면", 2f).text)
     // 가운뎃점이 숫자 사이에 있으면 이름의 일부다.
     assertEquals(listOf("4·19사거리 방면", "4·19사거리"), maneuverTexts("4·19사거리 방면"))
     // 한 글자만 남으면 뜻이 통하지 않는다.
     assertEquals(listOf("구 대전광역시유성구청 방면", "구 대전광역시유성구청"), maneuverTexts("구 대전광역시유성구청 방면"))
   }
 
-  @Test fun `어떤 이름도 한 줄에 들어가지 않으면 낱말을 자르거나 더 줄이지 않고 문구를 비운다`() {
-    for (scale in listOf(1f, 2f)) assertEquals(null, fit("대전광역시유성구청소년수련관앞삼거리 방면", scale))
+  @Test fun `어떤 이름도 한 줄에 들어가지 않으면 짧은 동작을 쓰고 전체 이름은 낭독에 남긴다`() {
+    val name = "대전광역시유성구청소년수련관앞삼거리 방면"
+    val shorts = mapOf(7 to "고속도로 출구", 9 to "우측 출구", 19 to "2시 방향", 2 to "우회전", -1 to "다음 지점", 906 to "다음 지점")
+    for ((code, short) in shorts) {
+      assertEquals(short, shortManeuver(code))
+      for (scale in listOf(1f, 2f)) assertEquals(short, fit(name, scale, short = shortManeuver(code)).text)
+    }
+    // 이름이 들어가면 이름을 먼저 쓴다.
+    assertEquals("성수대교 방면", fit("성수대교 방면", 1f, short = "2시 방향").text)
     val source = java.io.File("src/main/java/expo/modules/kakaonavi/KakaoGuideActivity.kt").readText()
     val label = source.substringAfter("private fun fitManeuverLabel").substringBefore("private fun maneuverTextWidth")
-    assertTrue(label.contains("maneuverFit?.text.orEmpty()") && label.contains("""text.replace("→", " 후 ").takeIf { it != shown }""") &&
+    assertTrue(label.contains("text.takeIf { it != shown }") &&
       label.contains("label.contentDescription = description"))
+  }
+
+  @Test fun `아주 좁은 자리에서도 문구가 비지 않는다`() {
+    for (width in listOf(1, 20, 60)) {
+      val fit = fitManeuverOrShort("대전광역시유성구청 방면", "우측 출구", width, 51, 42) { line, pixels -> em(line) * pixels }
+      assertEquals("우측 출구", fit.text)
+      assertTrue(width == 1 || em(fit.text) * fit.size <= width)
+    }
   }
 
   @Test fun `회전 카드 문구는 한 줄이고 말줄임을 쓰지 않는다`() {

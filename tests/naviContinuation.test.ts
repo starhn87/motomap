@@ -100,6 +100,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/lib/recentSearches': { loadRecentSearches: async () => [], recentTargets: () => [] },
     '@/lib/guideEvents': { markGuideStarted() { calls.marker++; } },
     '@/lib/kakaoNaviInit': { ensureKakaoNaviReady: async () => {},
+      async findGuideGoalAddress() { return null; },
       async passGuideGoalAddress(target: any) { calls.order.push('address'); calls.addresses.push(target.address); },
       async startAndroidGuide(...args: any[]) { calls.androidStarted.push(args); } },
     '@/lib/analytics': { createAnalyticsId: () => 'new', track: { navigationStarted() { calls.tracked++; } } },

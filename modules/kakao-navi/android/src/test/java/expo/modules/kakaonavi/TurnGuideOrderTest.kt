@@ -42,10 +42,11 @@ class TurnGuideOrderTest {
     assertTrue(body("private fun replaceTrafficRoute(").contains("if (!holdsTurn(previous, next)) currentTurnGuide = null"))
   }
 
-  @Test fun `회전이 없으면 상태만 쓰고 상태도 없으면 카드를 숨긴다`() {
+  @Test fun `회전이 없으면 상태만 쓰고 안내할 경로가 없으면 카드를 숨긴다`() {
     val status = body("private fun turnStatusText(")
     val label = body("private fun updateManeuverLabel(")
-    assertTrue(source.contains("turnCardStatus(turnState.searching || pendingEdit != null, turnState.offRoute)"))
+    assertTrue(source.contains("turnCardStatus(turnState.searching || pendingEdit != null, turnState.offRoute, isOnRoute())"))
+    assertTrue(source.contains("private fun isOnRoute(): Boolean = arrival == null &&"))
     assertTrue(!status.contains("roadName"))
     assertOrder(label, "val text = title ?: turnStatusText()", "if (text == null) turnCardOpacity.apply(",
       "text != null && fitManeuverLabel(")
