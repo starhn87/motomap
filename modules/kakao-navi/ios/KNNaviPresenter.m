@@ -1360,6 +1360,28 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   self.shownTurnPosition = shown ? position : nil;
 }
 
+// 보일 회전을 모르면 경로 자체에서 아는 다음 경유지나 목적지까지의 거리를 쓴다. 위치를 모르면 경로 전체에서 잰다.
+- (void)showPlaceOnRoute:(KNRoute *)route position:(KNLocation *)position inView:(KNNaviRouteView *)routeView {
+  KNTrip *trip = self.guidance.trip ?: self.trip;
+  NSString *name = trip.goal.name, *fallback = KNNaviManeuverTitle(KNRGCode_Goal, 0, 0);
+  SInt32 remaining = position ? [route remainDistFromLocation:position] : -1;
+  if (remaining < 0) remaining = route.totalDist > 0 ? route.totalDist : -1;
+  SInt32 distance = remaining;
+  NSString *viaTitle = KNNaviManeuverTitle(KNRGCode_Via, 0, 0);
+  KNPOI *via = KNNaviTripRemainingVias(trip).firstObject;
+  for (KNDirection *direction in via ? route.mainDirectionList : @[]) {
+    SInt32 beyond = [route remainDistFromLocation:direction.location];
+    if (![KNNaviManeuverTitle(direction.rgCode, 0, 0) isEqualToString:viaTitle] || beyond < 0 || beyond > remaining) continue;
+    // SDK가 남은 경유지에 다시 매긴 ‘경유지1’ 같은 이름은 번호 없이 쓴다.
+    BOOL numbered = [via.name rangeOfString:@"^경유지\\s*\\d*$" options:NSRegularExpressionSearch].location != NSNotFound;
+    name = numbered ? nil : via.name;
+    fallback = viaTitle;
+    distance = remaining - beyond;
+    break;
+  }
+  [routeView showPlace:name fallback:fallback atDistance:distance];
+}
+
 - (void)updateManeuverInView:(KNNaviRouteView *)routeView {
   KNRoute *primary = self.guidance.routesOnGuide.firstObject;
   // 경로를 바꾼 직후 routesOnGuide가 잠깐 이전 경로를 돌려줘도 새 경로로 이어서 보인다.
@@ -1389,10 +1411,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   BOOL holdingLostTurn = self.routeLostAt && self.lostTurnHoldEnd.timeIntervalSinceNow > 0;
   BOOL rerouting = switching || (self.trafficRouteChanging && self.routeLostAt);
   // 탐색이 실패나 경로 유지로 끝났어도 돌아온 것이 확인되기 전에는 지난 회전 대신 이탈 상태를 보인다.
-  // 경로는 있는데 보일 지점과 거리를 아직 모르면 카드를 비우지 않고 확인 중이라고 알린다.
-  BOOL guidingRoute = primary && self.guidance.guideState == KNGuideState_OnRouteGuide;
-  NSString *status = rerouting ? KNNaviReroutingStatus : self.routeLostAt ? KNNaviOffRouteStatus :
-      guidingRoute ? KNNaviCheckingStatus : nil;
+  NSString *status = rerouting ? KNNaviReroutingStatus : self.routeLostAt ? KNNaviOffRouteStatus : nil;
   if (switching || (self.routeLostAt && !holdingLostTurn)) [self clearConfirmedTurn];
   if (holdingLostTurn && self.confirmedTurn) {
     [routeView holdTurn:self.confirmedTurn from:self.confirmedTurnPosition];
@@ -1434,18 +1453,20 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
       [routeView holdTurn:held from:self.confirmedTurnPosition];
       [routeView updateManeuverWithGuide:held recentGuide:nil route:self.confirmedTurnRoute
                                 position:self.confirmedTurnPosition status:status];
+      if (!routeView.maneuverTitle) [self showPlaceOnRoute:primary position:nil inView:routeView];
       [self recordShownTurn:held route:self.confirmedTurnRoute position:self.confirmedTurnPosition inView:routeView];
       return;
     }
   }
   if (usable && position && !shown && !recent) {
-    // 목록에 목적지조차 없으면 목적지까지 남은 거리만 보인다. 이미 지난 회전은 이탈 뒤에도 되살리지 않는다.
+    // 이미 지난 회전은 이탈 뒤에도 되살리지 않는다.
     [self clearConfirmedTurn];
-    [routeView showGoalAtDistance:[route remainDistFromLocation:position]];
+    [self showPlaceOnRoute:route position:position inView:routeView];
     [self recordShownTurn:nil route:nil position:nil inView:routeView];
     return;
   }
   [routeView updateManeuverWithGuide:shown recentGuide:recent route:route position:position status:status];
+  if (usable && !routeView.maneuverTitle) [self showPlaceOnRoute:route position:position inView:routeView];
   [self recordShownTurn:shown ?: recent route:primary position:position inView:routeView];
 }
 
