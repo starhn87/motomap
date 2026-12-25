@@ -282,20 +282,37 @@ test('출발·도착·경유 편집에서 지도 선택은 장소 ID를 보존�
   for (const draftKey of ['start', 'goal', 'via-1']) {
     const f = setup(); f.props.draftKey = draftKey; f.render();
     const point = { name: '즐겨찾기 카페', latitude: 37.5, longitude: 127, placeId: 'favorite-place', address: '주소' };
-    f.find('MapPickerModal')!.props.onPick(point); f.render();
-    // iOS는 지도 모달이 다 내려간 뒤에 넘긴다. 두 모달이 함께 닫히며 화면이 바뀌면 검은 화면이 남는다.
-    assert.equal(f.selections.length, 0, '지도 모달이 내려가기 전에는 고르지 않는다');
-    assert.equal(f.find('MapPickerModal')!.props.visible, false);
-    f.find('MapPickerModal')!.props.onDismiss(); await f.flush();
-    assert.equal(f.selections.length, 1, '받침 타이머가 돌아도 한 번만 고른다');
+    openMap(f);
+    const picker = () => f.find('MapPickerModal')!.props;
+    // iOS는 검색 창 안의 층으로 띄운다. 모달이 하나라 함께 닫혀도 검은 화면이 남지 않는다.
+    assert.equal(picker().layer, true);
+    picker().onPick(point); picker().onPick(point); await f.flush();
+    assert.equal(f.selections.length, 1, '연달아 눌러도 한 번만 고른다');
+    assert.equal(picker().visible, true, '고른 뒤 검색 목록이 다시 보이지 않게 지도를 그대로 둔다');
+    f.props.visible = false; f.render();
+    assert.equal(picker().visible, true, '창이 내려가는 동안에도 지도를 유지한다');
+    f.props.visible = true; f.render();
+    assert.equal(picker().visible, false, '다시 열면 검색부터 시작한다');
     assert.equal(f.selections[0].placeId, 'favorite-place');
     assert.equal(f.selections[0].name, '즐겨찾기 카페');
     assert.equal(f.requests.length, 0);
   }
+});
+
+test('길안내 위 검색은 지도 모달이 다 내려간 뒤 한 번만 고른다', async () => {
+  const point = { name: '카페', latitude: 37.5, longitude: 127, address: '주소' };
+  const f = setup(); f.props.guideLandscape = false; f.render();
+  const picker = () => f.find('MapPickerModal')!.props;
+  assert.equal(picker().layer, false);
+  picker().onPick(point); f.render();
+  assert.equal(f.selections.length, 0, '지도 모달이 내려가기 전에는 고르지 않는다');
+  assert.equal(picker().visible, false);
+  picker().onDismiss(); await f.flush();
+  assert.equal(f.selections.length, 1, '받침 타이머가 돌아도 한 번만 고른다');
   // onDismiss가 오지 않아도 받침 타이머로 고른다.
-  const f = setup(); f.props.draftKey = 'goal'; f.render();
-  f.find('MapPickerModal')!.props.onPick({ name: '카페', latitude: 37.5, longitude: 127, address: '주소' }); await f.flush();
-  assert.equal(f.selections.length, 1);
+  const late = setup(); late.props.guideLandscape = false; late.render();
+  late.find('MapPickerModal')!.props.onPick(point); await late.flush();
+  assert.equal(late.selections.length, 1);
 });
 
 

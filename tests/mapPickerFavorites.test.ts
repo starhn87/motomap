@@ -54,6 +54,7 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
     '@/hooks/useFavorites': { useFavoritePlaces: () => ({ data: favorites }) },
     '@/constants/markerImages': { placeMarkerImage: (category: string, options: { favorite?: boolean }) => options.favorite ? 'favorite-pin' : `${category}-pin`, GENERAL_MARKER_FAV: 'general-favorite-pin', GENERAL_MARKER_CIRCLE: 'general-circle' },
     '@/lib/api/favorites': { findGeneralFavorite: (list: any[], place: any) => list.find(item => item.name === place.name) },
+    '@/components/map/MapPickerLayer': { __esModule: true, default: 'MapPickerLayer' },
     '@/components/map/FavoritePlaceMarkers': { __esModule: true, default: 'Favorites' },
     '@/components/map/MarkerMotion': {
       MarkerMotionContext: { Provider: 'MarkerMotionProvider' },
