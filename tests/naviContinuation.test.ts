@@ -14,6 +14,7 @@ let windowHeight = 900;
 let routeFailure: { alternatives: any[] } | null = null;
 // 기기 위치 상태 — 기본은 권한 있음, 위치 켜짐, GPS 실패
 let device = { permission: 'granted', services: true, gps: false };
+let mapShot: string | null = null;
 let awaitingPresentation = false;
 let trackedLocation: { latitude: number; longitude: number } | null = null;
 let appStateListeners: ((state: string) => void)[] = [];
@@ -95,6 +96,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/lib/naviParams': { ...naviParams, parseNaviParams() { return { goal, start: noGPS ? null : [127, 37.4], startName: null, userVias: [], courseVias: [] }; } },
     '@/lib/navigation': { MODAL_CLOSE_MS: 0 },
     '@/hooks/useLaunchCheck': { useLaunchCheck: () => ({ checked: true, ready() {} }) },
+    '@/lib/previewMapShot': { capturePreviewMap: async () => { calls.order.push('shot'); return mapShot; }, releasePreviewMapShot() {} },
     '@/lib/mapFocus': { hasMapOverlayInStack: () => false },
     '@/stores/useMapStore': { useMapStore: Object.assign((s: any) => s({ userLocation: trackedLocation, requestMapReset() {} }), { getState: () => ({ userLocation: trackedLocation, requestMapReset() {} }) }) },
     '@/hooks/useUserLocation': { useUserLocation() {} },
@@ -560,7 +562,7 @@ test('새 경로에서 GPS 확인 실패 뒤 닫지 않고 지정 출발지로 �
 test('주소는 안내를 시작하거나 바꾸기 직전에 넘기고 새 목적지의 주소를 세션에 남긴다', async () => {
   const ios = setup(false, null, false, 2, true, 'ios', false, true);
   ios.start(); ios.render(); await ios.flush(); await ios.settle();
-  assert.deepEqual(ios.calls.order, ['address', 'start']);
+  assert.deepEqual(ios.calls.order, ['shot', 'address', 'start']);
   ios.unmount();
 
   nextGoal.address = '서울시 강남구';
@@ -574,6 +576,27 @@ test('주소는 안내를 시작하거나 바꾸기 직전에 넘기고 새 목�
     edit.finishAudit(); await edit.flush();
     edit.unmount();
   } finally { delete nextGoal.address; }
+});
+
+test('안내 시작을 누르면 보던 지도를 그림으로 남긴 뒤에만 지도를 내린다', async () => {
+  mapShot = 'file:///map.jpg';
+  try {
+    const f = setup(false, null, false, 2, true, 'ios', false, true);
+    const preview = () => f.nodes().find(node => node.type === '@/components/navi/PreviewMap');
+    const shot = () => f.nodes().find(node => node.type === 'Image');
+    f.start(); f.render(); await f.flush();
+    assert.equal(shot()!.props.source.uri, mapShot);
+    assert.ok(preview(), '그림이 화면에 그려지기 전에는 지도를 남긴다');
+    assert.equal(f.calls.started, 0);
+    shot()!.props.onLoad(); f.render(); await f.settle();
+    assert.equal(preview(), undefined);
+    assert.ok(shot(), '길안내가 덮을 때까지 그림이 자리를 채운다');
+    assert.equal(f.calls.started, 1);
+    f.listeners.onGuideFailed(); f.render();
+    assert.ok(preview());
+    assert.equal(shot(), undefined);
+    f.unmount();
+  } finally { mapShot = null; }
 });
 
 test('길안내 위에서 연 미리보기는 화면 교체가 끝난 뒤에만 안내 화면을 내린다', async () => {
