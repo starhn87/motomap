@@ -7,7 +7,6 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   StyleSheet,
@@ -38,26 +37,24 @@ import TempPlaceSheet, { type TempPlace } from '@/components/map/TempPlaceSheet'
 import { CATEGORIES } from '@/constants/categories';
 import { placeMarkerImage } from '@/constants/markerImages';
 import PlaceMarkerTransition from '@/components/map/PlaceMarkerTransition';
-import {
-  searchAll,
-  SEARCH_RADIUS_M,
-} from '@/lib/api/search';
+import { SEARCH_RADIUS_M } from '@/lib/api/search';
 import { useSearchAnchor } from '@/hooks/useSearchAnchor';
-import { sameSearchPlace } from '@/lib/placeSearchResults';
+import {
+  compactPlaceName, exactKakaoRows, exactPlaceTargets, isCompleteKakaoPage, nearbyExternalRows, openExactPlace,
+  searchNearKey, searchResultQueries, trackSearchResults,
+} from '@/lib/exactPlaceSearch';
 import { useBikePlaceMatches } from '@/hooks/useRiderInsights';
 import { usePlaceOperationalStatuses } from '@/hooks/usePlaceOperationalStatus';
 import type { KakaoLocalResult } from '@/lib/api/kakaoLocal';
-import { searchExternalPlacesPage, externalPlaceAttribution, externalPlaceCounts, externalPlaceSource } from '@/lib/api/externalPlaces';
+import { externalPlaceAttribution, externalPlaceSource } from '@/lib/api/externalPlaces';
 import { addRecentSearch } from '@/lib/recentSearches';
 import { createAnalyticsId, track, type SearchSource } from '@/lib/analytics';
 import { describeOpenState, getOpenState } from '@/lib/hours';
 import { approxMeters } from '@/lib/distance';
-import { focusPlaceOnMap, focusPointOnMap } from '@/lib/mapFocus';
-import { queryKeys } from '@/lib/queryKeys';
 import { SEARCH_RESULTS_MIDDLE_SNAP_INDEX, useIOSSearchResultsSheetGestures } from '@/lib/searchResultsSheetGestures';
 import type { Place, RidingGuideSearchResult } from '@/types';
 import Skeleton from '@/components/ui/Skeleton';
-import { friendlyProviderError, retryProviderQuery, ProviderError } from '@/lib/providerErrors';
+import { friendlyProviderError, ProviderError } from '@/lib/providerErrors';
 import { getSearchResultsSheetSnapPoints, SEARCH_AREA_BUTTON_TOP } from '@/lib/searchResultsLayout';
 
 // 지도에 뿌리는 결과 상한 — 등록 장소가 광범위한 검색어(예: "카페")일 때
@@ -68,8 +65,6 @@ type ResultItem =
   | { kind: 'place'; place: Place }
   | { kind: 'riding'; guide: RidingGuideSearchResult }
   | { kind: 'kakao'; k: KakaoLocalResult };
-
-type ExactPlaceTarget = Exclude<ResultItem, { kind: 'riding' }>;
 
 function resultKey(item: ResultItem): string {
   if (item.kind === 'place') return `place-${item.place.id}`;
@@ -96,10 +91,6 @@ function ResultListSkeleton() {
 
 function hasParkingInfo(place: Place): boolean {
   return !!place.parkingInfo?.trim() || place.tags.some((tag) => /주차/.test(tag));
-}
-
-function compactPlaceName(value: string): string {
-  return value.trim().toLowerCase().replace(/[\s·._-]/g, '');
 }
 
 // 상세 시트가 화면 아래를 덮으므로 카메라 중심을 남쪽으로 내려 고른 장소를
@@ -153,9 +144,7 @@ export default function SearchResultsScreen() {
   const [canSearchArea, setCanSearchArea] = useState(false);
   const cameraCenterRef = useRef(initialNear);
   const activeNear = searchNear;
-  const nearKey = activeNear
-    ? `${activeNear.latitude.toFixed(3)},${activeNear.longitude.toFixed(3)}`
-    : 'all';
+  const nearKey = searchNearKey(activeNear);
 
   useEffect(() => {
     if (!searchNear && initialNear) {
@@ -167,85 +156,26 @@ export default function SearchResultsScreen() {
   const locationAllowed = useProviderLocationAllowed('motomap');
   const hasQuery = !!query.trim();
   const requestEnabled = locationAllowed && !!activeNear && hasQuery;
-  const resultsQuery = useQuery({
-    queryKey: queryKeys.search.registered(query, nearKey, areaSearchRevision),
-    queryFn: ({ signal }) => searchAll(query, activeNear, true, signal),
-    enabled: requestEnabled,
-    retry: retryProviderQuery,
-  });
-  const kakaoQuery = useQuery({
-    queryKey: queryKeys.search.kakao(query, nearKey, areaSearchRevision),
-    queryFn: ({ signal }) =>
-      searchExternalPlacesPage(query, activeNear, { throwOnError: true, signal }),
-    enabled: requestEnabled,
-    retry: retryProviderQuery,
-  });
+  const queries = searchResultQueries(query, activeNear, areaSearchRevision);
+  const resultsQuery = useQuery({ ...queries.registered, enabled: requestEnabled });
+  const kakaoQuery = useQuery({ ...queries.external, enabled: requestEnabled });
   const results = resultsQuery.data;
   const kakaoPage = kakaoQuery.data;
   const kakaoResults = kakaoPage?.results;
   const compactQuery = compactPlaceName(query);
   const exactTransitionPending = exactTransitionQuery === compactQuery;
-  const exactKakaoMatches = useMemo(() => {
-    if (!compactQuery) return undefined;
-    return (kakaoResults ?? []).filter(
-      (result) =>
-        compactPlaceName(result.placeName) === compactQuery &&
-        Number.isFinite(result.latitude) &&
-        Number.isFinite(result.longitude) &&
-        result.latitude >= 32 &&
-        result.latitude <= 39 &&
-        result.longitude >= 124 &&
-        result.longitude <= 132,
-    );
-  }, [compactQuery, kakaoResults]);
-  const kakaoResultSetComplete =
-    !!kakaoPage &&
-    kakaoPage.isEnd &&
-    kakaoPage.totalCount === kakaoPage.pageableCount &&
-    kakaoPage.pageableCount === kakaoPage.results.length &&
-    kakaoPage.results.every(row => externalPlaceSource(row) === 'kakao');
+  const exactKakaoMatches = useMemo(() => exactKakaoRows(query, kakaoResults), [query, kakaoResults]);
+  const kakaoResultSetComplete = isCompleteKakaoPage(kakaoPage);
   const uniqueExactKakao =
-    kakaoResultSetComplete && exactKakaoMatches?.length === 1
-      ? exactKakaoMatches[0]
-      : undefined;
+    kakaoResultSetComplete && exactKakaoMatches.length === 1 ? exactKakaoMatches[0] : undefined;
   const nearbyKakaoResults = useMemo(
-    () =>
-      (kakaoResults ?? []).filter(
-        (k) =>
-          !!activeNear &&
-          approxMeters(
-            { latitude: k.latitude, longitude: k.longitude },
-            activeNear,
-          ) <= SEARCH_RADIUS_M &&
-          !(results?.places ?? []).some((place) =>
-            sameSearchPlace(place, k),
-          ),
-      ),
+    () => nearbyExternalRows(kakaoResults, results?.places ?? [], activeNear),
     [kakaoResults, results?.places, activeNear],
   );
-  const exactPlaceTargets = useMemo<ExactPlaceTarget[]>(() => {
-    if (!compactQuery) return [];
-    const registered = results?.places ?? [];
-    const targets: ExactPlaceTarget[] = registered
-      .filter((place) => compactPlaceName(place.name) === compactQuery)
-      .map((place) => ({ kind: 'place' as const, place }));
-    for (const k of exactKakaoMatches ?? []) {
-      const registeredMatch = registered.find((place) =>
-        sameSearchPlace(place, k),
-      );
-      if (registeredMatch) {
-        const alreadyAdded = targets.some(
-          (target) => target.kind === 'place' && target.place.id === registeredMatch.id,
-        );
-        if (!alreadyAdded) {
-          targets.push({ kind: 'place', place: registeredMatch });
-        }
-      } else {
-        targets.push({ kind: 'kakao', k });
-      }
-    }
-    return targets;
-  }, [compactQuery, exactKakaoMatches, results?.places]);
+  const exactTargets = useMemo(
+    () => exactPlaceTargets(query, results?.places ?? [], exactKakaoMatches),
+    [query, exactKakaoMatches, results?.places],
+  );
   const { data: favorites } = useFavoritePlaces();
   const isFavorite = favoriteMatcher(favorites);
   const candidates = useMemo(() => mergeFavoriteCandidates({ places: results?.places ?? [], kakaoOnly: nearbyKakaoResults }, favorites, query,
@@ -299,9 +229,9 @@ export default function SearchResultsScreen() {
     sourcesReady &&
     !searchFailed &&
     uniqueExactKakaoIsRemote &&
-    exactPlaceTargets.length === 1 &&
+    exactTargets.length === 1 &&
     exactFallbackQuery !== compactQuery;
-  const exactFocusTarget = exactPlaceTargets.length === 1 ? exactPlaceTargets[0] : undefined;
+  const exactFocusTarget = exactTargets.length === 1 ? exactTargets[0] : undefined;
   const redirectingToExact =
     !hasSavedCandidate &&
     sourcesReady &&
@@ -367,27 +297,10 @@ export default function SearchResultsScreen() {
     const resultSet = `near:${nearKey}:${areaSearchRevision}`;
     if (viewedResultSets.current.has(resultSet)) return;
     viewedResultSets.current.add(resultSet);
-    const registeredCount = results?.places.length ?? 0;
-    const externalCounts = externalPlaceCounts(nearbyKakaoResults);
-    const ridingGuideCount = results?.ridingGuides.length ?? 0;
-    track.searchResultsViewed({
-      search_id: searchId,
-      source: searchSource,
-      query,
-      registered_count: registeredCount,
-      ...externalCounts,
-      course_count: 0,
-      riding_guide_count: ridingGuideCount,
+    trackSearchResults({
+      searchId, source: searchSource, query, results, nearbyExternal: nearbyKakaoResults,
       scope: exactFallbackQuery === compactQuery ? 'all' : 'near',
     });
-    if (registeredCount === 0) {
-      track.searchNoResults({
-        search_id: searchId,
-        source: searchSource,
-        query,
-        ...externalCounts,
-      });
-    }
   }, [
     query,
     loading,
@@ -469,25 +382,11 @@ export default function SearchResultsScreen() {
     midSnap,
   ]);
 
-  // 빈 결과·오류·직접 포커스 화면에서는 네이티브 지도를 언마운트한다. 같은 라우트에서
+  // 빈 결과·오류 화면에서는 네이티브 지도를 언마운트한다. 같은 라우트에서
   // 결과가 생기면 새 지도 초기화가 끝난 뒤에만 카메라를 맞추도록 readiness도 버린다.
   useEffect(() => {
-    if (
-      showEmpty ||
-      searchFailed ||
-      resolvingExactRemote ||
-      exactTransitionPending ||
-      redirectingToExact
-    ) {
-      setMapReady(false);
-    }
-  }, [
-    showEmpty,
-    searchFailed,
-    resolvingExactRemote,
-    exactTransitionPending,
-    redirectingToExact,
-  ]);
+    if (showEmpty || searchFailed) setMapReady(false);
+  }, [showEmpty, searchFailed]);
 
   // 고르면 이 화면 안에서 상세 시트를 연다 — 지도 탭과 같은 시트를 재사용한다
   // 지도에서 마커를 눌렀을 때는 줌을 건드리지 않는다. 이미 그 지도를 보고 있는
@@ -571,53 +470,13 @@ export default function SearchResultsScreen() {
     }
   };
 
-  // 정규화한 이름이 정확히 같은 장소가 하나뿐이면 결과 목록을 거치지 않는다.
-  // 등록 장소를 우선해 지도 상세로 보내고, 등록되지 않은 곳만 카카오 좌표로 연다.
+  // 정규화한 이름이 정확히 같은 장소가 하나뿐이면 결과 목록을 거치지 않는다. 입력 화면이 시간 안에 정하지 못했거나
+  // 지도 검색바의 음성 검색으로 들어온 때에만 여기서 연다. 그동안 결과 지도의 '검색 중'을 그대로 둔다(SEARCH-042).
   useEffect(() => {
     if (!redirectingToExact || !exactFocusTarget) return;
     exactFocusHandledQueryRef.current = compactQuery;
     setExactTransitionQuery(compactQuery);
-    if (exactFocusTarget.kind === 'place') {
-      const { place } = exactFocusTarget;
-      track.searchResultSelected({
-        search_id: searchId,
-        result_type: 'registered',
-        rank: 0,
-        source: searchSource,
-      });
-      void addRecentSearch({ type: 'place', place });
-      focusPlaceOnMap(place.id, { source: 'search', place });
-      return;
-    }
-    const { k } = exactFocusTarget;
-    track.searchResultSelected({
-      search_id: searchId,
-      result_type: externalPlaceSource(k),
-      rank: 0,
-      source: searchSource,
-    });
-    void addRecentSearch({
-      type: 'kakao',
-      name: k.placeName,
-      address: k.roadAddress || k.address,
-      latitude: k.latitude,
-      longitude: k.longitude,
-      phone: k.phone,
-      providerId: k.providerId,
-      placeUrl: k.placeUrl,
-      generalPlaceId: k.generalPlaceId,
-      source: k.source,
-    });
-    focusPointOnMap({
-      name: k.placeName,
-      address: k.roadAddress || k.address,
-      latitude: k.latitude,
-      longitude: k.longitude,
-      phone: k.phone || undefined,
-      providerId: k.providerId,
-      placeUrl: k.placeUrl,
-      generalPlaceId: k.generalPlaceId,
-    });
+    openExactPlace(exactFocusTarget, searchId, searchSource);
   }, [compactQuery, exactFocusTarget, redirectingToExact, searchId, searchSource]);
 
   const statusHeader = (
@@ -657,17 +516,6 @@ export default function SearchResultsScreen() {
             else router.back();
           }}
         />
-      </View>
-    );
-  }
-
-  if (!searchIncomplete && (resolvingExactRemote || exactTransitionPending || redirectingToExact)) {
-    return (
-      <View style={[styles.container, { backgroundColor: colors.background }]}>
-        {statusHeader}
-        <View style={styles.statusLoading}>
-          <ActivityIndicator size="small" color={colors.tint} />
-        </View>
       </View>
     );
   }
@@ -1024,11 +872,6 @@ const styles = StyleSheet.create({
   statusTrailing: {
     width: 38,
     height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statusLoading: {
-    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },

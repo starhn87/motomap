@@ -89,6 +89,8 @@ function setup(platform: 'ios' | 'android') {
     '@/stores/useMyPlacesStore': { useMyPlacesStore: (select: (value: object) => unknown) => select({ load() {} }) },
     '@/stores/useThemeStore': { useThemeStore: { getState: () => ({ mode: 'system' }) } },
     '@/lib/api/search': { searchAll: () => promotion, isSamePlace: () => true },
+    '@/lib/exactPlaceSearch': { compactPlaceName: (name: string) => name },
+    '@/stores/useLocationPrivacyStore': { providerLocationAllowed: () => true },
     '@/lib/api/externalPlaces': {}, '@/lib/navigation': {}, '@/lib/mapFocus': {}, '@/lib/toast': {},
     '@/lib/distance': {},
     '@/lib/analytics': { createAnalyticsId: () => 'search-1', track: { searchSubmitted() {} } },
