@@ -637,7 +637,7 @@ const styles = StyleSheet.create({
   emptyCard: { alignItems: 'center', padding: 24, gap: 8, borderWidth: 1, borderRadius: 12 },
   emptyTitle: { marginTop: 4, fontSize: 17, fontWeight: '600' },
   emptySubtitle: { textAlign: 'center', fontSize: 13, lineHeight: 19 },
-  emptyButton: { minHeight: 44, justifyContent: 'center', marginTop: 6, borderRadius: 13, paddingHorizontal: 20, paddingVertical: 12 },
+  emptyButton: { minHeight: 48, justifyContent: 'center', marginTop: 6, borderRadius: 13, paddingHorizontal: 20, paddingVertical: 12 },
   emptyButtonText: { fontSize: 14, fontWeight: '800' },
   passportCard: { marginTop: 6, minHeight: 72, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderWidth: 1, borderRadius: 16 },
   passportLabel: { marginBottom: 4, fontSize: 12, fontWeight: '600' },

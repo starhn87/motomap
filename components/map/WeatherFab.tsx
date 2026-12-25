@@ -59,7 +59,7 @@ export default function WeatherFab({ weather, failed = false, refreshing = false
       ) : (
         <Ionicons name={blocked ? "settings-outline" : "cloud-offline-outline"} size={18} color={colors.textSecondary} />
       )}
-      {(weather ? failed : !loading) && <Text style={[styles.status, { color: colors.text }]}>
+      {(weather ? failed : !loading) && <Text allowFontScaling={false} style={[styles.status, { color: colors.text }]}>
         {blocked ? '위치 설정' : weather ? '이전 예보' : '재시도'}
       </Text>}
     </AnimatedPressable>

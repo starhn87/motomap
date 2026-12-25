@@ -581,7 +581,7 @@ export default function SearchScreen() {
             ListHeaderComponent={(unifiedSearch.isError || !!results?.failedSources?.length) ? (
               <View style={styles.searchIssue}>
                 <Text style={[styles.searchIssueText, { color: colors.textSecondary }]}>
-                  {unifiedSearch.isError ? '검색 결과를 불러오지 못했어요.' : '일부 결과를 불러오지 못했어요.'}
+                  {unifiedSearch.isError || !(results?.places.length || kakaoOnly.length || results?.ridingGuides.length) ? '검색 결과를 불러오지 못했어요.' : '일부 결과를 불러오지 못했어요.'}
                 </Text>
                 <Pressable accessibilityRole="button" onPress={() => { void unifiedSearch.refetch(); }} style={styles.searchRetry}>
                   <Text style={{ color: colors.tint, fontWeight: '700' }}>다시 시도</Text>
@@ -940,9 +940,9 @@ const styles = StyleSheet.create({
   listContent: {
     paddingBottom: 40,
   },
-  searchIssue: { minHeight: 52, paddingHorizontal: 20, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  searchIssue: { minHeight: 52, paddingHorizontal: 20, paddingVertical: 2, flexDirection: 'row', alignItems: 'center', gap: 12 },
   searchIssueText: { flex: 1, fontSize: 13 },
-  searchRetry: { minHeight: 44, justifyContent: 'center' },
+  searchRetry: { minHeight: 48, justifyContent: 'center' },
   noResult: {
     padding: 24,
     textAlign: 'center',

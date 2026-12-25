@@ -51,7 +51,8 @@ export default function AddressSearchModal({ visible, onClose, onSelect }: Props
       searchExternalPlacesPage(query, undefined, { signal: controller.signal }).then((page) => {
         if (controller.signal.aborted) return;
         setResults(page.results);
-        setSearchError(page.failedSources?.length ? '일부 결과를 불러오지 못했어요.' : null);
+        setSearchError(!page.failedSources?.length ? null
+          : page.results.length ? '일부 결과를 불러오지 못했어요.' : '검색 결과를 불러오지 못했어요.');
         setSearched(true);
       }).catch((error) => {
         if (controller.signal.aborted) return;

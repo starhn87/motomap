@@ -293,9 +293,9 @@ export default function WeatherSheet({
                 accessibilityLabel="날씨 다시 확인"
                 accessibilityState={{ disabled: refreshing, busy: refreshing }}
                 disabled={refreshing}
+                hitSlop={16}
                 onPress={onRetry}
-                style={({ pressed }) => ({ flexDirection: 'row', gap: 8, opacity: pressed || refreshing ? 0.65 : 1 })}>
-                <Text style={[styles.gradeComment, { color: colors.textSecondary }]}>이전 예보예요</Text>
+                style={({ pressed }) => ({ alignSelf: 'flex-start', opacity: pressed || refreshing ? 0.65 : 1 })}>
                 <View>
                   <Text accessible={false} style={[styles.gradeComment, { color: colors.tint, opacity: refreshing ? 0 : 1 }]}>다시 시도</Text>
                   {refreshing && <ActivityIndicator size="small" color={colors.tint} style={StyleSheet.absoluteFill} />}

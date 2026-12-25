@@ -2,7 +2,7 @@ import { APP_FONT_FAMILY } from '@/lib/typography';
 import { fitTextToAndroidWidth } from '@/lib/typographySizing';
 import React, { useCallback } from 'react';
 import { requireOptionalNativeModule } from 'expo';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs, useFocusEffect } from 'expo-router';
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
@@ -101,7 +101,10 @@ function TabBarIcon({
 function LegacyTabLayout() {
   const typographyScale = useAppTypographyScale();
   const headerTitleSize = fitTextToAndroidWidth(18, undefined, typographyScale)?.fontSize ?? 18;
-  const tabLabelSize = fitTextToAndroidWidth(11, undefined, typographyScale)?.fontSize ?? 11;
+  const { fontScale } = useWindowDimensions();
+  // Android 탭 바는 높이가 고정이라 라벨 확대는 1.2배까지만 따른다. 더 커지면 아래가 잘린다.
+  const tabLabelSize = (fitTextToAndroidWidth(11, undefined, typographyScale)?.fontSize ?? 11)
+    * (Platform.OS === 'android' ? Math.min(1, 1.2 / fontScale) : 1);
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const insets = useSafeAreaInsets();

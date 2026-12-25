@@ -281,7 +281,7 @@ export default function PointSearchModal({
           ...kakaoOnly.map((k) => ({ kind: 'kakao' as const, k })),
         ]);
         if (unified.failedSources?.some((source) => source !== 'ridingGuides')) {
-          setSearchIssue('일부 결과를 불러오지 못했어요.');
+          setSearchIssue(places.length || kakaoOnly.length ? '일부 결과를 불러오지 못했어요.' : '검색 결과를 불러오지 못했어요.');
           return;
         }
         const isMyPlaceSetup = !allowSaved;
@@ -773,7 +773,7 @@ const styles = StyleSheet.create({
   },
   searchIssue: { paddingHorizontal: 20, paddingTop: 16 },
   searchIssueRow: { minHeight: 52, paddingTop: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  searchRetry: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  searchRetry: { alignSelf: 'flex-start', minHeight: 48, justifyContent: 'center' },
   recentRow: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth },
   recentTarget: { flex: 1, borderBottomWidth: 0 },
   searchBox: {

@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -16,7 +16,9 @@ export function PlaceAddressRow({ address }: { address: string }) {
   };
   return (
     <View style={styles.addressRow}>
-      <Text selectable style={[styles.address, { color: colors.textSecondary }]} numberOfLines={1}>{address}</Text>
+      {/* Android의 selectable은 줄 수 제한을 무시하고 한 줄 높이에 두 줄을 겹쳐 자른다. */}
+      <Text selectable style={[styles.address, { color: colors.textSecondary }]}
+        numberOfLines={Platform.OS === 'android' ? undefined : 1}>{address}</Text>
       {canCopyAddress && !!address.trim() && (
         <Pressable accessibilityRole="button" accessibilityLabel="주소 복사" onPress={() => void copy()}
           style={({ pressed }) => [styles.copy, { opacity: pressed ? 0.6 : 1 }]}>

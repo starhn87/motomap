@@ -28,7 +28,7 @@ function layout(os: string, unread: number, scheme = 'light', version = 27, hasN
     expo: { requireOptionalNativeModule: (name: string) => hasNativeBars && name === 'MotoTabSystemBarsModule' ? {
       setTheme: async (dark: boolean | null) => { barThemes.push(dark); },
     } : null },
-    'react-native': { Platform: { OS: os, Version: version }, Pressable: 'Button', View: 'View',
+    'react-native': { Platform: { OS: os, Version: version }, Pressable: 'Button', View: 'View', useWindowDimensions: () => ({ fontScale: 1 }),
       StyleSheet: { create: (style: unknown) => style, hairlineWidth: 0.5 } },
     '@expo/vector-icons/Ionicons': exported('Icon'),
     'expo-router': { Tabs: Object.assign(() => null, { Screen: 'LegacyScreen' }),

@@ -7,7 +7,7 @@ function setup(available = true, copied = true) {
   const jsx = (type: any, props: any) => ({ type, props });
   const mod = loadModule<any>('components/place/PlaceContactRows.tsx', {
     'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react-native': { Text: 'Text', View: 'View', Pressable: 'Pressable', StyleSheet: { create: (s: any) => s }, Linking: { openURL: async (value: string) => { calls.push(value); } } },
+    'react-native': { Text: 'Text', View: 'View', Pressable: 'Pressable', Platform: { OS: 'ios' }, StyleSheet: { create: (s: any) => s }, Linking: { openURL: async (value: string) => { calls.push(value); } } },
     '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Icon' },
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/components/useColorScheme': { useColorScheme: () => 'light' },

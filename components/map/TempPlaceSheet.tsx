@@ -510,6 +510,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                   accessibilityLabel="이 장소의 유가 다시 확인"
                   accessibilityState={{ disabled: gasFetching, busy: gasFetching }}
                   disabled={gasFetching}
+                  hitSlop={16}
                   onPress={() => { void refetchGas(); }}
                   style={({ pressed }) => [styles.providerRetry, { opacity: pressed || gasFetching ? 0.65 : 1 }]}>
                   <Text style={[styles.tradeAt, { color: colors.textSecondary }]}>
@@ -577,7 +578,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                 { borderColor: pressed ? colors.tint : colors.border, opacity: pressed ? 0.72 : 1 },
               ]}>
               <View style={styles.submitCopy}>
-                <Text style={[styles.submitTitle, { color: colors.text }]}>
+                <Text textBreakStrategy="balanced" style={[styles.submitTitle, { color: colors.text }]}>
                   바이크 특화 장소로 제보하기
                 </Text>
                 <Text style={[styles.submitDescription, { color: colors.textSecondary }]}>
@@ -708,7 +709,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 14,
   },
-  priceRow: { height: 20, flexDirection: 'row', justifyContent: 'space-between' },
+  priceRow: { minHeight: 20, flexDirection: 'row', justifyContent: 'space-between' },
   fuelLabel: { fontSize: 14, lineHeight: 20 },
   fuelPrice: {
     fontSize: 16,

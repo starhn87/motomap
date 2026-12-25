@@ -9,6 +9,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { Text } from '@/components/ui/AppText';
+import EmptyState from '@/components/ui/EmptyState';
 
 import Colors, { semantic } from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -166,7 +167,7 @@ export default function RecommendedPlaces() {
   const colors = Colors[colorScheme ?? 'light'];
   const user = useAuthStore((state) => state.user);
   const [region, setRegion] = useState<string | null>(null);
-  const { data, isLoading, refetch, isRefetching } = useRecommendedPlaces(region);
+  const { data, isLoading, isError, refetch, isRefetching } = useRecommendedPlaces(region);
   const bikeMatches = useBikePlaceMatches((data?.all ?? []).map((place) => place.id));
 
   const recent = data?.recent ?? [];
@@ -203,6 +204,11 @@ export default function RecommendedPlaces() {
   // 밀린다. 최초 로딩은 두 데이터가 모두 준비된 뒤 한 번에 확정한다.
   if (isLoading || bikeRecommendationsLoading) {
     return <RecommendedSkeleton showBikeSection={!!user} />;
+  }
+
+  // 조회 실패를 '추천할 장소가 없다'로 보이지 않게 한다.
+  if (isError && !data) {
+    return <EmptyState title="추천 장소를 불러오지 못했어요" actionLabel="다시 시도" onAction={() => void refetch()} />;
   }
 
   // 지역을 골라 결과가 빈 경우까지 여기서 걸리면 칩이 사라져 전체로 못 돌아온다.

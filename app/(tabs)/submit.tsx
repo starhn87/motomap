@@ -479,7 +479,7 @@ function SubmitScreen() {
   if (!user) {
     return <View style={{ flex: 1 }}>
       {backToPlace && <View style={{ paddingTop: headerInset, paddingLeft: 12 }}>{backToPlace}</View>}
-      <LoginPrompt message="제보하려면 로그인이 필요합니다." />
+      <LoginPrompt message="로그인하고 제보하세요." />
     </View>;
   }
 

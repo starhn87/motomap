@@ -153,7 +153,7 @@ export default function GuideFuelPanel({ visible, landscape, inline, context, ca
                   style={[styles.filter, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
                   <Text style={[styles.filterTitle, { color: colors.textSecondary }]}>{menu.title}</Text>
                   <View style={styles.filterValue}>
-                    <Text numberOfLines={1} style={[styles.filterLabel, { color: colors.text }]}>{menu.current}</Text>
+                    <Text numberOfLines={2} style={[styles.filterLabel, { color: colors.text }]}>{menu.current}</Text>
                     <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={15} color={colors.textSecondary} />
                   </View>
                 </Pressable>;
@@ -223,7 +223,7 @@ export default function GuideFuelPanel({ visible, landscape, inline, context, ca
 const styles = StyleSheet.create({
   header: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 18, paddingRight: 8 },
   title: { flex: 1, fontSize: 19, fontWeight: '700' },
-  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  close: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   results: { paddingBottom: 12 },
   filters: { paddingHorizontal: 16, paddingVertical: 6, gap: 6 },
   filterRow: { flexDirection: 'row', gap: 6 },
@@ -232,15 +232,15 @@ const styles = StyleSheet.create({
   filterValue: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3 },
   filterLabel: { flexShrink: 1, fontWeight: '700' },
   options: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, paddingHorizontal: 12 },
-  option: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  option: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   disabled: { opacity: 0.45 },
   hint: { paddingHorizontal: 18, paddingVertical: 8, fontSize: 12 },
   station: { paddingHorizontal: 18, paddingVertical: 12, gap: 9, borderBottomWidth: StyleSheet.hairlineWidth },
-  stationHeading: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  stationHeading: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
   stationCopy: { flex: 1, gap: 5 },
   stationName: { fontSize: 17, fontWeight: '700' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10 },
+  action: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10 },
   message: { alignItems: 'flex-start', gap: 10, paddingHorizontal: 18, paddingVertical: 12 },
   messageRow: { flexDirection: 'row', alignItems: 'center' },
   messageText: { flex: 1 },
