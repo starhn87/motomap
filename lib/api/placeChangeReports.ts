@@ -12,18 +12,18 @@ export type PlaceChangeReason =
 export const PLACE_CHANGE_REASONS: Array<{
   key: PlaceChangeReason;
   label: string;
-  description: string;
+  description?: string;
 }> = [
-  { key: 'permanently_closed', label: '폐업', description: '더 이상 영업하지 않아요' },
-  { key: 'temporarily_closed', label: '임시 휴업', description: '현재 일시적으로 쉬고 있어요' },
-  { key: 'reopened', label: '영업 재개', description: '임시 휴업을 끝내고 다시 운영 중이에요' },
+  { key: 'permanently_closed', label: '폐업' },
+  { key: 'temporarily_closed', label: '임시 휴업' },
+  { key: 'reopened', label: '영업 재개' },
   { key: 'moved', label: '이전', description: '다른 위치로 옮겼어요' },
   {
     key: 'business_info_changed',
     label: '장소 정보 변경',
-    description: '상호·주소·전화번호가 달라요',
+    description: '상호·주소·전화번호 등',
   },
-  { key: 'other', label: '기타', description: '그 밖에 확인이 필요한 내용이 있어요' },
+  { key: 'other', label: '기타' },
 ];
 
 async function functionErrorMessage(error: unknown): Promise<string> {

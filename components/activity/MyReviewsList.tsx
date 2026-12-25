@@ -134,7 +134,7 @@ export default function MyReviewsList({ active = true, scrollRef }: ActivityList
       {isLoading ? (
         <ReviewSkeletonList />
       ) : isError && !reviews?.length ? (
-        <EmptyState title="리뷰를 불러오지 못했어요" hint="연결 상태를 확인하고 다시 시도해 주세요."
+        <EmptyState title="리뷰를 불러오지 못했어요"
           actionLabel="다시 시도" onAction={() => { void refetch(); }} />
       ) : !reviews?.length ? (
         <EmptyState
@@ -149,7 +149,7 @@ export default function MyReviewsList({ active = true, scrollRef }: ActivityList
           contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false}
           onScroll={trackHeaderScroll} scrollEventThrottle={16}
           data={reviews}
-          ListHeaderComponent={isError ? <Text style={{ color: colors.textSecondary }}>새로 불러오지 못해 이전 리뷰를 보여줘요.</Text> : null}
+          ListHeaderComponent={isError ? <Text style={{ color: colors.textSecondary }}>최신 리뷰를 불러오지 못했어요.</Text> : null}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
           contentContainerStyle={[styles.list, { paddingTop: headerInset + 16, paddingBottom: 16 + bottomInset }]}

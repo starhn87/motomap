@@ -396,7 +396,6 @@ export default function EditBikeScreen() {
               <Text style={[styles.editorTitle, { color: colors.text }]}>
                 {editingBike ? '바이크 편집' : '바이크 추가'}
               </Text>
-              <Text style={[styles.editorSubtitle, { color: colors.textSecondary }]}>모델명보다 애칭이 먼저 보이도록 꾸밀 수 있어요.</Text>
             </View>
             <GlassButton accessibilityRole="button" accessibilityLabel="바이크 편집 닫기" hitSlop={10} onPress={closeEditor}
               style={{ width: 44, height: 44, borderRadius: 22 }}>
@@ -548,9 +547,6 @@ export default function EditBikeScreen() {
       <View style={styles.listHeading}>
         <View style={styles.listTitleBody}>
           <Text style={[styles.listTitle, { color: colors.text }]}>내 바이크</Text>
-          {(bikes?.length ?? 0) > 0 && (
-            <Text style={[styles.listSubtitle, { color: colors.textSecondary }]}>바이크와 함께 쌓인 기록을 관리해요.</Text>
-          )}
         </View>
         {(bikes?.length ?? 0) > 0 && <Pressable
           accessibilityRole="button"
@@ -565,7 +561,7 @@ export default function EditBikeScreen() {
         <View style={[styles.emptyCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <BikeIcon size={36} color={colors.textSecondary} />
           <Text style={[styles.emptyTitle, { color: colors.text }]}>등록한 바이크가 없어요</Text>
-          <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>바이크를 등록하면 리뷰와 방문 기록에 함께 표시돼요.</Text>
+          <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>리뷰와 방문 기록에 함께 표시돼요.</Text>
           <Pressable accessibilityRole="button" onPress={openNew}
             style={({ pressed }) => [styles.emptyButton, { backgroundColor: colors.tint, opacity: pressed ? 0.7 : 1 }]}>
             <Text style={[styles.emptyButtonText, { color: colors.background }]}>내 바이크 등록</Text>
@@ -617,7 +613,6 @@ const styles = StyleSheet.create({
   listHeading: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 6 },
   listTitleBody: { flex: 1, gap: 4 },
   listTitle: { fontSize: 24, fontWeight: '900' },
-  listSubtitle: { fontSize: 13, lineHeight: 19 },
   addButton: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 13, paddingVertical: 9, borderRadius: 18 },
   addText: { fontSize: 13, fontWeight: '800' },
   bikeCard: { flexDirection: 'row', gap: 14, padding: 14, borderWidth: 1, borderRadius: 18 },
@@ -650,7 +645,6 @@ const styles = StyleSheet.create({
   editorContent: { padding: 20, paddingBottom: 48 },
   editorHeading: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 18 },
   editorTitle: { fontSize: 23, fontWeight: '900' },
-  editorSubtitle: { marginTop: 5, fontSize: 12.5 },
   photoPicker: { height: 180, alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderRadius: 18, overflow: 'hidden' },
   photoHint: { fontSize: 13, fontWeight: '600' },
   photoBadge: { position: 'absolute', right: 12, bottom: 12, width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderRadius: 18 },

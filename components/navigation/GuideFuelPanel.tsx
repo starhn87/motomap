@@ -95,7 +95,7 @@ export default function GuideFuelPanel({ visible, landscape, inline, context, ca
           }
         }
         publish([...found.values()], failures
-          ? failures === centers.length ? '주유소 정보를 불러오지 못했어요.' : '일부 주유소 정보만 불러왔어요.'
+          ? failures === centers.length ? '주유소 정보를 불러오지 못했어요.' : '일부 주유소만 불러왔어요.'
           : undefined);
       } catch {
         publish([], '주유소 정보를 불러오지 못했어요.');
@@ -173,19 +173,19 @@ export default function GuideFuelPanel({ visible, landscape, inline, context, ca
           {location && <Text style={[styles.hint, { color: colors.textSecondary }]}>
             {opinet ? route ? '전방 경로 주변 · 예상 거리 · 오피넷' : '내 주변 5km · 직선거리 · 오피넷' : '내 주변 5km · 직선거리 · 카카오 장소 검색'}
           </Text>}
-          {result?.issue && <View style={styles.message}>
-            <Text style={{ color: colors.textSecondary }}>{result.issue}</Text>
+          {result?.issue && <View style={[styles.message, styles.messageRow]}>
+            <Text style={[styles.messageText, { color: colors.textSecondary }]}>{result.issue}</Text>
             {action('다시 시도', () => setAttempt(value => value + 1))}
           </View>}
         </>}
         ListEmptyComponent={
           context === undefined || (location && !result)
             ? <ActivityIndicator style={styles.message} color={colors.tint} accessibilityLabel="주유소 확인 중" />
-            : !location ? <View style={styles.message}>
-              <Text style={{ color: colors.textSecondary }}>현재 위치를 확인할 수 없어요.</Text>
-              {action('현재 위치 다시 확인', onContextRetry)}
+            : !location ? <View style={[styles.message, styles.messageRow]}>
+              <Text style={[styles.messageText, { color: colors.textSecondary }]}>현재 위치를 찾지 못했어요.</Text>
+              {action('다시 확인', onContextRetry)}
             </View> : !result?.issue ? <Text style={[styles.message, { color: colors.textSecondary }]}>
-              {route ? '전방 경로 주변에서 주유소를 찾지 못했어요.' : '내 주변에서 주유소를 찾지 못했어요.'}
+              {route ? '경로 주변에 주유소가 없어요.' : '내 주변에 주유소가 없어요.'}
             </Text> : null
         }
         renderItem={({ item }) => {
@@ -242,4 +242,6 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10 },
   message: { alignItems: 'flex-start', gap: 10, paddingHorizontal: 18, paddingVertical: 12 },
+  messageRow: { flexDirection: 'row', alignItems: 'center' },
+  messageText: { flex: 1 },
 });

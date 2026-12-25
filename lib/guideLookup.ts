@@ -49,7 +49,7 @@ export async function previewGuideLookup(target: NavTarget, via: boolean, goal: 
       await KakaoNavi.returnToGuide(token).catch(() => false);
     }
     if (current()) await showLookupNotice(error instanceof Error && error.message === 'via_limit'
-      ? '경유지를 더 추가할 수 없어요.' : '경로 미리보기를 열지 못했어요. 다시 시도해 주세요.');
+      ? '경유지를 더 넣을 수 없어요. (최대 3개)' : '경로 미리보기를 열지 못했어요.');
   } finally {
     if (handingOff === request) handingOff = null;
   }

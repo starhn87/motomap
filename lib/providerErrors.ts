@@ -61,10 +61,10 @@ export function retryProviderQuery(failureCount: number, error: unknown): boolea
 
 export function friendlyProviderError(error: unknown): string {
   if (error instanceof ProviderError && error.kind === 'configuration') {
-    return '이 기능은 현재 점검 중이에요. 다른 기능은 계속 이용할 수 있어요.';
+    return '지금은 점검 중이에요.';
   }
   if (error instanceof ProviderError && error.kind === 'rate_limited') {
-    return '요청이 많아 잠시 기다려야 해요. 잠시 후 다시 시도해 주세요.';
+    return '요청이 많아요. 잠시 후 다시 시도해 주세요.';
   }
-  return '정보를 불러오지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.';
+  return '정보를 불러오지 못했어요. 연결을 확인해 주세요.';
 }

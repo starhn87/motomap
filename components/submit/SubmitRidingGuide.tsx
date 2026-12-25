@@ -92,7 +92,7 @@ export default function SubmitRidingGuide() {
   const selectPlace = (point: Point, address?: string) => {
     if (point === 'current') return;
     if (!point.placeId && !point.generalPlaceId) {
-      toast.error('장소 정보를 저장하지 못했습니다.', '네트워크를 확인한 뒤 다시 선택해주세요.');
+      toast.error('장소 정보를 저장하지 못했습니다.', '다시 선택해 주세요.');
       return;
     }
 
@@ -218,8 +218,7 @@ export default function SubmitRidingGuide() {
         <View style={[styles.intro, { backgroundColor: colors.surfaceMuted }]}>
           <Ionicons name="navigate-outline" size={21} color={colors.tint} />
           <Text style={[styles.introText, { color: colors.textSecondary }]}>
-            출발지는 사람마다 달라 고정 경로를 저장하지 않아요. 목적지와 달리기 좋은 이유를
-            알려주세요.
+            경로 없이 목적지와 추천 이유만 알려주세요.
           </Text>
         </View>
 
@@ -268,7 +267,7 @@ export default function SubmitRidingGuide() {
         <TextInput
           onFocus={keyboardInput.onFocus}
           style={[...inputStyle, styles.reasonInput]}
-          placeholder="경치, 도로 흐름, 휴식이나 음식처럼 실제 라이딩에서 좋았던 점을 알려주세요"
+          placeholder="경치, 도로, 음식 등 좋았던 점을 알려주세요"
           placeholderTextColor={colors.textSecondary}
           value={reason}
           onChangeText={setReason}
@@ -282,7 +281,7 @@ export default function SubmitRidingGuide() {
         <TextInput
           onFocus={keyboardInput.onFocus}
           style={inputStyle}
-          placeholder="대표 목적지를 고르면 자동으로 채워져요"
+          placeholder="목적지를 고르면 자동으로 채워져요"
           placeholderTextColor={colors.textSecondary}
           value={title}
           onChangeText={(value) => {
@@ -294,7 +293,7 @@ export default function SubmitRidingGuide() {
 
         <Text style={[styles.sectionTitle, { color: colors.text }]}>함께 들를 곳</Text>
         <Text style={[styles.hint, { color: colors.textSecondary }]}>
-          표시 순서일 뿐 필수 경유 순서는 아니에요. 최대 7곳까지 추가할 수 있어요.
+          최대 7곳 · 꼭 순서대로 들르지 않아도 돼요.
         </Text>
         {stops.map((stop) => (
           <View key={stop.key} style={[styles.stopCard, { borderColor: colors.border }]}>

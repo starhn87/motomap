@@ -46,7 +46,7 @@ let pending: Promise<void> | null = null;
 export function ensureKakaoNaviReady(): Promise<void> {
   try {
     requireLocationUse();
-    if (!supportsKakaoNaviFeature('location_privacy_stop')) throw new Error('위치정보 보호 기능이 포함된 새 앱으로 업데이트해 주세요.');
+    if (!supportsKakaoNaviFeature('location_privacy_stop')) throw new Error('앱을 업데이트해 주세요.');
     requireProviderAvailable('kakao-navi');
   } catch (error) {
     return Promise.reject(error);

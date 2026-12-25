@@ -89,10 +89,10 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
         if (!currentLease()) return;
         releaseHomeStartup?.();
         if (error instanceof LocationUsageLimitError) {
-          toast.info(error.message, '잠시 후 내 위치 버튼으로 다시 확인해 주세요.');
+          toast.info(error.message, '잠시 후 내 위치 버튼을 눌러 주세요.');
           return;
         }
-        toast.info('현재 위치를 확인할 수 없어요', '잠시 후 내 위치 버튼으로 다시 확인해 주세요.');
+        toast.info('현재 위치를 찾지 못했어요', '잠시 후 내 위치 버튼을 눌러 주세요.');
       },
       trackHeading,
     );
