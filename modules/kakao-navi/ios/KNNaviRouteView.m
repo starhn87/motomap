@@ -277,7 +277,7 @@ static void MotoMapSpeedGPS(UIView *meter, SEL selector, KNGPSData *gps) {
 // 지도 둘러보기로 들어가고 돌아올 때의 시간.
 static const CFTimeInterval kCurrentDirectionDuration = .27;
 // 문구가 바뀌어 회전 카드 폭이 달라질 때의 시간(NAV-206).
-static const CFTimeInterval kCardResizeDuration = .45;
+static const CFTimeInterval kCardResizeDuration = .27;
 static const CFTimeInterval kNextDirectionRevealDelay = .205;
 static const CFTimeInterval kNextDirectionRevealDuration = .14;
 

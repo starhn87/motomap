@@ -1974,12 +1974,12 @@ static void CheckCardResize(KNNaviRouteView *view, NSString *orientation, void (
   CAAnimation *(^motion)(void) = ^CAAnimation *{ return [mask animationForKey:@"path"]; };
   void (^started)(void) = ^{
     CAAnimation *animation = motion();
-    if (reduced ? animation != nil : fabs(animation.duration - .45) > .001) [failed addObject:[step stringByAppendingString:@" 전환 시간"]];
+    if (reduced ? animation != nil : fabs(animation.duration - .27) > .001) [failed addObject:[step stringByAppendingString:@" 전환 시간"]];
     // 카드 모양·그림자, 글자, 다음 회전이 모두 같은 시간에 끝나야 한다.
     for (CALayer *layer in @[mask, [view valueForKey:@"currentDirectionBacking"], next, label.layer, outgoing.layer, view.nextDirView.layer]) {
       for (NSString *key in @[@"path", @"shadowPath", @"opacity", @"position"]) {
         CAAnimation *part = [layer animationForKey:key];
-        if (part && fabs(part.duration - .45) > .001) [failed addObject:[NSString stringWithFormat:@"%@ %@ 시간 %.3f", step, key, part.duration]];
+        if (part && fabs(part.duration - .27) > .001) [failed addObject:[NSString stringWithFormat:@"%@ %@ 시간 %.3f", step, key, part.duration]];
       }
     }
   };
@@ -2021,7 +2021,7 @@ static void CheckCardResize(KNNaviRouteView *view, NSString *orientation, void (
                 settled(narrowWidth);
                 step = @"retarget";
                 show(wide);
-                after(215, ^{
+                after(130, ^{
                   CGFloat before = CGRectGetWidth(shape(mask));
                   show(@"우회전"); started();
                   [CATransaction flush];
@@ -2275,7 +2275,7 @@ static void CheckDirectionTextMotion(KNNaviRouteView *view, NSString *orientatio
               if (!reduced) {
                 [step0 setValue:@([begin0 doubleValue] + 1e6) forKey:@"begin"];
                 lay();
-                if ([[view valueForKey:@"motionSteps"] containsObject:step0] || [mask animationForKey:@"path"].duration > .46) fail(@"시계가 바뀐 움직임");
+                if ([[view valueForKey:@"motionSteps"] containsObject:step0] || [mask animationForKey:@"path"].duration > .28) fail(@"시계가 바뀐 움직임");
                 [step0 setValue:begin0 forKey:@"begin"];
                 [view setValue:steps forKey:@"motionSteps"];
               }
