@@ -14,6 +14,8 @@ let windowHeight = 900;
 let routeFailure: { alternatives: any[] } | null = null;
 // 기기 위치 상태 — 기본은 권한 있음, 위치 켜짐, GPS 실패
 let device = { permission: 'granted', services: true, gps: false };
+let mapShot: string | null = null;
+let awaitingPresentation = false;
 let trackedLocation: { latitude: number; longitude: number } | null = null;
 let appStateListeners: ((state: string) => void)[] = [];
 const opened: string[] = [];
@@ -46,9 +48,10 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
   const native = {
     addListener(event: string, fn: any) { listeners[event] = fn; return { remove() { delete listeners[event]; } }; },
     resumeGuide(...args: any[]) { calls.order.push('resume'); calls.resumed.push(args); return new Promise((resolve, reject) => { resolveResume = resolve; rejectResume = reject; }); },
+    async presentGuidePreview(token: number) { calls.order.push(`present-${token}`); return true; },
     startGuide() { calls.order.push('start'); calls.started++; return new Promise<void>((_, reject) => { rejectStart = reject; }); },
   };
-  const store: any = { goal, priority: previousPriority, viaPlaces: [], preview: { snapshot: { token: 7, start: noGPS ? null : { latitude: 37.4, longitude: 127 }, goal, vias: [], passedVias: [], priority: previousPriority }, edit, returnPending: false },
+  const store: any = { goal, priority: previousPriority, viaPlaces: [], preview: { snapshot: { token: 7, start: noGPS ? null : { latitude: 37.4, longitude: 127 }, goal, vias: [], passedVias: [], priority: previousPriority, awaitingPresentation }, edit, returnPending: false },
     start(g: any, p: any, vias: any) { store.goal = g; store.priority = p; store.viaPlaces = vias; },
     requestGuideReturn(token: number) { if (store.preview?.snapshot.token === token) store.preview.returnPending = true; },
   };
@@ -57,7 +60,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     replace(path: string) { calls.replace.push(path); },
     dismissTo(path: string) { calls.dismissTo.push(path); },
     back() { calls.backed++; }, dismissAll() {} };
-  const navigation = { setOptions() {} };
+  const navigation = { setOptions() {}, addListener(event: string, fn: any) { listeners[event] = () => fn({ data: { closing: false } }); return () => { delete listeners[event]; }; } };
   const jsx = (type: any, props: any) => ({ type, props });
   const chain: any = new Proxy({}, { get: () => () => chain });
   const defaultExport = (value: any) => ({ __esModule: true, default: value });
@@ -68,7 +71,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-native': { AppState: { addEventListener(_: string, fn: any) { appStateListeners.push(fn); return { remove() { appStateListeners = appStateListeners.filter(x => x !== fn); } }; } },
       Linking: { openSettings: async () => { opened.push('app'); }, sendIntent: async (action: string) => { opened.push(action); } },
-      useWindowDimensions: () => ({ height: windowHeight, fontScale: 1 }), Platform: { OS: os }, View: 'View', Text: 'Text', Pressable: 'Pressable', ActivityIndicator: 'Spinner', StyleSheet: { create: (x: any) => x } },
+      useWindowDimensions: () => ({ height: windowHeight, fontScale: 1 }), Platform: { OS: os }, Image: 'Image', View: 'View', Text: 'Text', Pressable: 'Pressable', ActivityIndicator: 'Spinner', StyleSheet: { create: (x: any) => x, absoluteFill: {} } },
     'expo-router': { useLocalSearchParams: () => params, useRouter: () => router, useNavigation: () => navigation },
     'expo-router/react-navigation': { useIsFocused: () => true, usePreventRemove(blocked: boolean) { calls.blocked = blocked; } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
@@ -91,7 +94,10 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
       } },
     '@/lib/guideSession': { useGuideSession: useSession }, '@/lib/guidePreview': previewHelpers,
     '@/lib/naviParams': { ...naviParams, parseNaviParams() { return { goal, start: noGPS ? null : [127, 37.4], startName: null, userVias: [], courseVias: [] }; } },
-    '@/lib/navigation': {}, '@/lib/mapFocus': { hasMapOverlayInStack: () => false },
+    '@/lib/navigation': { MODAL_CLOSE_MS: 0 },
+    '@/hooks/useLaunchCheck': { useLaunchCheck: () => ({ checked: true, ready() {} }) },
+    '@/lib/previewMapShot': { capturePreviewMap: async () => { calls.order.push('shot'); return mapShot; }, releasePreviewMapShot() {} },
+    '@/lib/mapFocus': { hasMapOverlayInStack: () => false },
     '@/stores/useMapStore': { useMapStore: Object.assign((s: any) => s({ userLocation: trackedLocation, requestMapReset() {} }), { getState: () => ({ userLocation: trackedLocation, requestMapReset() {} }) }) },
     '@/hooks/useUserLocation': { useUserLocation() {} },
     '@/lib/userLocationTracking': { getOrRequestLocationPermission: async () => ({ status: device.permission }) },
@@ -115,7 +121,9 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/components/navi/RouteFieldRow': { ...defaultExport('RouteFieldRow'), ROW_H: 48, nearestSlot: () => 0 },
   };
   for (const path of ['@expo/vector-icons/Ionicons', '@expo/vector-icons/MaterialCommunityIcons', '@/components/ui/CloseIcon', '@/components/search/PointSearchModal', '@/components/navi/PreviewMap', '@/components/navi/RouteAlternatives']) deps[path] = defaultExport(path);
-  const screen = loadModule<{ default: () => Element }>('app/navi.tsx', deps);
+  const screen = loadModule<{ default: () => Element }>('app/navi.tsx', deps, {
+    requestAnimationFrame: (fn: () => void) => { fn(); return 0; }, cancelAnimationFrame() {},
+  });
   let tree: Element;
   function render() {
     for (let i = 0; i < 20; i++) {
@@ -150,7 +158,7 @@ test('iOS 실주행은 미리보기 지도를 렌더에서 뗀 뒤 한 번만 �
   await f.settle();
   assert.equal(f.calls.started, 0, '미리보기 지도가 아직 붙어 있으면 SDK를 시작하지 않는다');
 
-  f.render();
+  await f.flush(); f.render();
   assert.equal(preview(), undefined);
   await f.settle();
   assert.equal(f.calls.started, 1);
@@ -159,13 +167,13 @@ test('iOS 실주행은 미리보기 지도를 렌더에서 뗀 뒤 한 번만 �
   assert.deepEqual(preview()?.props.route, before.route);
   assert.deepEqual(preview()?.props.goal, before.goal);
 
-  f.start(); f.render(); await f.settle();
+  f.start(); f.render(); await f.flush(); await f.settle();
   assert.equal(f.calls.started, 2);
   f.startRejected(); await f.flush();
   assert.ok(preview());
   assert.equal(f.calls.errors.length, 1);
 
-  f.start(); f.render(); await f.settle();
+  f.start(); f.render(); await f.flush(); await f.settle();
   f.listeners.onGuideStarted(); f.render();
   assert.equal(preview(), undefined);
   assert.deepEqual(f.calls.replace, ['/']);
@@ -553,8 +561,8 @@ test('새 경로에서 GPS 확인 실패 뒤 닫지 않고 지정 출발지로 �
 
 test('주소는 안내를 시작하거나 바꾸기 직전에 넘기고 새 목적지의 주소를 세션에 남긴다', async () => {
   const ios = setup(false, null, false, 2, true, 'ios', false, true);
-  ios.start(); ios.render(); await ios.settle();
-  assert.deepEqual(ios.calls.order, ['address', 'start']);
+  ios.start(); ios.render(); await ios.flush(); await ios.settle();
+  assert.deepEqual(ios.calls.order, ['shot', 'address', 'start']);
   ios.unmount();
 
   nextGoal.address = '서울시 강남구';
@@ -568,4 +576,37 @@ test('주소는 안내를 시작하거나 바꾸기 직전에 넘기고 새 목�
     edit.finishAudit(); await edit.flush();
     edit.unmount();
   } finally { delete nextGoal.address; }
+});
+
+test('안내 시작을 누르면 보던 지도를 그림으로 남긴 뒤에만 지도를 내린다', async () => {
+  mapShot = 'file:///map.jpg';
+  try {
+    const f = setup(false, null, false, 2, true, 'ios', false, true);
+    const preview = () => f.nodes().find(node => node.type === '@/components/navi/PreviewMap');
+    const shot = () => f.nodes().find(node => node.type === 'Image');
+    f.start(); f.render(); await f.flush();
+    assert.equal(shot()!.props.source.uri, mapShot);
+    assert.ok(preview(), '그림이 화면에 그려지기 전에는 지도를 남긴다');
+    assert.equal(f.calls.started, 0);
+    shot()!.props.onLoad(); f.render(); await f.settle();
+    assert.equal(preview(), undefined);
+    assert.ok(shot(), '길안내가 덮을 때까지 그림이 자리를 채운다');
+    assert.equal(f.calls.started, 1);
+    f.listeners.onGuideFailed(); f.render();
+    assert.ok(preview());
+    assert.equal(shot(), undefined);
+    f.unmount();
+  } finally { mapShot = null; }
+});
+
+test('길안내 위에서 연 미리보기는 화면 교체가 끝난 뒤에만 안내 화면을 내린다', async () => {
+  try {
+    awaitingPresentation = true;
+    const f = setup();
+    f.nodes()[0].props.onLayout(); f.render(); await f.settle();
+    assert.deepEqual(f.calls.order, [], '레이아웃만 끝났을 때 내리면 홈 화면이 드러난다');
+    f.listeners.transitionEnd(); f.render(); await f.settle();
+    assert.deepEqual(f.calls.order, ['present-7']);
+    f.unmount();
+  } finally { awaitingPresentation = false; }
 });

@@ -118,8 +118,12 @@ export default function PointSearchModal({
   const myPlaces = useMyPlacesStore((s) => s.places);
   const [query, setQuery] = useState('');
   const draftQueries = useRef(new Map<string, string>());
-  // 지도에서 고른 지점은 지도 모달이 완전히 내려간 뒤에 넘긴다. iOS에서 두 모달이 함께 닫히는
-  // 도중 다음 화면으로 넘어가면 검은 화면이 남는다. onDismiss가 오지 않아도 잃지 않게 타이머로 받친다.
+  // iOS의 일반 지점 검색은 지도를 이 모달 안의 층으로 띄운다. 모달이 하나라 고른 뒤 함께 닫혀도
+  // 검은 화면이 남지 않고, 검색 목록이 다시 보이지 않는다(SEARCH-043).
+  const mapLayer = !isAndroid && !overlay;
+  const pickingRef = useRef(false);
+  // 길안내 위의 시트는 지도가 따로 모달이다. 고른 지점은 지도 모달이 완전히 내려간 뒤에 넘긴다. iOS에서 두 모달이
+  // 함께 닫히는 도중 다음 화면으로 넘어가면 검은 화면이 남는다. onDismiss가 오지 않아도 잃지 않게 타이머로 받친다.
   const pendingMapPick = useRef<(() => void) | null>(null);
   const finishMapPick = () => {
     const pick = pendingMapPick.current;
@@ -399,7 +403,9 @@ export default function PointSearchModal({
     stopVoice();
     if (overlay && !visible) return;
     setSelectionConfirmation(null);
-    setMapPicking(false);
+    pickingRef.current = false;
+    // 지도에서 고르고 닫는 중이면 지도를 띄운 채 함께 내려간다.
+    if (visible || overlay) setMapPicking(false);
     setResults([]);
     setResultsQuery('');
     setShowFavList(false);
@@ -525,22 +531,6 @@ export default function PointSearchModal({
             <Text style={[styles.resultName, { color: colors.text }]}>지도에서 선택</Text>
           </Pressable>
         )}
-        <MapPickerModal visible={visible && mapPicking} allowPlaces confirmLabel={title}
-          searchResults={query.trim() && resultsQuery === query ? rankedResults : undefined}
-          initial={guideSearchCenter ?? getSearchAnchor().near}
-          supportedOrientations={overlay ? [...GUIDE_LOOKUP_ORIENTATIONS] : undefined}
-          onClose={() => setMapPicking(false)}
-          onDismiss={finishMapPick}
-          onPick={point => {
-            const { searchResult } = point;
-            pendingMapPick.current = searchResult
-              ? () => void selectSearchResult({ kind: 'kakao', k: searchResult }, rankedResults.findIndex(item => item.kind === 'kakao' && item.k === searchResult))
-              : () => selectPoint({ name: point.name ?? point.address ?? '지도에서 선택한 위치',
-              latitude: point.latitude, longitude: point.longitude, placeId: point.placeId, generalPlaceId: point.generalPlaceId }, point.address ?? undefined);
-            setMapPicking(false);
-            if (Platform.OS === 'ios') setTimeout(finishMapPick, 700);
-            else finishMapPick();
-          }} />
         <Mask masked={!allowSaved}>
         <FlatList
           data={showFavList ? favItems : rankedResults}
@@ -733,6 +723,30 @@ export default function PointSearchModal({
         />
         </Mask>
         </View>
+        <MapPickerModal layer={mapLayer} visible={mapLayer ? mapPicking : visible && mapPicking} allowPlaces confirmLabel={title}
+          searchResults={query.trim() && resultsQuery === query ? rankedResults : undefined}
+          initial={guideSearchCenter ?? getSearchAnchor().near}
+          supportedOrientations={overlay ? [...GUIDE_LOOKUP_ORIENTATIONS] : undefined}
+          onClose={() => setMapPicking(false)}
+          onDismiss={finishMapPick}
+          onPick={point => {
+            const { searchResult } = point;
+            const pick = searchResult
+              ? () => selectSearchResult({ kind: 'kakao', k: searchResult }, rankedResults.findIndex(item => item.kind === 'kakao' && item.k === searchResult))
+              : () => selectPoint({ name: point.name ?? point.address ?? '지도에서 선택한 위치',
+              latitude: point.latitude, longitude: point.longitude, placeId: point.placeId, generalPlaceId: point.generalPlaceId }, point.address ?? undefined);
+            if (!overlay) {
+              // 고른 뒤에도 지도를 그대로 두고, 부르는 쪽이 이 창을 닫을 때 함께 내려간다.
+              if (pickingRef.current) return;
+              pickingRef.current = true;
+              void Promise.resolve(pick()).finally(() => { pickingRef.current = false; });
+              return;
+            }
+            pendingMapPick.current = () => void pick();
+            setMapPicking(false);
+            if (Platform.OS === 'ios') setTimeout(finishMapPick, 700);
+            else finishMapPick();
+          }} />
         {selectionConfirmation && (
           <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
             <DialogCard dialog={selectionConfirmation}
@@ -751,6 +765,8 @@ export default function PointSearchModal({
     <Modal
       visible={visible}
       animationType="slide"
+      // 전체 화면 모달은 아래 화면을 창에서 떼어내, 덮인 동안 미리보기를 붙일 수 없다(NAV-209).
+      presentationStyle="overFullScreen"
       statusBarTranslucent={isAndroid}
       onShow={handleShow}
       onDismiss={onDismiss}

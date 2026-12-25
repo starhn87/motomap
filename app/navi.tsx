@@ -3,7 +3,7 @@ import { useMyPlacesStore } from '@/stores/useMyPlacesStore';
 import { withLocationUse, providerLocationAllowed, useLocationPrivacyStore } from '@/stores/useLocationPrivacyStore';
 import { useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, AppState, Image, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused, usePreventRemove } from 'expo-router/react-navigation';
@@ -20,7 +20,7 @@ import KakaoNavi, {
   supportsKakaoNaviFeature,
   pairsFromFlat,
 } from '@/modules/kakao-navi';
-import type { NavTarget } from '@/lib/navigation';
+import { MODAL_CLOSE_MS, type NavTarget } from '@/lib/navigation';
 import { hasMapOverlayInStack } from '@/lib/mapFocus';
 import PointSearchModal, { type Point } from '@/components/search/PointSearchModal';
 import { loadRecentSearches, recentTargets } from '@/lib/recentSearches';
@@ -28,10 +28,12 @@ import { loadRecentSearches, recentTargets } from '@/lib/recentSearches';
 import { useMapStore } from '@/stores/useMapStore';
 import { haversine } from '@/lib/distance';
 import PreviewMap from '@/components/navi/PreviewMap';
+import { capturePreviewMap, releasePreviewMapShot } from '@/lib/previewMapShot';
 import RouteAlternatives from '@/components/navi/RouteAlternatives';
 import RouteFieldRow, { ROW_H, nearestSlot } from '@/components/navi/RouteFieldRow';
 import { useBikeRoutes } from '@/hooks/useBikeRoutes';
 import { useArrivalHours } from '@/hooks/useArrivalHours';
+import { useLaunchCheck } from '@/hooks/useLaunchCheck';
 import { describeArrivalClosure } from '@/lib/hours';
 import { appAlert } from '@/lib/dialog';
 import { useUserLocation } from '@/hooks/useUserLocation';
@@ -56,6 +58,10 @@ const MAX_USER_VIAS = 3;
 const BOTTOM_CARD_PADDING = 20;
 /** 핀과 경로를 알아볼 수 있는 최소 지도 높이 — 이보다 좁으면 하단 카드를 줄인다 */
 const MIN_MAP_H = 160;
+/** 화면이 나타났다는 신호를 기다리는 최대 시간 */
+const SHOWN_FALLBACK_MS = 1000;
+/** 지도 그림을 기다리는 최대 시간 — 넘기면 그림 없이 안내를 시작한다 */
+const MAP_SHOT_TIMEOUT_MS = 800;
 
 // 정한 출발지가 이보다 멀면 실주행이 아니라 경로 미리보기로 본다.
 // 걸어서 갈 만한 거리면 곧 그 자리에 서게 되므로 실주행이 맞다.
@@ -77,7 +83,8 @@ export default function NaviScreen() {
   const viaPlaces = useGuideSession((s) => s.viaPlaces);
   const [continuation] = useState(() => typeof resume === 'string' && context?.snapshot.token === Number(resume) ? context : null);
   const [initial] = useState(() => resume ? (continuation && goal ? guidePreviewInitial(continuation.snapshot, goal, viaPlaces) : null) : parseNaviParams(params));
-  return initial ? <NaviContent initial={initial} continuation={continuation} previewDestination={params.previewDestination} /> : <InvalidNaviParams />;
+  return initial ? <NaviContent initial={initial} continuation={continuation} previewDestination={params.previewDestination}
+    launchCheck={params.check} covered={!!params.covered} /> : <InvalidNaviParams />;
 }
 
 function InvalidNaviParams() {
@@ -89,10 +96,12 @@ function InvalidNaviParams() {
   return null;
 }
 
-function NaviContent({ initial, continuation, previewDestination }: {
+function NaviContent({ initial, continuation, previewDestination, launchCheck, covered }: {
   initial: ParsedNaviParams;
   continuation: GuidePreviewContext | null;
   previewDestination: NaviRouteParams['previewDestination'];
+  launchCheck: NaviRouteParams['check'];
+  covered: boolean;
 }) {
   const loadMyPlaces = useMyPlacesStore(state => state.load);
   useEffect(() => { void loadMyPlaces(); }, [loadMyPlaces]);
@@ -165,16 +174,52 @@ function NaviContent({ initial, continuation, previewDestination }: {
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
   const pendingLiveStart = useRef<((isCancelled: () => boolean) => void) | null>(null);
-  const releasePreviewBeforeStart = Platform.OS === 'ios' && !continuation && starting;
+  // 지도를 내려도 자리가 비지 않게 방금 보던 지도를 그림으로 남긴다(NAV-209).
+  const previewMapRef = useRef<View>(null);
+  const [mapShot, setMapShot] = useState<string | null>(null);
+  const [mapReleased, setMapReleased] = useState(false);
+  const releasePreviewBeforeStart = Platform.OS === 'ios' && !continuation && starting && mapReleased;
   // 시작 계측 속성 — 탭 시점에 담아 두고 onGuideStarted 리스너가 찍는다
   const startTrackRef = useRef<Parameters<typeof track.navigationStarted>[0] | null>(null);
 
   const isCourseMode = (!continuation && !!courseId) || courseVias.length > 0;
 
+
+  // 화면 교체가 실제로 끝났는지. 레이아웃만 끝났을 때 위를 덮은 창을 닫으면 iOS는 교체를 그 뒤로 미루고,
+  // 그동안 이전 화면이 드러난다(NAV-209).
+  const [shown, setShown] = useState(false);
+  useEffect(() => navigation.addListener('transitionEnd' as never, ((event: { data?: { closing?: boolean } }) => {
+    if (event.data?.closing) return;
+    setShown(true);
+    // 모달 아래에서 전환 없이 열렸어도 닫을 때는 평소처럼 사라진다.
+    if (covered) navigation.setOptions({ animation: 'fade' });
+  }) as never), [covered, navigation]);
+  // 출발 전 날씨·위험 확인은 화면이 다 나타난 뒤 이 위에서 잇는다. 취소하면 앞 화면으로 돌아간다(NAV-209).
+  // 덮고 있던 검색 창은 이 화면이 나타난 뒤에 내려가기 시작한다.
+  const [uncovered, setUncovered] = useState(!covered);
   useEffect(() => {
-    if (pendingPresentation === undefined || !isFocused || !previewLaidOut || presentationRequested.current) return;
+    if (!shown || uncovered) return;
+    const timer = setTimeout(() => setUncovered(true), MODAL_CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [shown, uncovered]);
+  const [startQueued, setStartQueued] = useState(false);
+  const { checked: launchChecked, ready: launchReady } = useLaunchCheck(
+    launchCheck, shown && uncovered && isFocused, editing !== null, () => router.back());
+  // 그려지기만 했을 때 검색 창을 닫으면 iOS가 화면 교체를 창이 다 내려간 뒤로 미룬다. 나타난 뒤에 알린다.
+  useEffect(() => { if (shown) launchReady(); }, [shown, launchReady]);
+  // 나타남 신호를 놓쳐도 안내 화면에 묶이지 않게 한다.
+  // Android 길안내는 따로 떠 있는 화면이라 그 아래에서는 이 신호를 기다리지 않는다.
+  const [shownOverdue, setShownOverdue] = useState(Platform.OS !== 'ios');
+  useEffect(() => {
+    if (pendingPresentation === undefined || shown || shownOverdue || !previewLaidOut) return;
+    const timer = setTimeout(() => setShownOverdue(true), SHOWN_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [pendingPresentation, previewLaidOut, shown, shownOverdue]);
+
+  useEffect(() => {
+    if (pendingPresentation === undefined || !isFocused || !previewLaidOut || (!shown && !shownOverdue) || presentationRequested.current) return;
     let active = true;
-    // 미리보기 레이아웃이 반영될 때까지 진행 중인 안내가 홈 화면을 덮는다.
+    // 미리보기가 홈 자리에 실제로 붙을 때까지 진행 중인 안내가 홈 화면을 덮는다.
     const frame = requestAnimationFrame(() => {
       const session = useGuideSession.getState();
       if (session.preview?.snapshot.token !== pendingPresentation || session.preview.returnPending) return;
@@ -192,12 +237,32 @@ function NaviContent({ initial, continuation, previewDestination }: {
       })();
     });
     return () => { active = false; cancelAnimationFrame(frame); };
-  }, [isFocused, locationBlocked, pendingPresentation, previewLaidOut, router]);
+  }, [isFocused, locationBlocked, pendingPresentation, previewLaidOut, shown, shownOverdue, router]);
 
   useEffect(() => () => {
     const context = continuationRef.current;
     if (context && !resumedRef.current) useGuideSession.getState().requestGuideReturn(context.snapshot.token);
   }, []);
+
+  const takesMapShot = Platform.OS === 'ios' && !continuation && starting;
+  useEffect(() => {
+    if (!takesMapShot) return;
+    let active = true;
+    // 그림을 못 만들어도 안내는 시작한다. 그림이 있으면 화면에 그려진 뒤(onLoad) 지도를 내린다.
+    const fallback = setTimeout(() => setMapReleased(true), MAP_SHOT_TIMEOUT_MS);
+    void capturePreviewMap(previewMapRef).then((uri) => {
+      if (!active) { if (uri) releasePreviewMapShot(uri); return; }
+      if (uri) setMapShot(uri);
+      else setMapReleased(true);
+    });
+    return () => {
+      active = false;
+      clearTimeout(fallback);
+      setMapReleased(false);
+      setMapShot(null);
+    };
+  }, [takesMapShot]);
+  useEffect(() => () => { if (mapShot) releasePreviewMapShot(mapShot); }, [mapShot]);
 
   // 미리보기 지도를 뗀 커밋에서만 iOS 안내 지도를 열기 시작한다.
   useEffect(() => {
@@ -601,6 +666,11 @@ function NaviContent({ initial, continuation, previewDestination }: {
       ]);
       return;
     }
+    // 날씨·위험 확인이 끝나기 전에 누르면 기다렸다가 이어서 시작한다. 경고를 건너뛰지 않는다(NAV-209).
+    if (!launchChecked) {
+      setStartQueued(true);
+      return;
+    }
     startingRef.current = true;
     setStarting(true);
     const context = continuationRef.current;
@@ -671,6 +741,14 @@ function NaviContent({ initial, continuation, previewDestination }: {
       }).catch((err) => { if (!isCancelled()) startError(err); });
     };
   };
+
+  useEffect(() => {
+    if (!launchChecked || !startQueued) return;
+    setStartQueued(false);
+    startGuide(true);
+    // 확인이 끝난 순간 한 번만, 그때 화면의 지점과 경로로 시작한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [launchChecked, startQueued]);
 
   usePreventRemove((!!continuation || Platform.OS === 'android') && starting && !guideStarted, () => {});
   useEffect(() => {
@@ -761,6 +839,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
     <View style={[styles.container, { backgroundColor: colors.background }]}
       onLayout={pendingPresentation === undefined ? undefined : () => setPreviewLaidOut(true)}>
       {!guideStarted && !releasePreviewBeforeStart && (
+        <View ref={previewMapRef} collapsable={false} pointerEvents="box-none" style={StyleSheet.absoluteFill}>
         <PreviewMap
           start={locationBlocked ? null : start}
           fitStart={!courseOnly}
@@ -774,6 +853,11 @@ function NaviContent({ initial, continuation, previewDestination }: {
           bottomCardH={bottomCardH}
           canEditDestination={!isCourseMode}
         />
+        </View>
+      )}
+      {mapShot && (
+        <Image source={{ uri: mapShot }} fadeDuration={0} accessible={false} style={StyleSheet.absoluteFill}
+          onLoad={() => setMapReleased(true)} onError={() => setMapReleased(true)} />
       )}
 
       {isCourseMode ? (
@@ -981,15 +1065,15 @@ function NaviContent({ initial, continuation, previewDestination }: {
           <Pressable
             accessibilityRole="button"
             onPress={() => startGuide()}
-            disabled={locationBlocked || !start || !route || starting || courseOnly || waitingForStartLocation || distantStart}
+            disabled={locationBlocked || !start || !route || starting || startQueued || courseOnly || waitingForStartLocation || distantStart}
             style={({ pressed }) => [
               styles.startButton,
               {
                 backgroundColor: colors.tint,
-                opacity: locationBlocked || !start || !route || starting || courseOnly || waitingForStartLocation || distantStart ? 0.5 : pressed ? 0.85 : 1,
+                opacity: locationBlocked || !start || !route || starting || startQueued || courseOnly || waitingForStartLocation || distantStart ? 0.5 : pressed ? 0.85 : 1,
               },
             ]}>
-            {starting ? (
+            {starting || startQueued ? (
               <ActivityIndicator size="small" color={colors.background} />
             ) : (
               <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.startLabel, { color: colors.background }]}>

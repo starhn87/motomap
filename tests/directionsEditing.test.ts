@@ -55,6 +55,7 @@ function setup(platform = 'ios', currentLocation?: { latitude: number; longitude
     } },
     '@/lib/favoriteMatching': { isFavoritePoint: () => false },
     '@/hooks/useFavorites': { useFavoritePlaces: () => ({}) },
+    '@/stores/useMapStore': { useMapStore: { getState: () => ({ userLocation: null }) } },
     '@/stores/useMyPlacesStore': { useMyPlacesStore: (select: any) => select({ places: {}, load() {}, save() {} }) },
     '@/lib/navigation': {
       useNavLaunching: (select: any) => select({ launching: false }),
@@ -228,4 +229,22 @@ test('현재 위치를 출발지에서 도착지로 바꾸며 경유지도 역�
     assert.deepEqual(Array.from(f.launches.at(-1)![2]), [extraVia, via]);
     assert.equal(f.fields().at(-1)!.props.value, '현재 위치');
   }
+});
+
+test('검색에서 고르면 미리보기가 나타날 때까지 검색 창을 닫지 않아 입력 화면이 보이지 않는다', async () => {
+  const f = setup();
+  let finish!: (entered: boolean) => void;
+  f.setLaunch(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+  await f.select(1, goal);
+  assert.equal(f.modal().props.visible, true, '미리보기를 붙이는 동안 검색 창이 덮고 있다');
+  f.launches[0][3](); f.render();
+  assert.equal(f.modal().props.visible, false);
+  finish(false); await f.flush();
+  assert.equal(f.button()!.props.disabled, false, '확인에서 취소하고 돌아오면 다시 열 수 있다');
+
+  // 도착지가 없으면 미리보기로 이어지지 않으므로 바로 닫는다.
+  const empty = setup();
+  await empty.select(0, via);
+  assert.equal(empty.launches.length, 0);
+  assert.equal(empty.modal().props.visible, false);
 });

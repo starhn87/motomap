@@ -11,7 +11,7 @@ const via = { name: '주유소', latitude: 37.45, longitude: 127.05, address: '�
 /** 길찾기에서 미리보기로 넘어갈 때 실제로 전달되는 값. */
 async function opened(...points: Parameters<typeof Navigation.openNavigation>) {
   let params: NaviRouteParams | undefined;
-  const { openNavigation } = loadModule<typeof Navigation>('lib/navigation.ts', {
+  const { openNavigation, getLaunchCheck } = loadModule<typeof Navigation>('lib/navigation.ts', {
     zustand: { create: (init: () => object) => Object.assign(() => {}, { getState: init, setState() {} }) },
     'expo-router': { router: { push: (route: { params: NaviRouteParams }) => { params = route.params; } } },
     '@/lib/dialog': {}, '@/constants/hazards': { HAZARDS: {} },
@@ -19,7 +19,10 @@ async function opened(...points: Parameters<typeof Navigation.openNavigation>) {
     '@/lib/api/hazards': { fetchNearbyHazards: async () => [] },
     '@/lib/api/weather': { checkRouteWeather: async () => null },
   });
-  assert.equal(await openNavigation(...points), true);
+  const entered = openNavigation(...points);
+  assert.ok(params, '날씨·위험 확인을 기다리지 않고 미리보기를 연다');
+  getLaunchCheck(params.check)!.settle(true);
+  assert.equal(await entered, true);
   return params!;
 }
 

@@ -21,6 +21,10 @@ export type NaviRouteParams = {
   gpid?: RouteParam;
   cid?: RouteParam;
   previewDestination?: RouteParam;
+  /** 미리보기 위에서 이어 갈 출발 전 확인의 번호(lib/navigation) */
+  check?: RouteParam;
+  /** 모달 아래에서 열려 전환 애니메이션을 쓰지 않는다 */
+  covered?: RouteParam;
 };
 
 export interface ParsedNaviParams {

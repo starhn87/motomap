@@ -24,6 +24,7 @@ import RegisteredPlaceMarkers, {
   markerCaption,
   markerCaptionColors,
 } from '@/components/map/RegisteredPlaceMarkers';
+import MapPickerLayer from '@/components/map/MapPickerLayer';
 import FavoritePlaceMarkers from '@/components/map/FavoritePlaceMarkers';
 import PlaceMarkerTransition, { SelectedPoiMarker } from '@/components/map/PlaceMarkerTransition';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
@@ -51,6 +52,8 @@ interface Props {
   confirmLabel?: string;
   onClose: () => void;
   /** iOS: 모달이 완전히 내려간 뒤 호출된다. 고른 뒤 다른 화면으로 넘어가는 일은 여기서 한다. */
+  /** 이미 열린 모달 안에서 층으로 띄운다. onDismiss는 부르지 않는다 */
+  layer?: boolean;
   onDismiss?: () => void;
   onPick: (coord: { latitude: number; longitude: number; address: string | null; name?: string; placeId?: string; generalPlaceId?: string;
     /** 검색 결과 마커로 골랐을 때의 원래 결과. 목록에서 고른 것과 같게 처리한다. */
@@ -71,7 +74,7 @@ const isAndroid = Platform.OS === 'android';
 // 장소를 탭하면 메인 지도와 같은 상세 시트를 띄우고, 그 안의 확인 버튼으로 고른다.
 type PlaceDetail = { kind: 'registered'; place: Place } | { kind: 'general'; place: TempPlace; searchResult?: KakaoLocalResult };
 
-export default function MapPickerModal({ visible, supportedOrientations, initial, allowPlaces = false, searchResults = NO_RESULTS, confirmLabel = '이 위치로 선택', onClose, onDismiss, onPick }: Props) {
+export default function MapPickerModal({ visible, layer = false, supportedOrientations, initial, allowPlaces = false, searchResults = NO_RESULTS, confirmLabel = '이 위치로 선택', onClose, onDismiss, onPick }: Props) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const insets = useSafeAreaInsets();
@@ -253,9 +256,8 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
       : { latitude: place.latitude, longitude: place.longitude, name: place.name, generalPlaceId: detail.place.generalPlaceId, address: place.address || null, searchResult: detail.searchResult });
   };
 
-  return (
-    <Modal visible={visible} animationType="slide" supportedOrientations={supportedOrientations}
-      onRequestClose={onClose} onDismiss={onDismiss}>
+  const content = (
+    <>
       {/* 모달 안은 앱 루트의 제스처 영역 밖이라 상세 시트 드래그를 위해 따로 감싼다. */}
       <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.background }]}>
         <MarkerMotionContext.Provider value={markerMotion.controller}>
@@ -438,6 +440,13 @@ export default function MapPickerModal({ visible, supportedOrientations, initial
           </Pressable>
         </View>}
       </GestureHandlerRootView>
+    </>
+  );
+  if (layer) return <MapPickerLayer visible={visible} height={window.height}>{content}</MapPickerLayer>;
+  return (
+    <Modal visible={visible} animationType="slide" supportedOrientations={supportedOrientations}
+      onRequestClose={onClose} onDismiss={onDismiss}>
+      {content}
     </Modal>
   );
 }
