@@ -15,18 +15,21 @@ test('도착 시각에 영업 중이거나 근거가 없으면 안내하지 않�
 });
 
 test('도착 시각 기준 영업 종료·영업 전·휴무를 구분한다', () => {
-  assert.equal(describeArrivalClosure({ hours: weekday }, at(21, 40), now), '도착 예정 21:40, 영업이 끝난 뒤예요.');
-  assert.equal(describeArrivalClosure({ hours: weekday }, at(9, 5), new Date(2026, 10, 2, 8, 0)), '도착 예정 09:05, 11:00에 문을 열어요.');
-  assert.equal(describeArrivalClosure({ hours: weekday }, at(1, 10, 3), now), '도착 예정 내일 01:10, 그날은 휴무예요.');
+  assert.deepEqual(describeArrivalClosure({ hours: weekday }, at(21, 40), now), { title: '영업 종료 후에 도착해요', message: '21:40 도착 · 21:00 마감' });
+  assert.deepEqual(describeArrivalClosure({ hours: weekday }, at(9, 5), new Date(2026, 10, 2, 8, 0)), { title: '영업 시작 전에 도착해요', message: '09:05 도착 · 11:00 오픈' });
+  assert.deepEqual(describeArrivalClosure({ hours: weekday }, at(1, 10, 3), now), { title: '휴무일에 도착해요', message: '내일 01:10 도착' });
 });
 
 test('자정을 넘기는 영업은 다음 날 새벽 도착도 영업 중으로 본다', () => {
   const late: Hours = { mon: [{ open: '18:00', close: '02:00' }] };
   assert.equal(describeArrivalClosure({ hours: late }, at(1, 30, 3), now), null);
+  // 새벽 마감 뒤에는 전날 영업의 마감 시각을 보인다
+  assert.deepEqual(describeArrivalClosure({ hours: { ...late, tue: [{ open: '00:30', close: '01:00' }] } }, at(2, 30, 3), now),
+    { title: '영업 종료 후에 도착해요', message: '내일 02:30 도착 · 02:00 마감' });
 });
 
 test('휴업·폐업 상태는 시간표보다 먼저 안내한다', () => {
-  assert.equal(describeArrivalClosure({ hours: weekday, statusLabel: '임시 휴업' }, at(12), now), '임시 휴업 중이에요.');
-  assert.equal(describeArrivalClosure({ statusLabel: '폐업' }, at(12), now), '폐업한 곳으로 표시돼 있어요.');
-  assert.equal(describeArrivalClosure({ statusLabel: '이전' }, at(12), now), '다른 곳으로 이전한 것으로 표시돼 있어요.');
+  assert.deepEqual(describeArrivalClosure({ hours: weekday, statusLabel: '임시 휴업' }, at(12), now), { title: '임시 휴업 중이에요' });
+  assert.deepEqual(describeArrivalClosure({ statusLabel: '폐업' }, at(12), now), { title: '폐업한 곳이에요' });
+  assert.deepEqual(describeArrivalClosure({ statusLabel: '이전' }, at(12), now), { title: '이전한 곳이에요' });
 });

@@ -694,7 +694,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
       ? describeArrivalClosure(arrivalHours, new Date(Date.now() + route.duration * 1000))
       : null;
     if (closure) {
-      appAlert('도착할 때 영업하지 않아요', closure, [
+      appAlert(closure.title, closure.message, [
         { text: '취소', style: 'cancel' },
         { text: '안내 시작', onPress: () => startGuide(true) },
       ]);

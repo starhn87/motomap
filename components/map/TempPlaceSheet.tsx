@@ -568,11 +568,6 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                     </Text>
                   )}
                 </View>
-                <Text
-                  style={[styles.communityShareDescription, { color: colors.textSecondary }]}
-                >
-                  {communityShare?.sharedByMe ? '다시 누르면 추천을 취소해요' : '맛집·카페·명소처럼 들를 만한 곳이면 눌러 주세요'}
-                </Text>
               </View>
             </Pressable>
           )}
@@ -588,9 +583,6 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
               <View style={styles.submitCopy}>
                 <Text textBreakStrategy="balanced" lineBreakStrategyIOS="hangul-word" style={[styles.submitTitle, { color: colors.text }]}>
                   바이크 특화 장소로 제보하기
-                </Text>
-                <Text style={[styles.submitDescription, { color: colors.textSecondary }]}>
-                  검토 후 모토맵 장소로 등록해요
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={20} color={colors.tint} />
@@ -786,11 +778,9 @@ const styles = StyleSheet.create({
   communityShareCopy: { flex: 1, gap: 3 },
   communityShareTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   communityShareTitle: { fontSize: 14, fontWeight: '800' },
-  communityShareDescription: { fontSize: 12, lineHeight: 17 },
   communityShareCount: { fontSize: 12, fontWeight: '800' },
   submitCopy: { flex: 1, gap: 3 },
   submitTitle: { fontSize: 14, fontWeight: '800' },
-  submitDescription: { fontSize: 12, lineHeight: 17 },
   reviewSection: { borderTopWidth: 1, paddingTop: 18, marginTop: 20 },
   photoSection: { marginTop: 12, gap: 10 },
   photoSectionTitle: { fontSize: 18, fontWeight: '700' },

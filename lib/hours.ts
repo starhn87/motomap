@@ -159,17 +159,36 @@ export function formatDailyHours(hours: Hours) {
   });
 }
 
-const CLOSURE_MESSAGES: Record<string, string> = {
-  '임시 휴업': '임시 휴업 중이에요.',
-  폐업: '폐업한 곳으로 표시돼 있어요.',
-  이전: '다른 곳으로 이전한 것으로 표시돼 있어요.',
+const CLOSURE_TITLES: Record<string, string> = {
+  '임시 휴업': '임시 휴업 중이에요',
+  폐업: '폐업한 곳이에요',
+  이전: '이전한 곳이에요',
 };
 
 const hhmm = (date: Date) =>
   `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 
+/** 그날 마지막으로 닫은 시각. 새벽까지 이어진 전날 영업도 본다. */
+function lastCloseBefore(hours: Hours | null | undefined, at: Date): string | undefined {
+  if (!hours) return undefined;
+  const cur = at.getHours() * 60 + at.getMinutes();
+  const dow = at.getDay();
+  const closes: { close: string; at: number }[] = [];
+  const add = (day: DayKey, overnight: boolean) => {
+    for (const { open, close } of spansOf(hours, day) ?? []) {
+      const start = toMinutes(open);
+      const end = toMinutes(close);
+      if (start == null || end == null || (end <= start) !== overnight || end > cur) continue;
+      closes.push({ close, at: end });
+    }
+  };
+  add(DAYS[(dow + 6) % 7], true);
+  add(DAYS[dow], false);
+  return closes.sort((a, b) => b.at - a.at)[0]?.close;
+}
+
 /**
- * 도착 예정 시각에 문을 닫은 상태면 안내 문구, 아니면 null.
+ * 도착 예정 시각에 문을 닫은 상태면 확인창 문구, 아니면 null.
  * 영업 중이거나 근거가 없을 때는 아무 말도 하지 않는다 — 안내 시작을 막는 확인창이라
  * 틀린 경고가 틀린 영업중만큼 거슬린다.
  */
@@ -177,13 +196,17 @@ export function describeArrivalClosure(
   place: { hours?: Hours | null; statusLabel?: string },
   arrival: Date,
   now = new Date(),
-): string | null {
-  if (place.statusLabel) return CLOSURE_MESSAGES[place.statusLabel] ?? null;
+): { title: string; message?: string } | null {
+  if (place.statusLabel) {
+    const title = CLOSURE_TITLES[place.statusLabel];
+    return title ? { title } : null;
+  }
   const state = getOpenState(place.hours, arrival);
   if (state.status !== 'closed') return null;
   const sameDay = arrival.toDateString() === now.toDateString();
-  const when = `도착 예정 ${sameDay ? '' : '내일 '}${hhmm(arrival)}`;
-  if (state.dayOff) return `${when}, 그날은 휴무예요.`;
-  if (state.opensAt) return `${when}, ${state.opensAt}에 문을 열어요.`;
-  return `${when}, 영업이 끝난 뒤예요.`;
+  const when = `${sameDay ? '' : '내일 '}${hhmm(arrival)} 도착`;
+  if (state.dayOff) return { title: '휴무일에 도착해요', message: when };
+  if (state.opensAt) return { title: '영업 시작 전에 도착해요', message: `${when} · ${state.opensAt} 오픈` };
+  const closedAt = lastCloseBefore(place.hours, arrival);
+  return { title: '영업 종료 후에 도착해요', message: closedAt ? `${when} · ${closedAt} 마감` : when };
 }
