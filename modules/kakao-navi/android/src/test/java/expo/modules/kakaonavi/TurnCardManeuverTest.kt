@@ -269,4 +269,11 @@ class TurnCardManeuverTest {
     assertEquals(0f, turnLabelFade(281, 212, null, 150f, resumed = false).inStart)
     assertTrue(turnLabelFade(212, 281, null, 265f, resumed = false).inStart > .5f)
   }
+
+  @Test fun `문구가 바뀌던 중에 지도를 끌면 보이던 진하기에서 이어진다`() {
+    assertEquals(.26f, resumedLabelAlpha(.26f, time = 0f, shownAt = 0f), .001f)
+    assertEquals(1f, resumedLabelAlpha(.26f, time = 1f, shownAt = 0f), .001f)
+    assertEquals(0f, resumedLabelAlpha(0f, time = TURN_LABEL_RESUME_FADE, shownAt = TURN_LABEL_RESUME_FADE), .001f)
+    assertEquals(1f, resumedLabelAlpha(0f, time = 1f, shownAt = TURN_LABEL_RESUME_FADE), .001f)
+  }
 }
