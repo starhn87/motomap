@@ -1,7 +1,7 @@
 import { withLocationUse } from '@/stores/useLocationPrivacyStore';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -44,6 +44,8 @@ type Editing = 'origin' | 'dest' | MyPlaceSlot | number;
 
 // 경유지 상한 — 미리보기(/navi)의 편집 카드와 같은 값
 const MAX_VIAS = 3;
+// 검색 창이 다 내려갈 때까지의 여유
+const SEARCH_CLOSE_MS = 500;
 
 export default function DirectionsScreen() {
   const colorScheme = useColorScheme();
@@ -96,6 +98,13 @@ export default function DirectionsScreen() {
   viaCountRef.current = viaPoints.length;
   const [resolving, setResolving] = useState(false);
   const previewPending = useRef(false);
+  // Android는 덮고 있던 검색 창이 내려가기 시작해야 미리보기로 바뀐다. 그 사이 드러나는 이 화면을 빈 바탕으로 가린다(NAV-209).
+  const [blanked, setBlanked] = useState(false);
+  useEffect(() => {
+    if (!blanked || editing !== null) return;
+    const timer = setTimeout(() => setBlanked(false), SEARCH_CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [blanked, editing]);
   const [recents, setRecents] = useState<RecentSearch[]>([]);
 
   useEffect(() => {
@@ -125,6 +134,7 @@ export default function DirectionsScreen() {
     if (!nextDest || previewBlocked()) return;
     previewPending.current = true;
     setResolving(true);
+    if (fromSearch && Platform.OS === 'android') setBlanked(true);
     try {
       const resolvedDest = nextDest === 'current' ? await currentAsTarget() : nextDest;
       const resolvedOrigin =
@@ -133,6 +143,7 @@ export default function DirectionsScreen() {
       // 검색 창에서 골랐으면 그 아래에서 미리보기를 먼저 그리고 창을 닫는다. 이 화면이 다시 보이지 않는다(NAV-209).
       const entered = await openNavigation(resolvedDest, resolvedOrigin, vias,
         fromSearch ? () => setEditing(null) : undefined);
+      if (!entered) setBlanked(false);
       if (entered && nextDest !== 'current') {
         // 검색 화면과 같은 최근 검색 목록에 쌓는다
         const next = await addRecentSearch({
@@ -145,6 +156,7 @@ export default function DirectionsScreen() {
         setRecents(next);
       }
     } catch {
+      setBlanked(false);
       toast.error('현재 위치를 확인할 수 없습니다');
     } finally {
       if (fromSearch) setEditing(null);
@@ -418,6 +430,9 @@ export default function DirectionsScreen() {
           </ScrollView>
         </View>
       )}
+
+      {isAndroid && <Stack.Screen options={{ headerShown: !blanked }} />}
+      {blanked && <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]} />}
 
       <PointSearchModal
         visible={editing !== null && (myPlacesEnabled || (editing !== 'home' && editing !== 'work'))}

@@ -37,7 +37,7 @@ function setup(platform = 'ios', currentLocation?: { latitude: number; longitude
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', ActivityIndicator: 'Spinner',
       Platform: { OS: platform }, StyleSheet: { create: (x: unknown) => x } },
-    'expo-router': { router: { push() {} }, useLocalSearchParams: () => ({}), useFocusEffect() {} },
+    'expo-router': { router: { push() {} }, useLocalSearchParams: () => ({}), useFocusEffect() {}, Stack: { Screen: 'StackScreen' } },
     'expo-location': {
       requestForegroundPermissionsAsync: async () => ({ status: 'granted' }),
       getCurrentPositionAsync: async () => ({ coords: currentLocation }),

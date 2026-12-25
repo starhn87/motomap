@@ -61,6 +61,8 @@ const MIN_MAP_H = 160;
 /** 화면이 나타났다는 신호를 기다리는 최대 시간 */
 const SHOWN_FALLBACK_MS = 1000;
 /** 지도 그림을 기다리는 최대 시간 — 넘기면 그림 없이 안내를 시작한다 */
+/** Android에서 나타남 신호 뒤 화면이 실제로 그려질 때까지의 여유 */
+const ANDROID_DRAWN_MS = 150;
 const MAP_SHOT_TIMEOUT_MS = 800;
 
 // 정한 출발지가 이보다 멀면 실주행이 아니라 경로 미리보기로 본다.
@@ -206,7 +208,13 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
   const { checked: launchChecked, ready: launchReady } = useLaunchCheck(
     launchCheck, shown && uncovered && isFocused, editing !== null, () => router.back());
   // 그려지기만 했을 때 검색 창을 닫으면 iOS가 화면 교체를 창이 다 내려간 뒤로 미룬다. 나타난 뒤에 알린다.
-  useEffect(() => { if (shown) launchReady(); }, [shown, launchReady]);
+  // Android는 나타남 신호 뒤에도 화면이 그려지기까지 0.1~0.2초 걸린다. 그 전에 창을 닫으면 앞 화면이 오래 드러난다.
+  useEffect(() => {
+    if (!shown) return;
+    if (Platform.OS !== 'android') { launchReady(); return; }
+    const timer = setTimeout(launchReady, ANDROID_DRAWN_MS);
+    return () => clearTimeout(timer);
+  }, [shown, launchReady]);
   // 나타남 신호를 놓쳐도 안내 화면에 묶이지 않게 한다.
   // Android 길안내는 따로 떠 있는 화면이라 그 아래에서는 이 신호를 기다리지 않는다.
   const [shownOverdue, setShownOverdue] = useState(Platform.OS !== 'ios');
