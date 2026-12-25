@@ -773,7 +773,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     // 다른 카드·시트가 열려 있어도 닫기 없이 새 심벌로 바로 전환한다 (지도 앱 관례)
     if (selectedPlace) handleBottomSheetClose();
     if (selectedStation) setSelectedStation(null);
-    handleTempPlaceSelect({ name: caption, address: '', latitude, longitude });
+    handleTempPlaceSelect({ name: caption, address: '', latitude, longitude, categoryPending: true });
     void coordToAddress(latitude, longitude).then((address) => {
       if (!address) return;
       setTempPlace((prev) =>
@@ -782,10 +782,11 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
           : prev,
       );
     });
-    void resolveSymbolPlace(caption, latitude, longitude).then((apply) => {
-      if (!apply) return;
-      setTempPlace((prev) => (prev && prev.name === caption && prev.latitude === latitude ? apply(prev) : prev));
-    }).catch(() => {});
+    void resolveSymbolPlace(caption, latitude, longitude).catch(() => null).then((apply) => {
+      setTempPlace((prev) => (prev && prev.name === caption && prev.latitude === latitude
+        ? { ...(apply ? apply(prev) : prev), categoryPending: false }
+        : prev));
+    });
   };
 
   // 미리보기의 X 가 "맨 지도로 나가기"를 눌렀다 — 남아 있던 시트·카드를 접는다.

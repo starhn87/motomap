@@ -73,6 +73,8 @@ export interface TempPlace extends GeneralPlaceInput {
   /** 검색 결과가 알려 준 공급자 분류 — 추천 버튼을 보일지 판정할 때만 쓴다 */
   categoryGroupCode?: string;
   categoryName?: string;
+  /** 분류를 찾는 중 — 추천 버튼을 보였다가 바로 치우지 않도록 끝날 때까지 자리를 만들지 않는다 */
+  categoryPending?: boolean;
 }
 
 interface Props {
@@ -157,7 +159,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
   const { data: gas, isLoading: gasLoading, isError: gasFailed, isFetching: gasFetching, refetch: refetchGas } = useGasPricesAt(place);
   const isGasStation = !!place && looksLikeGasStation(place.name);
   // 이미 추천한 곳은 대상이 아니어도 취소할 수 있게 남긴다.
-  const showCommunityShare = !!place && !isGasStation && (canRecommendToRiders(place) || !!communityShare?.sharedByMe);
+  const showCommunityShare = !!place && !isGasStation && ((!place.categoryPending && canRecommendToRiders(place)) || !!communityShare?.sharedByMe);
   const canLoadHours = !!place && !isGasStation;
   const showPriceLoading = gasLoading || (isGasStation && !contentReady);
   const { data: placeHours, isLoading: hoursLoading } = usePlaceHours(
