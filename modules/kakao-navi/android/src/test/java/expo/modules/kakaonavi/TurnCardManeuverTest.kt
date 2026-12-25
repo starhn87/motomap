@@ -2,7 +2,11 @@ package expo.modules.kakaonavi
 
 import com.kakaomobility.knsdk.KNRGCode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+
+private const val DENSITY = 3
 
 class TurnCardManeuverTest {
   @Test fun `SDK 코드에 맞는 현재 동작을 보여준다`() {
@@ -30,7 +34,7 @@ class TurnCardManeuverTest {
     assertEquals("성수대교 방면", turnCardManeuver(19, directionNames = listOf(" ", "-", " 성수대교 "), nodeName = "용비교"))
     assertEquals("성수대교 방면", turnCardManeuver(19, directionNames = listOf("성수대교 방면")))
     assertEquals("용비교", turnCardManeuver(-1, directionNames = listOf("-"), nodeName = " 용비교 "))
-    assertEquals("안내대로", turnCardManeuver(-1, nodeName = "-"))
+    assertEquals("용비교", turnCardManeuver(7, nodeName = "용비교"))
     assertEquals("지하차도 진입", turnCardManeuver(15, directionNames = listOf("황산지하차도")))
   }
 
@@ -43,19 +47,86 @@ class TurnCardManeuverTest {
     assertEquals("직진", turnCardManeuver(0, null, 40))
   }
 
-  @Test fun `지시가 없으면 도로명 없이 안내대로라고 하고 재탐색 중에는 그 상태를 알린다`() {
-    assertEquals("안내대로", turnCardFallback(searching = false))
-    assertEquals("경로 재탐색 중", turnCardFallback(searching = true))
+  @Test fun `방면명과 지점명이 없으면 동작 이름을 쓰고 동작도 모르면 문구가 없다`() {
+    assertEquals("고속도로 출구", turnCardManeuver(7, nodeName = "-"))
+    assertEquals("우측 고속도로 입구", turnCardManeuver(12))
+    assertEquals("1시 방향", turnCardManeuver(18))
+    assertEquals("12시 방향", turnCardManeuver(29))
+    assertEquals("좌측 고속도로 진입", turnCardManeuver(48))
+    assertEquals("톨게이트", turnCardManeuver(84))
+    for (code in listOf(-1, 906)) {
+      assertEquals(null, turnCardManeuver(code, directionNames = listOf(" ", "-"), nodeName = "-"))
+      assertFalse(isTurnInstruction(code, listOf("-"), ""))
+      assertTrue(isTurnInstruction(code, null, "용비교"))
+    }
   }
 
-  @Test fun `재탐색 문구만 시스템 글씨가 커도 작은 카드에 들어갈 만큼 줄인다`() {
-    assertEquals(29, maneuverMinimumTextSize("경로 재탐색 중", scaled = 58, unscaled = 29))
-    for (text in listOf("안내대로", "우회전", "고가차도 진입")) {
-      assertEquals(58, maneuverMinimumTextSize(text, scaled = 58, unscaled = 29))
+  @Test fun `회전이 없으면 재탐색이나 이탈만 알리고 알릴 상태가 없으면 카드를 숨긴다`() {
+    assertEquals("경로 재탐색 중", turnCardStatus(searching = true, offRoute = false))
+    assertEquals("경로 재탐색 중", turnCardStatus(searching = true, offRoute = true))
+    assertEquals("경로 이탈", turnCardStatus(searching = false, offRoute = true))
+    assertEquals(null, turnCardStatus(searching = false, offRoute = false))
+  }
+
+  // Noto Sans KR처럼 한글은 글자 크기의 0.92배, 띄어쓰기는 0.25배, 나머지는 0.6배 폭으로 잰다.
+  private fun em(text: String) = text.sumOf { if (it in '가'..'힣') .92 else if (it == ' ') .25 else .6 }.toFloat()
+
+  /** 주행 카드는 화면 크기·방향과 관계없이 212dp라 문구 폭이 112dp다. 이보다 좁은 카드는 없다. */
+  private fun fit(text: String, scale: Float, size: Int = 17): ManeuverFit? {
+    val width = 112 * DENSITY
+    val maximum = (size * scale * DENSITY).toInt()
+    val minimum = minOf(maximum, MANEUVER_MINIMUM_DP * DENSITY)
+    val fit = fitManeuver(maneuverTexts(text), width, maximum, minimum) { line, pixels -> em(line) * pixels } ?: return null
+    assertTrue("$text → ${fit.text}", fit.text.length > 1 && '\n' !in fit.text && '…' !in fit.text)
+    assertTrue("$text → ${fit.text} (${fit.size})", em(fit.text) * fit.size <= width && fit.size in minimum..maximum)
+    return fit
+  }
+
+  @Test fun `앱이 정한 모든 회전 문구와 상태는 가장 좁은 카드와 가장 큰 글자에서도 바뀌지 않고 한 줄에 들어간다`() {
+    val texts = ((0..1_000).mapNotNull { turnCardManeuver(it) } + turnCardManeuver(0, 2, 40)!! +
+      turnCardStatus(searching = true, offRoute = false)!! + turnCardStatus(searching = false, offRoute = true)!!).toSet()
+    assertTrue(texts.containsAll(listOf("우측 도시고속 입구", "직진 후 우회전", "목적지", "경유지", "경로 이탈", "경로 재탐색 중")))
+    for (text in texts) for (scale in listOf(.85f, 1f, 1.3f, 2f)) for (size in listOf(17, 23)) {
+      assertEquals("$text $scale", text, fit(text, scale, size)?.text)
     }
-    // 기본 크기와 더 작은 글씨 설정에서는 그대로다.
-    assertEquals(29, maneuverMinimumTextSize("경로 재탐색 중", scaled = 29, unscaled = 29))
-    assertEquals(25, maneuverMinimumTextSize("경로 재탐색 중", scaled = 25, unscaled = 29))
+  }
+
+  @Test fun `들어가는 문구는 줄이지 않고 원래 크기로 쓴다`() {
+    for (text in listOf("우회전", "목적지", "경유지", "경로 이탈", "성수대교 방면")) assertEquals(ManeuverFit(text, 17 * DENSITY), fit(text, 1f))
+  }
+
+  @Test fun `긴 SDK 이름은 괄호, 두 번째 이름, 방면, 뒤쪽 낱말 순으로 빼며 처음 들어가는 것을 쓴다`() {
+    assertEquals(listOf("판교(분당구), 성남 시청 방면", "판교, 성남 시청 방면", "판교 방면", "판교"), maneuverTexts("판교(분당구), 성남 시청 방면"))
+    assertEquals("국립과학관 방면", fit("국립과학관(대전 유성구) 방면", 1f)?.text)
+    assertEquals("엑스포공원 방면", fit("엑스포공원, 대덕연구단지 방면", 1f)?.text)
+    assertEquals("국립중앙과학관", fit("국립중앙과학관 방면", 1f)?.text)
+    assertEquals("대전시립미술관", fit("대전시립미술관 이응노미술관 한밭수목원 방면", 2f)?.text)
+    // 가운뎃점이 숫자 사이에 있으면 이름의 일부다.
+    assertEquals(listOf("4·19사거리 방면", "4·19사거리"), maneuverTexts("4·19사거리 방면"))
+    // 한 글자만 남으면 뜻이 통하지 않는다.
+    assertEquals(listOf("구 대전광역시유성구청 방면", "구 대전광역시유성구청"), maneuverTexts("구 대전광역시유성구청 방면"))
+  }
+
+  @Test fun `어떤 이름도 한 줄에 들어가지 않으면 낱말을 자르거나 더 줄이지 않고 문구를 비운다`() {
+    for (scale in listOf(1f, 2f)) assertEquals(null, fit("대전광역시유성구청소년수련관앞삼거리 방면", scale))
+    val source = java.io.File("src/main/java/expo/modules/kakaonavi/KakaoGuideActivity.kt").readText()
+    val label = source.substringAfter("private fun fitManeuverLabel").substringBefore("private fun maneuverTextWidth")
+    assertTrue(label.contains("maneuverFit?.text.orEmpty()") && label.contains("text.takeIf { it != shown }") &&
+      label.contains("label.contentDescription = description"))
+  }
+
+  @Test fun `회전 카드 문구는 한 줄이고 말줄임을 쓰지 않는다`() {
+    val source = java.io.File("src/main/java/expo/modules/kakaonavi/KakaoGuideActivity.kt").readText()
+    val label = source.substringAfter("private fun updateManeuverLabel").substringBefore("private fun updateTurnDistance")
+    assertTrue(label.contains("label.maxLines = 1") && label.contains("label.ellipsize = null") && !label.contains("TruncateAt"))
+  }
+
+  @Test fun `앱이 채우는 거리는 SDK 회전 카드와 같은 반올림과 단위를 쓴다`() {
+    fun text(meters: Int) = MotoGuideTurns.distance(meters).let { it.first + it.second }
+    assertEquals("0m", text(0))
+    assertEquals("320m", text(320))
+    assertEquals("1.2km", text(1_200))
+    assertEquals("12km", text(12_500))
   }
 
   private data class Spot(val code: Int, val remaining: Int, val name: String? = null)
@@ -69,10 +140,24 @@ class TurnCardManeuverTest {
     // 이미 지났거나 지금 지나는 회전은 고르지 않는다.
     assertEquals(listOf(spots[3], spots[4]), upcoming(spots, 900))
     assertEquals(listOf(spots[4]), upcoming(spots, 10))
-    assertEquals(emptyList<Spot>(), upcoming(spots, 0))
+    // 목적지는 지나칠 수 없어 0m에서도 남는다.
+    assertEquals(listOf(spots[4]), upcoming(spots, 0))
   }
 
-  @Test fun `회전이 없는 긴 직진에서는 도착지를 고른다`() {
+  @Test fun `이름 없는 지점은 건너뛰고 그다음 쓸 수 있는 회전을 고른다`() {
+    val spots = listOf(Spot(2, 900), Spot(-1, 800), Spot(906, 700), Spot(-1, 600, "용비교"), Spot(101, 0))
+    assertEquals(listOf(spots[0], spots[3]), upcoming(spots, 1_000))
+    assertEquals(listOf(spots[3], spots[4]), upcoming(spots, 850))
+  }
+
+  @Test fun `마지막 회전 뒤에는 다음 경유지나 목적지를 그 이름으로 보여준다`() {
+    val via = KNRGCode.KNRGCode_Via.value
+    val spots = listOf(Spot(2, 9_000), Spot(via, 4_000), Spot(101, 0))
+    assertEquals("경유지", turnCardManeuver(upcoming(spots, 8_000).first().code))
+    assertEquals("목적지", turnCardManeuver(upcoming(spots, 3_000).first().code))
+  }
+
+  @Test fun `회전이 없는 긴 직진에서는 목적지를 고른다`() {
     val spots = listOf(Spot(100, 9_000), Spot(101, 0))
     assertEquals(listOf(spots[1]), upcoming(spots, 9_000))
   }

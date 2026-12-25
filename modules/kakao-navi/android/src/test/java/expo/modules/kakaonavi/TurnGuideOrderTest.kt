@@ -42,9 +42,26 @@ class TurnGuideOrderTest {
     assertTrue(body("private fun replaceTrafficRoute(").contains("if (!holdsTurn(previous, next)) currentTurnGuide = null"))
   }
 
-  @Test fun `위치의 도로명을 알아도 대기 문구에는 넣지 않는다`() {
-    val waiting = body("private fun turnFallbackText(")
-    assertTrue(waiting.contains("return turnCardFallback(searching)"))
-    assertTrue(!waiting.contains("roadName"))
+  @Test fun `회전이 없으면 상태만 쓰고 상태도 없으면 카드를 숨긴다`() {
+    val status = body("private fun turnStatusText(")
+    val label = body("private fun updateManeuverLabel(")
+    assertTrue(source.contains("turnCardStatus(turnState.searching || pendingEdit != null, turnState.offRoute)"))
+    assertTrue(!status.contains("roadName"))
+    assertOrder(label, "val text = title ?: turnStatusText()", "if (text == null) turnCardOpacity.apply(",
+      "text != null && fitManeuverLabel(")
+  }
+
+  @Test fun `거리를 잴 수 있는 회전만 카드에 쓰고 SDK가 비운 거리도 앱이 다시 쓴다`() {
+    assertTrue(body("private fun updateDirectionBanner(")
+      .contains("updateManeuverLabel(content, maneuverTitle.takeIf { meters != null }, meters)"))
+    assertTrue(body("private fun updateManeuverLabel(").contains("meters != null && updateTurnDistance(content, meters)"))
+    assertOrder(body("private fun updateTurnDistance("), "MotoGuideTurns.distance(meters)", "distance.text = value",
+      "label.text = unit")
+  }
+
+  @Test fun `제품 코드에는 모호한 대기 문구가 없다`() {
+    val files = File("src/main").walk().filter { it.isFile && it.extension in listOf("kt", "xml") }.toList()
+    assertTrue(files.isNotEmpty())
+    assertEquals(emptyList<String>(), files.filter { it.readText().contains("안내대로") }.map { it.name })
   }
 }
