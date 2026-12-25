@@ -33,10 +33,14 @@ import { track } from '@/lib/analytics';
 import { mapRenderWindowContains } from '@/lib/mapWindow';
 import { usePlaces, type MapCenter } from '@/hooks/usePlaces';
 import { useGasLayer } from '@/hooks/useGasLayer';
-import { usePlace } from '@/hooks/usePlace';
+import { fetchPlaceById, usePlace } from '@/hooks/usePlace';
 import { useWeather, weatherGridCoordinate } from '@/hooks/useWeather';
 import { useMapDeepLinks } from '@/hooks/useMapDeepLinks';
-import { setMapFocusOverride } from '@/lib/mapFocus';
+import { focusPlaceOnMap, setMapFocusOverride } from '@/lib/mapFocus';
+import { setPlaceLinkHandler } from '@/lib/placeLinks';
+import { getStartupNotificationPlaceId } from '@/lib/push';
+import { queryClient } from '@/lib/queryClient';
+import { queryKeys } from '@/lib/queryKeys';
 import { useNearbyHazards } from '@/hooks/useHazards';
 import { HAZARD_MIN_ZOOM } from '@/constants/hazards';
 import Colors from '@/constants/Colors';
@@ -102,6 +106,8 @@ const HIDDEN_MAP_LOCATION_OVERLAY = { isVisible: false };
 const EMPTY_MARKER_LIST: never[] = [];
 const EMPTY_OPERATIONAL_STATUSES: Record<string, PlaceOperationalStatus> = {};
 const HOME_LOCATION_WAIT_MS = 750;
+// 장소 링크·알림으로 앱을 켰을 때 그 자리에서 지도를 시작하려고 좌표를 기다리는 한도.
+const STARTUP_PLACE_WAIT_MS = 1200;
 
 const MAP_RENDER_EVENT_BRIDGE_VERSION = 55;
 const MAP_RESTORE_FALLBACK_MS = 1800;
@@ -162,13 +168,33 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     return () => setMainMapFocused(false);
   }, [overlay, isMapFocused]);
 
+  // 켜진 앱에서 받은 공유 링크는 이 지도에서 바로 연다.
+  useEffect(() => {
+    if (overlay) return;
+    setPlaceLinkHandler((placeId) => focusPlaceOnMap(placeId, { source: 'share' }));
+    return () => setPlaceLinkHandler(null);
+  }, [overlay]);
+
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const [mapViewportHeight, setMapViewportHeight] = useState(screenHeight);
   const [mapCameraAtMount, setMapCameraAtMount] = useState<MapCameraSnapshot | null>(() =>
     overlay ? null : getLastMapCamera(),
   );
-  const hasPlaceTarget = !!(overlayParams.focusPlaceId || overlayParams.kakaoLat);
+  // 콜드 스타트의 장소 링크·알림. undefined는 좌표 대기, null은 대상이 없거나 제때 받지 못한 상태다.
+  const [startupPlaceId] = useState(() =>
+    overlay || mapCameraAtMount ? null : overlayParams.focusPlaceId ?? getStartupNotificationPlaceId());
+  const [startupPlace, setStartupPlace] = useState<Place | null | undefined>(() => startupPlaceId ? undefined : null);
+  useEffect(() => {
+    if (!startupPlaceId) return;
+    const settle = (place: Place | null) => setStartupPlace((current) => current === undefined ? place : current);
+    const timer = setTimeout(() => settle(null), STARTUP_PLACE_WAIT_MS);
+    queryClient.ensureQueryData({
+      queryKey: queryKeys.places.detail(startupPlaceId), queryFn: () => fetchPlaceById(startupPlaceId),
+    }).then(settle, () => settle(null));
+    return () => clearTimeout(timer);
+  }, [startupPlaceId]);
+  const hasPlaceTarget = !!(overlayParams.focusPlaceId || overlayParams.kakaoLat || startupPlaceId);
   const isAndroidHome = Platform.OS === 'android' && !overlay;
   const [initialUserLocation, setInitialUserLocation] = useState(() => {
     const location = useMapStore.getState().userLocation;
@@ -520,6 +546,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     [mapViewportHeight],
   );
 
+  const openInstantlyRef = useRef(false);
   // 라우트 파라미터(검색·푸시·내 리뷰·카카오 일반 장소) 진입 처리
   const {
     tempPlace,
@@ -555,6 +582,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     },
     onSelectPlace: handleSearchSelect,
     onSelectPoint: handleSearchPointSelect,
+    onInstantOpen: () => { openInstantlyRef.current = true; },
     clearSelection: () => {
       followingRef.current = false;
       setSelectedPlaceId(null);
@@ -655,7 +683,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   }, [selectedPlace, selectedPlaceQuery.data, selectedPlaceQuery.isSuccess, handleBottomSheetClose]);
 
   const placeDetailOpen = selectedPlace !== null || tempPlace !== null;
-  const sheetHandoff = usePlaceSheetHandoff(placeDetailOpen);
+  const sheetHandoff = usePlaceSheetHandoff(placeDetailOpen, openInstantlyRef);
 
   // 지도 위 바텀시트는 한 번에 하나만 연다. 장소가 외부 딥링크 등 어느 경로로
   // 선택되더라도 열려 있던 날씨가 닫혀, 장소를 닫을 때 다시 나타나지 않게 한다.
@@ -831,22 +859,25 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   // 기다리지 말고 처음부터 그 자리에서 뜬다(전환 체감의 대부분이 이 이동이었다)
   const overlayLat = Number((overlayParams.lat ?? overlayParams.kakaoLat) || NaN);
   const overlayLng = Number((overlayParams.lng ?? overlayParams.kakaoLng) || NaN);
-  const overlayTarget =
-    overlay && Number.isFinite(overlayLat) && Number.isFinite(overlayLng)
-      ? {
-          // 선택 시 카메라가 앉는 자리와 같은 좌표로 시작해 딥링크의
-          // animateCameraTo 가 사실상 제자리걸음이 되게 한다. 등록 여부와
-          // 무관하게 상세 시트를 제외한 같은 가시 영역 위치를 쓴다.
-          latitude: overlayLat - sheetLatOffset(15, mapViewportHeight, overlayLat),
-          longitude: overlayLng,
-          zoom: 15,
-          tilt: 0,
-          bearing: 0,
-        }
-      : null;
+  // 콜드 스타트의 장소 링크·알림도 좌표를 제때 받으면 같은 방식으로 시작한다.
+  const targetPoint = overlay && Number.isFinite(overlayLat) && Number.isFinite(overlayLng)
+    ? { latitude: overlayLat, longitude: overlayLng }
+    : startupPlace;
+  const targetCamera = targetPoint
+    ? {
+        // 선택 시 카메라가 앉는 자리와 같은 좌표로 시작해 딥링크의
+        // animateCameraTo 가 사실상 제자리걸음이 되게 한다. 등록 여부와
+        // 무관하게 상세 시트를 제외한 같은 가시 영역 위치를 쓴다.
+        latitude: targetPoint.latitude - sheetLatOffset(15, mapViewportHeight, targetPoint.latitude),
+        longitude: targetPoint.longitude,
+        zoom: 15,
+        tilt: 0,
+        bearing: 0,
+      }
+    : null;
   const initialCamera =
-    overlayTarget ??
-    mapCameraAtMount ?? {
+    mapCameraAtMount ??
+    targetCamera ?? {
       latitude: initialUserLocation?.latitude ?? DEFAULT_CENTER[1],
       longitude: initialUserLocation?.longitude ?? DEFAULT_CENTER[0],
       zoom: DEFAULT_ZOOM,
@@ -891,9 +922,9 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   );
 
   const mapContent =
-    initialUserLocation === undefined ? (
+    initialUserLocation === undefined || startupPlace === undefined ? (
       <View style={[styles.map, styles.initialLocationWait, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="small" color={colors.tint} accessibilityLabel="현재 위치 확인 중" />
+        <ActivityIndicator size="small" color={colors.tint} accessibilityLabel={startupPlace === undefined ? '장소 확인 중' : '현재 위치 확인 중'} />
       </View>
     ) : (
       <NaverMapView

@@ -24,6 +24,7 @@ import { useColorScheme } from '@/components/useColorScheme';
 import {
   isSamePlace,
   searchAll,
+  SEARCH_RADIUS_M,
 } from '@/lib/api/search';
 import { useSearchAnchor } from '@/hooks/useSearchAnchor';
 import SearchPlaceIcon from '@/components/search/SearchPlaceIcon';
@@ -39,6 +40,8 @@ import { toast } from '@/lib/toast';
 import { formatDistance } from '@/constants/course';
 import { haversine } from '@/lib/distance';
 import { focusPlaceOnMap, focusPointOnMap } from '@/lib/mapFocus';
+import { compactPlaceName, openExactPlace, resolveExactSearch, trackSearchResults } from '@/lib/exactPlaceSearch';
+import { providerLocationAllowed } from '@/stores/useLocationPrivacyStore';
 import { useMapStore } from '@/stores/useMapStore';
 import { useThemeStore } from '@/stores/useThemeStore';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
@@ -65,6 +68,8 @@ import AndroidSearchBar, { androidSearchInputStyle } from '@/components/search/A
 
 // 최근 검색은 앞쪽만 보이고 나머지는 펼쳐서 본다.
 const RECENT_PREVIEW_COUNT = 5;
+// 엔터 뒤 이 시간 안에 정확히 하나로 정해지지 않으면 결과 지도를 열어 이어서 찾는다.
+const EXACT_SEARCH_WAIT_MS = 1200;
 
 // 최근 검색의 일반 장소가 그 사이 제보로 등록됐으면 등록 장소 항목으로 승격한다
 async function promoteRegisteredKakao(list: RecentSearch[]): Promise<RecentSearch[] | null> {
@@ -149,6 +154,9 @@ export default function SearchScreen() {
   const inputRef = useRef<TextInput>(null);
   const navigation = useNavigation<NativeStackNavigationProp<ParamListBase>>();
 
+  // 엔터 뒤 장소를 정하는 중인 검색어. 입력을 바꾸거나 화면을 떠나면 비워 늦은 응답을 버린다.
+  const openingRef = useRef<{ query: string } | null>(null);
+
   // 네이티브 화면이 열린 뒤 입력을 시작한다. 지도 전환 중 키보드 요청은 누락되거나 화면을 멈출 수 있다.
   useFocusEffect(
     useCallback(() => {
@@ -164,29 +172,46 @@ export default function SearchScreen() {
         if (!data.closing) focusInput();
       });
       return () => {
+        openingRef.current = null;
         unsubscribe();
         clearTimeout(fallback);
         if (frame != null) cancelAnimationFrame(frame);
       };
     }, [navigation]),
   );
-  // 엔터·음성 인식이 공유하는 진입점 — 등록 장소든 아니든 결과를 지도로 본다
-  const openResults = useCallback((text: string, method: 'typed' | 'voice' = 'typed') => {
+  // 엔터·음성 인식이 공유하는 진입점 — 이름이 정확히 하나만 맞으면 그 장소를 바로 열고, 아니면 결과를 지도로 본다
+  const openResults = async (text: string, method: 'typed' | 'voice' = 'typed') => {
     const q = text.trim();
-    if (q.length < 2) return;
+    if (q.length < 2 || openingRef.current?.query === q) return;
     const searchId = createAnalyticsId('search');
     track.searchSubmitted({ search_id: searchId, method, source: 'search_screen', query: q });
     Keyboard.dismiss();
+    openingRef.current = null;
+    if (near && mayBeExact(q) && providerLocationAllowed('motomap')) {
+      const opening = { query: q };
+      openingRef.current = opening;
+      const exact = await Promise.race([
+        resolveExactSearch(q, near, hasSavedCandidate(q)).catch(() => null),
+        new Promise<null>((resolve) => { setTimeout(() => resolve(null), EXACT_SEARCH_WAIT_MS); }),
+      ]);
+      if (openingRef.current !== opening) return;
+      openingRef.current = null;
+      if (exact) {
+        trackSearchResults({ ...exact, searchId, source: 'search_screen', query: q });
+        openExactPlace(exact.target, searchId, 'search_screen');
+        return;
+      }
+    }
     router.push({
       pathname: '/search-results' as any,
       params: { query: q, searchId, source: 'search_screen' },
     });
-  }, []);
+  };
 
   // 음성 검색 — 인식된 말이 그대로 입력창에 들어가고, 끝나면 결과 지도로 넘어간다
   const { listening, toggle: toggleVoice } = useVoiceSearch((text, isFinal) => {
     setQuery(text);
-    if (isFinal) openResults(text, 'voice');
+    if (isFinal) void openResults(text, 'voice');
   });
 
   const [recent, setRecent] = useState<RecentSearch[]>([]);
@@ -312,6 +337,15 @@ export default function SearchScreen() {
   const isLoading = unifiedSearch.isSearching;
   const showResultSkeleton = isLoading && (unifiedSearch.isDebouncing || !rawResults);
   const isFavorite = favoriteMatcher(favorites);
+  // 화면에 이미 나온 결과에 같은 이름이 없으면 기다리지 않고 결과 지도로 간다.
+  const mayBeExact = (q: string) => isLoading || !results || searchTerm !== q ||
+    [...results.places.map((place) => place.name), ...kakaoOnly.map((k) => k.placeName)]
+      .some((name) => compactPlaceName(name) === compactPlaceName(q));
+  const hasSavedCandidate = (q: string): Parameters<typeof resolveExactSearch>[2] => (places, external, center) => {
+    const saved = mergeFavoriteCandidates({ places, kakaoOnly: external }, favorites, q, { center, radius: SEARCH_RADIUS_M });
+    return saved.places.some((place) => isFavorite({ kind: 'place', place })) ||
+      saved.kakaoOnly.some((k) => isFavorite({ kind: 'kakao', k }));
+  };
 
   const { data: recommended, isLoading: recommendedLoading } = useRecommendedPlaces();
   const landingLoading =
@@ -495,9 +529,9 @@ export default function SearchScreen() {
       placeholder={listening ? '듣고 있어요…' : '장소, 라이딩 검색'}
       placeholderTextColor={listening ? colors.tint : colors.textSecondary}
       value={query}
-      onChangeText={text => { setQuery(text); setShowFavorites(false); }}
+      onChangeText={text => { openingRef.current = null; setQuery(text); setShowFavorites(false); }}
       returnKeyType="search"
-      onSubmitEditing={() => openResults(query)}
+      onSubmitEditing={() => { void openResults(query); }}
     />
   );
 
@@ -506,7 +540,7 @@ export default function SearchScreen() {
       {/* 검색 입력 바 */}
       {isAndroid ? (
         <AndroidSearchBar onBack={() => router.back()} onVoice={toggleVoice} listening={listening}
-          onClear={canClearQuery ? () => { setQuery(''); inputRef.current?.focus(); } : undefined}>
+          onClear={canClearQuery ? () => { openingRef.current = null; setQuery(''); inputRef.current?.focus(); } : undefined}>
           {input}
         </AndroidSearchBar>
       ) : <View style={styles.searchBarRow}>
@@ -520,7 +554,7 @@ export default function SearchScreen() {
           {input}
           {/* 인식 중에는 숨긴다 — 다음 중간 결과가 어차피 덮어써서 지운 게 무의미하다 */}
           {!isIOS && canClearQuery && (
-            <Pressable accessibilityRole="button" accessibilityLabel="검색어 지우기" onPress={() => setQuery('')} style={styles.inputAction}>
+            <Pressable accessibilityRole="button" accessibilityLabel="검색어 지우기" onPress={() => { openingRef.current = null; setQuery(''); }} style={styles.inputAction}>
               <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
             </Pressable>
           )}

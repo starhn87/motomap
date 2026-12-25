@@ -57,7 +57,8 @@ export function focusPlaceOnMap(
 ) {
   // 장소에 닿은 경로를 남긴다 — 어느 발견 경로가 주행까지 이어지는지 가르는 축
   track.placeViewed({ place_id: placeId, source: opts?.source ?? 'search' });
-  if (focusOverride && !opts?.preview && !opts?.placeChangeReport) {
+  // 공유 링크는 미리보기 위에 떠 있어도 지도 탭에서 연다.
+  if (focusOverride && !opts?.preview && !opts?.placeChangeReport && opts?.source !== 'share') {
     focusOverride(placeId, opts);
     return;
   }
@@ -82,6 +83,8 @@ export function focusPlaceOnMap(
     focusPlaceId: placeId,
     reportPlaceId: opts?.placeChangeReport ? placeId : undefined,
     focusTs: String(Date.now()),
+    focusSource: undefined,
+    focusInstant: undefined,
     focusReviewId: opts?.reviewId,
     kakaoName: undefined,
     kakaoAddress: undefined,
@@ -120,6 +123,8 @@ export function focusPointOnMap(point: {
     kakaoUrl: point.placeUrl ?? '',
     generalPlaceId: point.generalPlaceId ?? '',
     focusTs: String(Date.now()),
+    focusSource: undefined,
+    focusInstant: undefined,
   };
   if (opts?.preview) {
     router.push({ pathname: '/place-preview', params: { ...params, detailExpanded: '1' } });

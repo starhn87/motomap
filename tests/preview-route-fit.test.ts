@@ -4,13 +4,16 @@ import { loadModule } from './helpers/loadModule';
 import { findPlaceAtMapSymbol } from '../lib/searchMatching';
 
 // 실제 컴포넌트를 렌더해 지도 초기화·카드 실측 순서와 SDK 호출 계약을 검사한다.
-function previewHarness() {
+function previewHarness(os = 'ios') {
   const slots: any[] = [];
   let cursor = 0;
   let effects: (() => void)[] = [];
   let frames: { id: number; fn: () => void }[] = [];
   let frameId = 0;
+  let timers: { id: number; fn: () => void; delay: number }[] = [];
   const globals = {
+    setTimeout: (fn: () => void, delay: number) => { timers.push({ id: ++frameId, fn, delay }); return frameId; },
+    clearTimeout: (id: number) => { timers = timers.filter((timer) => timer.id !== id); },
     requestAnimationFrame: (fn: () => void) => { frames.push({ id: ++frameId, fn }); return frameId; },
     cancelAnimationFrame: (id: number) => { frames = frames.filter((frame) => frame.id !== id); },
   };
@@ -39,12 +42,16 @@ function previewHarness() {
   };
   const jsx = (type: unknown, props: any) => ({ type, props });
   const noop = () => {};
+  let transitionEnd = (_event: { data: { closing: boolean } }) => {};
+  const navigation = { addListener: (_name: string, run: typeof transitionEnd) => { transitionEnd = run; return noop; } };
   const { default: PreviewMap } = loadModule<{ default: (props: any) => any }>(
     'components/navi/PreviewMap.tsx', {
       react,
-      'react/jsx-runtime': { jsx, jsxs: jsx },
-      'react-native': { StyleSheet: { absoluteFill: {} }, useWindowDimensions: () => ({ width: 375, height: 900, fontScale: 1 }) },
-      'expo-router': { useRouter: () => ({ push: noop }) },
+      'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'fragment' },
+      'react-native-reanimated': { __esModule: true, default: { View: 'cover' }, ReduceMotion: {},
+        FadeOut: { duration: () => ({ reduceMotion: () => 'fade' }) } },
+      'react-native': { Platform: { OS: os }, StyleSheet: { absoluteFill: {} }, useWindowDimensions: () => ({ width: 375, height: 900, fontScale: 1 }) },
+      'expo-router': { useRouter: () => ({ push: noop }), useNavigation: () => navigation },
       '@tanstack/react-query': { useQueryClient: () => ({}) },
       '@mj-studio/react-native-naver-map': {
         NaverMapView: 'map', NaverMapPathOverlay: 'path',
@@ -57,7 +64,7 @@ function previewHarness() {
       '@/hooks/usePlaces': { usePlaces: () => ({}), isInMapRenderWindow: () => true },
       '@/hooks/useFavorites': { useFavorites: () => ({}) },
       '@/constants/markerImages': { MARKER_IMAGES: {}, VIA_MARKERS: [1] },
-      '@/constants/Colors': { semantic: { success: '#22C55E', danger: '#EF4444' } },
+      '@/constants/Colors': { __esModule: true, default: { light: { background: '#FFFFFF' } }, semantic: { success: '#22C55E', danger: '#EF4444' } },
       '@/components/useColorScheme': { useColorScheme: () => 'light' },
       '@/lib/analytics': { track: {} },
       '@/lib/queryKeys': { queryKeys: {} },
@@ -66,16 +73,22 @@ function previewHarness() {
     globals,
   );
   const nextFrame = () => { const due = frames; frames = []; due.forEach((frame) => frame.fn()); };
+  let covered = false;
   const commit = (props: any) => {
     cursor = 0;
     effects = [];
     const tree = PreviewMap(props);
     effects.forEach((fn) => fn());
-    return tree.props;
+    const [map, cover] = tree.props.children;
+    covered = !!cover;
+    return map ? map.props : null;
   };
   return {
     calls,
     commit,
+    covered: () => covered,
+    finishTransition: () => transitionEnd({ data: { closing: false } }),
+    timers: () => timers,
     nextFrame,
     // 카메라는 두 프레임 뒤에 움직인다
     render: (props: any) => { const map = commit(props); nextFrame(); nextFrame(); return map; },
@@ -336,4 +349,37 @@ test('카메라는 새 여백이 네이티브에 적용된 뒤 움직이고 겹�
   h.nextFrame();
   h.nextFrame();
   assert.equal(h.calls.length, 1);
+});
+
+test('지도가 그려질 때까지 배경으로 덮고 이벤트가 없어도 덮개를 남기지 않는다', () => {
+  const props = {
+    start: null, goal: { latitude: 38, longitude: 127 }, viaMarkers: [],
+    route: undefined, trafficParts: undefined, topCardH: null, bottomCardH: null,
+  };
+  const ios = previewHarness();
+  let map = ios.commit(props);
+  assert.equal(ios.covered(), true);
+  map.onMapRendered();
+  ios.commit(props);
+  assert.equal(ios.covered(), false);
+
+  for (const os of ['ios', 'android']) {
+    const stuck = previewHarness(os);
+    map = stuck.commit(props);
+    if (os === 'android') {
+      assert.equal(map, null, 'Android는 화면 전환 중에 지도를 붙이지 않는다');
+      stuck.finishTransition();
+      map = stuck.commit(props);
+    }
+    const limit = stuck.timers()[0];
+    assert.ok(limit.delay <= 3000);
+    map.onInitialized();
+    stuck.commit(props);
+    assert.equal(stuck.covered(), true, '준비 직후에는 아직 첫 프레임이 없다');
+    const [timer] = stuck.timers();
+    if (os === 'android') assert.ok(timer.delay < 1000, 'Android는 첫 프레임 이벤트가 없어 준비 뒤 짧게만 기다린다');
+    timer.fn();
+    stuck.commit(props);
+    assert.equal(stuck.covered(), false);
+  }
 });

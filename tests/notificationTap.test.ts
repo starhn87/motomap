@@ -36,10 +36,11 @@ function fixture(initial: ReturnType<typeof response> | null = null, delayInitia
     '@/lib/mapCamera': { isMainMapFocused: () => true },
     '@/lib/queryClient': {}, '@/lib/queryKeys': {},
   }, { Date: { now: () => clock } });
-  const { setupNotificationTapHandling } = loadModule<typeof import('../lib/push')>('lib/push.ts', {
+  const { setupNotificationTapHandling, getStartupNotificationPlaceId } = loadModule<typeof import('../lib/push')>('lib/push.ts', {
     'expo-notifications': {
       DEFAULT_ACTION_IDENTIFIER: defaultAction,
       setNotificationHandler: () => {},
+      getLastNotificationResponse: () => last,
       getLastNotificationResponseAsync: () => {
         if (delayInitial && reads++ === 0) return new Promise<typeof last>((resolve) => { completeInitial = resolve; });
         return Promise.resolve(last);
@@ -65,7 +66,7 @@ function fixture(initial: ReturnType<typeof response> | null = null, delayInitia
     '@/lib/mapFocus': mapFocus,
   }, { Date: { now: () => clock } });
   return {
-    start: setupNotificationTapHandling, routes, cleared: () => cleared, last: () => last,
+    start: setupNotificationTapHandling, startupPlaceId: getStartupNotificationPlaceId, routes, cleared: () => cleared, last: () => last,
     tap: (r: ReturnType<typeof response>) => { last = r; responseListener(r); },
     completeInitial: (r: typeof last) => completeInitial(r),
     receive: () => receivedListener(), removed: () => removed, invalidated: () => invalidated,
@@ -238,4 +239,12 @@ test('활동 알림에서 장소 정보 제보 결과만 있는 카드는 이동
   assert.equal(destination({ courseId: placeId })?.kind, 'course');
   assert.equal(destination({ guideId: placeId })?.kind, 'guide');
   assert.equal(destination({ url: '/notifications' })?.kind, 'link');
+});
+
+test('장소 알림으로 켠 앱만 지도가 그 장소에서 시작한다', () => {
+  assert.equal(fixture(response('cold')).startupPlaceId(), placeId);
+  assert.equal(fixture(response('liked', { type: 'review_liked', placeId })).startupPlaceId(), placeId);
+  assert.equal(fixture().startupPlaceId(), null);
+  assert.equal(fixture(response('dismiss', approved, undefined, 'dismiss')).startupPlaceId(), null);
+  assert.equal(fixture(response('guide', { type: 'riding_guide_published', guideId: placeId })).startupPlaceId(), null);
 });

@@ -70,6 +70,19 @@ function routeFromNotification(data: Record<string, unknown>): boolean {
   }
 }
 
+/** 알림을 눌러 앱을 켰을 때 열 장소. 지도가 첫 카메라를 정하기 전에 읽는다. */
+export function getStartupNotificationPlaceId(): string | null {
+  try {
+    const response = Notifications.getLastNotificationResponse();
+    if (!response || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER || isServiceResumeResponse(response)) return null;
+    const data = getNavigationNotificationData(response);
+    return data && ['place_approved', 'place_change_resolved', 'review_liked'].includes(String(data.type)) &&
+      typeof data.placeId === 'string' ? data.placeId : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 알림 탭 처리 등록 — cold start(알림으로 앱 실행)와 실행 중 탭 모두 커버 */
 export function setupNotificationTapHandling(): () => void {
   let disposed = false;

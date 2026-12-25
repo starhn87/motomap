@@ -5,7 +5,9 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import { track } from '@/lib/analytics';
+import { openPlaceLink } from '@/lib/placeLinks';
 
+// 공유 링크는 보통 +native-intent 가 지도에서 바로 연다. 동의·로그인 화면처럼 지도가 없던 때에 받은 링크만 여기로 온다.
 export default function SharedPlaceScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const colorScheme = useColorScheme();
@@ -18,6 +20,8 @@ export default function SharedPlaceScreen() {
       return;
     }
 
+    // 아래에 지도가 있으면 새로 만들지 않고 그 지도로 돌아간다.
+    if (openPlaceLink(placeId)) return;
     track.placeViewed({ place_id: placeId, source: 'share' });
     router.replace({
       pathname: '/',
