@@ -666,7 +666,8 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     // 거리는 늘 평소 폭 안에 둔다. 카드가 넓어지거나 숫자가 바뀌어도 자리가 움직이지 않는다.
     CGFloat chrome = CGRectGetMinX(maneuverFrame) - inset + padding;
     // 가로는 둘러보기 카드와 같은 한도로 자차와 속도 표지 자리를 비워 둔다. 가운데 회전 그림은 카드를 피해 놓인다.
-    CGFloat maximum = MAX(minimumWidth, landscape ? MIN(340, available / 2) : available - 20);
+    // 세로는 같은 높이의 오른쪽 검색·주유소 버튼(48pt) 앞 8pt에서 멈춘다.
+    CGFloat maximum = MAX(minimumWidth, landscape ? MIN(340, available / 2) : available - 56);
     width = DrivingCardWidth(maneuver, view.maneuverFallback, maneuverFont, chrome, minimumWidth, maximum);
     maneuverFrame.size.width = MAX(0, width - chrome);
     FitManeuver(visibleManeuver, maneuver, view.maneuverFallback, maneuverFont, CGRectGetWidth(maneuverFrame));
