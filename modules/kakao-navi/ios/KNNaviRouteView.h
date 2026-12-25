@@ -44,22 +44,29 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)holdTurn:(id<KNNaviTurn>)turn from:(nullable KNLocation *)position;
 - (void)refreshBottomNotice;
 - (void)setLaneSuppressed:(BOOL)suppressed;
-// 카드에 거리와 함께 보이는 회전의 제목. 상태 문구를 보이는 동안에는 nil이다.
+// 카드에 거리와 함께 보이는 회전의 제목. 상태 문구를 보이거나 카드를 숨긴 동안에는 nil이다.
 @property(nonatomic, copy, readonly, nullable) NSString *maneuverTitle;
 // guide는 활성 경로에서 받은 콜백, recentGuide는 SDK가 보관한 마지막 지시다.
-// position이 활성 경로에 매칭됐을 때만 빈 지시를 복구한다. 지시나 거리를 끝내 구할 수 없으면 status를 표시한다.
+// position이 활성 경로에 매칭됐을 때만 빈 지시를 복구한다. 지시나 거리를 끝내 구할 수 없으면 status를 표시하고,
+// status도 없으면 회전 카드를 숨긴다.
 - (void)updateManeuverWithGuide:(nullable KNGuide_Route *)guide recentGuide:(nullable KNGuide_Route *)recent
-                          route:(nullable KNRoute *)route position:(nullable KNLocation *)position status:(NSString *)status;
+                          route:(nullable KNRoute *)route position:(nullable KNLocation *)position status:(nullable NSString *)status;
+// 경로 목록에 남은 지점이 하나도 없을 때 목적지까지의 거리만 보인다. 맞는 그림이 없으므로 화살표는 숨긴다.
+- (void)showGoalAtDistance:(NSInteger)meters;
 + (BOOL)isSDKMapStateBoundaryCompatible;
 + (BOOL)isSDKModeBoundaryCompatible;
 - (void)resumeRouteModeForPreview:(BOOL)preview;
 @end
 
-FOUNDATION_EXPORT NSString * const KNNaviFollowRouteStatus;
 FOUNDATION_EXPORT NSString * const KNNaviReroutingStatus;
+FOUNDATION_EXPORT NSString * const KNNaviOffRouteStatus;
 // 코드·좌표가 같고 남은 거리 차이가 2m 이내인 안내 지점이 경로에 있는지 확인한다.
 FOUNDATION_EXPORT BOOL KNNaviRouteContainsDirection(KNRoute * _Nullable route, KNDirection * _Nullable direction);
 FOUNDATION_EXPORT BOOL KNNaviLocationBelongsToRoute(KNLocation * _Nullable location, KNRoute * _Nullable route);
 FOUNDATION_EXPORT NSString * _Nullable KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMeters);
+// 동작, 방면, 노드 이름 순으로 고른 제목. 셋 다 없는 지점은 nil이며 카드에 쓰지 않는다.
+FOUNDATION_EXPORT NSString * _Nullable KNNaviDirectionTitle(KNDirection * _Nullable direction, KNRGCode next, NSInteger gapMeters);
+// SDK 회전 카드와 같은 거리 글자.
+FOUNDATION_EXPORT NSString *KNNaviDistanceText(NSInteger meters);
 
 NS_ASSUME_NONNULL_END
