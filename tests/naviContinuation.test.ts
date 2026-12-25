@@ -594,7 +594,16 @@ test('안내 시작을 누르면 보던 지도를 그림으로 남긴 뒤에만 
     assert.equal(f.calls.started, 1);
     f.listeners.onGuideFailed(); f.render();
     assert.ok(preview());
-    assert.equal(shot(), undefined);
+    assert.ok(shot(), '다시 붙인 지도가 그려질 동안 그림을 남긴다');
+    // 그림이 남은 채 다시 눌러도 덜 그려진 지도를 새로 찍지 않고 바로 시작한다.
+    f.start(); f.render(); await f.flush(); await f.settle();
+    assert.equal(preview(), undefined);
+    assert.equal(f.calls.started, 2);
+    assert.equal(f.calls.order.filter(step => step === 'shot').length, 1);
+    f.listeners.onGuideFailed(); f.render();
+    await new Promise(resolve => setTimeout(resolve, 1300)); f.render();
+    assert.equal(shot(), undefined, '지도가 돌아온 뒤에는 그림을 치운다');
+    assert.ok(preview());
     f.unmount();
   } finally { mapShot = null; }
 });

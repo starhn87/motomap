@@ -62,6 +62,8 @@ const MIN_MAP_H = 160;
 const SHOWN_FALLBACK_MS = 1000;
 /** 지도 그림을 기다리는 최대 시간 — 넘기면 그림 없이 안내를 시작한다 */
 const MAP_SHOT_TIMEOUT_MS = 800;
+/** 시작에 실패해 지도를 다시 붙일 때, 새 지도가 그려질 동안 그림을 남겨 두는 시간 */
+const MAP_SHOT_LINGER_MS = 1200;
 
 // 정한 출발지가 이보다 멀면 실주행이 아니라 경로 미리보기로 본다.
 // 걸어서 갈 만한 거리면 곧 그 자리에 서게 되므로 실주행이 맞다.
@@ -247,6 +249,11 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
   const takesMapShot = Platform.OS === 'ios' && !continuation && starting;
   useEffect(() => {
     if (!takesMapShot) return;
+    // 실패 직후 다시 누르면 아직 덮고 있는 그림을 그대로 쓴다. 그 아래 지도는 덜 그려졌을 수 있다.
+    if (mapShot) {
+      setMapReleased(true);
+      return () => setMapReleased(false);
+    }
     let active = true;
     // 그림을 못 만들어도 안내는 시작한다. 그림이 있으면 화면에 그려진 뒤(onLoad) 지도를 내린다.
     const fallback = setTimeout(() => setMapReleased(true), MAP_SHOT_TIMEOUT_MS);
@@ -259,9 +266,15 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
       active = false;
       clearTimeout(fallback);
       setMapReleased(false);
-      setMapShot(null);
     };
+    // 시작할 때 있던 그림만 본다. 이번에 만든 그림으로 다시 실행하지 않는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [takesMapShot]);
+  useEffect(() => {
+    if (!mapShot || takesMapShot) return;
+    const timer = setTimeout(() => setMapShot(null), MAP_SHOT_LINGER_MS);
+    return () => clearTimeout(timer);
+  }, [mapShot, takesMapShot]);
   useEffect(() => () => { if (mapShot) releasePreviewMapShot(mapShot); }, [mapShot]);
 
   // 미리보기 지도를 뗀 커밋에서만 iOS 안내 지도를 열기 시작한다.
@@ -856,8 +869,10 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
         </View>
       )}
       {mapShot && (
-        <Image source={{ uri: mapShot }} fadeDuration={0} accessible={false} style={StyleSheet.absoluteFill}
-          onLoad={() => setMapReleased(true)} onError={() => setMapReleased(true)} />
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Image source={{ uri: mapShot }} fadeDuration={0} accessible={false} style={StyleSheet.absoluteFill}
+            onLoad={() => setMapReleased(true)} onError={() => setMapReleased(true)} />
+        </View>
       )}
 
       {isCourseMode ? (
