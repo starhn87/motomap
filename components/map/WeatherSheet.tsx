@@ -74,7 +74,7 @@ const glyph = StyleSheet.create({
   },
 });
 
-// 체감 옆의 보조 수치. 44pt 줄의 기준선을 확보해 작은 값도 체감과 같은 높이에 맞춘다.
+// 체감 옆의 보조 수치. 체감 줄의 기준선을 확보해 작은 값도 체감과 같은 높이에 맞춘다.
 function SecondaryCondition({ label, value }: { label: string; value: string }) {
   const colors = Colors[useColorScheme() ?? 'light'];
   return (
@@ -504,7 +504,7 @@ const styles = StyleSheet.create({
   beforeDailyGroup: { marginEnd: 4 },
   primaryCondition: { flexShrink: 1, alignItems: 'center', gap: 4 },
   primaryLabel: { fontSize: 12, textAlign: 'center' },
-  primaryValue: { fontSize: 44, lineHeight: 52, fontWeight: '700', fontVariant: ['tabular-nums'], textAlign: 'center' },
+  primaryValue: { fontSize: 36, lineHeight: 44, fontWeight: '700', fontVariant: ['tabular-nums'], textAlign: 'center' },
   secondaryValue: { fontSize: 22, fontWeight: '600' },
   statsGrid: {
     gap: 12,
