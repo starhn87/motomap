@@ -59,7 +59,6 @@ static BOOL DirectionBelongsToRoute(KNDirection *direction, KNRoute *route) {
 
 NSString * const KNNaviReroutingStatus = @"경로 재탐색 중";
 NSString * const KNNaviOffRouteStatus = @"경로 이탈";
-NSString * const KNNaviCheckingStatus = @"경로 확인 중";
 static NSString * const kNextPointTitle = @"다음 지점";
 
 @implementation KNNaviRouteTurn
@@ -155,10 +154,8 @@ static SDKLaneDraw gOriginalLaneDraw;
 static const CGFloat kLaneArtworkHeight = 38;
 static const CGFloat kLaneToFooterGap = 12;
 static const CGFloat kManeuverMinimumFontSize = 16;
-// 주행 회전 카드는 평소 212pt이고, 문구가 17pt 한 줄에 안 들어갈 때만 필요한 만큼 넓힌다(NAV-206).
+// 주행 회전 카드는 평소 212pt이고, 문구가 제 크기로 안 들어가면 오른쪽 여백을 지킨 채 필요한 만큼 넓힌다(NAV-206).
 static const CGFloat kDrivingCardMinimumWidth = 212;
-static const CGFloat kDrivingCardExtraWidth = 32;
-static const CGFloat kManeuverPreferredFontSize = 17;
 static const CGFloat kLaneArtworkEdgeGap = 8;
 static const CGFloat kLaneDistanceOutline = 4;
 static const CGFloat kLaneMinimumColumnGap = 4;
@@ -232,8 +229,7 @@ static void AnimateDirectionLayer(CALayer *layer, NSString *key, id from, id to)
 // KNSDK 1.12.14가 경로의 경유지에 실제로 주는 코드. 공개 헤더에는 KNRGCode_Via(1000)만 있다.
 static const NSInteger kRouteViaCode = 1029;
 
-// SDK가 화면 폭에 맞춰 그림을 키우므로 Pro Max 주행 카드에서 문구 자리가 가장 좁다.
-// 여기 문구는 카드를 가장 넓혔을 때 그 자리에 17pt 한 줄로 들어가야 한다(NAV-206).
+// 여기 문구는 카드를 가장 넓혔을 때 줄이지 않고 한 줄로 들어가야 한다(NAV-206).
 NSString *KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMeters) {
   if (current >= KNRGCode_RotaryDirection_1 && current <= KNRGCode_RotaryDirection_12) return @"로터리 통과";
   if (current >= KNRGCode_RoundaboutDirection_1 && current <= KNRGCode_RoundaboutDirection_12) return @"회전교차로";
@@ -451,6 +447,12 @@ static CGFloat ManeuverTextWidth(NSString *text, UIFont *font) {
   return ceil([text sizeWithAttributes:@{NSFontAttributeName: font}].width);
 }
 
+// SDK 글꼴은 글자 크기 설정을 따르지 않는다. 하단 패널과 같은 한도로 직접 키운다.
+static UIFont *ScaledManeuverFont(UIFont *font, UITraitCollection *traits) {
+  CGFloat scale = [UIFontMetrics.defaultMetrics scaledValueForValue:100 compatibleWithTraitCollection:traits] / 100;
+  return [font fontWithSize:MAX(kManeuverMinimumFontSize, font.pointSize * MIN(1.15, MAX(1, scale)))];
+}
+
 static void FitManeuver(UILabel *label, NSString *title, NSString *fallback, UIFont *base, CGFloat width) {
   NSString *text = nil;
   UIFont *font = base;
@@ -469,15 +471,26 @@ static void FitManeuver(UILabel *label, NSString *title, NSString *fallback, UIF
   label.accessibilityLabel = title;
 }
 
-// 가장 넓힌 카드에 들어가는 첫 표기를 고르고, 그 표기가 17pt로 들어가는 만큼만 넓힌다. 거리에는 영향받지 않는다.
+// 가장 넓힌 카드에 들어가는 첫 표기를 고르고, 그 표기가 제 크기로 들어가는 만큼 넓힌다. 거리에는 영향받지 않는다.
 static CGFloat DrivingCardWidth(NSString *title, NSString *fallback, UIFont *base, CGFloat chrome, CGFloat minimum, CGFloat maximum) {
   UIFont *smallest = [base fontWithSize:kManeuverMinimumFontSize];
-  UIFont *preferred = [base fontWithSize:MIN(base.pointSize, kManeuverPreferredFontSize)];
   for (NSString *name in ManeuverCandidates(title, fallback)) {
     if (ManeuverTextWidth(name, smallest) > maximum - chrome) continue;
-    return MIN(maximum, MAX(minimum, ceil(ManeuverTextWidth(name, preferred) + chrome)));
+    return MIN(maximum, MAX(minimum, ceil(ManeuverTextWidth(name, base) + chrome)));
   }
   return minimum;
+}
+
+// easeInEaseOut(.42, 0, .58, 1)으로 움직일 때 전체 거리의 progress만큼 가는 데 걸리는 시간 비율.
+static CGFloat EaseTimeForProgress(CGFloat progress) {
+  CGFloat low = 0, high = 1;
+  for (NSInteger i = 0; i < 20; i++) {
+    CGFloat t = (low + high) / 2;
+    if (3 * t * t - 2 * t * t * t < progress) low = t;
+    else high = t;
+  }
+  CGFloat rest = 1 - low;
+  return 3 * rest * rest * low * .42 + 3 * rest * low * low * .58 + low * low * low;
 }
 
 static void AnimateManeuverOpacity(CALayer *layer, NSArray<NSNumber *> *values, NSArray<NSNumber *> *times) {
@@ -572,10 +585,8 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   CGFloat contentOffset = inset + padding - CGRectGetMinX(icon.frame);
   CGRect iconFrame = CGRectOffset(icon.frame, contentOffset, edgeInset);
   CGRect distanceFrame = CGRectOffset(distance.frame, contentOffset, edgeInset);
-  UIFont *maneuverFont = roadLabel.font ?: [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
-  if (maneuverFont.pointSize < kManeuverMinimumFontSize) {
-    maneuverFont = [maneuverFont fontWithSize:kManeuverMinimumFontSize];
-  }
+  UIFont *maneuverFont = ScaledManeuverFont(roadLabel.font ?: [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold],
+                                            view.traitCollection);
   CGRect maneuverFrame = CGRectOffset(road.frame, contentOffset, edgeInset);
   if (landscape && !browsing) {
     // SDK 가로 카드의 아이콘과 거리 세로 배열을 모토맵 카드 안에서 다시 배치한다.
@@ -654,8 +665,9 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     distance.frame = distanceFrame;
     // 거리는 늘 평소 폭 안에 둔다. 카드가 넓어지거나 숫자가 바뀌어도 자리가 움직이지 않는다.
     CGFloat chrome = CGRectGetMinX(maneuverFrame) - inset + padding;
-    width = DrivingCardWidth(maneuver, view.maneuverFallback, maneuverFont, chrome, minimumWidth,
-                             MIN(minimumWidth + kDrivingCardExtraWidth, MAX(0, available - 20)));
+    // 가로는 둘러보기 카드와 같은 한도로 자차와 속도 표지 자리를 비워 둔다. 가운데 회전 그림은 카드를 피해 놓인다.
+    CGFloat maximum = MAX(minimumWidth, landscape ? MIN(340, available / 2) : available - 20);
+    width = DrivingCardWidth(maneuver, view.maneuverFallback, maneuverFont, chrome, minimumWidth, maximum);
     maneuverFrame.size.width = MAX(0, width - chrome);
     FitManeuver(visibleManeuver, maneuver, view.maneuverFallback, maneuverFont, CGRectGetWidth(maneuverFrame));
   }
@@ -696,9 +708,8 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   view.nextDirectionBacking.opacity = joined ? 1 : 0;
   if (joined) {
     CGRect backing = next;
-    // SDK 뷰 크기를 바꾸면 회전 중 SDK가 다시 크기를 쓰므로 보이는 카드만 바꾼다. 폭은 회전 카드에 맞춘다.
+    // SDK 뷰 크기를 바꾸면 회전 중 SDK가 다시 크기를 쓰므로 보이는 카드만 줄인다.
     if (landscape) backing.size = LayoutPortraitSizedNextDirection(nextView);
-    backing.size.width = CGRectGetWidth(card);
     backing.origin.y -= radius;
     backing.size.height += radius;
     UIBezierPath *nextShape = [UIBezierPath bezierPathWithRoundedRect:backing
@@ -736,7 +747,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   BOOL widthChanged = fabs(CGRectGetWidth(card) - CGRectGetWidth(oldCard)) > .1;
   BOOL sameCard = !widthChanged && fabs(CGRectGetHeight(card) - CGRectGetHeight(oldCard)) <= .1;
   if (resizable && (widthChanged || (resizing && (!sameText || !sameCard)))) {
-    // 글자는 줄이거나 늘리지 않는다. 이전 문구가 잘리기 전에 사라지고, 새 문구는 들어갈 만큼 넓어진 뒤 나타난다.
+    // 글자는 줄이거나 늘리지 않는다. 이전 문구가 잘리기 전에 사라지고, 새 문구는 들어갈 만큼 넓어진 뒤 나타난다(EaseTimeForProgress).
     if (!sameText) {
       UILabel *outgoing = view.outgoingManeuver;
       CGFloat opacity = oldTextOpacity;
@@ -751,8 +762,19 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
       } else {
         opacity = (outgoing.layer.presentationLayer ?: outgoing.layer).opacity;
       }
-      AnimateManeuverOpacity(outgoing.layer, @[@(opacity), @0, @0], @[@0, resizing ? @.3 : @.5, @1]);
-      AnimateManeuverOpacity(driving.layer, @[@0, @0, @1], @[@0, @.5, @1]);
+      // 카드 끝이 이전 글자에 닿기 전에 지우고, 새 글자를 다 덮은 뒤에 보인다. 많이 움직일수록 여백이 차지하는 시간이 짧다.
+      CGFloat newWidth = CGRectGetWidth(card), change = fabs(newWidth - shownWidth);
+      CGFloat outgoingEnd = CGRectGetMinX([driving.superview convertRect:outgoing.frame toView:banner]) - inset +
+          ManeuverTextWidth(outgoing.text ?: @"", outgoing.font);
+      CGFloat newEnd = CGRectGetMinX(maneuverFrame) - inset + ManeuverTextWidth(driving.text ?: @"", driving.font);
+      CGFloat fadeOut = resizing ? .3 : .5, fadeIn = .5;
+      if (newWidth < shownWidth) {
+        fadeOut = MAX(.05, MIN(fadeOut, EaseTimeForProgress(MAX(0, shownWidth - outgoingEnd) / change)));
+      } else if (newWidth > shownWidth) {
+        fadeIn = MIN(.9, MAX(fadeIn, EaseTimeForProgress(MAX(0, newEnd - shownWidth) / change)));
+      }
+      AnimateManeuverOpacity(outgoing.layer, @[@(opacity), @0, @0], @[@0, @(fadeOut), @1]);
+      AnimateManeuverOpacity(driving.layer, @[@0, @0, @1], @[@0, @(fadeIn), @1]);
     }
     AnimateDirectionLayer(view.directionMask, @"path", shownMaskPath, (__bridge id)view.directionMask.path);
     AnimateDirectionLayer(view.currentDirectionBacking, @"path", shownBackingPath, (__bridge id)view.currentDirectionBacking.path);
@@ -1474,11 +1496,12 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   [self showManeuver:title fallback:fallback status:status arrowHidden:NO nextUnconfirmed:nextUnconfirmed];
 }
 
-- (void)showGoalAtDistance:(NSInteger)meters {
-  UILabel *distance = self.distanceLabel;
-  if (distance) [self writeDistance:meters];
-  [self showManeuver:distance ? KNNaviManeuverTitle(KNRGCode_Goal, 0, 0) : nil fallback:nil
-              status:distance ? nil : KNNaviCheckingStatus arrowHidden:YES nextUnconfirmed:YES];
+- (void)showPlace:(NSString *)name fallback:(NSString *)fallback atDistance:(NSInteger)meters {
+  BOOL known = meters >= 0 && self.distanceLabel;
+  if (known) [self writeDistance:meters];
+  NSString *title = [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  [self showManeuver:known ? (title.length ? title : fallback) : nil fallback:known ? fallback : nil
+              status:nil arrowHidden:YES nextUnconfirmed:YES];
 }
 
 - (void)showManeuver:(NSString *)title fallback:(NSString *)fallback status:(NSString *)status
@@ -1769,10 +1792,14 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
       !CGPathContainsPoint(backing.path, NULL, point, NO)) {
     return [self.mapView hitTest:[self convertPoint:point toView:self.mapView] withEvent:event];
   }
-  // 회전 카드에 맞춰 넓힌 배경도 카드의 일부다. 지도로 눌림이 새지 않게 한다.
-  if (!next.hidden && next.alpha > 0 && backing.path && backing.opacity > 0 &&
-      (hit == self.mapView || [hit isDescendantOfView:self.mapView]) && CGPathContainsPoint(backing.path, NULL, point, NO)) return next;
   return hit;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+  [super traitCollectionDidChange:previous];
+  if ([previous.preferredContentSizeCategory isEqualToString:self.traitCollection.preferredContentSizeCategory]) return;
+  [self setNeedsLayout];
+  [self.curDirView setNeedsLayout];
 }
 
 - (void)didAddSubview:(UIView *)subview {

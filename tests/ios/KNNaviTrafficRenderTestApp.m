@@ -1268,7 +1268,7 @@ static NSDictionary *CheckHiddenTurnCard(KNNaviRouteView *view, KNRoute *route, 
       !banner.subviews[1].hidden && !mask.animationKeys.count;
 
   // 목록에 목적지조차 없을 때: 거리와 ‘목적지’만 보이고 이전 화살표는 숨긴다.
-  [view showGoalAtDistance:12500];
+  [view showPlace:nil fallback:@"목적지" atDistance:12500];
   layout();
   UILabel *maneuver = [view valueForKey:view.mapDetached ? @"browsingManeuver" : @"drivingManeuver"];
   UILabel *distance = view.mapDetached ? [view valueForKey:@"browsingDistance"] : label;
@@ -1403,17 +1403,24 @@ static NSDictionary *CheckLongManeuvers(KNNaviRouteView *view, NSString *orienta
   NSArray<NSString *> *actions = @[@"고속도로 출구", @"우회전", @"우측 출구", @"9시 방향"];
   NSMutableArray *failed = [NSMutableArray new];
   NSMutableDictionary *shown = [NSMutableDictionary new];
-  UIView *speed = [view valueForKey:@"speedMeter"];
+  UIView *speed = [view valueForKey:@"speedMeter"], *sign = [view valueForKey:@"speedLimitSign"];
+  // 문구 크기는 SDK 글꼴에 글자 크기 설정(최대 1.15배)을 곱한 값이고, 카드가 한도까지 넓어진 뒤에만 줄어든다.
+  UILabel *road = (UILabel *)[banner.subviews[3] subviews].firstObject;
+  CGFloat scale = [UIFontMetrics.defaultMetrics scaledValueForValue:100 compatibleWithTraitCollection:view.traitCollection] / 100;
+  CGFloat fullSize = MAX(16, road.font.pointSize * MIN(1.15, MAX(1, scale)));
+  BOOL landscape = CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds);
+  CGFloat nextWidth = 0;
+  NSValue *centerTurn = nil;
   for (NSNumber *browsing in @[@NO, @YES]) {
     [view naviMapView:view.mapView mapState:browsing.boolValue ? MapState_Panning : MapState_CurPos];
     UILabel *maneuver = [view valueForKey:browsing.boolValue ? @"browsingManeuver" : @"drivingManeuver"];
     UILabel *distance = browsing.boolValue ? [view valueForKey:@"browsingDistance"] : source;
     CGFloat shortHeight = 0, shortSpeed = 0;
-    for (NSInteger index = -4; index < (NSInteger)cases.count; index++) {
-      // -4: 짧은 제목의 기준 높이, -3~-1: 회전 없이 상태만 보이는 카드
-      BOOL status = index >= -3 && index <= -1;
-      NSArray<NSString *> *allowed = index == -4 ? @[@"우회전"] : index == -3 ? @[KNNaviReroutingStatus]
-          : index == -2 ? @[KNNaviOffRouteStatus] : index == -1 ? @[KNNaviCheckingStatus] : cases[index];
+    for (NSInteger index = -3; index < (NSInteger)cases.count; index++) {
+      // -3: 짧은 제목의 기준 높이, -2~-1: 회전 없이 상태만 보이는 카드
+      BOOL status = index == -2 || index == -1;
+      NSArray<NSString *> *allowed = index == -3 ? @[@"우회전"] : index == -2 ? @[KNNaviReroutingStatus]
+          : index == -1 ? @[KNNaviOffRouteStatus] : cases[index];
       NSString *title = allowed.firstObject, *action = nil;
       if (index > (NSInteger)fixed) {
         if (index < (NSInteger)cases.count - 1) action = actions[index % actions.count];
@@ -1430,7 +1437,7 @@ static NSDictionary *CheckLongManeuvers(KNNaviRouteView *view, NSString *orienta
       [banner setNeedsLayout]; [view setNeedsLayout];
       [view layoutIfNeeded]; [banner layoutIfNeeded];
       CGRect card = mask.frame;
-      if (index == -4) { shortHeight = CGRectGetHeight(card); shortSpeed = CGRectGetMinY(speed.frame); }
+      if (index == -3) { shortHeight = CGRectGetHeight(card); shortSpeed = CGRectGetMinY(speed.frame); }
 
       CGRect box = [maneuver convertRect:maneuver.bounds toView:banner];
       UIFont *smallest = [maneuver.font fontWithSize:16];
@@ -1444,15 +1451,28 @@ static NSDictionary *CheckLongManeuvers(KNNaviRouteView *view, NSString *orienta
       CGSize needed = [maneuver.text ?: @"" sizeWithAttributes:@{NSFontAttributeName: maneuver.font}];
       BOOL whole = ceil(needed.width) <= CGRectGetWidth(box) + .5 && ceil(needed.height) <= CGRectGetHeight(box) + 1 &&
           maneuver.numberOfLines == 1 && maneuver.font.pointSize >= 16 && maneuver.alpha == 1;
-      // 넓힌 카드에서 ‘직진 후 우회전’은 17pt 밑으로 줄지 않는다. 폭은 문구가 있는 주행 카드에서만 212~244pt로 바뀐다.
-      BOOL combined = ![title isEqualToString:@"직진 후 우회전"] || maneuver.font.pointSize >= 17;
-      CGFloat minimum = MIN(212, CGRectGetWidth(view.bounds) - 44), wide = CGRectGetWidth(card);
-      BOOL sized = browsing.boolValue || (status ? fabs(wide - minimum) < .5 : wide >= minimum - .5 && wide <= minimum + 32.5 &&
-          (wide < minimum + .5 || maneuver.font.pointSize <= 17));
-      BOOL joined = nextBacking.opacity == 0 || !nextBacking.path ||
-          fabs(CGRectGetWidth(CGPathGetBoundingBox(nextBacking.path)) - wide) < .5;
-      if (!combined || !sized || !joined) {
-        [failed addObject:[NSString stringWithFormat:@"%@ combined=%d sized=%d joined=%d width=%.1f", title, combined, sized, joined, wide]];
+      // 글자와 카드 오른쪽 끝 사이는 늘 16pt 이상이고, 한도 전에는 글자를 줄이지 않고 폭만 늘린다.
+      CGFloat available = CGRectGetWidth(landscape ? view.bounds : banner.bounds) - CGRectGetMinX(card) - view.guidanceSafeAreaInsets.right - 12;
+      CGFloat minimum = MIN(212, available - 20), wide = CGRectGetWidth(card);
+      CGFloat maximum = MAX(minimum, landscape ? MIN(340, available / 2) : available - 20);
+      CGFloat margin = CGRectGetMaxX(card) - CGRectGetMinX(box) - needed.width;
+      CGFloat distanceMargin = status ? 16 : CGRectGetMaxX(card) - CGRectGetMaxX([distance convertRect:distance.bounds toView:banner]);
+      BOOL padded = margin >= 15.5 && distanceMargin >= 15.5;
+      BOOL sized = browsing.boolValue || (status ? fabs(wide - minimum) < .5 : wide >= minimum - .5 && wide <= maximum + .5 &&
+          (fabs(maneuver.font.pointSize - fullSize) < .1 || wide >= maximum - 30));
+      // 다음 회전 카드의 폭은 문구와 상관없다. 가운데 회전은 넓은 카드를 피하면서 줄어도 원래의 65% 이상으로 남는다.
+      CGFloat below = nextBacking.opacity > 0 && nextBacking.path ? CGRectGetWidth(CGPathGetBoundingBox(nextBacking.path)) : 0;
+      if (!nextWidth) nextWidth = below;
+      NSValue *center = [view valueForKey:@"landscapeCenterTurnFrame"];
+      if (!browsing.boolValue && !status && !centerTurn) centerTurn = center;
+      BOOL steady = (!below || fabs(below - nextWidth) < .5) && (browsing.boolValue || status || CGRectIsNull(centerTurn.CGRectValue) ||
+          (!CGRectIsNull(center.CGRectValue) && CGRectGetWidth(center.CGRectValue) >= CGRectGetWidth(centerTurn.CGRectValue) * .65 - .5 &&
+           !CGRectIntersectsRect(center.CGRectValue, [banner convertRect:card toView:view]) &&
+           (!below || !CGRectIntersectsRect(center.CGRectValue, CGPathGetBoundingBox(nextBacking.path))) &&
+           CGRectGetMaxY(center.CGRectValue) <= view.compactLaneFooterTop - 12 - 38));
+      if (!padded || !sized || !steady) {
+        [failed addObject:[NSString stringWithFormat:@"%@ padded=%d sized=%d steady=%d width=%.1f/%.1f margin=%.1f/%.1f next=%.1f/%.1f center=%@", title,
+                           padded, sized, steady, wide, maximum, margin, distanceMargin, below, nextWidth, center]];
       }
       BOOL meaning = expected && [maneuver.text isEqualToString:expected] &&
           [maneuver.accessibilityLabel isEqualToString:title] && maneuver.isAccessibilityElement;
@@ -1474,17 +1494,17 @@ static NSDictionary *CheckLongManeuvers(KNNaviRouteView *view, NSString *orienta
       CGRect cards = [banner convertRect:card toView:view];
       if (nextBacking.opacity > 0 && nextBacking.path) cards = CGRectUnion(cards, CGPathGetBoundingBox(nextBacking.path));
       BOOL room = CGRectGetMaxY(cards) <= view.compactLaneFooterTop - 12 - 38 &&
-          (!speed || speed.hidden || !CGRectIntersectsRect(cards, [speed convertRect:speed.bounds toView:view]));
+          (!speed || speed.hidden || !CGRectIntersectsRect(cards, [speed convertRect:speed.bounds toView:view])) &&
+          (!sign || sign.hidden || !CGRectIntersectsRect(cards, [sign convertRect:sign.bounds toView:view]));
       NSString *mode = browsing.boolValue ? @"browsing" : @"driving";
       NSString *key = [NSString stringWithFormat:@"%@/%@", mode, title];
       if (index >= 0) {
-        shown[key] = [NSString stringWithFormat:@"%@ | %.1fpt +%.1f w%.1f", maneuver.text ?: @"(빈 문구)", maneuver.font.pointSize, growth, CGRectGetWidth(card)];
+        shown[key] = [NSString stringWithFormat:@"%@ | %.1fpt +%.1f w%.1f 여백%.1f 다음%.1f", maneuver.text ?: @"(빈 문구)", maneuver.font.pointSize, growth, wide, margin, below];
       }
       if (!whole || !meaning || !inside || !distanceWhole || !clear || !height || !room) {
         [failed addObject:[NSString stringWithFormat:@"%@ whole=%d meaning=%d inside=%d distance=%d clear=%d height=%d room=%d growth=%.1f",
                            key, whole, meaning, inside, distanceWhole, clear, height, room, growth]];
       }
-      if (index == -1) CaptureGuide(view, [NSString stringWithFormat:@"checking-%@-%@.png", orientation, mode]);
       if (index >= (NSInteger)fixed) {
         CaptureGuide(view, [NSString stringWithFormat:@"long-%@-%@-%ld.png", orientation, mode, (long)(index - fixed)]);
       }
@@ -1508,7 +1528,8 @@ static NSDictionary *CheckLongManeuvers(KNNaviRouteView *view, NSString *orienta
     [((UIView *)[view valueForKey:key]).layer removeAllAnimations];
   }
   for (UIView *child in banner.subviews) [child.layer removeAllAnimations];
-  return @{@"passed": @(!failed.count), @"failed": failed, @"shown": shown, @"fixedTitles": @(fixed),
+  return @{@"passed": @(!failed.count), @"failed": failed, @"shown": shown, @"fixedTitles": @(fixed), @"fullSize": @(fullSize),
+           @"centerTurn": centerTurn.description ?: @"", @"nextWidth": @(nextWidth), @"signHidden": @(!sign || sign.hidden),
            @"contentSize": UIApplication.sharedApplication.preferredContentSizeCategory, @"screen": NSStringFromCGSize(view.bounds.size)};
 }
 
@@ -1538,7 +1559,7 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
   CGFloat expectedWidth = MIN(212, screenWidth - 44);
   NSDictionary *padding = CheckCurrentDirectionPadding(routeView);
   BOOL compact = [padding[@"passed"] boolValue] &&
-      fabs(CGRectGetWidth(card) - expectedWidth) < 1 &&
+      CGRectGetWidth(card) >= expectedWidth - 1 && CGRectGetWidth(card) <= screenWidth - 43 &&
       fabs(CGRectGetMinX(content[1].frame) - CGRectGetMinX(card) - 18) < 1 &&
       fabs(CGRectGetMinY(map.frame) - statusHeight) < 1 &&
       CGRectContainsRect(card, content[1].frame) && !CGRectIsEmpty(content[1].frame) &&
@@ -1567,7 +1588,7 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
   BOOL longContentFits = [turnTexts[@"passed"] boolValue] && [nextTexts[@"passed"] boolValue] && [longPadding[@"passed"] boolValue] &&
       [label.text isEqualToString:@"1234.5km"] && label.adjustsFontSizeToFitWidth &&
       ceil(label.attributedText.size.width * label.minimumScaleFactor) <= CGRectGetWidth(label.bounds) &&
-      CGRectGetWidth(mask.frame) >= expectedWidth - 1 && CGRectGetWidth(mask.frame) <= expectedWidth + 33 &&
+      CGRectGetWidth(mask.frame) >= expectedWidth - 1 && CGRectGetWidth(mask.frame) <= screenWidth - 43 &&
       CGRectContainsRect(mask.frame, label.frame) && CGRectContainsRect(mask.frame, maneuverFrame) &&
       [maneuver.text isEqualToString:@"직진 후 우회전"] && road.alpha == 0 && maneuver.numberOfLines == 1 &&
       maneuver.font.pointSize >= 16 &&
@@ -1914,6 +1935,7 @@ static void CheckCardResize(KNNaviRouteView *view, NSString *orientation, void (
   show(@"우회전");
   [mask removeAllAnimations];
   for (CALayer *layer in @[[view valueForKey:@"currentDirectionBacking"], next, label.layer, outgoing.layer, view.nextDirView.layer]) [layer removeAllAnimations];
+  CGFloat nextWidth = next.path ? CGRectGetWidth(CGPathGetBoundingBox(next.path)) : 0;
   CGFloat narrowWidth = CGRectGetWidth(mask.frame), left = CGRectGetMinX(mask.frame);
   NSMutableArray<NSNumber *> *widths = [NSMutableArray new];
   NSMutableArray<NSString *> *failed = [NSMutableArray new];
@@ -1928,8 +1950,8 @@ static void CheckCardResize(KNNaviRouteView *view, NSString *orientation, void (
     CGRect card = CGRectOffset(shape(mask), left, 0);
     [widths addObject:@(round(CGRectGetWidth(card) * 10) / 10)];
     if (fabs(CGRectGetMinX(card) - left) > .5) [failed addObject:[step stringByAppendingString:@" 왼쪽 끝"]];
-    if (next.opacity > 0 && next.path && fabs(CGRectGetWidth(shape(next)) - CGRectGetWidth(card)) > .5) {
-      [failed addObject:[NSString stringWithFormat:@"%@ 다음 카드 %.1f/%.1f", step, CGRectGetWidth(shape(next)), CGRectGetWidth(card)]];
+    if (next.opacity > 0 && next.path && fabs(CGRectGetWidth(shape(next)) - nextWidth) > .5) {
+      [failed addObject:[NSString stringWithFormat:@"%@ 다음 카드 %.1f/%.1f", step, CGRectGetWidth(shape(next)), nextWidth]];
     }
     // 다음 회전 그림과 거리는 회전 카드 바로 아래에 붙어 있어야 한다.
     CALayer *nextRow = view.nextDirView.layer.presentationLayer ?: view.nextDirView.layer;
@@ -1961,7 +1983,13 @@ static void CheckCardResize(KNNaviRouteView *view, NSString *orientation, void (
     }
   };
   // 화면 캡처는 진행 중인 애니메이션을 되감으므로 모두 끝난 뒤에만 남긴다.
+  NSMutableDictionary *measured = [NSMutableDictionary new];
   void (^capture)(NSString *) = ^(NSString *name) {
+    CGFloat end = CGRectGetMinX([label convertRect:label.bounds toView:banner]) +
+        [label.text sizeWithAttributes:@{NSFontAttributeName: label.font}].width;
+    measured[name] = [NSString stringWithFormat:@"%@ %.1fpt 카드 %.1f 여백 %.1f 다음 %.1f(보임 %d)", label.text, label.font.pointSize,
+                      CGRectGetWidth(mask.frame), CGRectGetMaxX(mask.frame) - end,
+                      next.path ? CGRectGetWidth(CGPathGetBoundingBox(next.path)) : 0, next.opacity > 0];
     CaptureGuide(view, [NSString stringWithFormat:@"resize-%@-%@.png", orientation, name]);
   };
   after(60, ^{
@@ -2012,10 +2040,10 @@ static void CheckCardResize(KNNaviRouteView *view, NSString *orientation, void (
                       // 폭이 움직이는 도중 상태 문구나 둘러보기로 바뀌면 남은 전환을 버린다.
                       show(wide);
                       [CATransaction flush];
-                      [view setValue:KNNaviCheckingStatus forKey:@"maneuverStatus"];
+                      [view setValue:KNNaviReroutingStatus forKey:@"maneuverStatus"];
                       show(nil);
                       if (motion() || [label.layer animationForKey:@"opacity"] || [outgoing.layer animationForKey:@"opacity"] ||
-                          ![label.text isEqualToString:KNNaviCheckingStatus]) [failed addObject:@"상태로 바뀔 때 남은 전환"];
+                          ![label.text isEqualToString:KNNaviReroutingStatus]) [failed addObject:@"상태로 바뀔 때 남은 전환"];
                       [view setValue:nil forKey:@"maneuverStatus"];
                       show(@"우회전");
                       show(wide);
@@ -2036,7 +2064,7 @@ static void CheckCardResize(KNNaviRouteView *view, NSString *orientation, void (
                       for (CALayer *layer in @[mask, [view valueForKey:@"currentDirectionBacking"], next, label.layer, outgoing.layer, view.nextDirView.layer]) [layer removeAllAnimations];
                       imp_removeBlock(method_setImplementation(update, liveUpdate));
                       complete(@{@"passed": @(failed.count == 0), @"failed": [[NSOrderedSet orderedSetWithArray:failed] array], @"wide": wide ?: @"",
-                                 @"narrowWidth": @(narrowWidth), @"wideWidth": @(wideWidth), @"reducedMotion": @(reduced), @"widths": widths});
+                                 @"narrowWidth": @(narrowWidth), @"wideWidth": @(wideWidth), @"reducedMotion": @(reduced), @"measured": measured, @"widths": widths});
                     });
                   });
                 });

@@ -51,8 +51,9 @@ NS_ASSUME_NONNULL_BEGIN
 // status도 없으면 회전 카드를 숨긴다.
 - (void)updateManeuverWithGuide:(nullable KNGuide_Route *)guide recentGuide:(nullable KNGuide_Route *)recent
                           route:(nullable KNRoute *)route position:(nullable KNLocation *)position status:(nullable NSString *)status;
-// 경로 목록에 남은 지점이 하나도 없을 때 목적지까지의 거리만 보인다. 맞는 그림이 없으므로 화살표는 숨긴다.
-- (void)showGoalAtDistance:(NSInteger)meters;
+// 회전을 모를 때 다음 경유지나 목적지의 이름과 거리를 보인다. 맞는 그림이 없으므로 화살표는 숨긴다.
+// 이름이 없거나 길면 fallback을 쓴다. 거리도 모르면(음수) 카드를 숨긴다.
+- (void)showPlace:(nullable NSString *)name fallback:(NSString *)fallback atDistance:(NSInteger)meters;
 + (BOOL)isSDKMapStateBoundaryCompatible;
 + (BOOL)isSDKModeBoundaryCompatible;
 - (void)resumeRouteModeForPreview:(BOOL)preview;
@@ -60,8 +61,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSString * const KNNaviReroutingStatus;
 FOUNDATION_EXPORT NSString * const KNNaviOffRouteStatus;
-// 안내 중 경로는 있는데 회전·경유지·목적지와 거리를 아직 받지 못했다.
-FOUNDATION_EXPORT NSString * const KNNaviCheckingStatus;
 // 코드·좌표가 같고 남은 거리 차이가 2m 이내인 안내 지점이 경로에 있는지 확인한다.
 FOUNDATION_EXPORT BOOL KNNaviRouteContainsDirection(KNRoute * _Nullable route, KNDirection * _Nullable direction);
 FOUNDATION_EXPORT BOOL KNNaviLocationBelongsToRoute(KNLocation * _Nullable location, KNRoute * _Nullable route);
