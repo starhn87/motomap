@@ -18,6 +18,19 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
+// 선택한 칩의 바탕 — 카테고리 색을 흰 글자와 4.5:1 이상이 되도록 짙게 한 값(INTERACTION-049)
+export const SELECTED_CHIP_FILL: Record<PlaceCategory, string> = {
+  cafe: '#A16207',
+  restaurant: '#DC2626',
+  rest_stop: '#2563EB',
+  gas_station: '#15803D',
+  repair_shop: '#7C3AED',
+  viewpoint: '#DB2777',
+  gear_shop: '#0369A1',
+  camping: '#C2410C',
+  car_wash: '#0F766E',
+};
+
 function FilterChip({
   label,
   categoryKey,
@@ -59,19 +72,22 @@ function FilterChip({
         styles.chip,
         animatedStyle,
         {
-          backgroundColor: isActive
-            ? color
-            : colors.background,
-          borderColor: isActive ? color : colors.border,
+          backgroundColor: isActive ? SELECTED_CHIP_FILL[categoryKey] : colors.background,
+          borderColor: isActive ? SELECTED_CHIP_FILL[categoryKey] : colors.border,
         },
         isDark && (isActive ? styles.darkChipSelected : styles.darkChip),
       ]}>
-      <CategoryIcon category={categoryKey} size={15} color={isActive && !isDark ? '#FFFFFF' : color} />
+      {/* 색만으로 구분하지 않도록 같은 크기의 체크로 바꾼다. 칩 폭은 그대로다. */}
+      <View style={styles.chipIcon}>
+        {isActive
+          ? <Ionicons name="checkmark-circle" size={16} color="#FFFFFF" />
+          : <CategoryIcon category={categoryKey} size={15} color={color} />}
+      </View>
       <Text
         style={[
           styles.chipLabel,
           { color: isActive ? '#FFFFFF' : colors.text },
-          isDark && (isActive ? styles.darkChipLabelSelected : styles.darkChipLabel),
+          isDark && !isActive && styles.darkChipLabel,
         ]}>
         {label}
       </Text>
@@ -83,7 +99,7 @@ function RiderShareFilterChip({ isActive, onPress }: { isActive: boolean; onPres
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const isDark = colorScheme === 'dark';
-  const labelColor = isDark ? (isActive ? '#FFFFFF' : '#E4E4E7') : (isActive ? colors.background : colors.text);
+  const labelColor = isActive ? colors.background : isDark ? '#E4E4E7' : colors.text;
   const scale = useSharedValue(1);
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -196,12 +212,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#24262B',
     borderColor: '#41444B',
   },
-  darkChipSelected: {
-    backgroundColor: '#3A3D44',
-    borderColor: '#62666E',
-  },
+  // 어두운 지도 위에서 채운 색의 가장자리가 묻히지 않게 한다.
+  darkChipSelected: { borderColor: '#FFFFFF' },
   darkChipLabel: { color: '#E4E4E7' },
-  darkChipLabelSelected: { color: '#FFFFFF' },
   container: {
     paddingHorizontal: 16,
     paddingVertical: 4,
@@ -240,8 +253,10 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   chipIcon: {
-    fontSize: 14,
-    marginRight: 6,
+    width: 16,
+    height: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   chipLabel: {
     fontSize: 13,

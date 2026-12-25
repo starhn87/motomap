@@ -66,7 +66,7 @@ function feelsLike(tempC: number, humidityPct: number, windMs: number): number {
   return Math.round(tempC + 0.33 * e - 0.7 * windMs - 4.0);
 }
 
-function gradeOf(score: number): {
+export function gradeOf(score: number): {
   grade: RidingWeather['grade'];
   gradeColor: string;
 } {
@@ -77,58 +77,52 @@ function gradeOf(score: number): {
   return { grade: '비추천', gradeColor: '#DC2626' };
 }
 
-// 시간대를 읽는 코멘트 — 하루를 통째로 재단하지 않고 "언제까지 괜찮은지,
-// 언제부터 갤지"를 말한다. 라이딩은 한두 시간짜리도 많아서 비 없는 창을
-// 짚어주는 쪽이 실제 출발 판단에 맞다.
-// 시트 부제목 — 두 문장이라 문장마다 줄을 나눠야 한눈에 읽힌다
-function commentFor(hours: KmaHour[], temp: number, windMs: number): string {
-  return buildComment(hours, temp, windMs).replace(/\. /g, '.\n');
-}
+// 이보다 춥거나 더우면 점수와 관계없이 쉬는 쪽을 먼저 권한다.
+export const EXTREME_COLD_FEELS = -5;
+export const EXTREME_HOT_FEELS = 35;
 
-function buildComment(hours: KmaHour[], temp: number, windMs: number): string {
+// 시트 부제목 — 출발 판단에 가장 중요한 한 가지만 짧은 한 줄로 말한다(MAP-089).
+// 순서: 지금의 위험 → 심한 추위·더위 → 곧 올 번개·비 → 바람 → 일반
+export function weatherComment(hours: KmaHour[], feels: number, windMs: number, score: number): string {
   const next12 = hours.slice(0, 12);
+  const now = next12[0];
   const isRainy = (h: KmaHour) => h.pty > 0 || h.pop >= 60;
+  const isSnowy = (h: KmaHour) => h.pty === 2 || h.pty === 3;
   const isLightning = (h: KmaHour) => (h.lgt ?? 0) > 0;
   const hourLabel = (h: KmaHour) => `${parseInt(h.time.slice(0, 2), 10)}시`;
-  const lightningIdx = next12.findIndex((h, index) => index > 0 && isLightning(h));
-  const rainIdx = next12.findIndex((h, index) => index > 0 && isRainy(h));
+  const later = next12.slice(1);
+  const lightningIdx = later.findIndex(isLightning);
+  const rainIdx = later.findIndex(isRainy);
 
-  if (isLightning(next12[0])) {
-    return '지금 천둥·번개 가능성이 있어요. 라이딩을 미루는 게 안전해요.';
+  if (isLightning(now)) return '천둥·번개 위험, 지금은 쉬세요';
+  if (isSnowy(now)) return '눈이 와요. 오늘은 쉬세요';
+  if (isRainy(now)) {
+    // 비가 그치더라도 그 뒤나 그 전에 번개가 있으면 그쪽을 알린다.
+    if (lightningIdx >= 0) return `${hourLabel(later[lightningIdx])}쯤 천둥·번개 예보가 있어요`;
+    const clear = later.find((h) => !isRainy(h));
+    if (clear) return `${hourLabel(clear)}부터 비가 그쳐요`;
+    return now.pty > 0 ? '비가 계속 와요. 오늘은 쉬세요' : '곧 비가 와요. 오늘은 쉬세요';
   }
-  if (isRainy(next12[0])) {
-    const clearIdx = next12.findIndex(
-      (h, index) => index > 0 && !isRainy(h) && !isLightning(h),
-    );
-    if (lightningIdx > 0) {
-      if (clearIdx > 0 && clearIdx < lightningIdx) {
-        return `지금은 비 소식이 있어요. ${hourLabel(next12[clearIdx])}부터 잠시 갤 수 있지만, ${hourLabel(next12[lightningIdx])}쯤 천둥·번개 가능성이 있어요.`;
-      }
-      return `지금 비가 이어지고 있어요. ${hourLabel(next12[lightningIdx])}쯤 천둥·번개까지 예상돼요.`;
-    }
-    if (clearIdx === -1) return '당분간 비가 이어져요. 오늘은 쉬어 가는 게 좋겠어요.';
-    return `지금은 비 소식이 있어요. ${hourLabel(next12[clearIdx])}부터는 갤 것 같아요.`;
-  }
+  if (feels <= EXTREME_COLD_FEELS) return '매우 추워요. 오늘은 쉬세요';
+  if (feels >= EXTREME_HOT_FEELS) return '매우 더워요. 자주 쉬세요';
   // 가장 먼저 도달하는 위험을 안내하고, 같은 시각이면 번개를 우선한다.
-  if (lightningIdx > 0 && (rainIdx === -1 || lightningIdx <= rainIdx)) {
-    return `${hourLabel(next12[lightningIdx])}쯤 천둥·번개 가능성이 있어요. 그 전에 돌아오는 게 좋아요.`;
+  if (lightningIdx >= 0 && (rainIdx === -1 || lightningIdx <= rainIdx)) {
+    return `${hourLabel(later[lightningIdx])}쯤 천둥·번개 예보가 있어요`;
   }
-  if (rainIdx > 0 && rainIdx <= 2) {
-    return `${hourLabel(next12[rainIdx])}쯤 비가 시작될 것 같아요. 멀리 가긴 애매해요.`;
-  }
-  if (rainIdx > 2) {
-    return `${hourLabel(next12[rainIdx])} 전까지는 비 소식이 없어요. 그 안에 다녀오기 좋아요.`;
-  }
-  if (windMs >= 7) return '비 소식은 없지만 바람이 강해요. 옆바람을 조심하세요.';
-  if (temp > 28) return '비 걱정은 없어요. 한낮 더위와 노면 열기만 조심하세요.';
-  if (temp < 5) return '비 소식은 없지만 많이 추워요. 방한을 단단히 하세요.';
-  if (temp < 15) return '비 걱정 없이 달릴 수 있어요. 쌀쌀하니 겉옷을 챙기세요.';
-  return '앞으로 비 소식 없이 달리기 좋아요.';
+  if (rainIdx >= 0) return `${hourLabel(later[rainIdx])}쯤 ${isSnowy(later[rainIdx]) ? '눈이' : '비가'} 와요`;
+  if (windMs >= 7) return '바람이 강해요. 옆바람 조심하세요';
+  if (feels <= 5) return '많이 추워요. 방한 장비를 챙기세요';
+  if (feels < 13) return '쌀쌀해요. 겉옷을 챙기세요';
+  if (feels > 28) return '더워요. 물을 챙기세요';
+  // 등급이 보통 이하면 남은 이유는 비 가능성이다. 좋은 날씨라고 말하지 않는다.
+  if (score < 70) return '비가 올 수 있어요. 우비를 챙기세요';
+  return '달리기 좋은 날씨예요';
 }
 
-// 라이더 기준 감점제 — 기온(15~24 최적)·강수·바람 요인
-function scoreWeather(
-  temp: number,
+// 라이더 기준 감점제 — 체감온도(13~26 최적)·강수·바람 요인.
+// 바람을 그대로 맞으므로 기온이 아니라 체감으로 본다. 추위만으로도 비추천까지 내려간다.
+export function scoreWeather(
+  feels: number,
   popMax: number,
   pty: number,
   windMs: number,
@@ -136,8 +130,8 @@ function scoreWeather(
 ): number {
   let score = 100;
 
-  if (temp < 15) score -= Math.min(50, (15 - temp) * 4);
-  else if (temp > 24) score -= Math.min(40, (temp - 24) * 4);
+  if (feels < 13) score -= Math.min(95, (13 - feels) * 4);
+  else if (feels > 26) score -= Math.min(60, (feels - 26) * 4);
 
   if (pty > 0) score -= 50; // 지금 강수 형태가 있으면 (비·눈·소나기)
   if (popMax >= 60) score -= 40;
@@ -370,7 +364,7 @@ export function warningsForRegion(
   });
 }
 
-interface KmaHour {
+export interface KmaHour {
   date: string; // "20260717"
   time: string; // "1800"
   tmp: number | null;
@@ -459,7 +453,8 @@ export async function fetchRidingWeather(latitude: number, longitude: number): P
   // 점수는 라이딩 판단에 유의미한 향후 6시간의 강수확률만 반영 (표시는 12시간)
   const popMax = Math.max(0, ...next12.slice(0, 6).map((h) => h.pop));
   const lgtMax = Math.max(0, ...next12.slice(0, 6).map((h) => h.lgt ?? 0));
-  const score = scoreWeather(temp, popMax, now.pty, windMs, lgtMax);
+  const feels = feelsLike(temp, now.reh ?? 50, windMs);
+  const score = scoreWeather(feels, popMax, now.pty, windMs, lgtMax);
   const { condition, emoji } = describeKma(
     now.sky,
     now.pty,
@@ -470,10 +465,10 @@ export async function fetchRidingWeather(latitude: number, longitude: number): P
   return {
     score,
     ...gradeOf(score),
-    comment: commentFor(hours, temp, windMs),
+    comment: weatherComment(hours, feels, windMs, score),
     current: {
       temp: Math.round(temp),
-      feels: feelsLike(temp, now.reh ?? 50, windMs),
+      feels,
       humidity: now.reh ?? 0,
       windMs: Math.round(windMs * 10) / 10,
       pop: now.pop,

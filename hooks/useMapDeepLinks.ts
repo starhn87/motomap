@@ -40,7 +40,7 @@ export function useMapDeepLinks({
   onInstantOpen: () => void;
 }) {
   const queryClient = useQueryClient();
-  const { focusPlaceId, focusTs, focusSource, focusInstant, focusReviewId, kakaoName, kakaoAddress, kakaoLat, kakaoLng, kakaoPhone, kakaoId, kakaoUrl, generalPlaceId, followTs } =
+  const { focusPlaceId, focusTs, focusSource, focusInstant, focusReviewId, kakaoName, kakaoAddress, kakaoLat, kakaoLng, kakaoPhone, kakaoId, kakaoUrl, kakaoCategoryCode, kakaoCategoryName, generalPlaceId, followTs } =
     useLocalSearchParams<{
       focusPlaceId?: string;
       focusTs?: string;
@@ -54,6 +54,8 @@ export function useMapDeepLinks({
       kakaoPhone?: string;
       kakaoId?: string;
       kakaoUrl?: string;
+      kakaoCategoryCode?: string;
+      kakaoCategoryName?: string;
       generalPlaceId?: string;
       followTs?: string;
     }>();
@@ -98,6 +100,8 @@ export function useMapDeepLinks({
       phone: kakaoPhone || undefined,
       providerId: kakaoId || undefined,
       placeUrl: kakaoUrl || undefined,
+      categoryGroupCode: kakaoCategoryCode || undefined,
+      categoryName: kakaoCategoryName || undefined,
       generalPlaceId: generalPlaceId || undefined,
     };
     clearSelection();

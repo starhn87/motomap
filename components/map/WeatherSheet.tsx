@@ -13,7 +13,7 @@ import { sunEvents, type SunEvent } from '@/lib/sun';
 import Colors, { semantic } from '@/constants/Colors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from '@/components/useColorScheme';
-import type { RidingWeather } from '@/lib/api/weather';
+import { EXTREME_COLD_FEELS, EXTREME_HOT_FEELS, type RidingWeather } from '@/lib/api/weather';
 import WarningDetailModal from '@/components/map/WarningDetailModal';
 import WeatherEmoji from '@/components/weather/WeatherEmoji';
 import SunShape, { SUNRISE_SUN_COLOR } from '@/components/weather/SunShape';
@@ -73,6 +73,20 @@ const glyph = StyleSheet.create({
     borderRadius: 1,
   },
 });
+
+// 체감 옆의 보조 수치. 44pt 줄의 기준선을 확보해 작은 값도 체감과 같은 높이에 맞춘다.
+function SecondaryCondition({ label, value }: { label: string; value: string }) {
+  const colors = Colors[useColorScheme() ?? 'light'];
+  return (
+    <View style={styles.primaryCondition}>
+      <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>{label}</Text>
+      <Text style={[styles.primaryValue, { color: colors.text }]}>
+        {'\u200B'}
+        <Text style={styles.secondaryValue}>{value}</Text>
+      </Text>
+    </View>
+  );
+}
 
 const HourlyScrollView = Platform.OS === 'android' ? GestureScrollView : ScrollView;
 
@@ -141,6 +155,7 @@ export default function WeatherSheet({
 
   // 칩 탭 — 발효 특보 전체와 라이딩 유의사항을 카드 모달로
   const [warningDetailOpen, setWarningDetailOpen] = useState(false);
+  const [warningWidth, setWarningWidth] = useState(0);
 
   // 미세먼지 — 측정소 데이터가 시간 단위라 30분 캐시면 충분
   const { data: airData } = useQuery({
@@ -189,6 +204,7 @@ export default function WeatherSheet({
       : { text: '-', color: undefined, sub: undefined };
   const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10).replaceAll('-', '');
   const daily = weather.daily?.date === today ? weather.daily : undefined;
+  const extremeFeels = weather.current.feels <= EXTREME_COLD_FEELS || weather.current.feels >= EXTREME_HOT_FEELS;
   const stats: { label: string; text: string; color?: string; sub?: string }[] = [
     { label: '바람', text: `${weather.current.windMs}m/s` },
     { label: '습도', text: `${weather.current.humidity}%` },
@@ -249,8 +265,10 @@ export default function WeatherSheet({
             sunriseSun
           />
           <View style={styles.gradeInfo}>
-            <View style={styles.gradeTitleRow}>
-              <Text style={[styles.gradeTitle, { color: failed ? colors.textSecondary : weather.gradeColor }]}>
+            {/* 특보가 있으면 그 폭을 비워, 큰 글자에서 제목과 점수가 특보에 겹치지 않고 줄어들게 한다 */}
+            <View style={[styles.gradeTitleRow, { minHeight: 26 * fontScale }, topWarning && { paddingRight: warningWidth + 8 }]}>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}
+                style={[styles.gradeTitle, { color: failed ? colors.textSecondary : weather.gradeColor }]}>
                 {failed ? '이전 예보' : `라이딩 ${weather.grade}`}
               </Text>
               <Text style={[styles.gradeScore, { color: colors.textSecondary }]}>
@@ -264,6 +282,7 @@ export default function WeatherSheet({
                   accessibilityRole="button"
                   onPress={() => setWarningDetailOpen(true)}
                   hitSlop={8}
+                  onLayout={event => setWarningWidth(event.nativeEvent.layout.width)}
                   style={({ pressed }) => [
                     styles.warningChip,
                     {
@@ -278,6 +297,7 @@ export default function WeatherSheet({
                     color={topWarning.level === '경보' ? semantic.danger : semantic.warning}
                   />
                   <Text
+                    maxFontSizeMultiplier={1.2}
                     style={[
                       styles.warningText,
                       { color: topWarning.level === '경보' ? semantic.danger : semantic.warning },
@@ -304,7 +324,11 @@ export default function WeatherSheet({
                 </View>
               </Pressable>
             ) : (
-              <Text style={[styles.gradeComment, { color: colors.text }]}>{weather.comment}</Text>
+              // 큰 글자에서도 한 줄을 지키도록 줄이고, 말줄임은 하지 않는다.
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}
+                style={[styles.gradeComment, { color: colors.text }]}>
+                {weather.comment}
+              </Text>
             )}
           </View>
         </View>
@@ -312,31 +336,21 @@ export default function WeatherSheet({
         <View style={[styles.currentConditions, { borderBottomColor: colors.border }]}>
           <View style={[styles.primaryGroup, styles.temperatureGroup, daily && styles.beforeDailyGroup]}>
             <View style={styles.primaryCondition}>
-              <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>기온</Text>
-              <Text style={[styles.primaryValue, { color: colors.text }]}>{weather.current.temp}°</Text>
-            </View>
-            <View style={styles.primaryCondition}>
               <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>체감</Text>
-              {/* 32pt 줄의 기준선을 확보해 작은 체감 값도 같은 높이에 맞춘다. */}
-              <Text style={[styles.primaryValue, { color: colors.textSecondary }]}>
-                {'\u200B'}
-                <Text style={styles.secondaryValue}>{weather.current.feels}°</Text>
+              <Text style={[styles.primaryValue, { color: extremeFeels && !failed ? weather.gradeColor : colors.text }]}>
+                {weather.current.feels}°
               </Text>
             </View>
+            <SecondaryCondition label="기온" value={`${weather.current.temp}°`} />
           </View>
           {daily && (
             <View style={[styles.primaryGroup, styles.temperatureGroup]}>
-              {[{ label: '최저', value: daily.min }, { label: '최고', value: daily.max }].map((stat) => (
-                <View key={stat.label} style={styles.primaryCondition}>
-                  <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>{stat.label}</Text>
-                  <Text style={[styles.primaryValue, { color: colors.text }]}>{stat.value}°</Text>
-                </View>
-              ))}
+              <SecondaryCondition label="최저" value={`${daily.min}°`} />
+              <SecondaryCondition label="최고" value={`${daily.max}°`} />
             </View>
           )}
-          <View style={[styles.primaryGroup, styles.primaryCondition]}>
-            <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>강수확률</Text>
-            <Text style={[styles.primaryValue, { color: colors.text }]}>{weather.current.pop}%</Text>
+          <View style={styles.primaryGroup}>
+            <SecondaryCondition label="강수확률" value={`${weather.current.pop}%`} />
           </View>
         </View>
 
@@ -457,6 +471,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   gradeTitle: {
+    flexShrink: 1,
     fontSize: 20,
     fontWeight: '800',
   },
@@ -487,8 +502,8 @@ const styles = StyleSheet.create({
   beforeDailyGroup: { marginEnd: 4 },
   primaryCondition: { flexShrink: 1, alignItems: 'center', gap: 4 },
   primaryLabel: { fontSize: 12, textAlign: 'center' },
-  primaryValue: { fontSize: 32, lineHeight: 40, fontWeight: '600', fontVariant: ['tabular-nums'], textAlign: 'center' },
-  secondaryValue: { fontSize: 22 },
+  primaryValue: { fontSize: 44, lineHeight: 52, fontWeight: '700', fontVariant: ['tabular-nums'], textAlign: 'center' },
+  secondaryValue: { fontSize: 22, fontWeight: '600' },
   statsGrid: {
     gap: 12,
   },

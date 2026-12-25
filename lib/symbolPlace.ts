@@ -24,6 +24,8 @@ export async function resolveSymbolPlace(
     phone: match.phone || prev.phone,
     providerId: match.providerId,
     placeUrl: match.placeUrl,
+    categoryGroupCode: match.categoryGroupCode,
+    categoryName: match.categoryName,
     generalPlaceId: existing?.id ?? match.generalPlaceId ?? prev.generalPlaceId,
     // ID 없는 네이버 건물은 검색 선택과 심벌 선택의 동일한 좌표 스냅샷을 쓴다.
     ...(match.source === 'naver' && !existing && !prev.generalPlaceId ? { name: match.placeName,

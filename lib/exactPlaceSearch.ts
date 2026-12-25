@@ -148,5 +148,6 @@ export function openExactPlace(target: ExactPlaceTarget, searchId: string, sourc
     providerId: k.providerId, placeUrl: k.placeUrl, generalPlaceId: k.generalPlaceId,
   };
   void addRecentSearch({ type: 'kakao', ...point, phone: k.phone, source: k.source });
-  focusPointOnMap({ ...point, phone: k.phone || undefined });
+  focusPointOnMap({ ...point, phone: k.phone || undefined,
+    categoryGroupCode: k.categoryGroupCode, categoryName: k.categoryName });
 }

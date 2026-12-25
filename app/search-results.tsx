@@ -462,6 +462,8 @@ export default function SearchResultsScreen() {
         providerId: k.providerId,
         placeUrl: k.placeUrl,
         generalPlaceId: k.generalPlaceId,
+        categoryGroupCode: k.categoryGroupCode,
+        categoryName: k.categoryName,
       });
       mapRef.current?.animateCameraTo({
         latitude: k.latitude - sheetLatOffset(zoom, screenH, k.latitude),
