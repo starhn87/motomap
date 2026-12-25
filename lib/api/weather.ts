@@ -421,7 +421,9 @@ export async function fetchRidingWeather(latitude: number, longitude: number): P
     const range = data.daily;
     if (range?.date === hours[0].date && Number.isFinite(range.min) &&
         Number.isFinite(range.max) && range.min <= range.max) {
-      daily = { date: range.date, min: Math.round(range.min), max: Math.round(range.max) };
+      // 기상청 최저는 아침, 최고는 낮 예보라 저녁에 더 추워져도 그대로다. 오늘 남은 시간의 예보까지 함께 본다.
+      const today = hours.flatMap((h) => h.date === range.date && h.tmp !== null ? [h.tmp] : []);
+      daily = { date: range.date, min: Math.round(Math.min(range.min, ...today)), max: Math.round(Math.max(range.max, ...today)) };
     }
   } catch (error) {
     throw edgeProviderError('kma', 'forecast', error);
