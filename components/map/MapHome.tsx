@@ -110,8 +110,8 @@ const EMPTY_MARKER_LIST: never[] = [];
 const EMPTY_OPERATIONAL_STATUSES: Record<string, PlaceOperationalStatus> = {};
 // 이 시간 안에 정확한 위치가 없으면 휴대폰이 기억하는 오래된 위치에서라도 시작한다.
 const HOME_LOCATION_WAIT_MS = 750;
-// 기억하는 위치도 없을 때의 상한. 짧으면 서울이 보였다가 내 위치로 튄다. 권한 거절·위치 꺼짐은 기다리지 않는다.
-const HOME_LOCATION_LIMIT_MS = 8000;
+// 기억하는 위치도 없을 때의 상한. 더 기다리게 하면 앱이 멈춘 것처럼 보인다. 권한 거절·위치 꺼짐은 기다리지 않는다.
+const HOME_LOCATION_LIMIT_MS = 3000;
 // 첫 위치를 바로잡을 때 이만큼은 그대로 두고(오차), 화면을 벗어날 거리면 지나가는 모습 없이 바로 옮긴다.
 const HOME_CENTER_TOLERANCE_M = 50;
 const HOME_CENTER_GLIDE_M = 3000;

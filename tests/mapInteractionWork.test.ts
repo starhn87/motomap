@@ -108,7 +108,7 @@ test('홈은 정확한 위치를 먼저 기다리고, 늦으면 기억하는 위
       clearTimeout(id: number) { timers[id].fn = () => {}; },
     })()();
     const [wait, limit] = timers;
-    assert.ok(wait.ms < limit.ms && limit.ms <= 8000);
+    assert.ok(wait.ms < limit.ms && limit.ms <= 3000);
     return { homeStartup, cleanup, wait: () => wait.fn(), limit: () => limit.fn(), initial: () => initial,
       receive: (userLocation: Coordinates) => receive?.({ userLocation }), subscribed: () => !!receive };
   }

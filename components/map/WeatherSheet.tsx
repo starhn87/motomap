@@ -205,7 +205,9 @@ export default function WeatherSheet({
       : { text: '-', color: undefined, sub: undefined };
   const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10).replaceAll('-', '');
   const daily = weather.daily?.date === today ? weather.daily : undefined;
-  const extremeFeels = weather.current.feels <= EXTREME_COLD_FEELS || weather.current.feels >= EXTREME_HOT_FEELS;
+  // 아주 춥거나 더운 날과 달리기 좋은 날은 체감에도 등급 색을 쓴다. 비 오는 날은 기온이 좋아도 초록이 되지 않는다.
+  const feelsGraded = weather.grade === '최고' || weather.grade === '좋음'
+    || weather.current.feels <= EXTREME_COLD_FEELS || weather.current.feels >= EXTREME_HOT_FEELS;
   const stats: { label: string; text: string; color?: string; sub?: string }[] = [
     { label: '바람', text: `${weather.current.windMs}m/s` },
     { label: '습도', text: `${weather.current.humidity}%` },
@@ -339,7 +341,7 @@ export default function WeatherSheet({
           <View style={[styles.primaryGroup, styles.temperatureGroup, daily && styles.beforeDailyGroup]}>
             <View style={styles.primaryCondition}>
               <Text style={[styles.primaryLabel, { color: colors.textSecondary }]}>체감</Text>
-              <Text style={[styles.primaryValue, { color: extremeFeels && !failed ? weather.gradeColor : colors.text }]}>
+              <Text style={[styles.primaryValue, { color: feelsGraded && !failed ? weather.gradeColor : colors.text }]}>
                 {weather.current.feels}°
               </Text>
             </View>
