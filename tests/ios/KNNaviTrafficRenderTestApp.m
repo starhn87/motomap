@@ -1454,7 +1454,7 @@ static NSDictionary *CheckLongManeuvers(KNNaviRouteView *view, NSString *orienta
       // 글자와 카드 오른쪽 끝 사이는 늘 16pt 이상이고, 한도 전에는 글자를 줄이지 않고 폭만 늘린다.
       CGFloat available = CGRectGetWidth(landscape ? view.bounds : banner.bounds) - CGRectGetMinX(card) - view.guidanceSafeAreaInsets.right - 12;
       CGFloat minimum = MIN(212, available - 20), wide = CGRectGetWidth(card);
-      CGFloat maximum = MAX(minimum, landscape ? MIN(340, available / 2) : available - 20);
+      CGFloat maximum = MAX(minimum, landscape ? MIN(340, available / 2) : available - 56); // 세로는 오른쪽 버튼 앞
       CGFloat margin = CGRectGetMaxX(card) - CGRectGetMinX(box) - needed.width;
       CGFloat distanceMargin = status ? 16 : CGRectGetMaxX(card) - CGRectGetMaxX([distance convertRect:distance.bounds toView:banner]);
       BOOL padded = margin >= 15.5 && distanceMargin >= 15.5;
