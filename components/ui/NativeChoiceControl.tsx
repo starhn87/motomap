@@ -38,7 +38,8 @@ export default function NativeChoiceControl<T extends string>({ value, options, 
         select(options[I18nManager.isRTL ? options.length - 1 - index : index]);
       });
     return <GestureDetector gesture={tap}>
-      <View collapsable={false} onLayout={event => { segmentWidth.current = event.nativeEvent.layout.width; }}>
+      {/* 부모가 가로 배치여도 0으로 줄지 않게 폭을 직접 정한다. */}
+      <View collapsable={false} style={{ width: '100%' }} onLayout={event => { segmentWidth.current = event.nativeEvent.layout.width; }}>
         <NativeSegmentedControl
           accessibilityLabel={label}
           accessibilityHint={options.filter(option => option.accessibilityLabel).map(option => option.accessibilityLabel).join('. ') || undefined}

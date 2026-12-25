@@ -208,6 +208,18 @@ test('UIKit 세그먼트는 실제44pt·큰 글자 높이를 갖고 잘못된 �
   assert.equal(changes, 1);
 });
 
+test('세그먼트는 가로 배치 안에서도 폭이 0으로 줄지 않는다', () => {
+  // 설정의 테마 행처럼 flexDirection row인 부모에서는 폭을 정하지 않은 감싸는 뷰가 사라진다.
+  for (const UIKit of [() => null, null]) {
+    const module = loadModule<any>('components/ui/NativeChoiceControl.tsx', {
+      ...deps, '@/lib/nativeUI': { nativeUI: { views, modifiers }, NativeSegmentedControl: UIKit },
+    });
+    const tree = module.default({ presentation: 'segmented', label: '테마', value: 'a', options: [{ value: 'a', label: '가' }], onChange() {} });
+    const outer = tree.type === 'GestureDetector' ? tree.props.children : tree;
+    assert.equal(outer.props.style.width, '100%', UIKit ? 'UIKit' : 'SwiftUI');
+  }
+});
+
 test('UIKit 탭 이벤트가 빠져도 선택하고, 드래그와 중복 이벤트는 기존 경로를 따른다', () => {
   const Control = () => null;
   for (const isRTL of [false, true]) {
