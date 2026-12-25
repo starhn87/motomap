@@ -518,7 +518,7 @@ internal fun fitManeuver(texts: List<String>, width: Int, maximum: Int, minimum:
 internal fun turnCardManeuver(
   current: Int, next: Int? = null, gapMeters: Int = 0, directionNames: List<String>? = null, nodeName: String? = null,
 ): String? = when (current) {
-  0 -> if (next == 2 && gapMeters in 1..80) "직진 후 우회전" else "직진"
+  0 -> if (next == 2 && gapMeters in 1..80) "직진→우회전" else "직진"
   1 -> "좌회전"
   2 -> "우회전"
   3 -> "유턴"
@@ -532,9 +532,9 @@ internal fun turnCardManeuver(
   63 -> "비보호 좌회전"
   64, 66, 68 -> "터널 진입"
   65, 67, 69 -> "터널 옆길"
-  in 70..81 -> "회전교차로 통과"
-  82 -> "왼쪽으로 직진"
-  83 -> "오른쪽으로 직진"
+  in 70..81 -> "회전교차로"
+  82 -> "왼쪽 직진"
+  83 -> "오른쪽 직진"
   86 -> "합류"
   100 -> "출발"
   101 -> "목적지"
@@ -551,20 +551,20 @@ internal fun turnCardManeuver(
 /** 방면명과 지점명이 없을 때 쓰는 동작 이름. SDK 회전 카드가 읽어 주는 설명과 같은 뜻이다. */
 private fun unnamedManeuver(code: Int): String? = when (code) {
   7 -> "고속도로 출구"
-  8 -> "좌측 고속도로 출구"
-  9 -> "우측 고속도로 출구"
+  8 -> "좌측 출구"
+  9 -> "우측 출구"
   10 -> "고속도로 입구"
-  11 -> "좌측 고속도로 입구"
-  12 -> "우측 고속도로 입구"
+  11 -> "좌측 입구"
+  12 -> "우측 입구"
   in 18..29 -> "${code - 17}시 방향"
-  42 -> "도시고속도로 출구"
-  43 -> "좌측 도시고속 출구"
-  44 -> "우측 도시고속 출구"
-  45 -> "도시고속도로 입구"
-  46 -> "좌측 도시고속 입구"
-  47 -> "우측 도시고속 입구"
-  48 -> "좌측 고속도로 진입"
-  49 -> "우측 고속도로 진입"
+  42 -> "도시고속 출구"
+  43 -> "좌측 출구"
+  44 -> "우측 출구"
+  45 -> "도시고속 입구"
+  46 -> "좌측 입구"
+  47 -> "우측 입구"
+  48 -> "좌측 진입"
+  49 -> "우측 진입"
   61 -> "페리항로 입구"
   62 -> "페리항로 출구"
   84, 85 -> "톨게이트"
@@ -1438,7 +1438,7 @@ internal class KakaoGuideController(
     }
     val shown = maneuverFit?.text.orEmpty()
     val size = (maneuverFit?.size ?: maximum).toFloat()
-    val description = text.takeIf { it != shown }
+    val description = text.replace("→", " 후 ").takeIf { it != shown }
     // SDK 글꼴은 줄 높이가 글자보다 훨씬 크다. 가장 큰 글자의 줄 높이를 남겨 문구가 줄어도 카드 높이를 유지한다.
     val height = Paint(label.paint).apply { textSize = maximum.toFloat() }.fontMetricsInt.let { it.descent - it.ascent }
     val gravity = if (turn) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER

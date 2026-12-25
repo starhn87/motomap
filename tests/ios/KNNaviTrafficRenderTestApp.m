@@ -616,7 +616,7 @@ static NSDictionary *CheckCurrentDirectionPadding(KNNaviRouteView *routeView) {
       : @[(UILabel *)banner.subviews[2], [routeView valueForKey:@"drivingManeuver"]];
   for (UILabel *label in labels) {
     if (label.hidden || label.alpha <= 0 || !label.text.length || CGRectIsEmpty(label.bounds)) continue;
-    CGRect text = CGRectIntersection(label.bounds, [label textRectForBounds:label.bounds limitedToNumberOfLines:1]);
+    CGRect text = CGRectIntersection(label.bounds, [label textRectForBounds:label.bounds limitedToNumberOfLines:label.numberOfLines]);
     if (CGRectIsEmpty(text)) continue;
     text.origin.y = CGRectGetMidY(label.bounds) - CGRectGetHeight(text) / 2;
     content = CGRectUnion(content, [label convertRect:text toView:banner]);
@@ -647,7 +647,7 @@ static NSDictionary *CheckUnconfirmedDirection(KNNaviRouteView *view, NSString *
   // 두 대기 문구가 한 줄에서 잘리지 않아야 한다.
   BOOL showsStatus = YES;
   NSMutableArray<NSString *> *shown = [NSMutableArray new];
-  for (NSString *expected in @[@"경로 재탐색 중", @"안내대로"]) {
+  for (NSString *expected in @[KNNaviReroutingStatus, KNNaviOffRouteStatus]) {
     [view updateManeuverWithGuide:nil recentGuide:nil route:nil position:nil status:expected];
     [banner layoutIfNeeded];
     CGRect title = [status convertRect:status.bounds toView:banner];
@@ -1131,8 +1131,8 @@ static void CheckLandscapeJunction(KNNaviRouteView *routeView, UIView *host, KNN
 }
 
 static BOOL CheckManeuverTitles(void) {
-  return [KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightTurn, 1) isEqualToString:@"직진 후 우회전"] &&
-      [KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightTurn, 80) isEqualToString:@"직진 후 우회전"] &&
+  return [KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightTurn, 1) isEqualToString:@"직진→우회전"] &&
+      [KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightTurn, 80) isEqualToString:@"직진→우회전"] &&
       [KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightTurn, 81) isEqualToString:@"직진"] &&
       [KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightTurn, 0) isEqualToString:@"직진"] &&
       [KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightDirection, 40) isEqualToString:@"직진"] &&
@@ -1150,7 +1150,7 @@ static BOOL CheckManeuverTitles(void) {
       [KNNaviManeuverTitle((KNRGCode)1029, KNRGCode_Straight, 0) isEqualToString:@"경유지"] &&
       KNNaviManeuverTitle((KNRGCode)1028, KNRGCode_Straight, 0) == nil &&
       [KNNaviManeuverTitle(KNRGCode_RotaryDirection_12, KNRGCode_Straight, 0) isEqualToString:@"로터리 통과"] &&
-      [KNNaviManeuverTitle(KNRGCode_RoundaboutDirection_12, KNRGCode_Straight, 0) isEqualToString:@"회전교차로 통과"] &&
+      [KNNaviManeuverTitle(KNRGCode_RoundaboutDirection_12, KNRGCode_Straight, 0) isEqualToString:@"회전교차로"] &&
       [KNNaviManeuverTitle(KNRGCode_UTurn, KNRGCode_Straight, 0) isEqualToString:@"유턴"];
 }
 
@@ -1188,7 +1188,7 @@ static NSDictionary *CheckHeldTurnDistance(KNNaviRouteView *view, KNRoute *route
   guide.curDirection = (ManeuverDirectionProbe *)turn;
   guide.nextDirection = (ManeuverDirectionProbe *)after;
   void (^update)(KNLocation *) = ^(KNLocation *position) {
-    [view updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:position status:KNNaviFollowRouteStatus];
+    [view updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:position status:nil];
     layout();
   };
   [view holdTurn:(id)guide from:origin];
@@ -1206,9 +1206,11 @@ static NSDictionary *CheckHeldTurnDistance(KNNaviRouteView *view, KNRoute *route
   label.text = nil;
   update(origin);
   BOOL refills = [label.text isEqualToString:expected] && [[view valueForKey:@"maneuverTitle"] length];
+  // 위치가 없어 거리를 잴 수 없으면 거리 없는 회전 대신 카드를 비운다.
   label.text = nil;
   update(nil);
-  BOOL fallsBack = ![view valueForKey:@"maneuverTitle"] && [[view valueForKey:@"maneuverStatus"] isEqual:KNNaviFollowRouteStatus];
+  BOOL fallsBack = ![view valueForKey:@"maneuverTitle"] && ![view valueForKey:@"maneuverStatus"] &&
+      !((CAShapeLayer *)banner.layer.mask).path;
   [banner setValue:savedDirection forKey:@"direction"];
   label.attributedText = savedDistance;
   [view setValue:savedTitle forKey:@"maneuverTitle"];
@@ -1216,6 +1218,77 @@ static NSDictionary *CheckHeldTurnDistance(KNNaviRouteView *view, KNRoute *route
   layout();
   return @{@"passed": @(shown && restores && refills && fallsBack), @"shown": @(shown), @"restores": @(restores),
            @"refills": @(refills), @"fallsBack": @(fallsBack), @"distance": expected, @"moved": moved};
+}
+
+// 보일 정보가 없을 때 카드 모양·그림자·다음 회전이 함께 사라지고, 지도 배치는 그대로이며 전환 없이 다시 나타나는지 확인한다.
+static NSDictionary *CheckHiddenTurnCard(KNNaviRouteView *view, KNRoute *route, NSString *hiddenCapture, NSString *goalCapture) {
+  UIView *banner = view.curDirView;
+  CAShapeLayer *mask = (CAShapeLayer *)banner.layer.mask;
+  CAShapeLayer *backing = [view valueForKey:@"currentDirectionBacking"], *next = [view valueForKey:@"nextDirectionBacking"];
+  UIView *status = [view valueForKey:@"directionStatusBackground"];
+  UILabel *label = (UILabel *)banner.subviews[2];
+  KNLocation *origin = route.mainRoadList.firstObject.fromLocation;
+  KNDirection *turn = nil;
+  for (KNDirection *direction in route.mainDirectionList) if (!turn && direction.rgCode != KNRGCode_Start) turn = direction;
+  if (!mask || !origin || !turn || !label) return @{@"passed": @NO};
+  KNDirection *savedDirection = [banner valueForKey:@"direction"];
+  NSAttributedString *savedDistance = label.attributedText.copy;
+  id savedTitle = [view valueForKey:@"maneuverTitle"], savedStatus = [view valueForKey:@"maneuverStatus"];
+  id savedNext = [view valueForKey:@"nextDirectionUnconfirmed"];
+  void (^layout)(void) = ^{ [view layoutIfNeeded]; [banner layoutIfNeeded]; };
+  ManeuverGuideProbe *guide = [ManeuverGuideProbe new];
+  guide.curDirection = (ManeuverDirectionProbe *)turn;
+  [view holdTurn:(id)guide from:origin];
+  [view updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:origin status:nil];
+  layout();
+  CGRect card = mask.frame, map = view.mapView.subviews.firstObject.frame, statusFrame = status.frame;
+  CGPoint center = CGPointMake(CGRectGetMidX(card), CGRectGetMidY(card));
+  BOOL touchesCard = [[view hitTest:[banner convertPoint:center toView:view] withEvent:nil] isDescendantOfView:banner];
+
+  [view updateManeuverWithGuide:nil recentGuide:nil route:route position:nil status:nil];
+  layout();
+  BOOL hidden = !mask.path && backing.opacity == 0 && !backing.path && next.opacity == 0 && view.nextDirView.alpha == 0;
+  BOOL mapReceivesTouch = ![[view hitTest:[banner convertPoint:center toView:view] withEvent:nil] isDescendantOfView:banner];
+  BOOL steady = !banner.hidden && CGRectEqualToRect(map, view.mapView.subviews.firstObject.frame) &&
+      !status.hidden && CGRectEqualToRect(statusFrame, status.frame);
+  CaptureGuide(view, hiddenCapture);
+  // 숨은 동안 둘러보기 전환이 겹쳐도 이전 카드가 줄어드는 모습이 보이지 않는다.
+  [view setValue:@YES forKey:@"directionTransitionPending"];
+  [banner setNeedsLayout];
+  layout();
+  BOOL still = !mask.path && !mask.animationKeys.count && !backing.animationKeys.count;
+
+  [view updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:origin status:nil];
+  layout();
+  UILabel *returned = view.mapDetached ? [view valueForKey:@"browsingDistance"] : label;
+  BOOL returns = mask.path && CGRectEqualToRect(card, mask.frame) && backing.opacity == 1 && returned.alpha == 1 &&
+      !banner.subviews[1].hidden && !mask.animationKeys.count;
+
+  // 목록에 목적지조차 없을 때: 거리와 ‘목적지’만 보이고 이전 화살표는 숨긴다.
+  [view showGoalAtDistance:12500];
+  layout();
+  UILabel *maneuver = [view valueForKey:view.mapDetached ? @"browsingManeuver" : @"drivingManeuver"];
+  UILabel *distance = view.mapDetached ? [view valueForKey:@"browsingDistance"] : label;
+  BOOL goal = [distance.text isEqualToString:@"12km"] && distance.alpha == 1 && [maneuver.text isEqualToString:@"목적지"] &&
+      banner.subviews[1].hidden && next.opacity == 0 &&
+      CGRectContainsRect(mask.frame, [distance convertRect:distance.bounds toView:banner]) &&
+      distance.attributedText.size.width <= CGRectGetWidth(distance.bounds) + 1 &&
+      (view.mapDetached || (fabs(CGRectGetMinX([distance convertRect:distance.bounds toView:banner]) -
+                                 CGRectGetMinX([maneuver convertRect:maneuver.bounds toView:banner])) < .5 &&
+                            CGRectGetWidth(distance.bounds) <= distance.attributedText.size.width + 1));
+  CaptureGuide(view, goalCapture);
+
+  [banner setValue:savedDirection forKey:@"direction"];
+  label.attributedText = savedDistance;
+  [view setValue:savedTitle forKey:@"maneuverTitle"];
+  [view setValue:savedStatus forKey:@"maneuverStatus"];
+  [view setValue:savedNext forKey:@"nextDirectionUnconfirmed"];
+  [view setValue:@NO forKey:@"maneuverArrowHidden"];
+  [banner setNeedsLayout]; [view setNeedsLayout];
+  layout();
+  return @{@"passed": @(touchesCard && hidden && mapReceivesTouch && steady && still && returns && goal), @"touchesCard": @(touchesCard),
+           @"hidden": @(hidden), @"mapReceivesTouch": @(mapReceivesTouch), @"steady": @(steady), @"still": @(still),
+           @"returns": @(returns), @"goal": @(goal), @"goalText": distance.text ?: @""};
 }
 
 // SDK가 경유지에 붙인 옛 번호 대신 "경유지"만 카드에 보이는지 확인한다.
@@ -1230,7 +1303,7 @@ static NSDictionary *CheckWaypointCard(KNNaviRouteView *view, KNRoute *route, NS
   via.directionNames = @[@"경유지1"];
   ManeuverGuideProbe *guide = [ManeuverGuideProbe new];
   guide.curDirection = via;
-  [view updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:KNNaviFollowRouteStatus];
+  [view updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:nil];
   layout();
   NSString *title = maneuver.text.copy ?: @"";
   CaptureGuide(view, capture);
@@ -1286,6 +1359,134 @@ static NSDictionary *CheckRecoveredDirection(KNNaviRouteView *view, KNRoute *rou
   if (savedLocation) [view.curDirView setCurLocation:savedLocation];
   return @{@"passed":@(drawn && turns.count && starts.count && rejectsForeign && rejectsPassed), @"steps":steps,
            @"rejectsForeign":@(rejectsForeign), @"rejectsPassed":@(rejectsPassed)};
+}
+
+// 고정 문구와 SDK가 줄 수 있는 긴 이름을 모두 넣어, 말줄임이나 잘림 없이 카드 안에 다 보이는지 확인한다.
+static NSDictionary *CheckLongManeuvers(KNNaviRouteView *view, NSString *orientation) {
+  UIView *banner = view.curDirView;
+  CALayer *mask = banner.layer.mask;
+  UILabel *source = (UILabel *)banner.subviews[2];
+  CAShapeLayer *nextBacking = [view valueForKey:@"nextDirectionBacking"];
+  if (!mask) return @{@"passed": @NO};
+  id savedTitle = [view valueForKey:@"maneuverTitle"], savedStatus = [view valueForKey:@"maneuverStatus"];
+  id savedNext = [view valueForKey:@"nextDirectionUnconfirmed"], savedArrow = [view valueForKey:@"maneuverArrowHidden"];
+  NSAttributedString *savedDistance = source.attributedText.copy;
+
+  // 이름마다 화면에 보여도 되는 표기를 긴 것부터 둔다. 화면에는 폭에 들어가는 첫 표기만 나와야 한다.
+  NSMutableArray<NSArray<NSString *> *> *cases = [NSMutableArray new];
+  for (NSInteger code = 0; code <= 1100; code++) {
+    ManeuverDirectionProbe *point = [ManeuverDirectionProbe new];
+    point.rgCode = (KNRGCode)code;
+    NSString *title = KNNaviDirectionTitle((KNDirection *)point, 0, 0);
+    if (title && ![cases containsObject:@[title]]) [cases addObject:@[title]];
+  }
+  NSUInteger fixed = cases.count;
+  [cases addObject:@[KNNaviManeuverTitle(KNRGCode_Straight, KNRGCode_RightTurn, 80)]];
+  [cases addObjectsFromArray:@[
+    @[@"성수대교 방면"],
+    @[@"3·1로 방면"],
+    @[@"강남순환도시고속도로 방면", @"강남순환도시고속도로"],
+    @[@"수도권제1순환고속도로 판교방향 방면", @"수도권제1순환고속도로 판교방향", @"수도권제1순환고속도로"],
+    @[@"세종대로사거리(광화문역, 5번 출구 앞) 방면", @"세종대로사거리 방면", @"세종대로사거리"],
+    @[@"올림픽대로, 강변북로, 동부간선도로 방면", @"올림픽대로 방면", @"올림픽대로"],
+    @[@"동작대교·반포대교·한남대교·성수대교 방면", @"동작대교 방면", @"동작대교"],
+    @[@"동대문역사문화공원역교차로(을지로 방향)", @"동대문역사문화공원역교차로"],
+    @[@"시청역 5번 출구 앞 교차로", @"시청역 5번 출구 앞", @"시청역 5번 출구", @"시청역"],
+    @[@"띄어쓰기없이아주길게이어지는교차로이름이라나눌곳없음"],
+  ]];
+  NSMutableArray *failed = [NSMutableArray new];
+  NSMutableDictionary *shown = [NSMutableDictionary new];
+  UIView *speed = [view valueForKey:@"speedMeter"];
+  for (NSNumber *browsing in @[@NO, @YES]) {
+    [view naviMapView:view.mapView mapState:browsing.boolValue ? MapState_Panning : MapState_CurPos];
+    UILabel *maneuver = [view valueForKey:browsing.boolValue ? @"browsingManeuver" : @"drivingManeuver"];
+    UILabel *distance = browsing.boolValue ? [view valueForKey:@"browsingDistance"] : source;
+    CGFloat shortHeight = 0, shortSpeed = 0;
+    for (NSInteger index = -3; index < (NSInteger)cases.count; index++) {
+      // -3: 짧은 제목의 기준 높이, -2·-1: 회전 없이 상태만 보이는 카드
+      BOOL status = index == -2 || index == -1;
+      NSArray<NSString *> *allowed = index == -3 ? @[@"우회전"] : index == -2 ? @[KNNaviReroutingStatus]
+          : index == -1 ? @[KNNaviOffRouteStatus] : cases[index];
+      NSString *title = allowed.firstObject;
+      // 지도 상태가 바뀌면 SDK가 거리를 다시 쓰므로 매번 긴 거리로 채운다.
+      source.attributedText = [[NSAttributedString alloc] initWithString:@"12.5km"
+          attributes:savedDistance.length ? [savedDistance attributesAtIndex:0 effectiveRange:NULL] : nil];
+      [view setValue:status ? nil : title forKey:@"maneuverTitle"];
+      [view setValue:status ? title : nil forKey:@"maneuverStatus"];
+      [view setValue:@NO forKey:@"maneuverArrowHidden"];
+      [view setValue:@NO forKey:@"nextDirectionUnconfirmed"];
+      [banner setNeedsLayout]; [view setNeedsLayout];
+      [view layoutIfNeeded]; [banner layoutIfNeeded];
+      CGRect card = mask.frame;
+      if (index == -3) { shortHeight = CGRectGetHeight(card); shortSpeed = CGRectGetMinY(speed.frame); }
+
+      CGRect box = [maneuver convertRect:maneuver.bounds toView:banner];
+      UIFont *smallest = [maneuver.font fontWithSize:16];
+      CGFloat textWidth = CGRectGetWidth(box);
+      NSString *expected = nil;
+      // 여러 이름이면 원문 전체가 아니라 첫 번째 이름부터 고른다.
+      NSUInteger start = [title hasPrefix:@"올림픽대로,"] || [title hasPrefix:@"동작대교·"] ? 1 : 0;
+      for (NSUInteger i = start; !expected && i < allowed.count; i++) {
+        if (ceil([allowed[i] sizeWithAttributes:@{NSFontAttributeName: smallest}].width) <= textWidth) expected = allowed[i];
+      }
+      CGSize needed = [maneuver.text ?: @"" sizeWithAttributes:@{NSFontAttributeName: maneuver.font}];
+      BOOL whole = ceil(needed.width) <= CGRectGetWidth(box) + .5 && ceil(needed.height) <= CGRectGetHeight(box) + 1 &&
+          maneuver.numberOfLines == 1 && maneuver.font.pointSize >= 16 && maneuver.alpha == 1;
+      // 고정 문구는 줄이거나 비울 수 없다. SDK 이름만 어떤 표기도 안 들어갈 때 비운다.
+      BOOL meaning = (expected ? [maneuver.text isEqualToString:expected] : !maneuver.text.length && index >= (NSInteger)fixed + 1) &&
+          [maneuver.accessibilityLabel isEqualToString:[title stringByReplacingOccurrencesOfString:@"→" withString:@" 후 "]] && maneuver.isAccessibilityElement;
+      CGRect text = CGRectMake(CGRectGetMinX(box), CGRectGetMidY(box) - needed.height / 2, needed.width, needed.height);
+      BOOL inside = (!maneuver.text.length || CGRectContainsRect(CGRectInset(card, -.5, -.5), text)) &&
+          [CheckCurrentDirectionPadding(view)[@"passed"] boolValue];
+      BOOL distanceWhole = status || (distance.alpha == 1 && [distance.attributedText.string isEqualToString:@"12.5km"] &&
+          ceil(distance.attributedText.size.width * (distance.adjustsFontSizeToFitWidth ? distance.minimumScaleFactor : 1)) <=
+              CGRectGetWidth(distance.bounds) + 1);
+      // 라벨 여백이 아니라 실제 숫자 높이로 겹침을 본다.
+      CGRect number = CGRectInset([distance convertRect:distance.bounds toView:banner], 0,
+          MAX(0, (CGRectGetHeight(distance.bounds) - distance.font.capHeight) / 2));
+      BOOL clear = status || !maneuver.text.length || (!CGRectIntersectsRect(CGRectInset(text, .5, .5), banner.subviews[1].frame) &&
+          !CGRectIntersectsRect(CGRectInset(text, .5, .5), number));
+      // 문구가 길어도 카드와 속도계는 짧은 제목일 때와 같은 자리에 있다.
+      CGFloat growth = CGRectGetHeight(card) - shortHeight;
+      BOOL height = status || (growth <= 1 && fabs(CGRectGetMinY(speed.frame) - shortSpeed) < .5);
+      // 카드와 다음 회전이 속도계·차로 자리까지 내려오지 않는다.
+      CGRect cards = [banner convertRect:card toView:view];
+      if (nextBacking.opacity > 0 && nextBacking.path) cards = CGRectUnion(cards, CGPathGetBoundingBox(nextBacking.path));
+      BOOL room = CGRectGetMaxY(cards) <= view.compactLaneFooterTop - 12 - 38 &&
+          (!speed || speed.hidden || !CGRectIntersectsRect(cards, [speed convertRect:speed.bounds toView:view]));
+      NSString *mode = browsing.boolValue ? @"browsing" : @"driving";
+      NSString *key = [NSString stringWithFormat:@"%@/%@", mode, title];
+      if (index >= 0) {
+        shown[key] = [NSString stringWithFormat:@"%@ | %.1fpt +%.1f", maneuver.text ?: @"(그림과 거리만)", maneuver.font.pointSize, growth];
+      }
+      if (!whole || !meaning || !inside || !distanceWhole || !clear || !height || !room) {
+        [failed addObject:[NSString stringWithFormat:@"%@ whole=%d meaning=%d inside=%d distance=%d clear=%d height=%d room=%d growth=%.1f",
+                           key, whole, meaning, inside, distanceWhole, clear, height, room, growth]];
+      }
+      if (index >= (NSInteger)fixed) {
+        CaptureGuide(view, [NSString stringWithFormat:@"long-%@-%@-%ld.png", orientation, mode, (long)(index - fixed)]);
+      }
+    }
+  }
+  [view naviMapView:view.mapView mapState:MapState_CurPos];
+  [view setValue:@NO forKey:@"directionTransitionPending"];
+  [view setValue:@0 forKey:@"nextDirectionRevealAt"];
+  source.attributedText = savedDistance;
+  [view setValue:savedTitle forKey:@"maneuverTitle"];
+  [view setValue:savedStatus forKey:@"maneuverStatus"];
+  [view setValue:savedNext forKey:@"nextDirectionUnconfirmed"];
+  [view setValue:savedArrow forKey:@"maneuverArrowHidden"];
+  [banner setNeedsLayout]; [view setNeedsLayout];
+  [view layoutIfNeeded]; [banner layoutIfNeeded];
+  // 이어지는 검사에 둘러보기 전환이 남지 않게 한다.
+  [mask removeAllAnimations];
+  for (NSString *key in @[@"currentDirectionBacking", @"nextDirectionBacking"]) [(CALayer *)[view valueForKey:key] removeAllAnimations];
+  for (NSString *key in @[@"drivingManeuver", @"browsingDistance", @"browsingManeuver", @"nextDirView"]) {
+    [((UIView *)[view valueForKey:key]).layer removeAllAnimations];
+  }
+  for (UIView *child in banner.subviews) [child.layer removeAllAnimations];
+  return @{@"passed": @(!failed.count), @"failed": failed, @"shown": shown, @"fixedTitles": @(fixed),
+           @"contentSize": UIApplication.sharedApplication.preferredContentSizeCategory, @"screen": NSStringFromCGSize(view.bounds.size)};
 }
 
 static NSDictionary *ManeuverTextChecks;
@@ -1345,12 +1546,9 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
       ceil(label.attributedText.size.width * label.minimumScaleFactor) <= CGRectGetWidth(label.bounds) &&
       fabs(CGRectGetWidth(mask.frame) - expectedWidth) < 1 &&
       CGRectContainsRect(mask.frame, label.frame) && CGRectContainsRect(mask.frame, maneuverFrame) &&
-      [maneuver.text isEqualToString:@"직진 후 우회전"] && road.alpha == 0 && maneuver.numberOfLines == 1 &&
-      maneuver.adjustsFontSizeToFitWidth &&
-      fabs(maneuver.font.pointSize * maneuver.minimumScaleFactor - 16) < .01 &&
-      maneuver.lineBreakMode == NSLineBreakByTruncatingTail &&
-      ceil([maneuver.text sizeWithAttributes:@{NSFontAttributeName:maneuver.font}].width * maneuver.minimumScaleFactor) <=
-          CGRectGetWidth(maneuver.bounds);
+      [maneuver.text isEqualToString:@"직진→우회전"] && road.alpha == 0 && maneuver.numberOfLines == 1 &&
+      maneuver.font.pointSize >= 16 &&
+      ceil([maneuver.text sizeWithAttributes:@{NSFontAttributeName:maneuver.font}].width) <= CGRectGetWidth(maneuver.bounds);
   if (savedDistance) label.attributedText = savedDistance;
   else label.text = savedText;
   [(id)road setText:roadName];
@@ -1363,25 +1561,31 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
   direction.rgCode = KNRGCode_Direction_2;
   direction.nodeName = @"용비교";
   direction.directionNames = @[@" ", @"성수대교 방면"];
-  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:KNNaviFollowRouteStatus];
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:nil];
   [banner layoutIfNeeded];
   NSString *sign = maneuver.text;
   direction.directionNames = nil;
-  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:KNNaviFollowRouteStatus];
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:nil];
   [banner layoutIfNeeded];
   NSString *node = maneuver.text;
   direction.nodeName = nil;
-  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:KNNaviFollowRouteStatus];
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:nil];
   [banner layoutIfNeeded];
-  NSString *fallback = maneuver.text;
+  NSString *unnamed = maneuver.text;
+  direction.rgCode = KNRGCode_IndoorRotationPoint;
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:nil];
+  [banner layoutIfNeeded];
+  NSString *fallback = maneuver.alpha > 0 ? maneuver.text : @"";
   NSDictionary *lost = CheckHeldTurnDistance(routeView, route, @"current-turn-lost-portrait.png");
+  NSDictionary *emptied = CheckHiddenTurnCard(routeView, route, @"current-turn-hidden-portrait.png", @"current-turn-goal-portrait.png");
+  NSDictionary *longNames = CheckLongManeuvers(routeView, @"portrait");
   NSDictionary *ended = CheckEndedGuidance(routeView, @"current-turn-ended-portrait.png");
   NSDictionary *pending = CheckUnconfirmedDirection(routeView, @"current-turn-pending-portrait.png");
   direction.rgCode = KNRGCode_Straight;
   direction.location = foreignOrigin;
-  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:KNNaviFollowRouteStatus];
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:nil];
   [banner layoutIfNeeded];
-  NSString *stale = maneuver.text;
+  NSString *stale = maneuver.alpha > 0 ? maneuver.text : @"";
   BOOL staleControlsHidden = (content[1].hidden || content[1].alpha == 0) && label.alpha == 0;
   NSInteger foreignRemaining = foreignOrigin ? [route remainDistFromLocation:foreignOrigin] : -1;
   direction.location = [origin locationAfterDist:(SInt32)MAX(0, route.totalDist - 55)];
@@ -1389,12 +1593,12 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
   next.rgCode = KNRGCode_RightTurn;
   next.location = [direction.location locationAfterDist:40];
   guide.nextDirection = next;
-  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:KNNaviFollowRouteStatus];
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:nil];
   [banner layoutIfNeeded];
   NSString *combined = maneuver.text;
   next.location = foreignOrigin;
   NSInteger foreignGap = direction.location ? [route remainDistFromLocation:direction.location] - foreignRemaining : 0;
-  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:KNNaviFollowRouteStatus];
+  [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:nil];
   [banner layoutIfNeeded];
   NSString *foreignNext = maneuver.text;
   guide.nextDirection = nil;
@@ -1403,7 +1607,7 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
     if (sdkDirection.rgCode != KNRGCode_Start && sdkDirection.rgCode != KNRGCode_Goal &&
         sdkDirection.rgCode != KNRGCode_RightTurn && sdkDirection.rgCode != KNRGCode_LeftTurn) continue;
     guide.curDirection = (ManeuverDirectionProbe *)sdkDirection;
-    [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:KNNaviFollowRouteStatus];
+    [routeView updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:nil status:nil];
     [banner layoutIfNeeded];
     if (maneuver.text) routeTitles[@(sdkDirection.rgCode).stringValue] = maneuver.text;
   }
@@ -1412,17 +1616,17 @@ static BOOL CheckCompactDirection(KNNaviRouteView *routeView, KNRoute *route, KN
       [routeTitles[@(KNRGCode_RightTurn).stringValue] isEqualToString:@"우회전"];
   BOOL routeMatched = origin && foreignOrigin && otherRoute != route && staleControlsHidden && regularTurn &&
       foreignRemaining >= 0 && foreignGap > 0 && foreignGap <= 80 &&
-      [stale isEqualToString:@"안내대로"] && [combined isEqualToString:@"직진 후 우회전"] &&
+      !stale.length && [combined isEqualToString:@"직진→우회전"] &&
       [foreignNext isEqualToString:@"직진"] && [routeTitles[@(KNRGCode_Start).stringValue] isEqualToString:@"출발"] &&
-      [routeTitles[@(KNRGCode_Goal).stringValue] isEqualToString:@"도착지 주변"];
-  ManeuverTextChecks = @{@"sign":sign ?: @"", @"node":node ?: @"", @"fallback":fallback ?: @"",
+      [routeTitles[@(KNRGCode_Goal).stringValue] isEqualToString:@"목적지"];
+  ManeuverTextChecks = @{@"sign":sign ?: @"", @"node":node ?: @"", @"unnamed":unnamed ?: @"", @"fallback":fallback ?: @"",
     @"longContentFits":@(longContentFits), @"compact":@(compact), @"padding":padding,
-    @"longPadding":longPadding, @"turnTexts":turnTexts, @"nextTexts":nextTexts, @"pending":pending, @"lost":lost, @"ended":ended, @"recovery":recovery, @"routeMatched": @(routeMatched),
+    @"longPadding":longPadding, @"turnTexts":turnTexts, @"nextTexts":nextTexts, @"pending":pending, @"lost":lost, @"emptied":emptied, @"longNames":longNames, @"ended":ended, @"recovery":recovery, @"routeMatched": @(routeMatched),
     @"stale":stale ?: @"", @"staleControlsHidden":@(staleControlsHidden), @"combined":combined ?: @"",
     @"foreignNext":foreignNext ?: @"", @"routeTitles":routeTitles,
     @"foreignRemaining":@(foreignRemaining), @"foreignGap": @(foreignGap)};
-  longContentFits = longContentFits && routeMatched && [recovery[@"passed"] boolValue] && [pending[@"passed"] boolValue] && [lost[@"passed"] boolValue] && [ended[@"passed"] boolValue] && [sign isEqualToString:@"성수대교 방면"] &&
-      [node isEqualToString:@"용비교"] && [fallback isEqualToString:@"안내대로"];
+  longContentFits = longContentFits && routeMatched && [recovery[@"passed"] boolValue] && [pending[@"passed"] boolValue] && [lost[@"passed"] boolValue] && [emptied[@"passed"] boolValue] && [longNames[@"passed"] boolValue] && [ended[@"passed"] boolValue] && [sign isEqualToString:@"성수대교 방면"] &&
+      [node isEqualToString:@"용비교"] && [unnamed isEqualToString:@"2시 방향"] && !fallback.length;
   [routeView setValue:originalManeuver forKey:@"maneuverTitle"];
   [routeView setValue:@NO forKey:@"nextDirectionUnconfirmed"];
 
@@ -1504,8 +1708,7 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, KNRoute *route, v
   UIFont *numberFont = browsingDistance.attributedText.length ?
       [browsingDistance.attributedText attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] : nil;
   BOOL typography = browsingDistance.alpha == 1 && browsingManeuver.alpha == 1 &&
-      numberFont.pointSize == 32 && browsingManeuver.font.pointSize == 23 && fabs(browsingManeuver.font.pointSize * browsingManeuver.minimumScaleFactor - 16) < .01
-        && browsingManeuver.lineBreakMode == NSLineBreakByTruncatingTail &&
+      numberFont.pointSize == 32 && browsingManeuver.font.pointSize == 23 && browsingManeuver.numberOfLines == 1 &&
       browsingManeuver.text.length > 0 &&
       fabs(CGRectGetMidY(browsingDistance.frame) - CGRectGetMidY(browsingManeuver.frame)) < 1 &&
       fabs(CGRectGetMidY([browsingDistance.superview convertRect:browsingDistance.frame toView:banner]) -
@@ -1531,6 +1734,7 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, KNRoute *route, v
     UILabel *source = (UILabel *)((UIView *)banner).subviews[2];
     NSDictionary *texts = CheckDistanceTexts(source, browsingDistance, ^{ [banner setNeedsLayout]; [banner layoutIfNeeded]; });
     NSDictionary *lost = CheckHeldTurnDistance(routeView, route, @"current-turn-lost-browsing.png");
+    NSDictionary *emptied = CheckHiddenTurnCard(routeView, route, @"current-turn-hidden-browsing.png", @"current-turn-goal-browsing.png");
     NSDictionary *pending = CheckUnconfirmedDirection(routeView, @"current-turn-pending-browsing.png");
     [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
     [routeView layoutIfNeeded];
@@ -1542,8 +1746,8 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, KNRoute *route, v
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       NSDictionary *checks = @{@"expanded": @(expanded), @"followed": @(followed),
         @"expandMotion": @(expandMotion), @"returnMotion": @(returnMotion), @"typography": @(typography),
-        @"compassHidden": @(compassHidden), @"padding": browsingPadding, @"pending":pending, @"lost":lost, @"distanceTexts":texts};
-      complete([texts[@"passed"] boolValue] && [lost[@"passed"] boolValue] && expanded && followed && expandMotion && returnMotion && typography && compassHidden && [pending[@"passed"] boolValue], checks);
+        @"compassHidden": @(compassHidden), @"padding": browsingPadding, @"pending":pending, @"lost":lost, @"emptied":emptied, @"distanceTexts":texts};
+      complete([texts[@"passed"] boolValue] && [lost[@"passed"] boolValue] && [emptied[@"passed"] boolValue] && expanded && followed && expandMotion && returnMotion && typography && compassHidden && [pending[@"passed"] boolValue], checks);
     });
   });
 }
@@ -1868,7 +2072,13 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
             d[@"result"] = @"LANDSCAPE_CENTER_TURN_MISMATCH";
           }
           NSDictionary *lost = CheckHeldTurnDistance(routeView, route, @"current-turn-lost-landscape.png");
+          NSDictionary *emptied = CheckHiddenTurnCard(routeView, route, @"current-turn-hidden-landscape.png", @"current-turn-goal-landscape.png");
           d[@"landscapeHeldTurnDistance"] = lost;
+          d[@"landscapeHiddenTurnCard"] = emptied;
+          NSDictionary *longNames = CheckLongManeuvers(routeView, @"landscape");
+          d[@"landscapeLongManeuvers"] = longNames;
+          if (![longNames[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_LONG_MANEUVER_MISMATCH";
+          if (![emptied[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_HIDDEN_TURN_CARD_MISMATCH";
           if (![lost[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {
             d[@"result"] = @"LANDSCAPE_TURN_DISTANCE_MISMATCH";
           }

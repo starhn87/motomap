@@ -23,7 +23,7 @@ class TurnCardManeuverTest {
     assertEquals("고가차도 옆길", turnCardManeuver(90))
     assertEquals("지하차도 진입", turnCardManeuver(91))
     assertEquals("로터리 통과", turnCardManeuver(41))
-    assertEquals("회전교차로 통과", turnCardManeuver(81))
+    assertEquals("회전교차로", turnCardManeuver(81))
   }
 
   @Test fun `경유지는 SDK가 붙인 번호나 이름과 관계없이 경유지라고 한다`() {
@@ -39,8 +39,8 @@ class TurnCardManeuverTest {
   }
 
   @Test fun `직진 뒤 80미터 이내의 실제 우회전만 합친다`() {
-    assertEquals("직진 후 우회전", turnCardManeuver(0, 2, 1))
-    assertEquals("직진 후 우회전", turnCardManeuver(0, 2, 80))
+    assertEquals("직진→우회전", turnCardManeuver(0, 2, 1))
+    assertEquals("직진→우회전", turnCardManeuver(0, 2, 80))
     for (gap in listOf(-1, 0, 81)) assertEquals("직진", turnCardManeuver(0, 2, gap))
     assertEquals("직진", turnCardManeuver(0, 6, 40))
     assertEquals("좌회전", turnCardManeuver(1, 2, 40))
@@ -49,10 +49,10 @@ class TurnCardManeuverTest {
 
   @Test fun `방면명과 지점명이 없으면 동작 이름을 쓰고 동작도 모르면 문구가 없다`() {
     assertEquals("고속도로 출구", turnCardManeuver(7, nodeName = "-"))
-    assertEquals("우측 고속도로 입구", turnCardManeuver(12))
+    assertEquals("우측 입구", turnCardManeuver(12))
     assertEquals("1시 방향", turnCardManeuver(18))
     assertEquals("12시 방향", turnCardManeuver(29))
-    assertEquals("좌측 고속도로 진입", turnCardManeuver(48))
+    assertEquals("좌측 진입", turnCardManeuver(48))
     assertEquals("톨게이트", turnCardManeuver(84))
     for (code in listOf(-1, 906)) {
       assertEquals(null, turnCardManeuver(code, directionNames = listOf(" ", "-"), nodeName = "-"))
@@ -85,7 +85,7 @@ class TurnCardManeuverTest {
   @Test fun `앱이 정한 모든 회전 문구와 상태는 가장 좁은 카드와 가장 큰 글자에서도 바뀌지 않고 한 줄에 들어간다`() {
     val texts = ((0..1_000).mapNotNull { turnCardManeuver(it) } + turnCardManeuver(0, 2, 40)!! +
       turnCardStatus(searching = true, offRoute = false)!! + turnCardStatus(searching = false, offRoute = true)!!).toSet()
-    assertTrue(texts.containsAll(listOf("우측 도시고속 입구", "직진 후 우회전", "목적지", "경유지", "경로 이탈", "경로 재탐색 중")))
+    assertTrue(texts.containsAll(listOf("도시고속 입구", "직진→우회전", "목적지", "경유지", "경로 이탈", "경로 재탐색 중")))
     for (text in texts) for (scale in listOf(.85f, 1f, 1.3f, 2f)) for (size in listOf(17, 23)) {
       assertEquals("$text $scale", text, fit(text, scale, size)?.text)
     }
@@ -111,7 +111,7 @@ class TurnCardManeuverTest {
     for (scale in listOf(1f, 2f)) assertEquals(null, fit("대전광역시유성구청소년수련관앞삼거리 방면", scale))
     val source = java.io.File("src/main/java/expo/modules/kakaonavi/KakaoGuideActivity.kt").readText()
     val label = source.substringAfter("private fun fitManeuverLabel").substringBefore("private fun maneuverTextWidth")
-    assertTrue(label.contains("maneuverFit?.text.orEmpty()") && label.contains("text.takeIf { it != shown }") &&
+    assertTrue(label.contains("maneuverFit?.text.orEmpty()") && label.contains("""text.replace("→", " 후 ").takeIf { it != shown }""") &&
       label.contains("label.contentDescription = description"))
   }
 

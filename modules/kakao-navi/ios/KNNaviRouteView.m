@@ -57,8 +57,8 @@ static BOOL DirectionBelongsToRoute(KNDirection *direction, KNRoute *route) {
 - (void)setDirection:(KNDirection *)direction;
 @end
 
-NSString * const KNNaviFollowRouteStatus = @"안내대로";
 NSString * const KNNaviReroutingStatus = @"경로 재탐색 중";
+NSString * const KNNaviOffRouteStatus = @"경로 이탈";
 
 @implementation KNNaviRouteTurn
 @end
@@ -79,6 +79,9 @@ NSString * const KNNaviReroutingStatus = @"경로 재탐색 중";
 @property(nonatomic, strong) CAShapeLayer *currentDirectionBacking;
 @property(nonatomic, copy) NSString *maneuverTitle;
 @property(nonatomic, copy) NSString *maneuverStatus;
+@property(nonatomic) BOOL maneuverArrowHidden; // 제목에 맞는 그림이 없어 거리와 제목만 보이는 중
+@property(nonatomic, copy) NSString *writtenDistance; // 앱이 직접 채운 거리 글자. SDK가 다시 쓰면 지운다
+@property(nonatomic, copy) NSAttributedString *sdkDistanceSample; // SDK가 마지막으로 쓴 거리 글자. 직접 채울 때 글꼴을 빌린다
 @property(nonatomic) BOOL nextDirectionUnconfirmed;
 @property(nonatomic, strong) KNNaviHiddenViews *directionIconLock;
 @property(nonatomic, strong) UILabel *drivingManeuver;
@@ -219,14 +222,16 @@ static void AnimateDirectionLayer(CALayer *layer, NSString *key, id from, id to)
 // KNSDK 1.12.14가 경로의 경유지에 실제로 주는 코드. 공개 헤더에는 KNRGCode_Via(1000)만 있다.
 static const NSInteger kRouteViaCode = 1029;
 
+// SDK가 화면 폭에 맞춰 그림을 키우므로 Pro Max 주행 카드에서 문구 자리가 가장 좁다(16pt로 약 93pt).
+// 여기 문구는 그 자리에 한 줄로 들어가야 한다(NAV-204).
 NSString *KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMeters) {
   if (current >= KNRGCode_RotaryDirection_1 && current <= KNRGCode_RotaryDirection_12) return @"로터리 통과";
-  if (current >= KNRGCode_RoundaboutDirection_1 && current <= KNRGCode_RoundaboutDirection_12) return @"회전교차로 통과";
+  if (current >= KNRGCode_RoundaboutDirection_1 && current <= KNRGCode_RoundaboutDirection_12) return @"회전교차로";
   // SDK가 남은 경유지의 이름을 다시 매기므로(‘경유지1’) 번호 없이 표시한다.
   if ((NSInteger)current == kRouteViaCode) return @"경유지";
   switch (current) {
     case KNRGCode_Straight:
-      return next == KNRGCode_RightTurn && gapMeters > 0 && gapMeters <= 80 ? @"직진 후 우회전" : @"직진";
+      return next == KNRGCode_RightTurn && gapMeters > 0 && gapMeters <= 80 ? @"직진→우회전" : @"직진";
     case KNRGCode_LeftTurn: return @"좌회전";
     case KNRGCode_RightTurn: return @"우회전";
     case KNRGCode_UTurn: return @"유턴";
@@ -252,13 +257,63 @@ NSString *KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMete
     case KNRGCode_LeftTunnelSide:
     case KNRGCode_RightTunnelSide: return @"터널 옆길";
     case KNRGCode_JoinAfterBranch: return @"합류";
-    case KNRGCode_LeftStraight: return @"왼쪽으로 직진";
-    case KNRGCode_RightStraight: return @"오른쪽으로 직진";
+    case KNRGCode_LeftStraight: return @"왼쪽 직진";
+    case KNRGCode_RightStraight: return @"오른쪽 직진";
     case KNRGCode_Start: return @"출발";
-    case KNRGCode_Goal: return @"도착지 주변";
+    case KNRGCode_Goal: return @"목적지";
     case KNRGCode_Via: return @"경유지";
     default: return nil;
   }
+}
+
+// 방면명과 지점명이 없을 때 쓰는 동작 이름. 이런 지점을 건너뛰면 실제 출구를 놓칠 수 있다. Android와 같은 문구다.
+static NSString *UnnamedManeuverTitle(KNRGCode code) {
+  if (code >= KNRGCode_Direction_1 && code <= KNRGCode_Direction_12) {
+    return [NSString stringWithFormat:@"%ld시 방향", (long)(code - KNRGCode_Direction_1 + 1)];
+  }
+  switch (code) {
+    case KNRGCode_OutHighway: return @"고속도로 출구";
+    case KNRGCode_InHighway: return @"고속도로 입구";
+    case KNRGCode_OutCityway: return @"도시고속 출구";
+    case KNRGCode_InCityway: return @"도시고속 입구";
+    case KNRGCode_LeftOutHighway:
+    case KNRGCode_LeftOutCityway: return @"좌측 출구";
+    case KNRGCode_RightOutHighway:
+    case KNRGCode_RightOutCityway: return @"우측 출구";
+    case KNRGCode_LeftInHighway:
+    case KNRGCode_LeftInCityway: return @"좌측 입구";
+    case KNRGCode_RightInHighway:
+    case KNRGCode_RightInCityway: return @"우측 입구";
+    case KNRGCode_ChangeLeftHighway: return @"좌측 진입";
+    case KNRGCode_ChangeRightHighway: return @"우측 진입";
+    case KNRGCode_InFerry: return @"페리항로 입구";
+    case KNRGCode_OutFerry: return @"페리항로 출구";
+    case KNRGCode_Tollgate:
+    case KNRGCode_NonstopTollgate: return @"톨게이트";
+    default: return nil;
+  }
+}
+
+NSString *KNNaviDirectionTitle(KNDirection *direction, KNRGCode next, NSInteger gapMeters) {
+  if (!direction) return nil;
+  NSString *title = KNNaviManeuverTitle(direction.rgCode, next, gapMeters);
+  if (title) return title;
+  NSCharacterSet *space = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+  for (NSString *name in direction.directionNames) {
+    NSString *sign = [name stringByTrimmingCharactersInSet:space];
+    if (!sign.length || [sign isEqualToString:@"-"]) continue;
+    return [sign hasSuffix:@"방면"] ? sign : [sign stringByAppendingString:@" 방면"];
+  }
+  NSString *node = [direction.nodeName stringByTrimmingCharactersInSet:space];
+  return node.length && ![node isEqualToString:@"-"] ? node : UnnamedManeuverTitle(direction.rgCode);
+}
+
+// SDK의 KNToDistStr와 같은 규칙(내림). 공개 헤더에 없는 함수라 직접 부르지 않고 테스트에서 대조한다.
+NSString *KNNaviDistanceText(NSInteger meters) {
+  meters = MAX(0, meters);
+  if (meters < 1000) return [NSString stringWithFormat:@"%ldm", (long)meters];
+  if (meters < 10000) return [NSString stringWithFormat:@"%ld.%ldkm", (long)(meters / 1000), (long)(meters / 100 % 10)];
+  return [NSString stringWithFormat:@"%ldkm", (long)(meters / 1000)];
 }
 
 static CGSize LayoutPortraitSizedNextDirection(UIView *next) {
@@ -345,6 +400,56 @@ static void MotoMapNextDirectionLayout(UIView *next, SEL selector) {
   }
 }
 
+static UIFont *BrowsingManeuverFont(void) {
+  return [UIFont systemFontOfSize:23 weight:UIFontWeightSemibold];
+}
+
+// 긴 표기부터: 첫 번째 방면 전체, 괄호 설명 제거, ‘방면’ 제거, 뒤 낱말부터 하나씩 제거.
+static NSArray<NSString *> *ManeuverNames(NSString *title) {
+  NSString *(^trim)(NSString *) = ^NSString *(NSString *text) {
+    return [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  };
+  NSString *suffix = [title hasSuffix:@"방면"] ? @" 방면" : @"";
+  NSString *first = suffix.length ? trim([title substringToIndex:title.length - 2]) : trim(title);
+  // 괄호 안의 구분 기호와 ‘3·1로’처럼 숫자 사이의 가운뎃점에서는 이름을 나누지 않는다.
+  NSRange separator = [first rangeOfString:@"(?:[,，/]|(?<![0-9])·|·(?![0-9]))(?![^(（\\[]*[)）\\]])" options:NSRegularExpressionSearch];
+  if (separator.location != NSNotFound && separator.location > 0) first = trim([first substringToIndex:separator.location]);
+  NSString *name = [first stringByReplacingOccurrencesOfString:@"\\s*[(（\\[][^)）\\]]*(?:[)）\\]]|$)" withString:@" "
+                                                       options:NSRegularExpressionSearch range:NSMakeRange(0, first.length)];
+  name = trim([name stringByReplacingOccurrencesOfString:@"\\s+" withString:@" "
+                                               options:NSRegularExpressionSearch range:NSMakeRange(0, name.length)]);
+  NSMutableArray<NSString *> *names = [NSMutableArray new];
+  if (first.length) [names addObject:[first stringByAppendingString:suffix]];
+  if (name.length) [names addObjectsFromArray:@[[name stringByAppendingString:suffix], name]];
+  for (NSRange space; (space = [name rangeOfString:@" " options:NSBackwardsSearch]).location != NSNotFound;) {
+    name = [name substringToIndex:space.location];
+    // ‘시청역 5번’처럼 뒤 낱말이 없으면 뜻이 통하지 않는 끝은 건너뛴다.
+    if ([name rangeOfString:@"(?:^|\\s)(?:[0-9]+번?|및|후)$" options:NSRegularExpressionSearch].location == NSNotFound) {
+      [names addObject:name];
+    }
+  }
+  return names;
+}
+
+// 제목은 항상 한 줄이다. 최소 크기로도 들어가는 표기가 없으면 글자를 비우고 그림과 거리만 남긴다.
+static void FitManeuver(UILabel *label, NSString *title, UIFont *base, CGFloat width) {
+  NSString *text = nil;
+  UIFont *font = base;
+  for (NSString *name in ManeuverNames(title ?: @"")) {
+    for (CGFloat size = base.pointSize; ; size = MAX(kManeuverMinimumFontSize, size - .5)) {
+      font = [base fontWithSize:size];
+      if (ceil([name sizeWithAttributes:@{NSFontAttributeName: font}].width) <= width) text = name;
+      if (text || size <= kManeuverMinimumFontSize) break;
+    }
+    if (text) break;
+  }
+  if (![label.font isEqual:font]) label.font = font;
+  if (label.text != text && ![label.text isEqualToString:text]) label.text = text;
+  // 줄이거나 비운 이름도 VoiceOver에서는 전체를 읽는다.
+  label.isAccessibilityElement = title.length > 0;
+  label.accessibilityLabel = [title stringByReplacingOccurrencesOfString:@"→" withString:@" 후 "];
+}
+
 static void LayoutBrowsingText(KNNaviRouteView *view, UIView *banner, CGRect row, UILabel *distance, NSString *maneuver) {
   NSString *text = distance.attributedText.string ?: distance.text ?: @"";
   NSMutableAttributedString *styled = [[NSMutableAttributedString alloc] initWithString:text attributes:@{
@@ -356,11 +461,11 @@ static void LayoutBrowsingText(KNNaviRouteView *view, UIView *banner, CGRect row
     [styled addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:28 weight:UIFontWeightBold] range:unit];
   }
   if (![view.browsingDistance.attributedText isEqualToAttributedString:styled]) view.browsingDistance.attributedText = styled;
-  if (![view.browsingManeuver.text isEqualToString:maneuver]) view.browsingManeuver.text = maneuver;
   CGFloat distanceWidth = MIN(CGRectGetWidth(row), ceil(styled.size.width));
   CGFloat maneuverStart = CGRectGetMinX(row) + distanceWidth + 8;
   CGRect distanceFrame = CGRectMake(CGRectGetMinX(row), CGRectGetMinY(row), distanceWidth, CGRectGetHeight(row));
   CGRect maneuverFrame = CGRectMake(maneuverStart, CGRectGetMinY(row), MAX(0, CGRectGetMaxX(row) - maneuverStart), CGRectGetHeight(row));
+  FitManeuver(view.browsingManeuver, maneuver, BrowsingManeuverFont(), CGRectGetWidth(maneuverFrame));
   view.browsingDistance.frame = [banner convertRect:distanceFrame toView:view.browsingDistance.superview];
   view.browsingManeuver.frame = [banner convertRect:maneuverFrame toView:view.browsingManeuver.superview];
 }
@@ -370,7 +475,7 @@ static CGRect DirectionTextFrame(UILabel *label, UIView *banner) {
   CGRect text = [label textRectForBounds:label.bounds limitedToNumberOfLines:1];
   text = CGRectIntersection(text, label.bounds);
   if (CGRectIsEmpty(text)) return CGRectNull;
-  // UILabel은 측정된 한 줄을 프레임의 세로 가운데에 그린다.
+  // UILabel은 측정된 글자를 프레임의 세로 가운데에 그린다.
   text.origin.y = CGRectGetMidY(label.bounds) - CGRectGetHeight(text) / 2;
   return [label convertRect:text toView:banner];
 }
@@ -443,7 +548,10 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   maneuverFrame.origin.y = MAX(CGRectGetMaxY(distanceFrame), CGRectGetMinY(maneuverFrame));
   maneuverFrame.size.height = ceil(maneuverFont.lineHeight + 4);
   BOOL pending = !view.maneuverTitle.length;
-  NSString *maneuver = pending ? view.maneuverStatus ?: KNNaviFollowRouteStatus : view.maneuverTitle;
+  // 보일 회전도 상태도 없으면 카드 모양과 그림자까지 비운다. SDK 뷰의 hidden은 배치 기준이라 건드리지 않는다.
+  BOOL empty = pending && !view.maneuverStatus.length;
+  BOOL arrowHidden = pending || view.maneuverArrowHidden;
+  NSString *maneuver = pending ? view.maneuverStatus : view.maneuverTitle;
   UILabel *visibleDistance = browsing ? view.browsingDistance : distance;
   UILabel *visibleManeuver = browsing ? view.browsingManeuver : view.drivingManeuver;
   const CGFloat rowHeight = 52;
@@ -451,36 +559,39 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   [CATransaction setDisableActions:YES];
   distance.alpha = browsing || pending ? 0 : 1;
   road.alpha = 0;
-  view.drivingManeuver.alpha = browsing ? 0 : 1;
+  view.drivingManeuver.alpha = browsing || empty ? 0 : 1;
   view.browsingDistance.alpha = browsing && !pending ? 1 : 0;
-  view.browsingManeuver.alpha = browsing ? 1 : 0;
-  if (!browsing) {
-    visibleManeuver.font = maneuverFont;
-    visibleManeuver.minimumScaleFactor = kManeuverMinimumFontSize / maneuverFont.pointSize;
-    visibleManeuver.textColor = UIColor.whiteColor;
-  }
-  if (pending) {
-    // 새 지시가 확인되기 전에는 SDK가 남긴 이전 화살표와 거리를 함께 가린다.
+  view.browsingManeuver.alpha = browsing && !empty ? 1 : 0;
+  visibleManeuver.textColor = UIColor.whiteColor;
+  if (arrowHidden) {
+    // 새 지시가 확인되기 전이거나 맞는 그림이 없으면 SDK가 남긴 이전 화살표를 가린다.
     if (!view.directionIconLock) view.directionIconLock = [KNNaviHiddenViews new];
     [view.directionIconLock hideView:icon];
-    maneuverFrame = CGRectMake(inset + padding, top, MAX(0, width - 2 * padding), rowHeight);
-  } else if (browsing) {
-    [view.directionIconLock restore];
-    iconFrame.origin.y = top + (rowHeight - CGRectGetHeight(iconFrame)) / 2;
-    CGFloat rowStart = CGRectGetMaxX(iconFrame) + 10;
-    CGRect row = CGRectMake(rowStart, top, MAX(0, right - rowStart), rowHeight);
-    LayoutBrowsingText(view, banner, row, distance, maneuver);
+    distanceFrame.origin.x = maneuverFrame.origin.x = inset + padding;
   } else {
     [view.directionIconLock restore];
+  }
+  if (pending) {
+    maneuverFrame = CGRectMake(inset + padding, top, MAX(0, width - 2 * padding), rowHeight);
+    FitManeuver(visibleManeuver, maneuver, browsing ? BrowsingManeuverFont() : maneuverFont,
+                CGRectGetWidth(maneuverFrame));
+  } else if (browsing) {
+    CGFloat rowStart = arrowHidden ? inset + padding : CGRectGetMaxX(iconFrame) + 10;
+    CGRect row = CGRectMake(rowStart, top, MAX(0, right - rowStart), rowHeight);
+    LayoutBrowsingText(view, banner, row, distance, maneuver);
+    iconFrame.origin.y = top + (rowHeight - CGRectGetHeight(iconFrame)) / 2;
+  } else {
     distanceFrame.size.width = MAX(0, right - CGRectGetMinX(distanceFrame));
     distance.adjustsFontSizeToFitWidth = YES;
     CGFloat distanceWidth = MAX(1, ceil(distance.attributedText.size.width));
     distance.minimumScaleFactor = MIN(.5, MAX(.01, (CGRectGetWidth(distanceFrame) - 1) / distanceWidth));
+    // SDK 가로 카드는 거리를 가운데로 맞춘다. 화살표가 없으면 제목과 왼쪽 끝을 맞춘다.
+    if (view.maneuverArrowHidden) distanceFrame.size.width = MIN(CGRectGetWidth(distanceFrame), distanceWidth);
     distance.frame = distanceFrame;
     maneuverFrame.size.width = MAX(0, right - CGRectGetMinX(maneuverFrame));
+    FitManeuver(visibleManeuver, maneuver, maneuverFont, CGRectGetWidth(maneuverFrame));
   }
   if (!browsing || pending) {
-    if (![visibleManeuver.text isEqualToString:maneuver]) visibleManeuver.text = maneuver;
     visibleManeuver.frame = [banner convertRect:maneuverFrame toView:visibleManeuver.superview];
   }
   icon.frame = iconFrame;
@@ -502,8 +613,9 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   }
   if (!joined || !view.nextDirectionRevealAt) CancelNextDirectionReveal(view);
   CGRect card = CGRectMake(inset, top, width, bottom - top);
-  view.directionMask.frame = card;
-  view.directionMask.path = [UIBezierPath bezierPathWithRoundedRect:view.directionMask.bounds cornerRadius:radius].CGPath;
+  view.directionMask.frame = empty ? CGRectMake(inset, top, 0, 0) : card;
+  view.directionMask.path = empty ? NULL
+      : [UIBezierPath bezierPathWithRoundedRect:view.directionMask.bounds cornerRadius:radius].CGPath;
   if (!browsing) {
     next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card));
     if (!CGRectEqualToRect(nextView.frame, next)) nextView.frame = next;
@@ -532,10 +644,10 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     }
   }
   view.directionShadow.frame = view.bounds;
-  view.currentDirectionBacking.opacity = banner.hidden ? 0 : banner.alpha;
+  view.currentDirectionBacking.opacity = banner.hidden || empty ? 0 : banner.alpha;
   view.currentDirectionBacking.frame = view.bounds;
-  view.currentDirectionBacking.path = currentShape.CGPath;
-  view.currentDirectionBacking.shadowPath = currentShape.CGPath;
+  view.currentDirectionBacking.path = empty ? NULL : currentShape.CGPath;
+  view.currentDirectionBacking.shadowPath = empty ? NULL : currentShape.CGPath;
   view.currentDirectionBacking.fillColor = content[0].backgroundColor.CGColor;
   [CATransaction commit];
 
@@ -544,7 +656,12 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   if (landscape) background.size.width = MAX(CGRectGetWidth(background), CGRectGetMaxX(card));
   content[0].frame = background;
 
-  if (animate) {
+  if (empty) {
+    // 둘러보기 전환 중에 비워지면 남은 전환이 이전 카드를 계속 그린다.
+    for (CALayer *layer in @[view.directionMask, view.currentDirectionBacking]) [layer removeAllAnimations];
+  }
+  // 숨긴 카드는 이전 자리가 없으므로 나타나거나 사라질 때 크기 전환을 붙이지 않는다.
+  if (animate && !empty && oldMaskPath) {
     [CATransaction begin];
     for (NSUInteger i = 0; i < layers.count; i++) {
       CALayer *layer = layers[i];
@@ -1228,8 +1345,11 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     // 유지하던 이전 경로 객체의 지시가 남아 있으면 새 위치와 거리를 잴 수 없으므로 함께 바꾼다.
     [self holdTurn:guide from:position];
   }
-  // 거리를 끝내 구할 수 없으면 화살표만 남기지 않고 대체 문구를 쓴다.
-  if (current && ![self fillDistanceFrom:position]) current = nil;
+  // 앱이 목록에서 고른 지점이면 SDK의 다음 카드에 다른 지점이 남아 있을 수 있다.
+  if (current && [guide isKindOfClass:KNNaviRouteTurn.class] && [self.nextDirView respondsToSelector:@selector(direction)] &&
+      (!next || ((UIView *)self.nextDirView).direction != next)) nextUnconfirmed = YES;
+  // 거리를 끝내 구할 수 없으면 화살표만 남기지 않는다.
+  if (current && ![self fillDistanceTo:current route:route from:position]) current = nil;
   NSInteger gapMeters = 0;
   if (current && current.rgCode == KNRGCode_Straight && next.rgCode == KNRGCode_RightTurn &&
       DirectionBelongsToRoute(next, route)) {
@@ -1237,25 +1357,26 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     NSInteger nextRemaining = [route remainDistFromLocation:next.location];
     if (nextRemaining >= 0 && currentRemaining <= route.totalDist) gapMeters = currentRemaining - nextRemaining;
   }
-  NSString *title = current ? KNNaviManeuverTitle(current.rgCode, next.rgCode, gapMeters) : nil;
-  if (current && !title) {
-    NSCharacterSet *space = NSCharacterSet.whitespaceAndNewlineCharacterSet;
-    for (NSString *name in current.directionNames) {
-      NSString *sign = [name stringByTrimmingCharactersInSet:space];
-      if (!sign.length || [sign isEqualToString:@"-"]) continue;
-      title = [sign hasSuffix:@"방면"] ? sign : [sign stringByAppendingString:@" 방면"];
-      break;
-    }
-    if (!title) {
-      NSString *node = [current.nodeName stringByTrimmingCharactersInSet:space];
-      title = node.length && ![node isEqualToString:@"-"] ? node : KNNaviFollowRouteStatus;
-    }
-  }
+  NSString *title = KNNaviDirectionTitle(current, next.rgCode, gapMeters);
+  [self showManeuver:title status:status arrowHidden:NO nextUnconfirmed:nextUnconfirmed];
+}
+
+- (void)showGoalAtDistance:(NSInteger)meters {
+  UILabel *distance = self.distanceLabel;
+  if (distance) [self writeDistance:meters];
+  [self showManeuver:distance ? KNNaviManeuverTitle(KNRGCode_Goal, 0, 0) : nil status:nil arrowHidden:YES nextUnconfirmed:YES];
+}
+
+- (void)showManeuver:(NSString *)title status:(NSString *)status arrowHidden:(BOOL)arrowHidden nextUnconfirmed:(BOOL)nextUnconfirmed {
   BOOL sameTitle = title == self.maneuverTitle || [title isEqualToString:self.maneuverTitle];
-  BOOL sameStatus = title || [status isEqualToString:self.maneuverStatus];
-  if (sameTitle && sameStatus && nextUnconfirmed == self.nextDirectionUnconfirmed) return;
+  BOOL sameStatus = title || status == self.maneuverStatus || [status isEqualToString:self.maneuverStatus];
+  if (sameTitle && sameStatus && nextUnconfirmed == self.nextDirectionUnconfirmed &&
+      arrowHidden == self.maneuverArrowHidden) return;
+  // 가로 화면의 가운데 회전·차로·교차로 그림은 카드 자리를 보고 놓는다. 제목에 따라 카드 높이도 달라지므로 함께 다시 놓는다.
+  if (!sameTitle || !status != !self.maneuverStatus) [self setNeedsLayout];
   self.maneuverTitle = title;
   self.maneuverStatus = status;
+  self.maneuverArrowHidden = arrowHidden;
   self.nextDirectionUnconfirmed = nextUnconfirmed;
   [self.curDirView setNeedsLayout];
 }
@@ -1277,12 +1398,47 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
   }
 }
 
-- (BOOL)fillDistanceFrom:(KNLocation *)position {
+- (UILabel *)distanceLabel {
+  NSArray<UIView *> *content = self.curDirView.subviews;
+  return content.count > 2 && [content[2] isKindOfClass:UILabel.class] ? (UILabel *)content[2] : nil;
+}
+
+// SDK가 숫자와 단위에 쓰던 글꼴을 그대로 쓴다.
+- (void)writeDistance:(NSInteger)meters {
+  UILabel *label = self.distanceLabel;
+  NSString *text = KNNaviDistanceText(meters);
+  NSAttributedString *sample = self.sdkDistanceSample;
+  self.writtenDistance = text;
+  if (!sample.length) {
+    label.text = text;
+    return;
+  }
+  NSMutableAttributedString *styled = [[NSMutableAttributedString alloc] initWithString:text
+      attributes:[sample attributesAtIndex:0 effectiveRange:NULL]];
+  NSRange unit = [text rangeOfCharacterFromSet:NSCharacterSet.letterCharacterSet];
+  unit.length = text.length - unit.location;
+  [styled setAttributes:[sample attributesAtIndex:sample.length - 1 effectiveRange:NULL] range:unit];
+  label.attributedText = styled;
+}
+
+// SDK가 거리 글자를 비워 두면 같은 위치로 다시 재게 하고, 그래도 비면 경로의 남은 거리 차이로 채운다.
+- (BOOL)fillDistanceTo:(KNDirection *)direction route:(KNRoute *)route from:(KNLocation *)position {
   KNCurDirectionView *card = self.curDirView;
-  UILabel *distance = card.subviews.count > 2 ? card.subviews[2] : nil;
-  if (![distance isKindOfClass:UILabel.class] || distance.text.length) return YES;
-  if (position && [card respondsToSelector:@selector(setCurLocation:)]) [card setCurLocation:position];
-  return distance.text.length > 0;
+  UILabel *distance = self.distanceLabel;
+  if (!distance) return YES;
+  // 앱이 채운 글자는 위치나 회전이 바뀌어도 저절로 바뀌지 않으므로 매번 다시 잰다.
+  if (self.writtenDistance && [distance.text isEqualToString:self.writtenDistance]) distance.text = nil;
+  if (!distance.text.length && position && [card respondsToSelector:@selector(setCurLocation:)]) [card setCurLocation:position];
+  if (distance.text.length) {
+    if (![distance.text isEqualToString:self.writtenDistance]) self.sdkDistanceSample = distance.attributedText;
+    self.writtenDistance = nil;
+    return YES;
+  }
+  if (!position || !route) return NO;
+  NSInteger meters = [route remainDistFromLocation:position] - [route remainDistFromLocation:direction.location];
+  if (meters < 0) return NO;
+  [self writeDistance:meters];
+  return YES;
 }
 
 - (BOOL)showRecoveredDirection:(KNDirection *)direction position:(KNLocation *)position {
@@ -1440,8 +1596,6 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
     self.directionStatusBackground.userInteractionEnabled = NO;
     [self insertSubview:self.directionStatusBackground belowSubview:banner];
     self.drivingManeuver = [UILabel new];
-    self.drivingManeuver.adjustsFontSizeToFitWidth = YES;
-    self.drivingManeuver.lineBreakMode = NSLineBreakByTruncatingTail;
     self.drivingManeuver.alpha = 0;
     [content[0] addSubview:self.drivingManeuver];
     self.browsingDistance = [UILabel new];
@@ -1450,11 +1604,6 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
     self.browsingDistance.alpha = 0;
     [content[0] addSubview:self.browsingDistance];
     self.browsingManeuver = [UILabel new];
-    self.browsingManeuver.font = [UIFont systemFontOfSize:23 weight:UIFontWeightSemibold];
-    self.browsingManeuver.textColor = UIColor.whiteColor;
-    self.browsingManeuver.adjustsFontSizeToFitWidth = YES;
-    self.browsingManeuver.minimumScaleFactor = kManeuverMinimumFontSize / self.browsingManeuver.font.pointSize;
-    self.browsingManeuver.lineBreakMode = NSLineBreakByTruncatingTail;
     self.browsingManeuver.alpha = 0;
     [content[0] addSubview:self.browsingManeuver];
     self.directionMask = [CAShapeLayer layer];
@@ -1486,8 +1635,9 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
   UIView *banner = self.curDirView;
   if (self.directionMask && banner.layer.mask == self.directionMask &&
       (hit == banner || [hit isDescendantOfView:banner]) &&
-      !CGRectContainsPoint((self.directionMask.presentationLayer ?: self.directionMask).frame,
-                           [self convertPoint:point toView:banner])) {
+      (!self.directionMask.path || // 숨긴 카드 자리는 바로 지도가 받는다. 화면에 그려진 값은 한 박자 늦다
+       !CGRectContainsPoint((self.directionMask.presentationLayer ?: self.directionMask).frame,
+                            [self convertPoint:point toView:banner]))) {
     return [self.mapView hitTest:[self convertPoint:point toView:self.mapView] withEvent:event];
   }
   UIView *next = self.nextDirView;
@@ -1554,6 +1704,14 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
 - (void)layoutLandscapeCenterTurn {
   self.landscapeCenterTurnFrame = CGRectNull;
   if (self.guidanceHidden) return;
+  UIView *leftover = SDKCenterTurn(self, NULL);
+  if (leftover && self.compactDrivingDirection && self.directionMask && !self.mapDetached && !self.maneuverTitle.length) {
+    // 회전 카드가 보이지 않는 동안 지도 가운데에 지난 회전 그림만 남지 않게 한다.
+    [self restoreCenterTurnTransform];
+    if (!self.centerTurnLock) self.centerTurnLock = [KNNaviHiddenViews new];
+    [self.centerTurnLock hideView:leftover];
+    return;
+  }
   if (self.compactLaneFooterTop <= 0 || !self.compactDrivingDirection || self.mapDetached ||
       CGRectGetWidth(self.bounds) <= CGRectGetHeight(self.bounds)) {
     [self restoreCenterTurnTransform];
