@@ -5857,7 +5857,7 @@ Android 확인(360×640dp, 경유지 2·3개, 경로 실패·위치 권한 오�
 ## NAV-201 — 위치 문제는 원인별 제목과 해결 버튼으로 알린다
 
 - 날짜: 2026-12-25
-- 상태: 소스 구현 / Android·iOS 화면 확인 대기
+- 상태: 소스 구현·시뮬레이터 확인 (iOS, SE급·Pro Max) / Android 화면·iOS 실기기 확인 대기
 - 보완: NAV-091, NAV-199의 위치 오류 화면
 - 관련 구현: `app/navi.tsx`(`locationProblem`, `locationIssue`, `awaitsSettings`), `tests/naviContinuation.test.ts`
 
@@ -5885,7 +5885,7 @@ Android 확인(360×640dp, 경유지 2·3개, 경로 실패·위치 권한 오�
 ## NAV-202 — 경로 오류는 이유 한 줄과 다시 시도만 남긴다
 
 - 날짜: 2026-12-25
-- 상태: 소스 구현 / Android·iOS 화면 확인 대기
+- 상태: 소스 구현·시뮬레이터 확인 (iOS, SE급·Pro Max) / Android 화면·iOS 실기기 확인 대기
 - 대체: NAV-200
 - 관련 구현: `app/navi.tsx`(`routeError`), `components/navi/RouteAlternatives.tsx`, `lib/kakaoRouteErrors.ts`
 
