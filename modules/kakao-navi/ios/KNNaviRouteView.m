@@ -212,16 +212,19 @@ static void MotoMapSpeedGPS(UIView *meter, SEL selector, KNGPSData *gps) {
   }
 }
 
+// 지도 둘러보기로 들어가고 돌아올 때의 시간.
 static const CFTimeInterval kCurrentDirectionDuration = .27;
+// 문구가 바뀌어 회전 카드 폭이 달라질 때의 시간(NAV-206).
+static const CFTimeInterval kCardResizeDuration = .45;
 static const CFTimeInterval kNextDirectionRevealDelay = .205;
 static const CFTimeInterval kNextDirectionRevealDuration = .14;
 
-static void AnimateDirectionLayer(CALayer *layer, NSString *key, id from, id to) {
+static void AnimateDirectionLayer(CALayer *layer, NSString *key, id from, id to, CFTimeInterval duration) {
   if (!from || [from isEqual:to]) return;
   CABasicAnimation *animation = [CABasicAnimation animationWithKeyPath:key];
   animation.fromValue = from;
   animation.toValue = to;
-  animation.duration = kCurrentDirectionDuration;
+  animation.duration = duration;
   animation.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
   [layer addAnimation:animation forKey:key];
 }
@@ -497,7 +500,7 @@ static void AnimateManeuverOpacity(CALayer *layer, NSArray<NSNumber *> *values, 
   CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
   fade.values = values;
   fade.keyTimes = times;
-  fade.duration = kCurrentDirectionDuration;
+  fade.duration = kCardResizeDuration;
   [layer addAnimation:fade forKey:@"opacity"];
 }
 
@@ -777,14 +780,14 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
       AnimateManeuverOpacity(outgoing.layer, @[@(opacity), @0, @0], @[@0, @(fadeOut), @1]);
       AnimateManeuverOpacity(driving.layer, @[@0, @0, @1], @[@0, @(fadeIn), @1]);
     }
-    AnimateDirectionLayer(view.directionMask, @"path", shownMaskPath, (__bridge id)view.directionMask.path);
-    AnimateDirectionLayer(view.currentDirectionBacking, @"path", shownBackingPath, (__bridge id)view.currentDirectionBacking.path);
-    AnimateDirectionLayer(view.currentDirectionBacking, @"shadowPath", shownBackingPath, (__bridge id)view.currentDirectionBacking.shadowPath);
+    AnimateDirectionLayer(view.directionMask, @"path", shownMaskPath, (__bridge id)view.directionMask.path, kCardResizeDuration);
+    AnimateDirectionLayer(view.currentDirectionBacking, @"path", shownBackingPath, (__bridge id)view.currentDirectionBacking.path, kCardResizeDuration);
+    AnimateDirectionLayer(view.currentDirectionBacking, @"shadowPath", shownBackingPath, (__bridge id)view.currentDirectionBacking.shadowPath, kCardResizeDuration);
     if (nextShown && joined && !view.nextDirectionRevealAt) {
       // 문구 크기에 따라 카드 높이가 몇 pt 달라지면 붙어 있는 다음 회전도 함께 움직인다.
-      AnimateDirectionLayer(nextView.layer, @"position", shownNextPosition, [NSValue valueWithCGPoint:nextView.layer.position]);
-      AnimateDirectionLayer(view.nextDirectionBacking, @"path", shownNextPath, (__bridge id)view.nextDirectionBacking.path);
-      AnimateDirectionLayer(view.nextDirectionBacking, @"shadowPath", shownNextPath, (__bridge id)view.nextDirectionBacking.shadowPath);
+      AnimateDirectionLayer(nextView.layer, @"position", shownNextPosition, [NSValue valueWithCGPoint:nextView.layer.position], kCardResizeDuration);
+      AnimateDirectionLayer(view.nextDirectionBacking, @"path", shownNextPath, (__bridge id)view.nextDirectionBacking.path, kCardResizeDuration);
+      AnimateDirectionLayer(view.nextDirectionBacking, @"shadowPath", shownNextPath, (__bridge id)view.nextDirectionBacking.shadowPath, kCardResizeDuration);
     }
   }
   if (!resizable && [view.outgoingManeuver.layer animationForKey:@"opacity"]) {
@@ -801,11 +804,11 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     for (NSUInteger i = 0; i < layers.count; i++) {
       CALayer *layer = layers[i];
       NSDictionary *oldValues = previous[i];
-      for (NSString *key in oldValues) AnimateDirectionLayer(layer, key, oldValues[key], [layer valueForKey:key]);
+      for (NSString *key in oldValues) AnimateDirectionLayer(layer, key, oldValues[key], [layer valueForKey:key], kCurrentDirectionDuration);
     }
-    AnimateDirectionLayer(view.directionMask, @"path", oldMaskPath, (__bridge id)view.directionMask.path);
-    AnimateDirectionLayer(view.currentDirectionBacking, @"path", oldBackingPath, (__bridge id)view.currentDirectionBacking.path);
-    AnimateDirectionLayer(view.currentDirectionBacking, @"shadowPath", oldBackingPath, (__bridge id)view.currentDirectionBacking.shadowPath);
+    AnimateDirectionLayer(view.directionMask, @"path", oldMaskPath, (__bridge id)view.directionMask.path, kCurrentDirectionDuration);
+    AnimateDirectionLayer(view.currentDirectionBacking, @"path", oldBackingPath, (__bridge id)view.currentDirectionBacking.path, kCurrentDirectionDuration);
+    AnimateDirectionLayer(view.currentDirectionBacking, @"shadowPath", oldBackingPath, (__bridge id)view.currentDirectionBacking.shadowPath, kCurrentDirectionDuration);
     [CATransaction commit];
   }
 }

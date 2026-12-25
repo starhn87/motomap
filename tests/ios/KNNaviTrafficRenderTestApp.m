@@ -1974,7 +1974,14 @@ static void CheckCardResize(KNNaviRouteView *view, NSString *orientation, void (
   CAAnimation *(^motion)(void) = ^CAAnimation *{ return [mask animationForKey:@"path"]; };
   void (^started)(void) = ^{
     CAAnimation *animation = motion();
-    if (reduced ? animation != nil : fabs(animation.duration - .27) > .001) [failed addObject:[step stringByAppendingString:@" 전환 시간"]];
+    if (reduced ? animation != nil : fabs(animation.duration - .45) > .001) [failed addObject:[step stringByAppendingString:@" 전환 시간"]];
+    // 카드 모양·그림자, 글자, 다음 회전이 모두 같은 시간에 끝나야 한다.
+    for (CALayer *layer in @[mask, [view valueForKey:@"currentDirectionBacking"], next, label.layer, outgoing.layer, view.nextDirView.layer]) {
+      for (NSString *key in @[@"path", @"shadowPath", @"opacity", @"position"]) {
+        CAAnimation *part = [layer animationForKey:key];
+        if (part && fabs(part.duration - .45) > .001) [failed addObject:[NSString stringWithFormat:@"%@ %@ 시간 %.3f", step, key, part.duration]];
+      }
+    }
   };
   void (^settled)(CGFloat) = ^(CGFloat width) {
     if (motion() || fabs(CGRectGetWidth(shape(mask)) - width) > .5) {
@@ -1996,7 +2003,7 @@ static void CheckCardResize(KNNaviRouteView *view, NSString *orientation, void (
     show(wide); started();
     after(70, ^{
       after(90, ^{
-        after(260, ^{
+        after(440, ^{
           settled(wideWidth);
           // 거리 숫자만 바뀌면 폭도 전환도 그대로다.
           step = @"distance";
@@ -2010,11 +2017,11 @@ static void CheckCardResize(KNNaviRouteView *view, NSString *orientation, void (
           show(@"우회전"); started();
           after(70, ^{
             after(90, ^{
-              after(260, ^{
+              after(440, ^{
                 settled(narrowWidth);
                 step = @"retarget";
                 show(wide);
-                after(130, ^{
+                after(215, ^{
                   CGFloat before = CGRectGetWidth(shape(mask));
                   show(@"우회전"); started();
                   CGPathRef from = (__bridge CGPathRef)((CABasicAnimation *)motion()).fromValue;
@@ -2022,13 +2029,13 @@ static void CheckCardResize(KNNaviRouteView *view, NSString *orientation, void (
                                    before <= narrowWidth + 1 || before >= wideWidth - 1)) {
                     [failed addObject:[NSString stringWithFormat:@"이어가기 %.1f", before]];
                   }
-                  after(60, ^{
+                  after(100, ^{
                     // 전환 도중 거리만 바뀌어도 처음부터 다시 움직이지 않는다.
                     CFTimeInterval began = motion().beginTime;
                     distance.text = @"20m";
                     show(@"우회전");
                     if (motion().beginTime != began) [failed addObject:@"거리로 전환 재시작"];
-                    after(300, ^{
+                    after(500, ^{
                       settled(narrowWidth);
                       // 한 프레임 안에 두 번 바뀌어도 그려지지 않은 긴 문구가 좁은 카드에 남지 않는다.
                       step = @"twice";
