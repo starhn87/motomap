@@ -1241,6 +1241,9 @@ static NSDictionary *CheckHiddenTurnCard(KNNaviRouteView *view, KNRoute *route, 
   [view holdTurn:(id)guide from:origin];
   [view updateManeuverWithGuide:(KNGuide_Route *)guide recentGuide:nil route:route position:origin status:nil];
   layout();
+  // 긴 이름 대신 쓸 짧은 문구는 항상 그 지점의 동작 이름이다.
+  NSString *action = KNNaviManeuverTitle(turn.rgCode, 0, 0);
+  BOOL fallback = !action || [[view valueForKey:@"maneuverFallback"] isEqualToString:action];
   CGRect card = mask.frame, map = view.mapView.subviews.firstObject.frame, statusFrame = status.frame;
   CGPoint center = CGPointMake(CGRectGetMidX(card), CGRectGetMidY(card));
   BOOL touchesCard = [[view hitTest:[banner convertPoint:center toView:view] withEvent:nil] isDescendantOfView:banner];
@@ -1286,7 +1289,7 @@ static NSDictionary *CheckHiddenTurnCard(KNNaviRouteView *view, KNRoute *route, 
   [view setValue:@NO forKey:@"maneuverArrowHidden"];
   [banner setNeedsLayout]; [view setNeedsLayout];
   layout();
-  return @{@"passed": @(touchesCard && hidden && mapReceivesTouch && steady && still && returns && goal), @"touchesCard": @(touchesCard),
+  return @{@"passed": @(fallback && touchesCard && hidden && mapReceivesTouch && steady && still && returns && goal), @"touchesCard": @(touchesCard), @"fallback": @(fallback),
            @"hidden": @(hidden), @"mapReceivesTouch": @(mapReceivesTouch), @"steady": @(steady), @"still": @(still),
            @"returns": @(returns), @"goal": @(goal), @"goalText": distance.text ?: @""};
 }
@@ -1369,6 +1372,7 @@ static NSDictionary *CheckLongManeuvers(KNNaviRouteView *view, NSString *orienta
   CAShapeLayer *nextBacking = [view valueForKey:@"nextDirectionBacking"];
   if (!mask) return @{@"passed": @NO};
   id savedTitle = [view valueForKey:@"maneuverTitle"], savedStatus = [view valueForKey:@"maneuverStatus"];
+  id savedFallback = [view valueForKey:@"maneuverFallback"];
   id savedNext = [view valueForKey:@"nextDirectionUnconfirmed"], savedArrow = [view valueForKey:@"maneuverArrowHidden"];
   NSAttributedString *savedDistance = source.attributedText.copy;
 
@@ -1393,7 +1397,10 @@ static NSDictionary *CheckLongManeuvers(KNNaviRouteView *view, NSString *orienta
     @[@"동대문역사문화공원역교차로(을지로 방향)", @"동대문역사문화공원역교차로"],
     @[@"시청역 5번 출구 앞 교차로", @"시청역 5번 출구 앞", @"시청역 5번 출구", @"시청역"],
     @[@"띄어쓰기없이아주길게이어지는교차로이름이라나눌곳없음"],
+    @[@"동작이름도모르는아주길게이어지는교차로이름이라나눌곳없음"],
   ]];
+  // 어떤 표기도 안 들어가면 짧은 동작 이름, 동작 이름도 없으면 ‘다음 지점’이 나와야 한다.
+  NSArray<NSString *> *actions = @[@"고속도로 출구", @"우회전", @"우측 출구", @"9시 방향"];
   NSMutableArray *failed = [NSMutableArray new];
   NSMutableDictionary *shown = [NSMutableDictionary new];
   UIView *speed = [view valueForKey:@"speedMeter"];
@@ -1402,23 +1409,28 @@ static NSDictionary *CheckLongManeuvers(KNNaviRouteView *view, NSString *orienta
     UILabel *maneuver = [view valueForKey:browsing.boolValue ? @"browsingManeuver" : @"drivingManeuver"];
     UILabel *distance = browsing.boolValue ? [view valueForKey:@"browsingDistance"] : source;
     CGFloat shortHeight = 0, shortSpeed = 0;
-    for (NSInteger index = -3; index < (NSInteger)cases.count; index++) {
-      // -3: 짧은 제목의 기준 높이, -2·-1: 회전 없이 상태만 보이는 카드
-      BOOL status = index == -2 || index == -1;
-      NSArray<NSString *> *allowed = index == -3 ? @[@"우회전"] : index == -2 ? @[KNNaviReroutingStatus]
-          : index == -1 ? @[KNNaviOffRouteStatus] : cases[index];
-      NSString *title = allowed.firstObject;
+    for (NSInteger index = -4; index < (NSInteger)cases.count; index++) {
+      // -4: 짧은 제목의 기준 높이, -3~-1: 회전 없이 상태만 보이는 카드
+      BOOL status = index >= -3 && index <= -1;
+      NSArray<NSString *> *allowed = index == -4 ? @[@"우회전"] : index == -3 ? @[KNNaviReroutingStatus]
+          : index == -2 ? @[KNNaviOffRouteStatus] : index == -1 ? @[KNNaviCheckingStatus] : cases[index];
+      NSString *title = allowed.firstObject, *action = nil;
+      if (index > (NSInteger)fixed) {
+        if (index < (NSInteger)cases.count - 1) action = actions[index % actions.count];
+        allowed = [allowed arrayByAddingObject:action ?: @"다음 지점"];
+      }
       // 지도 상태가 바뀌면 SDK가 거리를 다시 쓰므로 매번 긴 거리로 채운다.
       source.attributedText = [[NSAttributedString alloc] initWithString:@"12.5km"
           attributes:savedDistance.length ? [savedDistance attributesAtIndex:0 effectiveRange:NULL] : nil];
       [view setValue:status ? nil : title forKey:@"maneuverTitle"];
+      [view setValue:action forKey:@"maneuverFallback"];
       [view setValue:status ? title : nil forKey:@"maneuverStatus"];
       [view setValue:@NO forKey:@"maneuverArrowHidden"];
       [view setValue:@NO forKey:@"nextDirectionUnconfirmed"];
       [banner setNeedsLayout]; [view setNeedsLayout];
       [view layoutIfNeeded]; [banner layoutIfNeeded];
       CGRect card = mask.frame;
-      if (index == -3) { shortHeight = CGRectGetHeight(card); shortSpeed = CGRectGetMinY(speed.frame); }
+      if (index == -4) { shortHeight = CGRectGetHeight(card); shortSpeed = CGRectGetMinY(speed.frame); }
 
       CGRect box = [maneuver convertRect:maneuver.bounds toView:banner];
       UIFont *smallest = [maneuver.font fontWithSize:16];
@@ -1432,8 +1444,7 @@ static NSDictionary *CheckLongManeuvers(KNNaviRouteView *view, NSString *orienta
       CGSize needed = [maneuver.text ?: @"" sizeWithAttributes:@{NSFontAttributeName: maneuver.font}];
       BOOL whole = ceil(needed.width) <= CGRectGetWidth(box) + .5 && ceil(needed.height) <= CGRectGetHeight(box) + 1 &&
           maneuver.numberOfLines == 1 && maneuver.font.pointSize >= 16 && maneuver.alpha == 1;
-      // 고정 문구는 줄이거나 비울 수 없다. SDK 이름만 어떤 표기도 안 들어갈 때 비운다.
-      BOOL meaning = (expected ? [maneuver.text isEqualToString:expected] : !maneuver.text.length && index >= (NSInteger)fixed + 1) &&
+      BOOL meaning = expected && [maneuver.text isEqualToString:expected] &&
           [maneuver.accessibilityLabel isEqualToString:[title stringByReplacingOccurrencesOfString:@"→" withString:@" 후 "]] && maneuver.isAccessibilityElement;
       CGRect text = CGRectMake(CGRectGetMinX(box), CGRectGetMidY(box) - needed.height / 2, needed.width, needed.height);
       BOOL inside = (!maneuver.text.length || CGRectContainsRect(CGRectInset(card, -.5, -.5), text)) &&
@@ -1457,12 +1468,13 @@ static NSDictionary *CheckLongManeuvers(KNNaviRouteView *view, NSString *orienta
       NSString *mode = browsing.boolValue ? @"browsing" : @"driving";
       NSString *key = [NSString stringWithFormat:@"%@/%@", mode, title];
       if (index >= 0) {
-        shown[key] = [NSString stringWithFormat:@"%@ | %.1fpt +%.1f", maneuver.text ?: @"(그림과 거리만)", maneuver.font.pointSize, growth];
+        shown[key] = [NSString stringWithFormat:@"%@ | %.1fpt +%.1f", maneuver.text ?: @"(빈 문구)", maneuver.font.pointSize, growth];
       }
       if (!whole || !meaning || !inside || !distanceWhole || !clear || !height || !room) {
         [failed addObject:[NSString stringWithFormat:@"%@ whole=%d meaning=%d inside=%d distance=%d clear=%d height=%d room=%d growth=%.1f",
                            key, whole, meaning, inside, distanceWhole, clear, height, room, growth]];
       }
+      if (index == -1) CaptureGuide(view, [NSString stringWithFormat:@"checking-%@-%@.png", orientation, mode]);
       if (index >= (NSInteger)fixed) {
         CaptureGuide(view, [NSString stringWithFormat:@"long-%@-%@-%ld.png", orientation, mode, (long)(index - fixed)]);
       }
@@ -1472,6 +1484,7 @@ static NSDictionary *CheckLongManeuvers(KNNaviRouteView *view, NSString *orienta
   [view setValue:@NO forKey:@"directionTransitionPending"];
   [view setValue:@0 forKey:@"nextDirectionRevealAt"];
   source.attributedText = savedDistance;
+  [view setValue:savedFallback forKey:@"maneuverFallback"];
   [view setValue:savedTitle forKey:@"maneuverTitle"];
   [view setValue:savedStatus forKey:@"maneuverStatus"];
   [view setValue:savedNext forKey:@"nextDirectionUnconfirmed"];

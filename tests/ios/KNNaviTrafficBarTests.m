@@ -344,7 +344,7 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
           [NSString stringWithFormat:@"%@ (%@)", label, [view.history componentsJoinedByString:@" > "]]);
     [view.history removeAllObjects];
   };
-  NSString *rerouting = @"경로 재탐색 중", *off = @"경로 이탈", *hidden = @"";
+  NSString *rerouting = @"경로 재탐색 중", *off = @"경로 이탈", *hidden = @"", *checking = @"경로 확인 중";
   void (^endHold)(void) = ^{ // 이탈 뒤 직전 회전을 유지하는 3초를 바로 끝낸다
     if ([controller respondsToSelector:NSSelectorFromString(@"lostTurnHoldEnd")]) {
       [controller setValue:NSDate.distantPast forKey:@"lostTurnHoldEnd"];
@@ -448,7 +448,7 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   [view.history removeAllObjects];
   route = copyRoute(2900);
   keepRoute(route);
-  expect((@[@"좌회전", hidden]), @"a different turn location hides the previous turn");
+  expect((@[@"좌회전", checking]), @"a different turn location hides the previous turn");
   guidance.routeGuide = guideFor(route.mainDirectionList[0]);
   move(ManeuverPosition(route, 3400, @"강남대로"));
   [view.history removeAllObjects];
@@ -473,7 +473,7 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   ManeuverRouteProbe *unrelated = [ManeuverRouteProbe new];
   guidance.routeGuide = guideFor(ManeuverTurn(unrelated, KNRGCode_UTurn, 2000));
   [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
-  expect(@[hidden], @"an unlisted turn is rejected and nothing measurable is left");
+  expect(@[checking], @"an unlisted turn is rejected and nothing measurable is left");
   ManeuverRouteHidden = NO;
   guidance.routeGuide = guideFor(route.mainDirectionList[0]);
   [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guidance.routeGuide];
@@ -695,7 +695,7 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
                         toLocation:nil reason:(KNGuideRouteChangeReason)0];
   guidance.routesOnGuide = @[other]; guidance.routeGuide = nil; guidance.locationGuide = nil;
   [controller guidance:sdk didUpdateRoutes:@[(KNRoute *)other] multiRouteInfo:nil];
-  check([view.history.lastObject isEqualToString:hidden] && ![view.history containsObject:@"좌회전"],
+  check([view.history.lastObject isEqualToString:checking] && ![view.history containsObject:@"좌회전"],
         @"another route drops a held turn");
   route = copyRoute(2900);
   guidance.routesOnGuide = @[route];
@@ -785,7 +785,7 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   route = copyRoute(3000);
   guidance.routesOnGuide = @[route]; guidance.routeGuide = nil; guidance.locationGuide = nil;
   [controller guidanceGuideStarted:sdk];
-  expect((@[rerouting, hidden]), @"an edited route ends the reroute text when its guide starts");
+  expect((@[rerouting, checking]), @"an edited route ends the reroute text when its guide starts");
 
   // SDK가 아직 ‘출발’만 알려 주면 경로의 첫 회전을 보이고, 첫 위치 전에는 10초가 지나도 유지한다.
   route = copyRoute(3000);
@@ -987,8 +987,8 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   [controller guidanceGuideStarted:sdk];
   [view.history removeAllObjects];
   [controller updateBottomPanel];
-  expect(@[hidden], @"nothing is shown without any turn or position");
-  check(![view valueForKey:@"maneuverTitle"] && ![view valueForKey:@"maneuverStatus"], @"a hidden card has no text");
+  expect(@[checking], @"a route without any turn or position says it is being checked");
+  check(![view valueForKey:@"maneuverTitle"] && [[view valueForKey:@"maneuverStatus"] isEqualToString:checking], @"a pending card shows only the status");
   move(ManeuverPosition(route, 3600, @"강남대로"));
   expect(@[@"좌회전"], @"the card returns with the first position");
   distance(600, @"the returned card has its distance");
@@ -1267,6 +1267,14 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   };
   NSArray<KNMapRouteTheme *> *themes = @[[KNNaviTheme driveThemeDay], [KNNaviTheme driveThemeNight],
                                        [KNNaviTheme routeThemeDay], [KNNaviTheme routeThemeNight]];
+  NSArray<KNMapRouteTheme *> *stock = @[[KNMapRouteTheme driveDay], [KNMapRouteTheme driveNight],
+                                      [KNMapRouteTheme trafficDay], [KNMapRouteTheme trafficNight]];
+  for (NSUInteger i = 0; i < themes.count; i++) {
+    NSLog(@"ROUTE_LINE_WIDTH %lu main=%g->%g alternate=%g->%g screenScale=%g", (unsigned long)i, stock[i].lineWidth,
+          themes[i].lineWidth, stock[i].alterRoute.lineWidth, themes[i].alterRoute.lineWidth, UIScreen.mainScreen.scale);
+    check(stock[i] != themes[i] && themes[i].lineWidth == stock[i].lineWidth + 1, @"current route is one unit wider than the SDK default");
+    check(themes[i].alterRoute.lineWidth == stock[i].alterRoute.lineWidth, @"alternate route keeps the SDK width");
+  }
   for (KNMapRouteTheme *theme in themes) {
     check(theme.strokeWidth == 0 && theme.alterRoute.strokeWidth == 0,
           @"main and alternate SDK routes have no outline");

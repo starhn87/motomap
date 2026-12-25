@@ -463,6 +463,8 @@ NSArray<KNPOI *> *KNNaviTripRemainingVias(KNTrip *trip) {
 @property(nonatomic) NSUInteger routeRequestGeneration;
 @property(nonatomic) BOOL didPlayStartVoice;
 @property(nonatomic) BOOL changingDestination;
+@property(nonatomic, copy) NSString *goalRegionKey; // 지역명을 찾은 목적지의 좌표
+@property(nonatomic, copy) NSString *goalRegionName;
 @property(nonatomic) BOOL safetyScreenQuarantined;
 @property(nonatomic, strong) KNTrip *pendingDestinationTrip;
 @property(nonatomic) KNRoutePriority pendingDestinationPriority;
@@ -1387,7 +1389,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   BOOL holdingLostTurn = self.routeLostAt && self.lostTurnHoldEnd.timeIntervalSinceNow > 0;
   BOOL rerouting = switching || (self.trafficRouteChanging && self.routeLostAt);
   // 탐색이 실패나 경로 유지로 끝났어도 돌아온 것이 확인되기 전에는 지난 회전 대신 이탈 상태를 보인다.
-  NSString *status = rerouting ? KNNaviReroutingStatus : self.routeLostAt ? KNNaviOffRouteStatus : nil;
+  // 경로는 있는데 보일 지점과 거리를 아직 모르면 카드를 비우지 않고 확인 중이라고 알린다.
+  BOOL guidingRoute = primary && self.guidance.guideState == KNGuideState_OnRouteGuide;
+  NSString *status = rerouting ? KNNaviReroutingStatus : self.routeLostAt ? KNNaviOffRouteStatus :
+      guidingRoute ? KNNaviCheckingStatus : nil;
   if (switching || (self.routeLostAt && !holdingLostTurn)) [self clearConfirmedTurn];
   if (holdingLostTurn && self.confirmedTurn) {
     [routeView holdTurn:self.confirmedTurn from:self.confirmedTurnPosition];
@@ -1494,6 +1499,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   } else [state addEntriesFromDictionary:self.lastRouteSummary ?: @{}];
   state[@"refreshing"] = @(self.routeRefreshEnd.timeIntervalSinceNow > 0);
   state[@"goalName"] = self.trip.goal.name ?: @"";
+  NSString *goalAddress = self.trip.goal ? GoalAddressAt(self.trip.goal.pos) : nil;
+  if (!goalAddress.length && awaitingArrivalRoute) goalAddress = [self lookedUpGoalAddress];
+  if (goalAddress.length) state[@"goalAddress"] = goalAddress;
   BOOL freshGPS = self.currentLocationGPSAt && fabs(self.currentLocationGPSAt.timeIntervalSinceNow) <= 10;
   BOOL freshName = self.currentLocationAt && fabs(self.currentLocationAt.timeIntervalSinceNow) <= 10;
   NSString *name = freshName ? self.currentLocationName : nil;
@@ -2232,6 +2240,27 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   }];
 }
 
+// 앱이 주소를 주지 않은 목적지는 도착했을 때 한 번만 찾는다. 목적지가 바뀌면 이전 결과를 쓰지 않는다.
+- (NSString *)lookedUpGoalAddress {
+  if (!self.trip.goal) return nil;
+  IntPoint goal = self.trip.goal.pos;
+  NSString *key = [NSString stringWithFormat:@"%d,%d", goal.x, goal.y];
+  if ([key isEqualToString:self.goalRegionKey]) return self.goalRegionName;
+  self.goalRegionKey = key;
+  self.goalRegionName = nil;
+  __weak KNNaviViewController *weakSelf = self;
+  [self lookupRegionAt:goal completion:^(NSString *name) {
+    void (^apply)(void) = ^{
+      KNNaviViewController *vc = weakSelf;
+      if (!name.length || !vc || vc.finished || ![key isEqualToString:vc.goalRegionKey]) return;
+      vc.goalRegionName = name;
+      [vc updateBottomPanel];
+    };
+    if (NSThread.isMainThread) apply(); else dispatch_async(dispatch_get_main_queue(), apply);
+  }];
+  return self.goalRegionName;
+}
+
 - (void)requestCurrentRegionIfNeeded {
   if (![self canRefreshFooterPosition] ||
       fabs(self.currentLocationPosition.x) > INT_MAX || fabs(self.currentLocationPosition.y) > INT_MAX ||
@@ -2600,7 +2629,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   // 빈 값도 남겨서 같은 목적지에 예전에 받은 주소가 다시 나오지 않게 한다.
   NSString *trimmed = [address stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
   [gGoalAddresses addObject:@{@"lng": @(lng), @"lat": @(lat), @"address": trimmed ?: @""}];
-  [gActiveNavi updateArrivalCard];
+  [gActiveNavi updateBottomPanel];
 }
 
 + (void)presentFromLng:(double)startLng

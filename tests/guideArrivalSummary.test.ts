@@ -295,6 +295,12 @@ test('iOS는 도착하면 시간·거리를 내리고 새로고침 자리에 안
   assert.doesNotMatch(renderPanel('IOS', summary), /안내 종료/);
 });
 
+test('iOS의 안내 종료 글자는 한 단계 큰 17이다', () => {
+  const measurements: PanelMeasurements = { textStyles: new Map() };
+  renderPanel('IOS', { ...summary, arrived: 1 }, false, undefined, measurements);
+  assert.equal(measurements.textStyles?.get('안내 종료')?.fontSize, 17);
+});
+
 test('가로 안내 바를 하단에 붙여도 시스템 여백은 콘텐츠 높이에 포함하지 않는다', () => {
   for (const platform of ['IOS', 'Android'] as const) {
     for (const systemBottom of [0, 21]) {

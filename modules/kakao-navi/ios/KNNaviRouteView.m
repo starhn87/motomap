@@ -59,6 +59,8 @@ static BOOL DirectionBelongsToRoute(KNDirection *direction, KNRoute *route) {
 
 NSString * const KNNaviReroutingStatus = @"경로 재탐색 중";
 NSString * const KNNaviOffRouteStatus = @"경로 이탈";
+NSString * const KNNaviCheckingStatus = @"경로 확인 중";
+static NSString * const kNextPointTitle = @"다음 지점";
 
 @implementation KNNaviRouteTurn
 @end
@@ -78,6 +80,7 @@ NSString * const KNNaviOffRouteStatus = @"경로 이탈";
 @property(nonatomic, strong) CAShapeLayer *nextDirectionBacking;
 @property(nonatomic, strong) CAShapeLayer *currentDirectionBacking;
 @property(nonatomic, copy) NSString *maneuverTitle;
+@property(nonatomic, copy) NSString *maneuverFallback; // 제목이 한 줄에 안 들어갈 때 대신 쓰는 짧은 동작 이름
 @property(nonatomic, copy) NSString *maneuverStatus;
 @property(nonatomic) BOOL maneuverArrowHidden; // 제목에 맞는 그림이 없어 거리와 제목만 보이는 중
 @property(nonatomic, copy) NSString *writtenDistance; // 앱이 직접 채운 거리 글자. SDK가 다시 쓰면 지운다
@@ -431,11 +434,13 @@ static NSArray<NSString *> *ManeuverNames(NSString *title) {
   return names;
 }
 
-// 제목은 항상 한 줄이다. 최소 크기로도 들어가는 표기가 없으면 글자를 비우고 그림과 거리만 남긴다.
-static void FitManeuver(UILabel *label, NSString *title, UIFont *base, CGFloat width) {
+// 제목은 항상 한 줄이고 비우지 않는다. 최소 크기로도 들어가는 표기가 없으면 짧은 동작 이름, 그것도 없으면 ‘다음 지점’을 쓴다.
+static void FitManeuver(UILabel *label, NSString *title, NSString *fallback, UIFont *base, CGFloat width) {
   NSString *text = nil;
   UIFont *font = base;
-  for (NSString *name in ManeuverNames(title ?: @"")) {
+  NSArray<NSString *> *names = title.length
+      ? [ManeuverNames(title) arrayByAddingObjectsFromArray:@[fallback ?: kNextPointTitle, kNextPointTitle]] : @[];
+  for (NSString *name in names) {
     for (CGFloat size = base.pointSize; ; size = MAX(kManeuverMinimumFontSize, size - .5)) {
       font = [base fontWithSize:size];
       if (ceil([name sizeWithAttributes:@{NSFontAttributeName: font}].width) <= width) text = name;
@@ -445,7 +450,7 @@ static void FitManeuver(UILabel *label, NSString *title, UIFont *base, CGFloat w
   }
   if (![label.font isEqual:font]) label.font = font;
   if (label.text != text && ![label.text isEqualToString:text]) label.text = text;
-  // 줄이거나 비운 이름도 VoiceOver에서는 전체를 읽는다.
+  // 줄이거나 바꾼 이름도 VoiceOver에서는 전체를 읽는다.
   label.isAccessibilityElement = title.length > 0;
   label.accessibilityLabel = [title stringByReplacingOccurrencesOfString:@"→" withString:@" 후 "];
 }
@@ -465,7 +470,7 @@ static void LayoutBrowsingText(KNNaviRouteView *view, UIView *banner, CGRect row
   CGFloat maneuverStart = CGRectGetMinX(row) + distanceWidth + 8;
   CGRect distanceFrame = CGRectMake(CGRectGetMinX(row), CGRectGetMinY(row), distanceWidth, CGRectGetHeight(row));
   CGRect maneuverFrame = CGRectMake(maneuverStart, CGRectGetMinY(row), MAX(0, CGRectGetMaxX(row) - maneuverStart), CGRectGetHeight(row));
-  FitManeuver(view.browsingManeuver, maneuver, BrowsingManeuverFont(), CGRectGetWidth(maneuverFrame));
+  FitManeuver(view.browsingManeuver, maneuver, view.maneuverFallback, BrowsingManeuverFont(), CGRectGetWidth(maneuverFrame));
   view.browsingDistance.frame = [banner convertRect:distanceFrame toView:view.browsingDistance.superview];
   view.browsingManeuver.frame = [banner convertRect:maneuverFrame toView:view.browsingManeuver.superview];
 }
@@ -573,7 +578,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   }
   if (pending) {
     maneuverFrame = CGRectMake(inset + padding, top, MAX(0, width - 2 * padding), rowHeight);
-    FitManeuver(visibleManeuver, maneuver, browsing ? BrowsingManeuverFont() : maneuverFont,
+    FitManeuver(visibleManeuver, maneuver, nil, browsing ? BrowsingManeuverFont() : maneuverFont,
                 CGRectGetWidth(maneuverFrame));
   } else if (browsing) {
     CGFloat rowStart = arrowHidden ? inset + padding : CGRectGetMaxX(iconFrame) + 10;
@@ -589,7 +594,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     if (view.maneuverArrowHidden) distanceFrame.size.width = MIN(CGRectGetWidth(distanceFrame), distanceWidth);
     distance.frame = distanceFrame;
     maneuverFrame.size.width = MAX(0, right - CGRectGetMinX(maneuverFrame));
-    FitManeuver(visibleManeuver, maneuver, maneuverFont, CGRectGetWidth(maneuverFrame));
+    FitManeuver(visibleManeuver, maneuver, view.maneuverFallback, maneuverFont, CGRectGetWidth(maneuverFrame));
   }
   if (!browsing || pending) {
     visibleManeuver.frame = [banner convertRect:maneuverFrame toView:visibleManeuver.superview];
@@ -1358,23 +1363,28 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     if (nextRemaining >= 0 && currentRemaining <= route.totalDist) gapMeters = currentRemaining - nextRemaining;
   }
   NSString *title = KNNaviDirectionTitle(current, next.rgCode, gapMeters);
-  [self showManeuver:title status:status arrowHidden:NO nextUnconfirmed:nextUnconfirmed];
+  NSString *fallback = current ? KNNaviManeuverTitle(current.rgCode, 0, 0) ?: UnnamedManeuverTitle(current.rgCode) : nil;
+  [self showManeuver:title fallback:fallback status:status arrowHidden:NO nextUnconfirmed:nextUnconfirmed];
 }
 
 - (void)showGoalAtDistance:(NSInteger)meters {
   UILabel *distance = self.distanceLabel;
   if (distance) [self writeDistance:meters];
-  [self showManeuver:distance ? KNNaviManeuverTitle(KNRGCode_Goal, 0, 0) : nil status:nil arrowHidden:YES nextUnconfirmed:YES];
+  [self showManeuver:distance ? KNNaviManeuverTitle(KNRGCode_Goal, 0, 0) : nil fallback:nil
+              status:distance ? nil : KNNaviCheckingStatus arrowHidden:YES nextUnconfirmed:YES];
 }
 
-- (void)showManeuver:(NSString *)title status:(NSString *)status arrowHidden:(BOOL)arrowHidden nextUnconfirmed:(BOOL)nextUnconfirmed {
+- (void)showManeuver:(NSString *)title fallback:(NSString *)fallback status:(NSString *)status
+         arrowHidden:(BOOL)arrowHidden nextUnconfirmed:(BOOL)nextUnconfirmed {
   BOOL sameTitle = title == self.maneuverTitle || [title isEqualToString:self.maneuverTitle];
   BOOL sameStatus = title || status == self.maneuverStatus || [status isEqualToString:self.maneuverStatus];
-  if (sameTitle && sameStatus && nextUnconfirmed == self.nextDirectionUnconfirmed &&
+  BOOL sameFallback = fallback == self.maneuverFallback || [fallback isEqualToString:self.maneuverFallback];
+  if (sameTitle && sameFallback && sameStatus && nextUnconfirmed == self.nextDirectionUnconfirmed &&
       arrowHidden == self.maneuverArrowHidden) return;
   // 가로 화면의 가운데 회전·차로·교차로 그림은 카드 자리를 보고 놓는다. 제목에 따라 카드 높이도 달라지므로 함께 다시 놓는다.
   if (!sameTitle || !status != !self.maneuverStatus) [self setNeedsLayout];
   self.maneuverTitle = title;
+  self.maneuverFallback = fallback;
   self.maneuverStatus = status;
   self.maneuverArrowHidden = arrowHidden;
   self.nextDirectionUnconfirmed = nextUnconfirmed;

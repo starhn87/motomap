@@ -78,7 +78,7 @@ int RunKNNaviArrivalPromptTests(void) {
   if (CardPart(card, @"arrival-end")) { NSLog(@"FAIL arrival card kept an end button"); failures++; }
   CGFloat shortHeight = [card heightForWidth:366];
   card.frame = CGRectMake(0, 0, 366, shortHeight); [card layoutIfNeeded];
-  if (CGRectGetHeight(retry.bounds) < 52 || CGRectGetWidth(close.bounds) < 44 || CGRectGetHeight(close.bounds) < 44) {
+  if (fabs(CGRectGetHeight(retry.bounds) - 44) > .5 || CGRectGetHeight(retry.titleLabel.bounds) > 44 || CGRectGetWidth(close.bounds) < 44 || CGRectGetHeight(close.bounds) < 44) {
     NSLog(@"FAIL arrival card touch targets"); failures++;
   }
   update([@"" stringByPaddingToLength:120 withString:@"아주 긴 목적지 이름 " startingAtIndex:0], nil, NO);

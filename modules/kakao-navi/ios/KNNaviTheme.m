@@ -14,6 +14,7 @@ static UIColor *MotoGray(void) {
 
 static const CGFloat kSize = 56;    // 네이버 지도 자차 수준 — 헬멧 쓴 시야에서도 잘 보이게(실주행 피드백, 60은 과했음)
 static const CGFloat kRingWidth = 4;
+static const float kRouteLineExtraWidth = 1; // 현재 경로만 SDK 기본 굵기보다 굵게(pt). 대안 경로는 그대로 둔다
 
 @implementation KNNaviTheme
 
@@ -37,6 +38,7 @@ static const CGFloat kRingWidth = 4;
   dispatch_once(&once, ^{
     theme = [KNMapRouteTheme trafficDay];
     theme.strokeWidth = 0;
+    theme.lineWidth += kRouteLineExtraWidth;
     theme.alterRoute.strokeWidth = 0;
   });
   return theme;
@@ -48,6 +50,7 @@ static const CGFloat kRingWidth = 4;
   dispatch_once(&once, ^{
     theme = [KNMapRouteTheme trafficNight];
     theme.strokeWidth = 0;
+    theme.lineWidth += kRouteLineExtraWidth;
     theme.alterRoute.strokeWidth = 0;
   });
   return theme;
@@ -59,6 +62,7 @@ static const CGFloat kRingWidth = 4;
   dispatch_once(&once, ^{
     theme = [KNMapRouteTheme driveDay];
     theme.strokeWidth = 0;
+    theme.lineWidth += kRouteLineExtraWidth;
     theme.alterRoute.strokeWidth = 0;
     theme.lineColors = [self routeThemeDay].lineColors;
   });
@@ -71,6 +75,7 @@ static const CGFloat kRingWidth = 4;
   dispatch_once(&once, ^{
     theme = [KNMapRouteTheme driveNight];
     theme.strokeWidth = 0;
+    theme.lineWidth += kRouteLineExtraWidth;
     theme.alterRoute.strokeWidth = 0;
     theme.lineColors = [self routeThemeNight].lineColors;
   });
