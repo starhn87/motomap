@@ -6,7 +6,7 @@ import * as tracking from '../lib/userLocationTracking';
 const flush = () => new Promise<void>((done) => setImmediate(done));
 
 // 기기 위치가 꺼진 Android처럼, 창을 띄울 수 있으면 앱이 비활성이 됐다가 취소 후 돌아온다.
-function setup(status = 'granted', onFailure?: (failed: true) => void, home?: { cached: any; startup: object }, ios?: { stream: any; single: Promise<any> }) {
+function setup(status = 'granted', onFailure?: (failed: true) => void, home?: { cached: any; startup: object }, lookup?: { os: string; stream: any; single: Promise<any> }) {
   const slots: any[] = [];
   const effects: { deps: any[]; cleanup?: () => void }[] = [];
   let slot = 0, effect = 0, retry = 0, dirty = false;
@@ -36,7 +36,7 @@ function setup(status = 'granted', onFailure?: (failed: true) => void, home?: { 
   const mapStore = { setUserLocation(location: any) { located.push(location); } };
   const { useUserLocation } = loadModule<any>('hooks/useUserLocation.ts', {
     react,
-    'react-native': { Platform: { OS: ios ? 'ios' : 'android' }, AppState: { currentState: 'active', addEventListener(_: string, fn: any) { listener = fn; return { remove() {} }; } } },
+    'react-native': { Platform: { OS: lookup?.os ?? 'android' }, AppState: { currentState: 'active', addEventListener(_: string, fn: any) { listener = fn; return { remove() {} }; } } },
     'expo-location': {
       Accuracy: { High: 4 },
       getForegroundPermissionsAsync: async () => ({ ...permission }),
@@ -44,13 +44,17 @@ function setup(status = 'granted', onFailure?: (failed: true) => void, home?: { 
       watchPositionAsync: async (options: any, receive: any) => {
         watching.add(receive);
         // 첫 위치를 찾는 구독만 바로 답한다. 이어지는 추적(10m 간격)은 따로 센다.
-        if (options.distanceInterval) followed.push(receive); else setImmediate(() => receive(ios!.stream));
+        if (options.distanceInterval) followed.push(receive);
+        else {
+          assert.equal(options.mayShowUserSettingsDialog, false, '위치 켜기 창은 단발 조회만 띄운다');
+          if (lookup) setImmediate(() => receive(lookup.stream));
+        }
         return { remove() { watching.delete(receive); } };
       },
       getLastKnownPositionAsync: async () => home?.cached ?? null,
       getCurrentPositionAsync: async (options: any) => {
         prompts.push(options.mayShowUserSettingsDialog);
-        if (ios) return ios.single;
+        if (lookup) return lookup.single;
         if (options.mayShowUserSettingsDialog) away();
         throw new Error('위치가 꺼져 있음');
       },
@@ -140,11 +144,11 @@ test('홈은 최근 위치를 이용 기록의 완료 응답 전에 바로 쓰�
   }
 });
 
-test('iPhone에서는 늦는 단발 조회를 기다리지 않고 연속 조회의 최근 위치를 쓴다', async () => {
+for (const os of ['ios', 'android']) test(`${os}에서 답하지 않는 단발 조회를 기다리지 않고 연속 조회의 최근 위치를 쓴다`, async () => {
   const position = (latitude: number, ageMs: number) => ({ timestamp: Date.now() - ageMs, coords: { latitude, longitude: 127.38, accuracy: 20 } });
   const setupHome = (stream: any, single: Promise<any>) => {
     const fallback: any[] = [];
-    const f = setup('granted', undefined, { cached: null, startup: { fallback: (location: any) => fallback.push(location.latitude), release() {} } }, { stream, single });
+    const f = setup('granted', undefined, { cached: null, startup: { fallback: (location: any) => fallback.push(location.latitude), release() {} } }, { os, stream, single });
     return { f, fallback };
   };
   const recent = setupHome(position(36.35, 80_000), new Promise(() => {}));
