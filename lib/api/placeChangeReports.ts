@@ -21,7 +21,7 @@ export const PLACE_CHANGE_REASONS: Array<{
   {
     key: 'business_info_changed',
     label: '장소 정보 변경',
-    description: '상호·주소·전화번호 등',
+    description: '상호, 주소, 전화번호 등',
   },
   { key: 'other', label: '기타' },
 ];

@@ -85,18 +85,14 @@ async function routeWeatherWarning(
   const warning = await checkRouteWeather(allPoints);
   if (!warning) return null;
 
-  const popText = warning.maxPop > 0 ? ` (강수확률 최대 ${warning.maxPop}%)` : '';
   const where =
     warning.regions.length > 0
       ? warning.regions.join(', ')
-      : `경로 위 ${warning.count}개 지점`;
-  const caution =
-    warning.worstCondition === '천둥·번개'
-      ? '낙뢰 위험이 있으니 출발을 미뤄 주세요.'
-      : '노면이 미끄러울 수 있어요.';
+      : `경로 위 ${warning.count}곳`;
+  const expected = warning.worstCondition === '강수 예보' ? '비나 눈' : warning.worstCondition;
   return {
-    title: '경로 날씨 주의',
-    message: `${where}에 ${warning.worstCondition} 소식이 있어요${popText}.\n${caution}`,
+    title: `경로에 ${expected} 예보가 있어요`,
+    message: warning.maxPop > 0 ? `${where}, 강수확률 ${warning.maxPop}%` : where,
   };
 }
 
@@ -139,22 +135,24 @@ function hazardWarning(hazards: RoadHazard[]): LaunchWarning | null {
   const summary = [...counts.entries()].map(([label, n]) => `${label} ${n}곳`).join(', ');
 
   return {
-    title: '경로 주의 구간',
-    message: `경로 주변에 ${summary}이 제보됐어요. 감속해서 지나가세요.`,
+    title: '경로 주변에 노면 위험이 있어요',
+    message: summary,
   };
 }
 
-/** 경고를 차례로 묻는다. 하나라도 취소하면 false */
-export async function confirmLaunchWarnings(warnings: LaunchWarning[]): Promise<boolean> {
+/** 경고를 차례로 묻는다. 하나라도 취소하면 false, 답하기 전에 signal로 거두면 창을 치우고 null */
+export async function confirmLaunchWarnings(warnings: LaunchWarning[], signal?: AbortSignal): Promise<boolean | null> {
   for (const [index, { title, message }] of warnings.entries()) {
     if (index) await new Promise((resolve) => setTimeout(resolve, MODAL_CLOSE_MS));
-    const go = await new Promise<boolean>((resolve) => {
-      appAlert(title, message, [
+    if (signal?.aborted) return null;
+    const go = await new Promise<boolean | null>((resolve) => {
+      const close = appAlert(title, message, [
         { text: '취소', style: 'cancel', onPress: () => resolve(false) },
         { text: '출발', onPress: () => resolve(true) },
       ]);
+      signal?.addEventListener('abort', () => { close(); resolve(null); });
     });
-    if (!go) return false;
+    if (!go) return go;
   }
   return true;
 }

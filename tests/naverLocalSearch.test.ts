@@ -145,7 +145,7 @@ test('카카오 결과에 검색어로 시작하는 이름이 없으면 네이�
 test('검색 출처는 결과 단위이며 저장된 네이버 URL도 인식한다', () => {
   const { api } = externalFixture();
   assert.equal(api.externalPlaceAttribution([{ source: 'naver' }]), '장소 정보 제공: 네이버');
-  assert.equal(api.externalPlaceAttribution([{}, { placeUrl: 'https://map.naver.com/p/search/test' }]), '장소 정보 제공: 카카오 · 네이버');
+  assert.equal(api.externalPlaceAttribution([{}, { placeUrl: 'https://map.naver.com/p/search/test' }]), '장소 정보 제공: 카카오, 네이버');
   assert.deepEqual({ ...api.externalPlaceCounts([{}, { source: 'naver' }]) },
     { kakao_count: 1, naver_count: 1, external_count: 2 });
 });

@@ -171,7 +171,7 @@ export default function GuideFuelPanel({ visible, landscape, inline, context, ca
             </View>}
           </View>}
           {location && <Text style={[styles.hint, { color: colors.textSecondary }]}>
-            {opinet ? route ? '전방 경로 주변 · 예상 거리 · 오피넷' : '내 주변 5km · 직선거리 · 오피넷' : '내 주변 5km · 직선거리 · 카카오 장소 검색'}
+            {opinet ? route ? '전방 경로 주변 | 예상 거리 | 오피넷' : '내 주변 5km | 직선거리 | 오피넷' : '내 주변 5km | 직선거리 | 카카오 장소 검색'}
           </Text>}
           {result?.issue && <View style={[styles.message, styles.messageRow]}>
             <Text style={[styles.messageText, { color: colors.textSecondary }]}>{result.issue}</Text>
@@ -196,11 +196,11 @@ export default function GuideFuelPanel({ visible, landscape, inline, context, ca
               <View style={styles.stationCopy}>
                 <Text style={[styles.stationName, { color: colors.text }]}>{item.name}</Text>
                 <Text style={{ color: colors.textSecondary }}>
-                  {[item.brand, formatMeters(item.distance), item.isSelf ? '셀프' : ''].filter(Boolean).join(' · ')}
+                  {[item.brand, formatMeters(item.distance), item.isSelf ? '셀프' : ''].filter(Boolean).join(' | ')}
                 </Text>
                 {item.price > 0 && <Text style={{ color: colors.text, fontWeight: '700' }}>
                   {FUEL_LABELS[fuel]} {item.price.toLocaleString('ko-KR')}원/L
-                  {stations.length > 1 && item.price === lowest ? ' · 목록 최저가' : ''}
+                  {stations.length > 1 && item.price === lowest ? ' | 목록 최저가' : ''}
                 </Text>}
               </View>
               <Ionicons name={selected ? 'chevron-up' : 'chevron-down'} size={20} color={colors.textSecondary} />

@@ -719,7 +719,7 @@ export default function SearchResultsScreen() {
             <View style={searchIncomplete && styles.countRow}>
               <Text style={[styles.countText, { color: colors.textSecondary }, searchIncomplete && styles.countTextInRow]}>
                 {loading ? '검색 중…' : `검색 결과 ${items.length}개`}
-                {searchIncomplete ? ' · 일부는 불러오지 못했어요' : ''}
+                {searchIncomplete ? ', 일부는 불러오지 못했어요' : ''}
               </Text>
               {searchIncomplete && (
                 <Pressable

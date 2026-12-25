@@ -215,13 +215,6 @@ export default function SubmitRidingGuide() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag">
-        <View style={[styles.intro, { backgroundColor: colors.surfaceMuted }]}>
-          <Ionicons name="navigate-outline" size={21} color={colors.tint} />
-          <Text style={[styles.introText, { color: colors.textSecondary }]}>
-            경로 없이 목적지와 추천 이유만 알려주세요.
-          </Text>
-        </View>
-
         <Text style={[styles.sectionTitle, { color: colors.text }]}>대표 목적지 *</Text>
         {primary ? (
           <View
@@ -293,7 +286,7 @@ export default function SubmitRidingGuide() {
 
         <Text style={[styles.sectionTitle, { color: colors.text }]}>함께 들를 곳</Text>
         <Text style={[styles.hint, { color: colors.textSecondary }]}>
-          최대 7곳 · 꼭 순서대로 들르지 않아도 돼요.
+          최대 7곳
         </Text>
         {stops.map((stop) => (
           <View key={stop.key} style={[styles.stopCard, { borderColor: colors.border }]}>
@@ -448,14 +441,6 @@ export default function SubmitRidingGuide() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { padding: 20, paddingBottom: 44 },
-  intro: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    padding: 14,
-    borderRadius: 14,
-  },
-  introText: { flex: 1, fontSize: 13, lineHeight: 20 },
   sectionTitle: { fontSize: 14, fontWeight: '700', marginTop: 20, marginBottom: 8 },
   hint: { fontSize: 12, lineHeight: 18, marginTop: -3, marginBottom: 9 },
   input: {

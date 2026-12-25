@@ -694,7 +694,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
       ? describeArrivalClosure(arrivalHours, new Date(Date.now() + route.duration * 1000))
       : null;
     if (closure) {
-      appAlert('도착할 때 영업하지 않아요', closure, [
+      appAlert(closure.title, closure.message, [
         { text: '취소', style: 'cancel' },
         { text: '안내 시작', onPress: () => startGuide(true) },
       ]);
@@ -823,7 +823,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
   // 위치 문제는 원인마다 할 일 한 줄과 해결 버튼으로 알린다(NAV-201).
   const recheckLocation = () => setLocationAttempt((value) => value + 1);
   const locationIssue: { title: string; message?: string; action: string; onPress: () => void } = locationBlocked
-    ? { title: '위치 이용·전달에 동의해 주세요', action: '위치정보 설정', onPress: () => router.push('/location-privacy' as Href) }
+    ? { title: '위치 이용과 전달에 동의해 주세요', action: '위치정보 설정', onPress: () => router.push('/location-privacy' as Href) }
     : locationError === 'permission'
       ? { title: '위치 권한을 허용해 주세요', action: '설정 열기', onPress: () => { void Linking.openSettings().catch(() => {}); } }
       : locationError === 'services'

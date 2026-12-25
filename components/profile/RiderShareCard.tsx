@@ -134,7 +134,7 @@ export default function RiderShareCard({
             )}
           </View>
 
-          <Text style={styles.footer}>달리고 · 발견하고 · 기록하다</Text>
+          <Text style={styles.footer}>달리고, 발견하고, 기록하다</Text>
         </View>
 
         <Pressable

@@ -311,14 +311,14 @@ export default function SettingsScreen() {
         약관 및 정책
       </Text>
       {nativeUI ? <NativeSettingsGroup rows={[
-        { key: 'location-privacy', label: '위치정보 동의·기록 관리', onPress: () => router.push('/location-privacy' as any), chevron: true },
+        { key: 'location-privacy', label: '위치정보 동의 및 기록 관리', onPress: () => router.push('/location-privacy' as any), chevron: true },
         { key: 'terms', label: '서비스 이용약관', onPress: () => router.push('/legal/terms' as any), chevron: true },
         { key: 'privacy', label: '개인정보 처리방침', onPress: () => router.push('/legal/privacy' as any), chevron: true },
         { key: 'location', label: '위치기반 서비스 이용약관', onPress: () => router.push('/legal/location' as any), chevron: true },
       ]} /> : <View style={infoMenuRowsStyle}>
       <Pressable accessibilityRole="button" onPress={() => router.push('/location-privacy' as any)}
         style={infoLinkStyle}>
-        <Text style={[styles.linkText,{ color: colors.text }]}>위치정보 동의·기록 관리</Text>
+        <Text style={[styles.linkText,{ color: colors.text }]}>위치정보 동의 및 기록 관리</Text>
         <Text style={[styles.linkArrow,{ color: colors.textSecondary }]}>›</Text>
       </Pressable>
       <Pressable

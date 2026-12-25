@@ -66,13 +66,13 @@ export default function LocationPrivacyPanel({ view = 'overview' }: { view?: 'ov
     setRides(old => more ? [...old,...rows] : rows); setLoadedRides(true);
   }
   function requestCorrection(id: string) {
-    void run(async () => { await Linking.openURL(`mailto:${LEGAL_OPERATOR.contactEmail}?subject=${encodeURIComponent('위치정보 열람·정정 요청')}&body=${encodeURIComponent(`대상 자료: ${id}\n요청 내용:\n\n비밀번호나 인증 코드는 보내지 마세요.`)}`); });
+    void run(async () => { await Linking.openURL(`mailto:${LEGAL_OPERATOR.contactEmail}?subject=${encodeURIComponent('위치정보 열람 및 정정 요청')}&body=${encodeURIComponent(`대상 자료: ${id}\n요청 내용:\n\n비밀번호나 인증 코드는 보내지 마세요.`)}`); });
   }
   const button = (label: string, onPress: () => void, disabled = false) => <Pressable accessibilityRole="button"
     accessibilityState={{disabled:busy || disabled}} disabled={busy || disabled} onPress={onPress}
     style={({pressed})=>[styles.button,(busy || disabled || pressed) && styles.disabled]}><Text style={styles.label}>{label}</Text></Pressable>;
 
-  const recordsInquiry = button('열람·정정·삭제 문의',()=>requestCorrection('위치정보 자료'));
+  const recordsInquiry = button('열람, 정정, 삭제 문의',()=>requestCorrection('위치정보 자료'));
   const active = state.status==='active' && state.version===LOCATION_CONSENT_VERSION;
   return <PostHogMaskView style={styles.screen}><ScrollView contentContainerStyle={styles.content}>
     {view==='overview' ? <>
@@ -85,38 +85,38 @@ export default function LocationPrivacyPanel({ view = 'overview' }: { view?: 'ov
       </View>
       {state.actor && <View style={styles.setting}>
         <View style={styles.settingText}><Text style={styles.label}>방문 기록 저장</Text>
-          <Text style={styles.body}>도착 장소·시각·바이크 정보를 기록해요. 꺼도 기존 기록은 유지돼요.</Text></View>
+          <Text style={styles.body}>도착 장소, 시각, 바이크 정보를 기록해요. 꺼도 기존 기록은 유지돼요.</Text></View>
         <Switch accessibilityLabel="방문 기록 저장" value={state.historyAllowed} disabled={busy || !active}
           onValueChange={value=>{void run(()=>state.setHistoryAllowed(value));}} />
       </View>}
       <View style={styles.menuList}>
         {button(active || state.status==='paused' ? '동의 범위 변경' : '위치정보 이용 동의',()=>router.navigate('/location-privacy/consent' as Href))}
-        {button('내 기록 열람·삭제',()=>router.navigate('/location-privacy/records' as Href))}
+        {button('내 기록 열람 및 삭제',()=>router.navigate('/location-privacy/records' as Href))}
         {button('위치정보 동의 철회',()=>confirm('위치정보 동의를 철회할까요?',
-          '위치 이용·길안내를 중지하고 방문·완주 기록 및 이용·제공 내역을 삭제해요. 리뷰·즐겨찾기는 유지돼요. 삭제 자료는 복구할 수 없어요.',async()=>{
+          '위치 이용과 길안내를 중지하고 방문 및 완주 기록, 이용 및 제공 내역을 삭제해요. 리뷰와 즐겨찾기는 유지돼요. 삭제 자료는 복구할 수 없어요.',async()=>{
             await state.change('withdraw'); setEvents([]); setRides([]);
           }))}
       </View>
     </> : <>
       <View style={styles.menuList}>
         {state.actor && button('방문 기록',()=>{setRecordType('visits'); void run(()=>loadRides());})}
-        {button('이용·제공 내역',()=>{setRecordType('usage'); void run(()=>loadEvents());})}
+        {button('이용 및 제공 내역',()=>{setRecordType('usage'); void run(()=>loadEvents());})}
         {recordsInquiry}
       </View>
       {recordType==='usage' && <>
-        <Text style={styles.body}>처리 시각·목적·공급자·결과만 6개월 보관 후 정리해요. GPS 좌표·주소·검색어는 이 내역에 저장하지 않아요.</Text>
+        <Text style={styles.body}>처리 시각, 목적, 공급자, 결과만 6개월 보관 후 정리해요. GPS 좌표, 주소, 검색어는 이 내역에 저장하지 않아요.</Text>
         {loadedEvents && !events.length && <Text style={styles.body}>보관 중인 내역이 없어요.</Text>}
         {events.map(e=><View key={e.id} style={styles.card}>
-          <Text style={styles.label}>{PURPOSE_LABELS[e.purpose]} · {RECIPIENT_LABELS[e.recipient]}</Text>
-          <Text style={styles.body}>{new Date(e.created_at).toLocaleString('ko-KR')} · {e.outcome==='completed'
-            ? '요청 응답 수신(서비스 성공 여부 아님)' : e.outcome==='failed' ? '요청 실패·중지' : '요청됨·결과 미확인'}</Text>
+          <Text style={styles.label}>{PURPOSE_LABELS[e.purpose]} | {RECIPIENT_LABELS[e.recipient]}</Text>
+          <Text style={styles.body}>{new Date(e.created_at).toLocaleString('ko-KR')} | {e.outcome==='completed'
+            ? '요청 응답 수신(서비스 성공 여부 아님)' : e.outcome==='failed' ? '요청 실패 또는 중지' : '요청됨, 결과 미확인'}</Text>
           {button('이 내역 정정 요청',()=>requestCorrection(e.id))}
         </View>)}
         {!!events.length && button('내역 더 보기',()=>{void run(()=>loadEvents(true));})}
         {!!events.length && button('조회한 내역 내보내기',()=>{void run(async()=>{await Share.share({message:JSON.stringify(events,null,2)});});})}
       </>}
       {recordType==='visits' && <>
-        <Text style={styles.body}>집·회사 통계 제외 기록도 열람·삭제할 수 있어요.</Text>
+        <Text style={styles.body}>집과 회사 통계에서 제외한 기록도 열람하고 삭제할 수 있어요.</Text>
         {loadedRides && !rides.length && <Text style={styles.body}>보관 중인 기록이 없어요.</Text>}
         {rides.map(r=><View key={r.id} style={styles.card}>
           <Text style={styles.label}>{r.name}</Text><Text style={styles.body}>{new Date(r.created_at).toLocaleString('ko-KR')}</Text>
@@ -124,15 +124,15 @@ export default function LocationPrivacyPanel({ view = 'overview' }: { view?: 'ov
           {r.latitude!==null && r.longitude!==null && <Text style={styles.body}>좌표: {r.latitude}, {r.longitude}</Text>}
           {!!r.bike_model && <Text style={styles.body}>{r.bike_model}</Text>}
           {button('정정 요청',()=>requestCorrection(r.id))}
-          {button('이 기록 삭제',()=>confirm('이 기록을 삭제할까요?','복구할 수 없어요. 리뷰·즐겨찾기는 유지돼요.',async()=>{
+          {button('이 기록 삭제',()=>confirm('이 기록을 삭제할까요?','복구할 수 없어요. 리뷰와 즐겨찾기는 유지돼요.',async()=>{
             await state.change('delete_ride',r.id,r.kind); await loadRides();
           }))}
         </View>)}
         {!!rides.length && button('기록 더 보기',()=>{void run(()=>loadRides(true));})}
-        {button('방문·완주 기록 전체 삭제',()=>confirm('방문·완주 기록을 모두 삭제할까요?',
-          '복구할 수 없어요. 리뷰·즐겨찾기와 현재 위치 이용 선택은 유지돼요.',async()=>{await state.change('delete_history'); setRides([]);}))}
+        {button('방문 및 완주 기록 전체 삭제',()=>confirm('방문 및 완주 기록을 모두 삭제할까요?',
+          '복구할 수 없어요. 리뷰, 즐겨찾기, 현재 위치 이용 선택은 유지돼요.',async()=>{await state.change('delete_history'); setRides([]);}))}
         {button('방문 기록 보유 동의 철회',()=>confirm('방문 기록 보유 동의를 철회할까요?',
-          '기존 방문·완주 기록과 관련 내역을 삭제하고 새 저장을 꺼요. 지도·길안내와 리뷰·즐겨찾기는 유지돼요.',async()=>{
+          '기존 방문 및 완주 기록과 관련 내역을 삭제하고 새 저장을 꺼요. 지도, 길안내, 리뷰, 즐겨찾기는 유지돼요.',async()=>{
             await state.change('withdraw_history'); setRides([]); setEvents([]);
           }))}
       </>}

@@ -58,7 +58,7 @@ export default function ReportSheet({ visible, onClose, targetType, targetId }: 
     setSubmitting(true);
     try {
       await submitReport({ targetType, targetId, reason, description });
-      toast.success('신고가 접수되었습니다.', '검토 후 조치됩니다.');
+      toast.success('신고했어요.');
       handleClose();
     } catch (error: any) {
       toast.error('신고에 실패했습니다.', error.message);

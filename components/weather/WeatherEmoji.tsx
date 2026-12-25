@@ -50,7 +50,7 @@ const androidWeatherIcons: Record<string, { label: string; glyphs: WeatherGlyph[
   '🌧️': { label: '비', glyphs: [...cloudWithPrecipitation, rain, { ...rain, x: 0.52, y: 0.7 }] },
   '🌨️': { label: '눈 또는 비와 눈', glyphs: [...cloudWithPrecipitation, snow, { ...snow, x: 0.52, y: 0.68 }] },
   '⛈️': {
-    label: '천둥·번개',
+    label: '천둥번개',
     glyphs: [
       { ...cloudWithPrecipitation[0], color: '#657B98' },
       { ...cloudWithPrecipitation[1], color: '#A8BDD3' },

@@ -45,7 +45,7 @@ function describeKma(
   night: boolean,
   lgt = 0,
 ): { condition: string; emoji: string } {
-  if (lgt > 0) return { condition: '천둥·번개', emoji: '⛈️' };
+  if (lgt > 0) return { condition: '천둥번개', emoji: '⛈️' };
   if (pty === 1) return { condition: '비', emoji: '🌧️' };
   if (pty === 2) return { condition: '비/눈', emoji: '🌨️' };
   if (pty === 3) return { condition: '눈', emoji: '🌨️' };
@@ -94,11 +94,11 @@ export function weatherComment(hours: KmaHour[], feels: number, windMs: number, 
   const lightningIdx = later.findIndex(isLightning);
   const rainIdx = later.findIndex(isRainy);
 
-  if (isLightning(now)) return '천둥·번개 위험, 지금은 쉬세요';
+  if (isLightning(now)) return '천둥번개 위험, 지금은 쉬세요';
   if (isSnowy(now)) return '눈이 와요. 오늘은 쉬세요';
   if (isRainy(now)) {
     // 비가 그치더라도 그 뒤나 그 전에 번개가 있으면 그쪽을 알린다.
-    if (lightningIdx >= 0) return `${hourLabel(later[lightningIdx])}쯤 천둥·번개 예보가 있어요`;
+    if (lightningIdx >= 0) return `${hourLabel(later[lightningIdx])}쯤 천둥번개 예보가 있어요`;
     const clear = later.find((h) => !isRainy(h));
     if (clear) return `${hourLabel(clear)}부터 비가 그쳐요`;
     return now.pty > 0 ? '비가 계속 와요. 오늘은 쉬세요' : '곧 비가 와요. 오늘은 쉬세요';
@@ -107,7 +107,7 @@ export function weatherComment(hours: KmaHour[], feels: number, windMs: number, 
   if (feels >= EXTREME_HOT_FEELS) return '매우 더워요. 자주 쉬세요';
   // 가장 먼저 도달하는 위험을 안내하고, 같은 시각이면 번개를 우선한다.
   if (lightningIdx >= 0 && (rainIdx === -1 || lightningIdx <= rainIdx)) {
-    return `${hourLabel(later[lightningIdx])}쯤 천둥·번개 예보가 있어요`;
+    return `${hourLabel(later[lightningIdx])}쯤 천둥번개 예보가 있어요`;
   }
   if (rainIdx >= 0) return `${hourLabel(later[rainIdx])}쯤 ${isSnowy(later[rainIdx]) ? '눈이' : '비가'} 와요`;
   if (windMs >= 7) return '바람이 강해요. 옆바람 조심하세요';
@@ -153,8 +153,8 @@ export interface RouteWeatherWarning {
   regions: string[];
   /** 위험 기상이 예상되는 지점 수 */
   count: number;
-  /** 가장 심한 상태 — 천둥·번개 > 눈 > 비 > 강수 예보 순 */
-  worstCondition: '천둥·번개' | '눈' | '비' | '강수 예보';
+  /** 가장 심한 상태 — 천둥번개 > 눈 > 비 > 강수 예보 순 */
+  worstCondition: '천둥번개' | '눈' | '비' | '강수 예보';
   /** 위험 지점들의 향후 3시간 최대 강수확률(%) */
   maxPop: number;
 }
@@ -192,7 +192,7 @@ export async function checkRouteWeather(
     );
 
     let maxPop = 0;
-    let severity = 0; // 1=강수 예보(확률만) 2=비 3=눈 4=천둥·번개
+    let severity = 0; // 1=강수 예보(확률만) 2=비 3=눈 4=천둥번개
     const hazardPoints: { latitude: number; longitude: number }[] = [];
     for (const r of results) {
       if (!r || r.hours.length === 0) continue;
@@ -215,7 +215,7 @@ export async function checkRouteWeather(
     );
     const regions = [...new Set(names.filter((n): n is string => !!n))].slice(0, 3);
 
-    const worstCondition = (['강수 예보', '비', '눈', '천둥·번개'] as const)[severity - 1];
+    const worstCondition = (['강수 예보', '비', '눈', '천둥번개'] as const)[severity - 1];
     return { regions, count: hazardPoints.length, worstCondition, maxPop };
   } catch {
     return null;
@@ -272,10 +272,10 @@ export const WARNING_RIDER_TIPS: Record<string, string> = {
   호우: '빗길은 제동거리가 길어지고 수막현상 위험이 있어요. 감속하고 급제동을 피하세요.',
   태풍: '강풍과 폭우가 함께 와요. 라이딩을 미루는 게 안전해요.',
   강풍: '옆바람에 차선 이탈 위험이 있어요. 감속하고 대형차 옆을 피하세요.',
-  대설: '노면 적설·결빙은 이륜차에 극히 위험해요. 라이딩을 미루세요.',
-  한파: '블랙아이스 위험이 있어요. 그늘진 커브·다리 위를 특히 조심하세요.',
+  대설: '눈 쌓인 길과 빙판은 이륜차에 극히 위험해요. 라이딩을 미루세요.',
+  한파: '블랙아이스 위험이 있어요. 그늘진 커브와 다리 위를 특히 조심하세요.',
   안개: '시야가 짧아져요. 전조등을 켜고 감속, 차간 거리를 넉넉히 두세요.',
-  건조: '산불 위험이 큰 시기예요. 흡연·불씨에 유의하세요.',
+  건조: '산불 위험이 큰 시기예요. 담배와 불씨에 유의하세요.',
   풍랑: '해안 도로에 월파 위험이 있어요. 해안길 주행을 피하세요.',
   폭풍해일: '해안 저지대가 침수될 수 있어요. 해안길 주행을 피하세요.',
 };
@@ -421,7 +421,9 @@ export async function fetchRidingWeather(latitude: number, longitude: number): P
     const range = data.daily;
     if (range?.date === hours[0].date && Number.isFinite(range.min) &&
         Number.isFinite(range.max) && range.min <= range.max) {
-      daily = { date: range.date, min: Math.round(range.min), max: Math.round(range.max) };
+      // 기상청 최저는 아침, 최고는 낮 예보라 저녁에 더 추워져도 그대로다. 오늘 남은 시간의 예보까지 함께 본다.
+      const today = hours.flatMap((h) => h.date === range.date && h.tmp !== null ? [h.tmp] : []);
+      daily = { date: range.date, min: Math.round(Math.min(range.min, ...today)), max: Math.round(Math.max(range.max, ...today)) };
     }
   } catch (error) {
     throw edgeProviderError('kma', 'forecast', error);

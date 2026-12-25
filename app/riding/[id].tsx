@@ -226,9 +226,6 @@ export default function RidingGuideDetailScreen() {
           ))}
         </NaverMapView>
       </View>
-      <Text style={[styles.mapHint, { color: colors.textSecondary }]}>
-        추천 순서예요. 꼭 순서대로 들르지 않아도 돼요.
-      </Text>
 
       {guide.featuredRoads.length > 0 && (
         <View style={styles.section}>
@@ -312,7 +309,6 @@ const styles = StyleSheet.create({
   tagText: { fontSize: 12, fontWeight: '700' },
   mapWrap: { height: 280, borderRadius: 18, overflow: 'hidden', borderWidth: 1, marginTop: 24 },
   map: { flex: 1 },
-  mapHint: { fontSize: 12, lineHeight: 18, marginTop: 9 },
   section: { marginTop: 30 },
   sectionTitle: { fontSize: 21, fontWeight: '900', marginBottom: 13 },
   roadItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, marginBottom: 10 },

@@ -169,14 +169,14 @@
   [(UIButton *)self.actions.arrangedSubviews.firstObject setTitle:self.owner.courseMode ? @"코스를 종료하고 목적지 변경" : @"목적지 변경" forState:UIControlStateNormal];
   NSString *fuel=[self.owner.prod isEqual:@"B034"] ? @"고급휘발유" : @"휘발유";
   NSString *basis=[self.owner.positionSource isEqual:@"start"] ? @"출발지 기준" : [self.owner.positionSource isEqual:@"recent"] ? @"최근 위치 기준" : @"현재 위치 기준";
-  self.status.text=self.station ? [NSString stringWithFormat:@"%@ · 오피넷 제공 가격\n선택하면 경로 미리보기로 이동합니다.",fuel] : self.owner.errorMessage;
+  self.status.text=self.station ? [NSString stringWithFormat:@"%@ | 오피넷 제공 가격\n선택하면 경로 미리보기로 이동합니다.",fuel] : self.owner.errorMessage;
   if (!self.station && !self.owner.errorMessage) {
     if (self.owner.loading) self.status.text=self.owner.progressRadius>5000 ?
-      [NSString stringWithFormat:@"주변 주유소가 5곳 미만이라 반경 %ldkm까지 넓혀 다시 검색 중이에요.\n%@ · %@ · 확인된 주유소 %ld곳",(long)self.owner.progressRadius/1000,basis,fuel,(long)self.owner.foundCount] :
+      [NSString stringWithFormat:@"주변 주유소가 5곳 미만이라 반경 %ldkm까지 넓혀 다시 검색 중이에요.\n%@ | %@ | 확인된 주유소 %ld곳",(long)self.owner.progressRadius/1000,basis,fuel,(long)self.owner.foundCount] :
       [NSString stringWithFormat:@"%@ 반경 5km에서 %@ 주유소를 찾고 있어요…",basis,fuel];
-    else if (self.owner.partial) self.status.text=[NSString stringWithFormat:@"반경 %ldkm 검색 중 일부 가격을 불러오지 못했어요. %@\n%@ · %@ · 새로고침해 다시 확인해 주세요.",(long)self.owner.radius/1000,self.owner.stations.count ? @"확인된 주유소만 표시해요." : @"주유소가 없는 것으로 확인된 것은 아니에요.",basis,fuel];
+    else if (self.owner.partial) self.status.text=[NSString stringWithFormat:@"반경 %ldkm 검색 중 일부 가격을 불러오지 못했어요. %@\n%@ | %@ | 새로고침해 다시 확인해 주세요.",(long)self.owner.radius/1000,self.owner.stations.count ? @"확인된 주유소만 표시해요." : @"주유소가 없는 것으로 확인된 것은 아니에요.",basis,fuel];
     else if (!self.owner.stations.count) self.status.text=[NSString stringWithFormat:@"%@ 반경 %ldkm까지 검색했지만 가격이 확인되는 %@ 주유소가 없어요.\n다른 유종을 선택하거나 위치를 옮긴 뒤 새로고침해 주세요.",basis,(long)self.owner.radius/1000,fuel];
-    else self.status.text=[NSString stringWithFormat:@"%@ 반경 %ldkm · %@ · %lu곳 · 직선거리%@\n오피넷 제공 가격으로 현장 가격과 다를 수 있어요.",basis,(long)self.owner.radius/1000,fuel,(unsigned long)self.owner.stations.count,self.owner.stations.count<5 && self.owner.radius==30000 ? @" · 30km까지 검색했어요" : @""];
+    else self.status.text=[NSString stringWithFormat:@"%@ 반경 %ldkm | %@ | %lu곳 | 직선거리%@\n오피넷 제공 가격으로 현장 가격과 다를 수 있어요.",basis,(long)self.owner.radius/1000,fuel,(unsigned long)self.owner.stations.count,self.owner.stations.count<5 && self.owner.radius==30000 ? @" | 30km까지 검색했어요" : @""];
   }
   [self.table reloadData];
 }
@@ -187,7 +187,7 @@
   cell.backgroundColor=UIColor.clearColor; cell.selectionStyle=UITableViewCellSelectionStyleNone;
   UIListContentConfiguration *config=[UIListContentConfiguration subtitleCellConfiguration];
   config.text=station[@"name"]; config.textProperties.font=MMPreferredAppFont(UIFontTextStyleHeadline); config.textProperties.numberOfLines=2;
-  config.secondaryText=[NSString stringWithFormat:@"%@  ·  %@원/L  ·  %.1fkm",station[@"brand"],
+  config.secondaryText=[NSString stringWithFormat:@"%@  |  %@원/L  |  %.1fkm",station[@"brand"],
     [NSNumberFormatter localizedStringFromNumber:station[@"price"] numberStyle:NSNumberFormatterDecimalStyle],[station[@"distance"] doubleValue]/1000];
   config.secondaryTextProperties.numberOfLines=0; config.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(16,12,16,12); cell.contentConfiguration=config;
   UIView *background=[UIView new]; background.backgroundColor=[self surface:0.96 dark:0.095]; background.layer.cornerRadius=12; cell.backgroundView=background;

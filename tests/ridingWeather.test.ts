@@ -33,15 +33,15 @@ test('강수·낙뢰·강풍 감점은 그대로다', () => {
 
 test('문구는 지금의 위험, 심한 추위·더위, 곧 올 비, 바람, 일반 순서로 하나만 고른다', () => {
   const cases: [string, string][] = [
-    [comment(-20, hours({ 0: { lgt: 1, pty: 1 } })), '천둥·번개 위험, 지금은 쉬세요'],
+    [comment(-20, hours({ 0: { lgt: 1, pty: 1 } })), '천둥번개 위험, 지금은 쉬세요'],
     [comment(-20, hours({ 0: { pty: 3 } })), '눈이 와요. 오늘은 쉬세요'],
     [comment(20, hours({}, { pty: 1, pop: 80 })), '비가 계속 와요. 오늘은 쉬세요'],
     [comment(20, hours({}, { pop: 70 })), '곧 비가 와요. 오늘은 쉬세요'],
     [comment(20, hours({ 0: { pty: 1 }, 1: { pop: 80 } })), '11시부터 비가 그쳐요'],
-    [comment(20, hours({ 0: { pty: 1 }, 5: { lgt: 1 } })), '14시쯤 천둥·번개 예보가 있어요'],
+    [comment(20, hours({ 0: { pty: 1 }, 5: { lgt: 1 } })), '14시쯤 천둥번개 예보가 있어요'],
     [comment(-5, hours({ 3: { pty: 1 } })), '매우 추워요. 오늘은 쉬세요'],
     [comment(35), '매우 더워요. 자주 쉬세요'],
-    [comment(20, hours({ 3: { lgt: 1, pty: 1 } })), '12시쯤 천둥·번개 예보가 있어요'],
+    [comment(20, hours({ 3: { lgt: 1, pty: 1 } })), '12시쯤 천둥번개 예보가 있어요'],
     [comment(20, hours({ 3: { pty: 1 } }), 9), '12시쯤 비가 와요'],
     [comment(1, hours({ 3: { pty: 3 } })), '12시쯤 눈이 와요'],
     [comment(3, hours(), 7), '바람이 강해요. 옆바람 조심하세요'],

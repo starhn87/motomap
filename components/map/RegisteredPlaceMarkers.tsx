@@ -16,7 +16,7 @@ export function markerCaptionColors(dark: boolean, temporarilyClosed = false) {
 }
 
 export function markerCaption(name: string, temporarilyClosed: boolean): string {
-  return temporarilyClosed ? `임시 휴업 · ${name}` : name;
+  return temporarilyClosed ? `${name} (임시 휴업)` : name;
 }
 
 const RegisteredPlaceMarkers = memo(function RegisteredPlaceMarkers({

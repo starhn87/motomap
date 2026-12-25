@@ -551,7 +551,7 @@ export default function PointSearchModal({
             fuel ? (
               <View style={styles.searchIssue}>
                 <Text style={{ color: colors.text, fontWeight: '700' }}>{title}</Text>
-                <Text style={{ color: colors.textSecondary }}>{searchIssue ?? '현재 위치에서 가까운 순서 · 직선거리'}</Text>
+                <Text style={{ color: colors.textSecondary }}>{searchIssue ?? '현재 위치에서 가까운 순서 | 직선거리'}</Text>
                 {searchIssue && guideSearchCenter && (
                   <Pressable accessibilityRole="button" onPress={() => handleChange(query)} style={styles.searchRetry}>
                     <Text style={{ color: colors.tint, fontWeight: '700' }}>다시 시도</Text>

@@ -45,7 +45,7 @@ export function useVoiceSearch(onResult: (text: string, isFinal: boolean) => voi
       return;
     }
     if (e.error === 'not-allowed') {
-      reportIssue('마이크·음성 인식 권한이 필요해요.');
+      reportIssue('마이크와 음성 인식 권한이 필요해요.');
       return;
     }
     // 인식기 자체가 없는 환경(시뮬레이터 등)과 일시적 실패를 구분한다
@@ -73,7 +73,7 @@ export function useVoiceSearch(onResult: (text: string, isFinal: boolean) => voi
     const { granted } = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
     if (generation !== requestGeneration.current) return;
     if (!granted) {
-      reportIssue('설정에서 마이크·음성 인식 권한을 켜주세요.');
+      reportIssue('설정에서 마이크와 음성 인식 권한을 켜주세요.');
       return;
     }
     mine.current = true;

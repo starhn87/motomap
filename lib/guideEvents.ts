@@ -205,7 +205,7 @@ async function nearbyPlaces() {
     }
     const picked = await KakaoNavi.showGuideOptions(
       '근처 라이더 장소로 안내',
-      places.map((p) => `${p.name} · ${formatMeters(p.dist)}`),
+      places.map((p) => `${p.name} | ${formatMeters(p.dist)}`),
     );
     if (picked < 0) return;
     const target = places[picked];

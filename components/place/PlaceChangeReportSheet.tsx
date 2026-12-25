@@ -138,7 +138,7 @@ export default function PlaceChangeReportSheet({
       // 내부에서 실패를 삼키므로 제보 접수 결과에는 영향을 주지 않는다.
       await registerPushToken(true);
 
-      toast.success('장소 정보를 제보했어요.', '확인 후 반영할게요.');
+      toast.success('제보했어요.');
       bottomSheetRef.current?.close();
     } catch (error: any) {
       toast.error('제보하지 못했어요.', error.message);
@@ -255,10 +255,6 @@ export default function PlaceChangeReportSheet({
             textAlignVertical="top"
           />
 
-          <Text style={[styles.notice, { color: colors.textSecondary }]}>
-            운영자가 확인한 뒤 반영해요.
-          </Text>
-
           <View style={styles.buttons}>
             <Pressable
               accessibilityRole="button"
@@ -341,11 +337,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 11,
     fontSize: 14,
-  },
-  notice: {
-    marginTop: 10,
-    fontSize: 12,
-    lineHeight: 18,
   },
   buttons: {
     flexDirection: 'row',

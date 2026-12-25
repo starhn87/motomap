@@ -78,7 +78,7 @@ test('정상 주유소·일반 POI 유가 매칭과 이륜차 휴게소 제외�
 test('길안내 POI 시트 가격 요약은 휘발유·고급휘발유만 순서대로, 0원은 뺀다', () => {
   const api = fixture(detail);
   assert.equal(api.gas.gasPriceSummary({ ...detail, prices: [{ prod: 'B034', price: 1950, tradeAt: '' }, { prod: 'D047', price: 1500, tradeAt: '' }, { prod: 'B027', price: 1699, tradeAt: '' }] }),
-    `휘발유 ${(1699).toLocaleString()}원 · 고급휘발유 ${(1950).toLocaleString()}원`);
+    `휘발유 ${(1699).toLocaleString()}원 | 고급휘발유 ${(1950).toLocaleString()}원`);
   assert.equal(api.gas.gasPriceSummary({ ...detail, prices: [{ prod: 'B027', price: 0, tradeAt: '' }] }), null);
   assert.equal(api.gas.gasPriceSummary(null), null);
 });
@@ -269,6 +269,12 @@ test('일 최저·최고는 한국 날짜가 같은 공식 극값을 사용하�
   assert.deepEqual(withDaily.hours, hourlyOnly.hours);
   const weather = await fixture(withDaily).weather.fetchRidingWeather(37.5, 127);
   assert.deepEqual(JSON.parse(JSON.stringify(weather.daily)), { date: day, min: 8, max: 21 });
+  // 저녁에 아침 최저보다 추워지면 오늘 남은 예보를 최저로 쓰고, 내일 기온은 섞지 않는다.
+  const hour = withDaily.hours[0];
+  const colder = await fixture({ ...withDaily, hours: [{ ...hour, tmp: -5.5 }, { ...hour, tmp: -8.2 },
+    { ...hour, date: '20261012', tmp: -12 }] }).weather.fetchRidingWeather(37.5, 127);
+  assert.equal(colder.daily?.min, -8);
+  assert.equal(colder.daily?.max, 21);
   const old = await fixture(hourlyOnly).weather.fetchRidingWeather(37.5, 127);
   assert.equal(old.daily, undefined);
 });
