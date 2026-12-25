@@ -40,15 +40,29 @@ test('공유 장소는 켜진 앱의 지도에서 바로 열고 콜드 스타트
   const opened: string[] = [];
   const forms = ['https://motomap.kr/place/p-1', 'https://motomap.kr/place/p-1/?utm=x', 'ridemap://place/p-1', 'ridemap:///place/p-1'];
   for (const path of forms) {
-    // 동의·로그인 화면처럼 지도가 없으면 기존 라우트가 받는다.
-    assert.equal(redirect({ path, initial: false }), path);
     assert.equal(redirect({ path, initial: true }), '/?focusPlaceId=p-1&focusTs=link&focusSource=share');
   }
   links.setPlaceLinkHandler((id) => opened.push(id));
   for (const path of forms) assert.equal(redirect({ path, initial: false }), null);
   assert.deepEqual(opened, forms.map(() => 'p-1'));
   links.setPlaceLinkHandler(null);
-  assert.equal(redirect({ path: forms[0], initial: false }), forms[0]);
+});
+
+test('지도가 없을 때 받은 링크는 맡아 두었다가 지도가 나타나면 마지막 것만 한 번 연다', () => {
+  const redirect = fixture(nativeKey);
+  assert.equal(redirect({ path: 'ridemap://place/p-1', initial: false }), null);
+  assert.equal(redirect({ path: 'ridemap://place/p-2', initial: false }), null);
+  assert.equal(links.getHeldPlaceLink(), 'p-2');
+  assert.equal(links.takeHeldPlaceLink(), 'p-2');
+  assert.equal(links.takeHeldPlaceLink(), null);
+
+  const opened: string[] = [];
+  redirect({ path: 'ridemap://place/p-1', initial: false });
+  links.setPlaceLinkHandler((id) => opened.push(id));
+  redirect({ path: 'ridemap://place/p-3', initial: false });
+  assert.deepEqual(opened, ['p-3']);
+  assert.equal(links.takeHeldPlaceLink(), null, '더 새로운 링크를 연 뒤에 옛 링크로 돌아가지 않는다');
+  links.setPlaceLinkHandler(null);
 });
 
 test('키가 없거나 잘못된 설정에서는 다른 스킴을 추측해서 차단하지 않는다', () => {
@@ -76,7 +90,7 @@ test('설치된 Router의 실제 warm 구독은 카카오 콜백에서 화면 �
   await receive({ url: `kakao${nativeKey}://oauth?code=test-code` });
   await receive({ url: `kakao${nativeKey}://oauth?error=access_denied` });
   assert.deepEqual(navigations, []);
-  const share = 'https://motomap.kr/place/test-place';
+  const share = 'https://motomap.kr/riding/test-ride';
   await receive({ url: share });
   assert.deepEqual(navigations, [share]);
   cleanup();

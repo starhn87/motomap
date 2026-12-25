@@ -37,7 +37,7 @@ import { fetchPlaceById, usePlace } from '@/hooks/usePlace';
 import { useWeather, weatherGridCoordinate } from '@/hooks/useWeather';
 import { useMapDeepLinks } from '@/hooks/useMapDeepLinks';
 import { focusPlaceOnMap, setMapFocusOverride } from '@/lib/mapFocus';
-import { setPlaceLinkHandler } from '@/lib/placeLinks';
+import { getHeldPlaceLink, setPlaceLinkHandler, takeHeldPlaceLink } from '@/lib/placeLinks';
 import { getStartupNotificationPlaceId } from '@/lib/push';
 import { queryClient } from '@/lib/queryClient';
 import { queryKeys } from '@/lib/queryKeys';
@@ -173,9 +173,10 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   }, [overlay, isMapFocused]);
 
   // 켜진 앱에서 받은 공유 링크는 이 지도에서 바로 연다.
+  const openPlaceLinkRef = useRef<(placeId: string) => void>(() => {});
   useEffect(() => {
     if (overlay) return;
-    setPlaceLinkHandler((placeId) => focusPlaceOnMap(placeId, { source: 'share' }));
+    setPlaceLinkHandler((placeId) => openPlaceLinkRef.current(placeId));
     return () => setPlaceLinkHandler(null);
   }, [overlay]);
 
@@ -187,7 +188,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   );
   // 콜드 스타트의 장소 링크·알림. undefined는 좌표 대기, null은 대상이 없거나 제때 받지 못한 상태다.
   const [startupPlaceId] = useState(() =>
-    overlay || mapCameraAtMount ? null : overlayParams.focusPlaceId ?? getStartupNotificationPlaceId());
+    overlay || mapCameraAtMount ? null : overlayParams.focusPlaceId ?? getHeldPlaceLink() ?? getStartupNotificationPlaceId());
   const [startupPlace, setStartupPlace] = useState<Place | null | undefined>(() => startupPlaceId ? undefined : null);
   useEffect(() => {
     if (!startupPlaceId) return;
@@ -247,6 +248,12 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     mapReady, backgroundColor: colors.background, waitForTransition: overlay,
   });
   const [mapPresentationReady, setMapPresentationReady] = useState(false);
+  // 지도가 없을 때 받아 맡아 둔 공유 링크를 지도가 나타난 뒤 연다.
+  useEffect(() => {
+    if (overlay || !mapPresentationReady) return;
+    const placeId = takeHeldPlaceLink();
+    if (placeId) focusPlaceOnMap(placeId, { source: 'share' });
+  }, [overlay, mapPresentationReady]);
   const didCenterOnUserRef = useRef(false);
   const [locationRetry, setLocationRetry] = useState(0);
   useLayoutEffect(() => {
@@ -705,6 +712,14 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     handleBottomSheetClose();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 새 요청이 온 순간의 선택만 본다
   }, [overlay, isMapFocused, overlayParams.focusTs]);
+  // 링크는 지도가 보이는 중에도 받는 즉시 이전 장소를 치운다. 새 장소를 조회하고 시트를 바꾸는 동안 남아 보였다.
+  openPlaceLinkRef.current = (placeId) => {
+    if (tempPlace || (selectedPlace && selectedPlace.id !== placeId)) {
+      setDroppingStale(true);
+      handleBottomSheetClose();
+    }
+    focusPlaceOnMap(placeId, { source: 'share' });
+  };
   const placeDetailOpen = selectedPlace !== null || tempPlace !== null;
   useEffect(() => { if (placeDetailOpen) setDroppingStale(false); }, [placeDetailOpen]);
   const sheetHandoff = usePlaceSheetHandoff(placeDetailOpen, openInstantlyRef);

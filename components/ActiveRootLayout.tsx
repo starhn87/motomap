@@ -8,7 +8,7 @@ import Constants from 'expo-constants';
 import { useFonts } from 'expo-font';
 import { Stack, router, type NativeStackNavigationOptions } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -218,6 +218,9 @@ function ActiveRootLayout({ onReady }: { onReady?: () => void }) {
   const privacyActor = useLocationPrivacyStore((state) => state.actor);
   const privacyError = useLocationPrivacyStore((state) => state.error);
   const privacyScope = useRef<string | null | undefined>(undefined);
+  // Android에서 '뒤로' 나가면 화면만 사라지고 스토어는 남는다. 다시 열 때 이전 상태로 Stack을 먼저 만들면 아래에서 복원을
+  // 시작하는 순간 Stack이 내려가고, 링크로 받은 첫 화면이 함께 사라진다(SHARE-004).
+  const [restoreStarted, setRestoreStarted] = useState(false);
 
   useEffect(() => {
     // 세션의 계정이 확인되면 프로필·약관과 위치 설정을 병렬로 조회한다.
@@ -247,6 +250,7 @@ function ActiveRootLayout({ onReady }: { onReady?: () => void }) {
 
   useEffect(() => {
     initialize();
+    setRestoreStarted(true);
     loadMode();
     void useMapStore.getState().loadShowFavorites();
     const appKey = Constants.expoConfig?.extra?.kakaoNativeAppKey as string | undefined;
@@ -259,6 +263,7 @@ function ActiveRootLayout({ onReady }: { onReady?: () => void }) {
   }, [initialize, loadMode]);
 
   if (!loaded) return null;
+  if (!restoreStarted) return <ServiceLoadingScreen />;
   // 같은 1.2.8 테스트 바이너리라도 중지 브리지가 없는 앱에는 새 위치 기능을 열지 않는다.
   if (Platform.OS === 'ios' && nativeCapabilities.bridgeVersion < 2) return <ServiceResumeScreen storeUrl={APP_STORE_URL} />;
   // 기존 계정의 새 동의를 확인하기 전 지도 Stack·개인 기록 동기화를 마운트하지 않는다.
