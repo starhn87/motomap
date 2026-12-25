@@ -63,7 +63,6 @@ import { usePlaceSheetHandoff } from '@/components/map/usePlaceSheetHandoff';
 import MapOverlayLayer from '@/components/map/MapOverlayLayer';
 import GasStationMarker from '@/components/map/GasStationMarker';
 import GasStationCard from '@/components/map/GasStationCard';
-import FavoritesFab from '@/components/map/FavoritesFab';
 import WeatherFab from '@/components/map/WeatherFab';
 import MapControlButton from '@/components/map/MapControlButton';
 import WeatherSheet from '@/components/map/WeatherSheet';
@@ -942,7 +941,18 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   );
   // 저장값을 읽은 뒤에 보여, 꺼짐에서 켜짐으로 바뀌는 모습이 시작할 때 보이지 않게 한다.
   const favoritesAction = !!user && favoritesSelected !== null && (
-    <FavoritesFab selected={showFavorites} onPress={toggleShowFavorites} top={android ? 0 : 158} />
+    <MapControlButton homeMap
+      accessibilityLabel={showFavorites ? '즐겨찾기 장소 숨기기' : '즐겨찾기 장소 보기'}
+      accessibilityRole="button"
+      onPress={toggleShowFavorites}
+      containerStyle={[styles.favFabPosition, { top: android ? 4 : 162 }]}
+      style={styles.favFab}>
+      <Ionicons
+        name={showFavorites ? 'star' : 'star-outline'}
+        size={20}
+        color={showFavorites ? '#FACC15' : colors.textSecondary}
+      />
+    </MapControlButton>
   );
 
   const mapContent =
@@ -1380,6 +1390,25 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 4,
     elevation: 3,
+  },
+  favFabPosition: {
+    position: 'absolute',
+    right: 16,
+    zIndex: 5,
+  },
+  favFab: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    // Glass가 가장자리를 그린다. 별도 테두리는 내부 최소44pt 버튼을 오른쪽으로 민다.
+    borderWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 4,
   },
   // 44pt 버튼의 중심을 내 위치 버튼(bottom 12 + 높이 48)의 중심과 맞춘다.
   gasRefreshAnchor: {
