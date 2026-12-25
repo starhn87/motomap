@@ -56,3 +56,38 @@ test('선택한 카테고리는 주간·야간 모두 색을 채우고 체크를
     assert.equal(chips.filter(chip => chip.props.accessibilityState.selected).length, 1);
   }
 });
+
+test('즐겨찾기 버튼은 날씨 버튼과 크기가 같고 꺼짐·켜짐을 노란 외곽선과 채움으로 구분한다', () => {
+  const weather = loadModule<any>('components/map/WeatherFab.tsx', { ...base('light'), '@/components/weather/WeatherEmoji': 'Emoji' })
+    .default({ weather: { current: { temp: 20, emoji: '☀️' }, gradeColor: 'green' }, open: false });
+  for (const scheme of ['light', 'dark'] as const) {
+    const { default: Fab } = loadModule<any>('components/map/FavoritesFab.tsx', base(scheme));
+    const off = Fab({ selected: false, top: 158 }), on = Fab({ selected: true, top: 158 });
+    const style = flat(off.props.style), other = flat(weather.props.style);
+    for (const key of ['width', 'height', 'borderRadius', 'borderWidth', 'top']) assert.equal(style[key], other[key], key);
+    const outline = nodes(off).find(node => node.props.name === 'star-outline').props.color;
+    assert.equal(outline, style.borderColor);
+    assert.ok(contrast(outline, style.backgroundColor) >= 3, scheme);
+    const fill = flat(on.props.children[0].props.style), star = nodes(on).find(node => node.props.name === 'star');
+    assert.equal(fill.opacity, 1);
+    assert.equal(flat(off.props.children[0].props.style).opacity, 0);
+    assert.ok(contrast(fill.backgroundColor, star.props.color) >= 4.5);
+    assert.equal(off.props.accessibilityLabel, '즐겨찾기 장소 보기');
+    assert.equal(on.props.accessibilityLabel, '즐겨찾기 장소 숨기기');
+    // 지도 마커의 별과 같은 노랑이어야 이어져 보인다.
+    const markers = readFileSync(new URL('../scripts/generate-markers.mjs', import.meta.url), 'utf8');
+    assert.ok(markers.includes(`STAR_FILL = '${fill.backgroundColor}'`));
+  }
+});
+
+test('즐겨찾기를 켤 때만 별이 튀고 동작 줄이기에서는 움직이지 않는다', () => {
+  for (const [selected, reduceMotion, bounces] of [[false, false, true], [true, false, false], [false, true, false]] as const) {
+    const log: string[] = []; let presses = 0;
+    const { default: Fab } = loadModule<any>('components/map/FavoritesFab.tsx', base('light', log, reduceMotion));
+    const button = Fab({ selected, top: 158, onPress: () => presses++ });
+    button.props.onPress();
+    assert.equal(presses, 1);
+    assert.equal(log.includes('timing 1.3'), bounces);
+    if (reduceMotion) assert.deepEqual(log, []);
+  }
+});
