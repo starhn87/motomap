@@ -106,6 +106,9 @@ function sheetLatOffset(zoom: number, screenHeightDp: number, lat: number): numb
 
 // 검색 결과 지도 화면 — 검색에서 엔터로 진입한다. 유일한 정확 일치는 지도 상세로
 // 바로 보내고, 그 외 등록 장소·일반 장소는 지도 마커 + 바텀시트 목록으로 비교한다.
+// iOS 지도는 야간 색을 입히기 전에 흰 바탕을 0.07초쯤 먼저 그린다. 그동안만 가린다(NAV-210).
+const IOS_NIGHT_COVER_MS = 200;
+
 export default function SearchResultsScreen() {
   const loadMyPlaces = useMyPlacesStore(state => state.load);
   useEffect(() => { void loadMyPlaces(); }, [loadMyPlaces]);
@@ -124,7 +127,9 @@ export default function SearchResultsScreen() {
   const mapRef = useRef<NaverMapViewRef>(null);
   const markerMotion = useMapMarkerMotion(mapRef);
   const [mapReady, setMapReady] = useState(false);
-  const { mapMounted, cover } = useFirstFrameCover({ mapReady, backgroundColor: colors.background });
+  const { mapMounted, cover } = useFirstFrameCover({
+    mapReady, backgroundColor: colors.background, iosCoverMs: colorScheme === 'dark' ? IOS_NIGHT_COVER_MS : 0,
+  });
   const exactFocusHandledQueryRef = useRef<string | null>(null);
   const zoomRef = useRef(13);
   // 결과에서 고른 장소 — 화면을 떠나지 않고 이 지도 위에서 상세 시트를 띄운다.
