@@ -155,6 +155,7 @@ export default function WeatherSheet({
 
   // 칩 탭 — 발효 특보 전체와 라이딩 유의사항을 카드 모달로
   const [warningDetailOpen, setWarningDetailOpen] = useState(false);
+  const [warningWidth, setWarningWidth] = useState(0);
 
   // 미세먼지 — 측정소 데이터가 시간 단위라 30분 캐시면 충분
   const { data: airData } = useQuery({
@@ -264,8 +265,10 @@ export default function WeatherSheet({
             sunriseSun
           />
           <View style={styles.gradeInfo}>
-            <View style={styles.gradeTitleRow}>
-              <Text style={[styles.gradeTitle, { color: failed ? colors.textSecondary : weather.gradeColor }]}>
+            {/* 특보가 있으면 그 폭을 비워, 큰 글자에서 제목과 점수가 특보에 겹치지 않고 줄어들게 한다 */}
+            <View style={[styles.gradeTitleRow, { minHeight: 26 * fontScale }, topWarning && { paddingRight: warningWidth + 8 }]}>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}
+                style={[styles.gradeTitle, { color: failed ? colors.textSecondary : weather.gradeColor }]}>
                 {failed ? '이전 예보' : `라이딩 ${weather.grade}`}
               </Text>
               <Text style={[styles.gradeScore, { color: colors.textSecondary }]}>
@@ -279,6 +282,7 @@ export default function WeatherSheet({
                   accessibilityRole="button"
                   onPress={() => setWarningDetailOpen(true)}
                   hitSlop={8}
+                  onLayout={event => setWarningWidth(event.nativeEvent.layout.width)}
                   style={({ pressed }) => [
                     styles.warningChip,
                     {
@@ -293,6 +297,7 @@ export default function WeatherSheet({
                     color={topWarning.level === '경보' ? semantic.danger : semantic.warning}
                   />
                   <Text
+                    maxFontSizeMultiplier={1.2}
                     style={[
                       styles.warningText,
                       { color: topWarning.level === '경보' ? semantic.danger : semantic.warning },
@@ -466,6 +471,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   gradeTitle: {
+    flexShrink: 1,
     fontSize: 20,
     fontWeight: '800',
   },
