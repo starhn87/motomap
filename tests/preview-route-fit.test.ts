@@ -44,14 +44,18 @@ function previewHarness(os = 'ios') {
   const noop = () => {};
   let transitionEnd = (_event: { data: { closing: boolean } }) => {};
   const navigation = { addListener: (_name: string, run: typeof transitionEnd) => { transitionEnd = run; return noop; } };
-  const { default: PreviewMap } = loadModule<{ default: (props: any) => any }>(
-    'components/navi/PreviewMap.tsx', {
-      react,
+  const shared = {
       'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'fragment' },
       'react-native-reanimated': { __esModule: true, default: { View: 'cover' }, ReduceMotion: {},
         FadeOut: { duration: () => ({ reduceMotion: () => 'fade' }) } },
       'react-native': { Platform: { OS: os }, StyleSheet: { absoluteFill: {} }, useWindowDimensions: () => ({ width: 375, height: 900, fontScale: 1 }) },
       'expo-router': { useRouter: () => ({ push: noop }), useNavigation: () => navigation },
+  };
+  const { default: PreviewMap } = loadModule<{ default: (props: any) => any }>(
+    'components/navi/PreviewMap.tsx', {
+      react,
+      ...shared,
+      '@/components/map/useFirstFrameCover': loadModule<any>('components/map/useFirstFrameCover.tsx', { react, ...shared }, globals),
       '@tanstack/react-query': { useQueryClient: () => ({}) },
       '@mj-studio/react-native-naver-map': {
         NaverMapView: 'map', NaverMapPathOverlay: 'path',
@@ -351,35 +355,26 @@ test('카메라는 새 여백이 네이티브에 적용된 뒤 움직이고 겹�
   assert.equal(h.calls.length, 1);
 });
 
-test('지도가 그려질 때까지 배경으로 덮고 이벤트가 없어도 덮개를 남기지 않는다', () => {
+test('Android는 지도가 그려질 때까지 배경으로 덮고, iOS는 덮지 않고 지도를 바로 붙인다', () => {
   const props = {
     start: null, goal: { latitude: 38, longitude: 127 }, viaMarkers: [],
     route: undefined, trafficParts: undefined, topCardH: null, bottomCardH: null,
   };
   const ios = previewHarness();
-  let map = ios.commit(props);
-  assert.equal(ios.covered(), true);
-  map.onMapRendered();
-  ios.commit(props);
+  assert.ok(ios.commit(props));
   assert.equal(ios.covered(), false);
 
-  for (const os of ['ios', 'android']) {
-    const stuck = previewHarness(os);
-    map = stuck.commit(props);
-    if (os === 'android') {
-      assert.equal(map, null, 'Android는 화면 전환 중에 지도를 붙이지 않는다');
-      stuck.finishTransition();
-      map = stuck.commit(props);
-    }
-    const limit = stuck.timers()[0];
-    assert.ok(limit.delay <= 3000);
-    map.onInitialized();
-    stuck.commit(props);
-    assert.equal(stuck.covered(), true, '준비 직후에는 아직 첫 프레임이 없다');
-    const [timer] = stuck.timers();
-    if (os === 'android') assert.ok(timer.delay < 1000, 'Android는 첫 프레임 이벤트가 없어 준비 뒤 짧게만 기다린다');
-    timer.fn();
-    stuck.commit(props);
-    assert.equal(stuck.covered(), false);
-  }
+  const android = previewHarness('android');
+  assert.equal(android.commit(props), null, '화면 전환 중에 지도를 붙이지 않는다');
+  android.finishTransition();
+  const map = android.commit(props);
+  assert.ok(android.timers()[0].delay <= 3000, '준비되지 않아도 덮개를 남기지 않는다');
+  map.onInitialized();
+  android.commit(props);
+  assert.equal(android.covered(), true, '준비 직후에는 아직 첫 프레임이 없다');
+  const [timer] = android.timers();
+  assert.ok(timer.delay < 1000, '첫 프레임 이벤트가 없어 준비 뒤 짧게만 기다린다');
+  timer.fn();
+  android.commit(props);
+  assert.equal(android.covered(), false);
 });

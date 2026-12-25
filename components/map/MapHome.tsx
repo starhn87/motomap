@@ -58,6 +58,7 @@ import { useProviderLocationAllowed } from '@/hooks/useProviderLocationAllowed';
 import { useAuthStore } from '@/stores/useAuthStore';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
 import type { NavTarget } from '@/lib/navigation';
+import { useFirstFrameCover } from '@/components/map/useFirstFrameCover';
 import { usePlaceSheetHandoff } from '@/components/map/usePlaceSheetHandoff';
 import MapOverlayLayer from '@/components/map/MapOverlayLayer';
 import GasStationMarker from '@/components/map/GasStationMarker';
@@ -238,6 +239,10 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   const secondRevealFrameRef = useRef<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [restoringMap, setRestoringMap] = useState(false);
+  // 홈은 앱을 켠 뒤 처음 한 번, 장소 미리보기 지도는 열 때마다 덮는다(Android).
+  const { mapMounted, cover } = useFirstFrameCover({
+    mapReady, backgroundColor: colors.background, waitForTransition: overlay,
+  });
   const [mapPresentationReady, setMapPresentationReady] = useState(false);
   const didCenterOnUserRef = useRef(false);
   const [locationRetry, setLocationRetry] = useState(0);
@@ -922,7 +927,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   );
 
   const mapContent =
-    initialUserLocation === undefined || startupPlace === undefined ? (
+    initialUserLocation === undefined || startupPlace === undefined || !mapMounted ? (
       <View style={[styles.map, styles.initialLocationWait, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="small" color={colors.tint} accessibilityLabel={startupPlace === undefined ? '장소 확인 중' : '현재 위치 확인 중'} />
       </View>
@@ -1146,6 +1151,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
         </MarkerMotionContext.Provider>
       </MapLocationTracking>
       {!suspendMap && <MarkerMotionHost name={markerMotion.controller.hostName} onLayout={markerMotion.layoutChanged} />}
+      {!suspendMap && cover}
       {!suspendMap && restoringMap && (
         <Animated.View
           accessible

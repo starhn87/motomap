@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
-import Animated, { FadeOut, ReduceMotion } from 'react-native-reanimated';
-import { useNavigation, useRouter, type NativeStackNavigationProp } from 'expo-router';
-import type { ParamListBase } from 'expo-router/react-navigation';
+import { StyleSheet, useWindowDimensions } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   NaverMapView,
@@ -18,6 +16,7 @@ import { latLngsFromFlat, type BikeRoute, type RoutePriority } from '@/modules/k
 import type { NavTarget } from '@/lib/navigation';
 import type { TrafficPart } from '@/lib/api/directions';
 import TempPlaceMarker from '@/components/map/TempPlaceMarker';
+import { useFirstFrameCover } from '@/components/map/useFirstFrameCover';
 import { isInMapRenderWindow, usePlaces, type MapCenter } from '@/hooks/usePlaces';
 import { useFavorites } from '@/hooks/useFavorites';
 import {
@@ -58,13 +57,6 @@ const ORIGIN_LABEL_SPOTS = [
   { align: 'Bottom', x: 0, y: 26 },
   { align: 'Top', x: 0, y: -26 },
 ] as const;
-// Android 지도는 첫 프레임 전까지 검은 화면이고 iOS 는 빈 바탕이다. 지도가 그려질 때까지 배경색으로 덮는다(NAV-210).
-const COVER_FADE = FadeOut.duration(180).reduceMotion(ReduceMotion.System);
-const COVER_LIMIT_MS = 2500;
-// Android 에는 첫 프레임을 알리는 이벤트가 없다. 지도 준비가 끝난 뒤 첫 프레임이 나오기까지의 여유다.
-const ANDROID_FIRST_FRAME_MS = 300;
-// 화면 전환이 끝났다는 이벤트를 받지 못해도 지도를 붙인다.
-const ANDROID_MOUNT_FALLBACK_MS = 500;
 const NO_ALTERNATIVES: { value: RoutePriority; route: BikeRoute }[] = [];
 
 function matchesGoal(
@@ -125,22 +117,9 @@ export default function PreviewMap({
     route: BikeRoute | undefined; priority: RoutePriority; pinsKey: string;
   } | null>(null);
   const [mapReady, setMapReady] = useState(false);
-  const [covered, setCovered] = useState(true);
-  // Android 지도는 화면이 서서히 나타나는 동안 붙으면 그 자리가 검게 비친다. 전환이 끝난 뒤 덮개 아래에서 붙인다.
-  const [mapMounted, setMapMounted] = useState(Platform.OS !== 'android');
-  const navigation = useNavigation<NativeStackNavigationProp<ParamListBase>>();
-  useEffect(() => {
-    if (mapMounted) return;
-    const unsubscribe = navigation.addListener('transitionEnd', ({ data }) => { if (!data.closing) setMapMounted(true); });
-    const timer = setTimeout(() => setMapMounted(true), ANDROID_MOUNT_FALLBACK_MS);
-    return () => { unsubscribe(); clearTimeout(timer); };
-  }, [mapMounted, navigation]);
-  useEffect(() => {
-    // 타일을 못 받거나 이벤트가 빠져도 덮개가 남지 않는다.
-    const delay = Platform.OS === 'android' && mapReady ? ANDROID_FIRST_FRAME_MS : COVER_LIMIT_MS;
-    const timer = setTimeout(() => setCovered(false), delay);
-    return () => clearTimeout(timer);
-  }, [mapReady]);
+  const { mapMounted, cover } = useFirstFrameCover({
+    mapReady, backgroundColor: Colors[colorScheme ?? 'light'].background,
+  });
 
   // 경로 주변의 등록 장소·즐겨찾기 — "가는 길에 들를 곳"을 미리보기에서 보여준다.
   // 첫 프레임도 목적지 주변만 조회하고, 카메라가 멈추면 실제 화면 창으로 갱신한다.
@@ -386,7 +365,6 @@ export default function PreviewMap({
       }}
       logoAlign={logoAlign}
       onInitialized={() => setMapReady(true)}
-      onMapRendered={covered ? () => setCovered(false) : undefined}
       isNightModeEnabled={colorScheme === 'dark'}
       isShowLocationButton={false}
       isShowCompass={false}
@@ -548,7 +526,6 @@ export default function PreviewMap({
         <TempPlaceMarker latitude={goal.latitude} longitude={goal.longitude} />
       )}
     </NaverMapView>}
-    {covered && <Animated.View pointerEvents="none" exiting={COVER_FADE}
-      style={[StyleSheet.absoluteFill, { backgroundColor: Colors[colorScheme ?? 'light'].background }]} />}
+    {cover}
   </>);
 }
