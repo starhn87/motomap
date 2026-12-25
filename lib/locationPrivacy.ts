@@ -131,7 +131,7 @@ export function parseLocationPrivacy(value: Json): LocationPrivacyState {
 
 export const PURPOSE_LABELS: Record<LocationPurpose, string> = {
   map: '현재 위치 표시', search: '주변 장소 검색', address: '주소 확인', weather: '날씨 확인',
-  gas: '주변 유가 확인', route: '경로 탐색', navigation: '길안내', ai: 'AI 추천', arrival: '방문·완주 기록',
+  gas: '주변 유가 확인', route: '경로 탐색', navigation: '길안내', ai: 'AI 추천', arrival: '방문 및 완주 기록',
 };
 export const RECIPIENT_LABELS: Record<LocationRecipient, string> = {
   device: '기기 안에서 처리', motomap: '모토맵', naver: '네이버', kakao: '카카오', tmap: 'TMAP(티맵모빌리티)',

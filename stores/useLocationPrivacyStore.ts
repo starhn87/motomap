@@ -52,7 +52,7 @@ export const useLocationPrivacyStore = create<PrivacyStore>((set, get) => ({
       set({ ...result, secret, ready: true,
         ...(intent ? { historyAllowed: false,
           status: intent==='withdraw' ? 'withdrawn' as const : 'paused' as const,
-          error: '이전 중지·철회 요청이 아직 서버에서 확인되지 않았어요. 다시 요청하거나 명시적으로 동의 범위를 확인해 주세요.' } : {}) });
+          error: '이전 중지 또는 철회 요청이 아직 서버에서 확인되지 않았어요. 다시 요청하거나 명시적으로 동의 범위를 확인해 주세요.' } : {}) });
     } catch {
       if (revision === loadRevision) set({ error: '위치정보 설정을 불러오지 못했어요. 위치 없이 둘러보거나 다시 확인해 주세요.' });
     }
@@ -93,7 +93,7 @@ export const useLocationPrivacyStore = create<PrivacyStore>((set, get) => ({
       await serialize(async () => {
         if (generation !== loadRevision) throw new Error('위치정보 설정이 변경됐어요. 다시 확인해 주세요.');
         assertActor(before.actor);
-        if (await loadLocationStopIntent(before.actor)) throw new Error('이전 중지·철회 요청을 먼저 완료해 주세요.');
+        if (await loadLocationStopIntent(before.actor)) throw new Error('이전 중지 또는 철회 요청을 먼저 완료해 주세요.');
         if (generation !== loadRevision) throw new Error('위치정보 설정이 변경됐어요. 다시 확인해 주세요.');
         const result = await setLocationHistoryEnabled(enabled,before.actor!);
         if (generation !== loadRevision) return;
@@ -193,7 +193,7 @@ export async function withLocationUse<T>(purpose: LocationPurpose, recipient: Lo
   try {
     requireLocationUse();
     if (requiresLocationProvisionNotice(purpose, recipient)) {
-      const message = `${RECIPIENT_LABELS[recipient]} · ${PURPOSE_LABELS[purpose]} · ${new Date(receipt.createdAt).toLocaleString('ko-KR')}`;
+      const message = `${RECIPIENT_LABELS[recipient]} | ${PURPOSE_LABELS[purpose]} | ${new Date(receipt.createdAt).toLocaleString('ko-KR')}`;
       if (useGuideSession.getState().goal) await KakaoNavi.showGuideNotice(`위치정보 전달 요청: ${message}`);
       else toast.info('위치정보 전달 요청', message);
       requireLocationUse();
