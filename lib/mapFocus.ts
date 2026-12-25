@@ -93,6 +93,8 @@ export function focusPlaceOnMap(
     kakaoPhone: undefined,
     kakaoId: undefined,
     kakaoUrl: undefined,
+    kakaoCategoryCode: undefined,
+    kakaoCategoryName: undefined,
     generalPlaceId: undefined,
   });
 }
@@ -109,6 +111,8 @@ export function focusPointOnMap(point: {
   providerId?: string;
   placeUrl?: string;
   generalPlaceId?: string;
+  categoryGroupCode?: string;
+  categoryName?: string;
 }, opts?: { reviewId?: string; preview?: boolean }) {
   const params = {
     focusPlaceId: undefined,
@@ -121,6 +125,9 @@ export function focusPointOnMap(point: {
     kakaoPhone: point.phone ?? '',
     kakaoId: point.providerId ?? '',
     kakaoUrl: point.placeUrl ?? '',
+    // 지도 탭은 이전 파라미터를 이어받으므로 분류가 없어도 비워서 보낸다.
+    kakaoCategoryCode: point.categoryGroupCode ?? '',
+    kakaoCategoryName: point.categoryName ?? '',
     generalPlaceId: point.generalPlaceId ?? '',
     focusTs: String(Date.now()),
     focusSource: undefined,

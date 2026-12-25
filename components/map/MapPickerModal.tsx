@@ -482,7 +482,8 @@ function generalFavoritePlace({ name, address, latitude, longitude, phone, provi
 
 function searchResultPlace(k: KakaoLocalResult): TempPlace {
   return { name: k.placeName, address: k.roadAddress || k.address, latitude: k.latitude, longitude: k.longitude,
-    phone: k.phone || undefined, providerId: k.providerId, placeUrl: k.placeUrl, generalPlaceId: k.generalPlaceId };
+    phone: k.phone || undefined, providerId: k.providerId, placeUrl: k.placeUrl, generalPlaceId: k.generalPlaceId,
+    categoryGroupCode: k.categoryGroupCode, categoryName: k.categoryName };
 }
 
 const searchResultKey = (k: KakaoLocalResult) =>

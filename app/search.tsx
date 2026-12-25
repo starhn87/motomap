@@ -427,6 +427,7 @@ export default function SearchScreen() {
       rank?: number,
       generalPlaceId?: string,
       source?: 'kakao' | 'naver',
+      category?: Pick<KakaoLocalResult, 'categoryGroupCode' | 'categoryName'>,
     ) => {
       Keyboard.dismiss();
       if (rank !== undefined && inlineSearchId) {
@@ -458,6 +459,8 @@ export default function SearchScreen() {
         providerId,
         placeUrl,
         generalPlaceId,
+        categoryGroupCode: category?.categoryGroupCode,
+        categoryName: category?.categoryName,
       });
     },
     [inlineSearchId, recordRecentSearch],
@@ -680,6 +683,7 @@ export default function SearchScreen() {
                           index - 1,
                           k.generalPlaceId,
                           k.source,
+                          k,
                         )
                       }
                       style={({ pressed }) => [

@@ -65,10 +65,14 @@ import {
   useToggleGeneralPlaceShare,
 } from '@/hooks/useCommunityPlaceSignals';
 import Skeleton from '@/components/ui/Skeleton';
+import { canRecommendToRiders } from '@/lib/riderRecommendation';
 
 export interface TempPlace extends GeneralPlaceInput {
   /** 이미 DB에 연결된 일반 장소로 들어온 경우 */
   generalPlaceId?: string;
+  /** 검색 결과가 알려 준 공급자 분류 — 추천 버튼을 보일지 판정할 때만 쓴다 */
+  categoryGroupCode?: string;
+  categoryName?: string;
 }
 
 interface Props {
@@ -152,6 +156,8 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
 
   const { data: gas, isLoading: gasLoading, isError: gasFailed, isFetching: gasFetching, refetch: refetchGas } = useGasPricesAt(place);
   const isGasStation = !!place && looksLikeGasStation(place.name);
+  // 이미 추천한 곳은 대상이 아니어도 취소할 수 있게 남긴다.
+  const showCommunityShare = !!place && !isGasStation && (canRecommendToRiders(place) || !!communityShare?.sharedByMe);
   const canLoadHours = !!place && !isGasStation;
   const showPriceLoading = gasLoading || (isGasStation && !contentReady);
   const { data: placeHours, isLoading: hoursLoading } = usePlaceHours(
@@ -525,7 +531,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
             </View>
           )}
 
-          {!isGasStation && (
+          {showCommunityShare && (
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ selected: !!communityShare?.sharedByMe }}
@@ -550,7 +556,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                   <Text
                     style={[styles.communityShareTitle, { color: colors.text }]}
                   >
-                    {communityShare?.sharedByMe ? '장소 추천 완료' : '장소 추천하기'}
+                    {communityShare?.sharedByMe ? '라이더에게 추천했어요' : '라이더에게 추천하기'}
                   </Text>
                   {(communityShare?.count ?? 0) > 0 && (
                     <Text
@@ -563,7 +569,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                 <Text
                   style={[styles.communityShareDescription, { color: colors.textSecondary }]}
                 >
-                  바이크 특화 장소가 아니어도 추천할 수 있어요
+                  {communityShare?.sharedByMe ? '다시 누르면 추천을 취소해요' : '맛집·카페·명소처럼 들를 만한 곳이면 눌러 주세요'}
                 </Text>
               </View>
             </Pressable>
