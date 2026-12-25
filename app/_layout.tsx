@@ -47,6 +47,9 @@ export default function RootLayout() {
   async function checkStatus() {
     const requestId = ++requestSequence.current;
     setStage('checking');
+    // 서로 기다릴 필요가 없는 두 확인을 함께 시작한다. 결과는 상태와 최소 버전을 확인한 뒤에만 쓴다(PERF-012).
+    const updateCheck = __DEV__ ? null : Updates.checkForUpdateAsync();
+    updateCheck?.catch(() => {});
     const [status, androidPolicy] = await Promise.all([
       fetchServiceStatus(),
       Platform.OS === 'android' ? fetchAppCompatibilityPolicy() : null,
@@ -71,13 +74,13 @@ export default function RootLayout() {
     }
 
     // 상태 조회에 실패하면 OTA까지 기다리지 않고 설치된 지원 버전으로 시작한다.
-    if (!status || __DEV__) {
+    if (!status || !updateCheck) {
       setStage('active');
       return;
     }
 
     try {
-      const update = await Updates.checkForUpdateAsync();
+      const update = await updateCheck;
       if (requestId !== requestSequence.current) return;
       if (update.isAvailable) {
         const downloaded = await Updates.fetchUpdateAsync();
