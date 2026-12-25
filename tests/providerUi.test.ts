@@ -148,6 +148,7 @@ test('Android 홈·날씨 점수·시간대별 예보는 같은 온전한 해와
     '@tanstack/react-query': { useQuery: () => ({}) },
     '@expo/vector-icons/Ionicons': 'Icon',
     '@/lib/api/kakaoLocal': {},
+    '@/lib/api/weather': { EXTREME_COLD_FEELS: -5, EXTREME_HOT_FEELS: 35 },
     '@/lib/api/air': {},
     '@/lib/sun': {},
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
