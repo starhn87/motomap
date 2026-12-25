@@ -19,7 +19,7 @@ export type GuideLookupShortcut = (typeof buttons)[number]['action'];
 
 // 회전 카드의 전환 시간. 카드의 오른쪽 아래 모서리가 버튼 자리를 지나므로 끌 때는 버튼이 먼저 비키고,
 // 돌아올 때는 카드가 비킨 뒤 올라온다. iOS 카드(KNNaviRouteView.m의 ShortcutProgress)가 같은 시간표로 버튼을 피한다.
-const CARD_MOTION_MS = 450;
+const CARD_MOTION_MS = 270;
 // 카드를 다시 배치하느라 화면이 밀리면 카드도 그만큼 늦게 출발한다. 버튼이 밀린 시간을 한 번에 건너뛰지 않게 한 프레임의 폭을 막는다.
 const MAX_FRAME_MS = 34;
 const leave = Easing.bezierFn(0.2, 0, 0.2, 1);
@@ -28,7 +28,7 @@ const comeBack = Easing.bezierFn(0.42, 0, 0.58, 1);
 /** 움직이기 시작한 지 elapsed ms 뒤 버튼이 간 비율 */
 function shortcutProgress(elapsed: number, leaving: boolean) {
   'worklet';
-  const time = leaving ? elapsed / 300 : (elapsed - 200) / 250;
+  const time = leaving ? elapsed / 180 : (elapsed - 120) / 150;
   return time <= 0 ? 0 : time >= 1 ? 1 : leaving ? leave(time) : comeBack(time);
 }
 

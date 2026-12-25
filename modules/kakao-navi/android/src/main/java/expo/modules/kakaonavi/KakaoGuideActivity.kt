@@ -135,12 +135,14 @@ internal const val GUIDE_LANDSCAPE_FOOTER_OCCLUSION_DP = 64
 internal const val GUIDE_DOCKED_FOOTER_HEIGHT_DP = 48
 internal const val GUIDE_LANDSCAPE_PANEL_WIDTH_DP = 328
 private const val SPEED_FRESH_MS = 2_000L
-/** 회전 카드가 둘러보기를 오가거나 문구에 맞춰 폭을 바꾸는 시간. 검색·주유 버튼(GuideShortcuts.tsx)과 같다. */
-private const val TURN_CARD_DURATION_MS = 450L
+/** 회전 카드가 둘러보기를 오가는 시간. 검색·주유 버튼(GuideShortcuts.tsx)과 같다. */
+private const val TURN_CARD_DURATION_MS = 270L
+/** 문구가 바뀌어 회전 카드의 폭만 달라지는 시간. */
+private const val TURN_CARD_RESIZE_DURATION_MS = 450L
 /** 문구가 바뀌던 중에 카드가 다시 움직이면 이전 문구를 다 지우는 때. 전환 시간의 비율이다. */
 internal const val TURN_LABEL_RESUME_FADE = .3f
 /** 복귀하는 회전 카드가 거의 자리를 잡은 뒤에 다음 회전을 보인다. */
-private const val NEXT_TURN_DELAY_MS = 340L
+private const val NEXT_TURN_DELAY_MS = 205L
 private const val NEXT_TURN_DURATION_MS = 140L
 private const val LANE_FOOTER_GAP_DP = 12
 private const val TURN_SEARCHING_TEXT = "경로 재탐색 중"
@@ -534,14 +536,15 @@ private class TurnCardShadow(context: Context, private val radius: Float, privat
       resizedLabel = turn.findViewById(NaviResources.id.cur_direction_name)
       fadeLabels(turn, 0f)
     }
+    val cardDuration = if (resizing) TURN_CARD_RESIZE_DURATION_MS else TURN_CARD_DURATION_MS
     val currentEasing = AccelerateDecelerateInterpolator()
     val nextEasing = DecelerateInterpolator()
     motion = ValueAnimator.ofFloat(0f, 1f).apply {
-      duration = if (revealNext) NEXT_TURN_DELAY_MS + NEXT_TURN_DURATION_MS else TURN_CARD_DURATION_MS
+      duration = if (revealNext) maxOf(cardDuration, NEXT_TURN_DELAY_MS + NEXT_TURN_DURATION_MS) else cardDuration
       interpolator = LinearInterpolator()
       addUpdateListener {
         val elapsed = it.currentPlayTime
-        val time = (elapsed.toFloat() / TURN_CARD_DURATION_MS).coerceAtMost(1f)
+        val time = (elapsed.toFloat() / cardDuration).coerceAtMost(1f)
         progress = currentEasing.getInterpolation(time)
         if (revealNext) nextProgress = nextEasing.getInterpolation(
           ((elapsed - NEXT_TURN_DELAY_MS).toFloat() / NEXT_TURN_DURATION_MS).coerceIn(0f, 1f),

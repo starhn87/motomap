@@ -1762,7 +1762,7 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, KNRoute *route, v
       fabs(CGRectGetWidth(browsing) - CGRectGetWidth(banner.bounds) + 24) < 1 &&
       [browsingPadding[@"passed"] boolValue] &&
       CGRectGetMinY(map.frame) == mapTop;
-  BOOL expandMotion = UIAccessibilityIsReduceMotionEnabled() || fabs([mask animationForKey:@"bounds"].duration - .45) < .001;
+  BOOL expandMotion = UIAccessibilityIsReduceMotionEnabled() || fabs([mask animationForKey:@"bounds"].duration - .27) < .001;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 550 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
     UIView *compass = nil;
     for (UIView *child in routeView.subviews) {
@@ -1784,7 +1784,7 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, KNRoute *route, v
     [routeView layoutIfNeeded];
     BOOL followed = !routeView.mapDetached && banner.layer.mask == mask &&
         CGRectEqualToRect(mask.frame, tracking) && CGRectGetMinY(map.frame) == mapTop;
-    BOOL returnMotion = UIAccessibilityIsReduceMotionEnabled() || fabs([mask animationForKey:@"bounds"].duration - .45) < .001;
+    BOOL returnMotion = UIAccessibilityIsReduceMotionEnabled() || fabs([mask animationForKey:@"bounds"].duration - .27) < .001;
     NSLog(@"Direction browsing: expanded=%d followed=%d motion=%d/%d tracking=%@ browsing=%@",
         expanded, followed, expandMotion, returnMotion, NSStringFromCGRect(tracking), NSStringFromCGRect(browsing));
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 550 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
@@ -1815,7 +1815,7 @@ static void CheckNextTurnGhost(KNNaviRouteView *routeView, NSString *orientation
   [routeView layoutIfNeeded];
   NSDictionary *panPadding = CheckCurrentDirectionPadding(routeView);
   BOOL currentMotion = reduced ? [mask animationForKey:@"bounds"] == nil
-                               : fabs([mask animationForKey:@"bounds"].duration - .45) < .001;
+                               : fabs([mask animationForKey:@"bounds"].duration - .27) < .001;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 65 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
     CGFloat panContent = NextTurnPresentationOpacity(next.layer);
     CGFloat panBackground = NextTurnPresentationOpacity(backing);
@@ -1824,7 +1824,7 @@ static void CheckNextTurnGhost(KNNaviRouteView *routeView, NSString *orientation
     [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
     [routeView layoutIfNeeded];
     BOOL returnMotion = reduced ? [mask animationForKey:@"bounds"] == nil
-                                  : fabs([mask animationForKey:@"bounds"].duration - .45) < .001;
+                                  : fabs([mask animationForKey:@"bounds"].duration - .27) < .001;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       CGFloat earlyContent = NextTurnPresentationOpacity(next.layer);
       CGFloat earlyBackground = NextTurnPresentationOpacity(backing);
@@ -1844,7 +1844,7 @@ static void CheckNextTurnGhost(KNNaviRouteView *routeView, NSString *orientation
         CaptureGuide(routeView, [@"next-turn-zoom-" stringByAppendingFormat:@"%@.png", orientation]);
         [routeView naviMapView:routeView.mapView mapState:MapState_CurPos];
         [routeView layoutIfNeeded];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 310 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 175 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
           CGFloat retryContent = NextTurnPresentationOpacity(next.layer);
           CGFloat retryBackground = NextTurnPresentationOpacity(backing);
           BOOL retryOrdered = reduced ? retryContent > .99 && retryBackground > .99
@@ -1856,7 +1856,7 @@ static void CheckNextTurnGhost(KNNaviRouteView *routeView, NSString *orientation
                 (reduced ? fadeContent > .99 : fadeContent > .01 && fadeContent < .99);
             BOOL currentSettled = CGRectEqualToRect(tracking, (mask.presentationLayer ?: mask).frame);
             CFTimeInterval fadeDuration = [next.layer animationForKey:@"motomapNextDirectionFade"].duration;
-            BOOL expectedDuration = reduced ? fadeDuration == 0 : fadeDuration >= .44 && fadeDuration <= .485;
+            BOOL expectedDuration = reduced ? fadeDuration == 0 : fadeDuration >= .31 && fadeDuration <= .35;
             CGFloat contentLift = (next.layer.presentationLayer ?: next.layer).transform.m42;
             CGFloat backingLift = (backing.presentationLayer ?: backing).transform.m42;
             BOOL sharedMotion = reduced ? fabs(contentLift) < .01 && fabs(backingLift) < .01
@@ -2118,7 +2118,7 @@ static void MoveDirectionDistanceForTest(UILabel *source, NSString *text) {
 
 // 세로 화면의 검색 버튼(GuideShortcuts.tsx)이 움직이기 시작한 지 time초 뒤 간 비율.
 static CGFloat ShortcutProgressForTest(CFTimeInterval time, BOOL leaving) {
-  CGFloat x = leaving ? time / .3 : (time - .2) / .25, x1 = leaving ? .2 : .42, x2 = leaving ? .2 : .58, low = 0, high = 1;
+  CGFloat x = leaving ? time / .18 : (time - .12) / .15, x1 = leaving ? .2 : .42, x2 = leaving ? .2 : .58, low = 0, high = 1;
   if (x <= 0 || x >= 1) return x > 0;
   for (NSInteger i = 0; i < 30; i++) {
     CGFloat t = (low + high) / 2;

@@ -75,14 +75,14 @@ test('세로 단축 버튼은 끌 때 먼저 비키고 복귀할 때 카드가 �
   assert.equal(f.moving(), false);
   f.render({ browsing: true }); f.start();
   assert.equal(f.run(0), 12);
-  assert.ok(f.run(150) > 60, '전환의 3분의 1에서 거의 다 비킨다');
-  assert.equal(f.run(150), 80);
-  assert.equal(f.run(150), 80);
+  assert.ok(f.run(90) > 60, '전환의 3분의 1에서 거의 다 비킨다');
+  assert.equal(f.run(90), 80);
+  assert.equal(f.run(90), 80);
   assert.equal(f.moving(), false);
   f.render({ browsing: false }); f.start();
-  assert.equal(f.run(200), 80);
-  assert.equal(Math.round(f.run(130)), 44);
-  assert.equal(f.run(120), 12);
+  assert.equal(f.run(120), 80);
+  assert.equal(Math.round(f.run(80)), 42);
+  assert.equal(f.run(70), 12);
   assert.equal(f.moving(), false);
 });
 
@@ -115,7 +115,7 @@ test('화면이 밀려도 버튼은 밀린 시간을 한 번에 건너뛰지 않
   const f = fixture();
   f.render({ browsing: false });
   f.render({ browsing: true }); f.start();
-  assert.ok(f.run(120, 120) < 25, '120ms 멈춘 뒤에도 거의 처음 자리에서 이어 간다');
+  assert.ok(f.run(120, 120) < 40, '120ms 멈춘 뒤에도 거의 처음 자리에서 이어 간다');
   assert.equal(f.run(450), 80);
 });
 

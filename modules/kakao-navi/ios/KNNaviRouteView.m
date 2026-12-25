@@ -275,10 +275,10 @@ static void MotoMapSpeedGPS(UIView *meter, SEL selector, KNGPSData *gps) {
 }
 
 // 지도 둘러보기로 들어가고 돌아올 때의 시간.
-static const CFTimeInterval kCurrentDirectionDuration = .45;
+static const CFTimeInterval kCurrentDirectionDuration = .27;
 // 문구가 바뀌어 회전 카드 폭이 달라질 때의 시간(NAV-206).
 static const CFTimeInterval kCardResizeDuration = .45;
-static const CFTimeInterval kNextDirectionRevealDelay = .34;
+static const CFTimeInterval kNextDirectionRevealDelay = .205;
 static const CFTimeInterval kNextDirectionRevealDuration = .14;
 
 // KNSDK 1.12.14가 경로의 경유지에 실제로 주는 코드. 공개 헤더에는 KNRGCode_Via(1000)만 있다.
@@ -557,7 +557,7 @@ static const CGFloat kShortcutTravel = 68;
 static const CGFloat kShortcutGap = 4;
 
 static CGFloat ShortcutProgress(CFTimeInterval time, BOOL leaving) {
-  return leaving ? Eased(time / .3, .2, .2) : EaseInOut((time - .2) / .25);
+  return leaving ? Eased(time / .18, .2, .2) : EaseInOut((time - .12) / .15);
 }
 
 // 아랫변이 bottom인 카드의 오른쪽 끝이 갈 수 있는 곳. 모서리(radius)와 동그란 버튼 사이를 kShortcutGap 이상 띄운다.
