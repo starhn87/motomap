@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { coordToAddress } from '@/lib/api/kakaoLocal';
 import { fetchPlaceById } from '@/hooks/usePlace';
+import { track } from '@/lib/analytics';
 import { queryKeys } from '@/lib/queryKeys';
 import type { Place } from '@/types';
 import type { TempPlace } from '@/components/map/TempPlaceSheet';
@@ -36,10 +37,11 @@ export function useMapDeepLinks({
   clearSelection: () => void;
 }) {
   const queryClient = useQueryClient();
-  const { focusPlaceId, focusTs, focusReviewId, kakaoName, kakaoAddress, kakaoLat, kakaoLng, kakaoPhone, kakaoId, kakaoUrl, generalPlaceId, followTs } =
+  const { focusPlaceId, focusTs, focusSource, focusReviewId, kakaoName, kakaoAddress, kakaoLat, kakaoLng, kakaoPhone, kakaoId, kakaoUrl, generalPlaceId, followTs } =
     useLocalSearchParams<{
       focusPlaceId?: string;
       focusTs?: string;
+      focusSource?: string;
       focusReviewId?: string;
       kakaoName?: string;
       kakaoAddress?: string;
@@ -110,6 +112,14 @@ export function useMapDeepLinks({
     onSelectPoint(place);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kakaoName, kakaoAddress, kakaoLat, kakaoLng, kakaoPhone, kakaoId, kakaoUrl, generalPlaceId, focusReviewId, focusTs, mapReady, isMapFocused, isMapPresented]);
+
+  // 앱을 켠 공유 링크는 지도 라우트로 바로 들어온다. 켜진 앱의 링크는 focusPlaceOnMap 이 기록한다.
+  const trackedLinkRef = useRef(false);
+  useEffect(() => {
+    if (focusSource !== 'share' || !focusPlaceId || trackedLinkRef.current) return;
+    trackedLinkRef.current = true;
+    track.placeViewed({ place_id: focusPlaceId, source: 'share' });
+  }, [focusSource, focusPlaceId]);
 
   const handledFocusIdRef = useRef<string | null>(null);
   useEffect(() => {

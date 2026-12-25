@@ -35,16 +35,18 @@ test('홈은 위치를 확인 중일 때 기본 카메라로 네이티브 지도
   const statement = ast.statements[0];
   assert.ok(ts.isExpressionStatement(statement));
   assert.ok(ts.isConditionalExpression(statement.expression), '네이티브 지도 마운트에 위치 준비 조건이 필요하다');
-  const waiting = evaluate<boolean>(statement.expression.condition.getText(ast), { initialUserLocation: undefined });
+  const waiting = evaluate<boolean>(statement.expression.condition.getText(ast), { initialUserLocation: undefined, startupPlace: null });
+  const waitingPlace = evaluate<boolean>(statement.expression.condition.getText(ast), { initialUserLocation: null, startupPlace: undefined });
   const position = { latitude: 35.1796, longitude: 129.0756 };
-  const ready = evaluate<boolean>(statement.expression.condition.getText(ast), { initialUserLocation: position });
+  const ready = evaluate<boolean>(statement.expression.condition.getText(ast), { initialUserLocation: position, startupPlace: null });
   const camera = findSource(path, node =>
     ts.isVariableDeclaration(node) && node.name.getText() === 'initialCamera' ? node.initializer : undefined);
   const resolveCamera = evaluate<typeof position>(camera, {
-    overlayTarget: null, mapCameraAtMount: null, initialUserLocation: position,
+    targetCamera: null, mapCameraAtMount: null, initialUserLocation: position,
     DEFAULT_CENTER: [126.978, 37.5665], DEFAULT_ZOOM: 12,
   });
   assert.equal(waiting(), true);
+  assert.equal(waitingPlace(), true, '장소 링크로 켠 앱은 좌표를 받을 때까지 기본 지도를 만들지 않는다');
   assert.equal(ready(), false);
   assert.equal(resolveCamera().latitude, position.latitude);
   assert.equal(resolveCamera().longitude, position.longitude);

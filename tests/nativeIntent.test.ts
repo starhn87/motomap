@@ -3,9 +3,11 @@ import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
 
 const nativeKey = '0123456789abcdef0123456789abcdef';
+const links = loadModule<typeof import('../lib/placeLinks')>('lib/placeLinks.ts', {});
 function fixture(key: unknown) {
   return loadModule<typeof import('../app/+native-intent')>('app/+native-intent.tsx', {
     'expo-constants': { expoConfig: { extra: { kakaoNativeAppKey: key } } },
+    '@/lib/placeLinks': links,
   }).redirectSystemPath;
 }
 
@@ -21,8 +23,8 @@ test('카카오 성공·취소 복귀는 콜드/웜 모두 라우터 이동 없�
 test('공유·일반 경로·다른 제공자와 잘못된 URL은 원문 그대로 기존 라우터에 전달한다', () => {
   const redirect = fixture(nativeKey);
   const paths = [
-    'https://motomap.kr/place/test-place', 'https://motomap.kr/riding/test-ride',
-    'ridemap://place/test-place', 'ridemap://auth/callback?code=test-code',
+    'https://motomap.kr/riding/test-ride', 'https://example.com/place/test-place', 'https://motomap.kr/place/',
+    'https://motomap.kr/place/a/b', 'ridemap://auth/callback?code=test-code',
     '/settings', '/does-not-exist', 'not a url', '',
     `kakao${nativeKey}://other`, `kakao${nativeKey}://oauth/another-page`,
     `kakao${nativeKey}://user@oauth`, `kakao${nativeKey}://oauth:123`,
@@ -31,6 +33,22 @@ test('공유·일반 경로·다른 제공자와 잘못된 URL은 원문 그대�
   for (const path of paths) {
     for (const initial of [true, false]) assert.equal(redirect({ path, initial }), path);
   }
+});
+
+test('공유 장소는 켜진 앱의 지도에서 바로 열고 콜드 스타트는 지도의 첫 화면으로 바꾼다', () => {
+  const redirect = fixture(nativeKey);
+  const opened: string[] = [];
+  const forms = ['https://motomap.kr/place/p-1', 'https://motomap.kr/place/p-1/?utm=x', 'ridemap://place/p-1', 'ridemap:///place/p-1'];
+  for (const path of forms) {
+    // 동의·로그인 화면처럼 지도가 없으면 기존 라우트가 받는다.
+    assert.equal(redirect({ path, initial: false }), path);
+    assert.equal(redirect({ path, initial: true }), '/?focusPlaceId=p-1&focusTs=link&focusSource=share');
+  }
+  links.setPlaceLinkHandler((id) => opened.push(id));
+  for (const path of forms) assert.equal(redirect({ path, initial: false }), null);
+  assert.deepEqual(opened, forms.map(() => 'p-1'));
+  links.setPlaceLinkHandler(null);
+  assert.equal(redirect({ path: forms[0], initial: false }), forms[0]);
 });
 
 test('키가 없거나 잘못된 설정에서는 다른 스킴을 추측해서 차단하지 않는다', () => {
