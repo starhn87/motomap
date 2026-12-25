@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, StyleSheet } from 'react-native';
+import { PortalProvider } from '@gorhom/portal';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import PointSearchModal from '@/components/search/PointSearchModal';
@@ -79,7 +80,8 @@ export default function GuideLookupOverlay({ mode, landscape, night, inline, onD
     setRecents(recentTargets(next).map(row => row.target));
   };
 
-  return <QueryClientProvider client={queryClient}>
+  // 이 화면은 앱 루트 밖에서 그려진다. ‘지도에서 선택’의 장소 상세가 쓰는 상위 요소를 여기서도 갖춘다.
+  return <PortalProvider shouldAddRootHost={false}><QueryClientProvider client={queryClient}>
     <SafeAreaProvider initialMetrics={inline ? undefined : initialWindowMetrics} style={inline ? styles.inline : undefined}>
       {mode !== 'fuel' ? <PointSearchModal visible={visible} allowCurrent={false} allowSaved recents={recents}
         guideShortcut={mode} guideSearchCenter={context?.location} guideCanAddVia={canAddVia}
@@ -92,7 +94,7 @@ export default function GuideLookupOverlay({ mode, landscape, night, inline, onD
           onContextRetry={() => setAttempt(value => value + 1)} onClose={() => close()} onDismiss={finish}
           onSelect={(station, via) => close({ name: station.name, latitude: station.latitude, longitude: station.longitude, address: station.address }, via)} />}
     </SafeAreaProvider>
-  </QueryClientProvider>;
+  </QueryClientProvider></PortalProvider>;
 }
 
 const styles = StyleSheet.create({
