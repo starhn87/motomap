@@ -182,4 +182,23 @@ class TurnCardManeuverTest {
     val spots = listOf(Spot(100, 9_000), Spot(101, 0))
     assertEquals(listOf(spots[1]), upcoming(spots, 9_000))
   }
+
+  @Test fun `카드는 문구가 들어갈 만큼만 넓어지고 최대 폭을 넘지 않는다`() {
+    // 212dp 카드의 문구 자리는 112dp이고 나머지는 100dp다.
+    assertEquals(212, turnCardWidth(40f, inset = 100, minimum = 212, maximum = 244))
+    assertEquals(212, turnCardWidth(111f, inset = 100, minimum = 212, maximum = 244))
+    assertEquals(222, turnCardWidth(120.4f, inset = 100, minimum = 212, maximum = 244))
+    assertEquals(244, turnCardWidth(300f, inset = 100, minimum = 212, maximum = 244))
+    // 화면이 좁아 최대 폭이 최소 폭보다 작으면 최소 폭을 지킨다.
+    assertEquals(212, turnCardWidth(300f, inset = 100, minimum = 212, maximum = 200))
+  }
+
+  @Test fun `정한 폭에서 다시 맞춰도 같은 문구와 크기가 나온다`() {
+    val measure = { line: String, size: Int -> line.length * size * .92f }
+    for (name in listOf("우회전", "직진 후 우회전", "서울외곽순환고속도로", "강남대로 양재역 방면", "가나다라마바사아자차카타파")) {
+      val wide = fitManeuverOrShort(name, "우회전", 144, 17, 14, measure)
+      val width = turnCardWidth(measure(wide.text, wide.size), inset = 100, minimum = 212, maximum = 244)
+      assertEquals(wide, fitManeuverOrShort(name, "우회전", width - 100, 17, 14, measure))
+    }
+  }
 }
