@@ -116,7 +116,8 @@ export default function PlaceChangeReportSheet({
       <BottomSheetBackdrop
         {...props}
         appearsOnIndex={0}
-        disappearsOnIndex={-1}
+        // 닫힌 위치가 화면 높이의 소수점 때문에 -0.9999…로 계산되기도 한다. -1로 두면 투명한 배경이 닫힌 뒤에도 터치를 막는다(MAP-092).
+        disappearsOnIndex={-0.99}
         opacity={0.4}
         pressBehavior={submitting ? 'none' : 'close'}
       />

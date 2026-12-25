@@ -254,3 +254,33 @@ test('Android 홈은 나타남 이벤트가 오지 않아도 대기를 끝내고
   run();
   assert.equal(timer, undefined);
 });
+
+test('켜진 앱의 장소 링크는 다른 장소의 시트를 바로 치우고 같은 장소면 그대로 둔다', () => {
+  const source = findSource('components/map/MapHome.tsx', node =>
+    ts.isBinaryExpression(node) && node.left.getText() === 'openPlaceLinkRef.current' ? node.right : undefined);
+  const open = (scope: Record<string, unknown>) => {
+    const calls: string[] = [];
+    evaluate<(id: string) => void>(source, {
+      selectedPlace: null, tempPlace: null,
+      setDroppingStale: () => {}, handleBottomSheetClose: () => calls.push('close'),
+      focusPlaceOnMap: (id: string) => calls.push(`focus-${id}`), ...scope,
+    })()('p-1');
+    return calls;
+  };
+  assert.deepEqual(open({}), ['focus-p-1']);
+  assert.deepEqual(open({ selectedPlace: { id: 'p-1' } }), ['focus-p-1']);
+  assert.deepEqual(open({ selectedPlace: { id: 'p-2' } }), ['close', 'focus-p-1']);
+  assert.deepEqual(open({ tempPlace: { name: '일반 장소' } }), ['close', 'focus-p-1']);
+});
+
+test('지도 심벌은 분류를 찾는 동안 추천 버튼의 자리를 만들지 않고, 끝내 모르면 이름으로 판정한다', () => {
+  const source = findSource('components/map/TempPlaceSheet.tsx', node =>
+    ts.isVariableDeclaration(node) && node.name.getText() === 'showCommunityShare' ? node.initializer : undefined);
+  const shown = (place: object, sharedByMe = false) => evaluate<boolean>(source, {
+    place, isGasStation: false, communityShare: { sharedByMe }, canRecommendToRiders: () => true,
+  })();
+  assert.equal(shown({ categoryPending: true }), false);
+  assert.equal(shown({ categoryPending: false }), true);
+  assert.equal(shown({}), true, '검색 결과처럼 찾을 필요가 없는 장소는 바로 보인다');
+  assert.equal(shown({ categoryPending: true }, true), true, '이미 추천한 곳은 취소할 수 있게 둔다');
+});

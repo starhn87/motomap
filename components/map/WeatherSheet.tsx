@@ -74,7 +74,7 @@ const glyph = StyleSheet.create({
   },
 });
 
-// 체감 옆의 보조 수치. 44pt 줄의 기준선을 확보해 작은 값도 체감과 같은 높이에 맞춘다.
+// 체감 옆의 보조 수치. 체감 줄의 기준선을 확보해 작은 값도 체감과 같은 높이에 맞춘다.
 function SecondaryCondition({ label, value }: { label: string; value: string }) {
   const colors = Colors[useColorScheme() ?? 'light'];
   return (
@@ -186,7 +186,8 @@ export default function WeatherSheet({
       <BottomSheetBackdrop
         {...props}
         appearsOnIndex={0}
-        disappearsOnIndex={-1}
+        // 닫힌 위치가 화면 높이의 소수점 때문에 -0.9999…로 계산되기도 한다. -1로 두면 투명한 배경이 닫힌 뒤에도 터치를 막는다(MAP-092).
+        disappearsOnIndex={-0.99}
         opacity={0.25}
         pressBehavior="close"
       />
@@ -267,7 +268,8 @@ export default function WeatherSheet({
           <View style={styles.gradeInfo}>
             {/* 특보가 있으면 그 폭을 비워, 큰 글자에서 제목과 점수가 특보에 겹치지 않고 줄어들게 한다 */}
             <View style={[styles.gradeTitleRow, { minHeight: 26 * fontScale }, topWarning && { paddingRight: warningWidth + 8 }]}>
-              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}
+              <Text key={Platform.OS === 'android' ? warningWidth : undefined}
+                numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}
                 style={[styles.gradeTitle, { color: failed ? colors.textSecondary : weather.gradeColor }]}>
                 {failed ? '이전 예보' : `라이딩 ${weather.grade}`}
               </Text>
@@ -502,7 +504,7 @@ const styles = StyleSheet.create({
   beforeDailyGroup: { marginEnd: 4 },
   primaryCondition: { flexShrink: 1, alignItems: 'center', gap: 4 },
   primaryLabel: { fontSize: 12, textAlign: 'center' },
-  primaryValue: { fontSize: 44, lineHeight: 52, fontWeight: '700', fontVariant: ['tabular-nums'], textAlign: 'center' },
+  primaryValue: { fontSize: 36, lineHeight: 44, fontWeight: '700', fontVariant: ['tabular-nums'], textAlign: 'center' },
   secondaryValue: { fontSize: 22, fontWeight: '600' },
   statsGrid: {
     gap: 12,

@@ -18,8 +18,8 @@ interface MapStore {
   activeFilter: PlaceCategory | null;
   premiumGasOnly: boolean;
   togglePremiumGasOnly: () => void;
-  /** 즐겨찾기 지도 표시 — 켜면 즐겨찾기 장소가 별 뱃지 마커로 항상 보인다 */
-  showFavorites: boolean;
+  /** 즐겨찾기 지도 표시 — 켜면 즐겨찾기 장소가 별 뱃지 마커로 항상 보인다. 저장값을 읽기 전에는 null */
+  showFavorites: boolean | null;
   /** 바이크 특화 등록과 분리된 일반 추천 장소 탐색 모드 */
   showRiderShares: boolean;
   setUserLocation: (location: Location | null) => void;
@@ -35,14 +35,14 @@ interface MapStore {
   requestMapReset: () => void;
 }
 
-export const useMapStore = create<MapStore>((set) => ({
+export const useMapStore = create<MapStore>((set, get) => ({
   userLocation: null,
   mapCenter: null,
   selectedPlaceId: null,
   activeFilter: null,
   premiumGasOnly: false,
   togglePremiumGasOnly: () => set((state) => ({ premiumGasOnly: !state.premiumGasOnly })),
-  showFavorites: false,
+  showFavorites: null,
   showRiderShares: false,
   mapResetTs: 0,
   requestMapReset: () => set({ mapResetTs: Date.now() }),
@@ -65,12 +65,9 @@ export const useMapStore = create<MapStore>((set) => ({
       return { showFavorites: next };
     }),
   loadShowFavorites: async () => {
-    try {
-      if ((await AsyncStorage.getItem(SHOW_FAVORITES_KEY)) === '1') {
-        set({ showFavorites: true });
-      }
-    } catch {
-      // 복원 실패는 기본값(꺼짐) 유지
-    }
+    if (get().showFavorites !== null) return;
+    // 기본은 켜짐이고, 직접 끈 적이 있을 때만 끈다. 읽지 못해도 켠다(MAP-093).
+    const saved = await AsyncStorage.getItem(SHOW_FAVORITES_KEY).catch(() => null);
+    if (get().showFavorites === null) set({ showFavorites: saved !== '0' });
   },
 }));

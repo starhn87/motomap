@@ -240,12 +240,13 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
     if (favorite) { openGeneral(generalFavoritePlace(favorite)); return; }
     const result = findPlaceAtMapSymbol(symbol, generalResults.map(k => ({ ...searchResultPlace(k), k })));
     if (result) { openSearchResult(result.k); return; }
-    openGeneral({ name: caption, address: '', latitude, longitude });
+    openGeneral({ name: caption, address: '', latitude, longitude, categoryPending: true });
     const same = (place: TempPlace) => place.name === caption && place.latitude === latitude;
     const update = (apply: (place: TempPlace) => TempPlace) =>
       setDetail(prev => (prev?.kind === 'general' && same(prev.place) ? { kind: 'general', place: apply(prev.place) } : prev));
     void coordToAddress(latitude, longitude).then(found => { if (found) update(place => ({ ...place, address: found })); }).catch(() => {});
-    void resolveSymbolPlace(caption, latitude, longitude).then(apply => { if (apply) update(apply); }).catch(() => {});
+    void resolveSymbolPlace(caption, latitude, longitude).catch(() => null)
+      .then(apply => update(place => ({ ...(apply ? apply(place) : place), categoryPending: false })));
   };
 
   const confirmDetail = () => {
