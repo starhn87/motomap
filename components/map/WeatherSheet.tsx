@@ -504,7 +504,7 @@ const styles = StyleSheet.create({
   beforeDailyGroup: { marginEnd: 4 },
   primaryCondition: { flexShrink: 1, alignItems: 'center', gap: 4 },
   primaryLabel: { fontSize: 12, textAlign: 'center' },
-  primaryValue: { fontSize: 32, lineHeight: 40, fontWeight: '700', fontVariant: ['tabular-nums'], textAlign: 'center' },
+  primaryValue: { fontSize: 28, lineHeight: 36, fontWeight: '700', fontVariant: ['tabular-nums'], textAlign: 'center' },
   secondaryValue: { fontSize: 22, fontWeight: '600' },
   statsGrid: {
     gap: 12,
