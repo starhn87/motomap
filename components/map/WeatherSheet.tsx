@@ -268,7 +268,8 @@ export default function WeatherSheet({
           <View style={styles.gradeInfo}>
             {/* 특보가 있으면 그 폭을 비워, 큰 글자에서 제목과 점수가 특보에 겹치지 않고 줄어들게 한다 */}
             <View style={[styles.gradeTitleRow, { minHeight: 26 * fontScale }, topWarning && { paddingRight: warningWidth + 8 }]}>
-              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}
+              <Text key={Platform.OS === 'android' ? warningWidth : undefined}
+                numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}
                 style={[styles.gradeTitle, { color: failed ? colors.textSecondary : weather.gradeColor }]}>
                 {failed ? '이전 예보' : `라이딩 ${weather.grade}`}
               </Text>
