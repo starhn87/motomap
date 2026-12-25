@@ -226,7 +226,9 @@ public class KakaoNaviModule: Module {
     }
 
     AsyncFunction("changeGuideDestination") {
-      (lng: Double, lat: Double, name: String, priority: Int, promise: Promise) in
+      (lng: Double, lat: Double, name: String, priority: Int, goalAddress: String?, promise: Promise) in
+      // 옛 JS는 주소를 보내지 않는다. 주소는 좌표로 짝지어 두므로 탐색이 실패하면 이전 목적지의 주소가 그대로 보인다.
+      if let goalAddress { KNNaviPresenter.setGoalAddress(goalAddress, lng: lng, lat: lat) }
       KNNaviPresenter.changeDestination(toLng: lng, lat: lat, name: name, priority: priority) {
         errorCode, errorMessage in
         if let errorMessage {
@@ -235,6 +237,6 @@ public class KakaoNaviModule: Module {
           promise.resolve(true)
         }
       }
-    }
+    }.runOnQueue(.main)
   }
 }

@@ -60,6 +60,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSString * const KNNaviReroutingStatus;
 FOUNDATION_EXPORT NSString * const KNNaviOffRouteStatus;
+// 안내 중 경로는 있는데 회전·경유지·목적지와 거리를 아직 받지 못했다.
+FOUNDATION_EXPORT NSString * const KNNaviCheckingStatus;
 // 코드·좌표가 같고 남은 거리 차이가 2m 이내인 안내 지점이 경로에 있는지 확인한다.
 FOUNDATION_EXPORT BOOL KNNaviRouteContainsDirection(KNRoute * _Nullable route, KNDirection * _Nullable direction);
 FOUNDATION_EXPORT BOOL KNNaviLocationBelongsToRoute(KNLocation * _Nullable location, KNRoute * _Nullable route);

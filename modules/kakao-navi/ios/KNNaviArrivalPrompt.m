@@ -134,7 +134,8 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *symbol, NSSt
   button.titleLabel.adjustsFontForContentSizeCategory = YES;
   button.layer.cornerRadius = 12;
   [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-  [button.heightAnchor constraintEqualToConstant:56].active = YES;
+  // 글자 위아래 여백은 줄이되 누르는 영역은 44pt를 지킨다.
+  [button.heightAnchor constraintEqualToConstant:44].active = YES;
   return button;
 }
 

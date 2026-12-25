@@ -17,6 +17,7 @@ type Props = { token: string; menu: boolean };
 type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | 'lookupOverlay' | GuideShortcut | GuideZoomAction;
 type GuideState = {
   goalName?: string;
+  goalAddress?: string;
   currentLocationName?: string;
   remainingTime?: number;
   remainingDistance?: number;
@@ -201,7 +202,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
   const nextTurnNight = Boolean(state?.nextTurnNight ?? (tone === DARK));
   const arrived = Boolean(state?.arrived);
   const { place, destination, label } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
-    !!state && !menu && !expanded && !arrived && state.status === undefined, arrived);
+    !!state && !menu && !expanded && !arrived && state.status === undefined, arrived, state?.goalAddress);
 
   const act = (action: Action, value: number | null = null) => {
     return bridge?.iosGuidePanelAction(token, action, value).catch(() => {});
@@ -268,7 +269,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         dockFooter && { bottom: -lookupBottomInset, height: DOCKED_BAR_HEIGHT + lookupBottomInset, paddingBottom: lookupBottomInset }]} testID="ios-guide-bar">
         {arrived ? <Pressable accessibilityRole="button" testID="guide-end" hitSlop={8} onPress={() => act('end')}
           style={({ pressed }) => [styles.barEnd, wideFooter && styles.wideBarEnd, { backgroundColor: tone.action }, pressed && styles.dimmed]}>
-          <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.label, { color: tone.onAction }]}>안내 종료</Text>
+          <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.label, styles.endLabel, { color: tone.onAction }]}>안내 종료</Text>
         </Pressable> : <Control label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy}>
           <RefreshGlyph spinning={!!state.refreshing} color={tone.ink} />
         </Control>}
@@ -299,6 +300,7 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   regular: { fontFamily: 'Pretendard-Regular', fontSize: 12 },
   label: { fontFamily: 'Pretendard-SemiBold', fontSize: 15, flexShrink: 1 },
+  endLabel: { fontSize: 17 },
   control: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   barEnd: { width: 104, height: 52, marginLeft: 4, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   wideBarEnd: { height: 40 },

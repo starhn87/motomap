@@ -313,11 +313,13 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
     [NSRunLoop.mainRunLoop addTimer:self.fallbackPlaceTimer forMode:NSRunLoopCommonModes];
   }
   NSString *shown = self.fallbackShownLocation;
-  if (arrived) shown = [self fallbackLocationName] ?: @"현재 위치";
+  // 도착한 뒤에는 지금 위치 대신 목적지의 주소를 보인다.
+  NSString *address = [self.state[@"goalAddress"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  if (arrived && address.length) goal = address;
   self.fallbackPlace.text = shown ?: (goal.length ? goal : @"목적지");
   NSString *label = shown ? @"현재 위치" : @"목적지";
   self.fallbackPlace.accessibilityLabel = [NSString stringWithFormat:@"%@ %@", label, self.fallbackPlace.text];
-  if ([shown isEqualToString:label]) self.fallbackPlace.accessibilityLabel = label;
+  if ([self.fallbackPlace.text isEqualToString:label]) self.fallbackPlace.accessibilityLabel = label;
 }
 
 - (void)updateFallbackBar {
@@ -340,7 +342,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   self.fallbackEnd.hidden = !arrived;
   self.fallbackRefresh.hidden = arrived;
   self.fallbackEnd.backgroundColor = ink;
-  self.fallbackEnd.titleLabel.font = MMAppSemiboldFont(16 * scale);
+  self.fallbackEnd.titleLabel.font = MMAppSemiboldFont(17 * scale);
   [self.fallbackEnd setTitleColor:dark ? charcoal : paper forState:UIControlStateNormal];
   self.fallbackDistance.superview.hidden = arrived;
 

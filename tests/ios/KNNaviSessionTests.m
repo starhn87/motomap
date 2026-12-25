@@ -402,12 +402,33 @@ static int RunArrivalAddressTests(PreviewTripProbe *trip, PreviewGuidanceProbe *
   ArrivalControllerProbe *controller = MakeArrivalController(trip, guide);
   [controller guidanceGuideEnded:(id)guide];
   check([ArrivalAddress(controller) isEqualToString:@"테스트로 1"], @"same destination");
+  NSString *(^panelAddress)(void) = ^NSString *{ return ((BottomStateProbe *)[controller valueForKey:@"bottomPanel"]).state[@"goalAddress"]; };
+  BottomStateProbe *panel = [BottomStateProbe new];
+  [controller setValue:panel forKey:@"bottomPanel"];
+  [controller updateBottomPanel];
+  check([panelAddress() isEqualToString:@"테스트로 1"] && [panel.state[@"arrived"] boolValue], @"panel address after arrival");
   // 새 안내(다시 안내·자동 복귀) 뒤에도 같은 목적지면 유지한다.
   [controller guidanceGuideStarted:(id)guide];
   [controller guidanceGuideEnded:(id)guide];
   check([ArrivalAddress(controller) isEqualToString:@"테스트로 1"], @"kept after a new guidance");
   trip.goal = second; [controller updateBottomPanel];
   check([ArrivalAddress(controller) isEqualToString:@""], @"another destination showed the old address");
+  check(!panelAddress(), @"panel showed the previous destination address");
+  // 주소를 받지 못한 목적지는 한 번만 찾고, 그사이 목적지가 바뀌면 버린다.
+  NSUInteger calls = controller.regionCalls;
+  void (^lookup)(NSString *) = controller.regionCompletion;
+  [controller updateBottomPanel];
+  check(calls == 1 && controller.regionCalls == 1, @"looked up the destination more than once");
+  trip.goal = first; [controller updateBottomPanel];
+  trip.goal = second;
+  if (lookup) lookup(@"강남구 삼성1동");
+  check([panelAddress() isEqualToString:@"강남구 삼성1동"] && [ArrivalAddress(controller) isEqualToString:@""], @"looked up address");
+  KNPOI *third = [[KNPOI alloc] initWithName:@"셋째 목적지" pos:IntPointMake(127003, 37003)];
+  trip.goal = third; [controller updateBottomPanel];
+  if (lookup) lookup(@"강남구 삼성1동");
+  check(!panelAddress() && controller.regionCalls == 2, @"a late lookup replaced the new destination");
+  [KNNaviPresenter setGoalAddress:@"테스트로 3" lng:127.003 lat:37.003]; [controller updateBottomPanel];
+  check([panelAddress() isEqualToString:@"테스트로 3"], @"an address that arrives late replaces the name");
   // 다음 안내 준비에서 빈 값이 오면 같은 목적지라도 숨긴다.
   for (NSString *empty in @[@"", @"  "]) {
     trip.goal = first;
@@ -1422,8 +1443,25 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
             NSMutableDictionary *guiding = [[unavailable valueForKey:@"state"] mutableCopy], *ended = [guiding mutableCopy];
             ended[@"arrived"] = @YES;
             [unavailable updateState:ended];
-            if (fallbackEnd.hidden || ![[unavailable valueForKey:@"fallbackRefresh"] isHidden] || ![place.text isEqualToString:@"테헤란로"] ||
-                !distance.superview.hidden) { NSLog(@"FAIL fallback arrival bar"); failures++; }
+            if (fallbackEnd.hidden || ![[unavailable valueForKey:@"fallbackRefresh"] isHidden] || ![place.text isEqualToString:@"도착 카페"] ||
+                ![place.accessibilityLabel isEqualToString:@"목적지 도착 카페"] || !distance.superview.hidden) { NSLog(@"FAIL fallback arrival bar"); failures++; }
+            ended[@"goalAddress"] = @"서울 강남구 테스트로 1";
+            [unavailable updateState:ended];
+            [unavailable layoutIfNeeded];
+            CGFloat endWidth = [fallbackEnd.titleLabel.text sizeWithAttributes:@{NSFontAttributeName:fallbackEnd.titleLabel.font}].width;
+            if (![place.text isEqualToString:@"서울 강남구 테스트로 1"] || ![place.accessibilityLabel isEqualToString:@"목적지 서울 강남구 테스트로 1"] ||
+                fallbackEnd.titleLabel.font.pointSize < 17 || endWidth > CGRectGetWidth(fallbackEnd.bounds)) {
+              NSLog(@"FAIL fallback arrival address or end button %@ %g/%g", place.text, endWidth, CGRectGetWidth(fallbackEnd.bounds)); failures++;
+            }
+            [ended removeObjectForKey:@"goalAddress"]; ended[@"goalName"] = @" ";
+            [unavailable updateState:ended];
+            if (![place.text isEqualToString:@"목적지"] || ![place.accessibilityLabel isEqualToString:@"목적지"]) {
+              NSLog(@"FAIL fallback arrival without a name"); failures++;
+            }
+            NSMutableDictionary *addressed = [guiding mutableCopy];
+            addressed[@"goalAddress"] = @"서울 강남구 테스트로 1";
+            [unavailable updateState:addressed];
+            if (![place.text isEqualToString:@"도착 카페"]) { NSLog(@"FAIL fallback showed the address while guiding"); failures++; }
             [unavailable updateState:guiding];
             if (!fallbackEnd.hidden || distance.superview.hidden) { NSLog(@"FAIL fallback bar did not return to guidance"); failures++; }
             NSTimer *first = [unavailable valueForKey:@"fallbackPlaceTimer"];
@@ -1498,7 +1536,7 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
             NSTimer *beforeArrival = [unavailable valueForKey:@"fallbackPlaceTimer"];
             [fallback showArrivalUIWithMessage:@"목적지 주변입니다."];
             UIButton *arrivedEnd = [unavailable valueForKey:@"fallbackEnd"];
-            if ([place.text isEqualToString:@"도착 카페"] || arrivedEnd.hidden || !distance.superview.hidden || !refresh.hidden) {
+            if (![place.text isEqualToString:@"도착 카페"] || arrivedEnd.hidden || !distance.superview.hidden || !refresh.hidden) {
               NSLog(@"FAIL fallback arrival place=%@ timer=%d", place.text, beforeArrival.valid); failures++;
             }
             [unavailable updateState:@{@"goalName":@"도착 카페", @"currentLocationName":@"역삼로",

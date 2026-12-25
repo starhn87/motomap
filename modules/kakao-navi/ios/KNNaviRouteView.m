@@ -59,6 +59,8 @@ static BOOL DirectionBelongsToRoute(KNDirection *direction, KNRoute *route) {
 
 NSString * const KNNaviReroutingStatus = @"경로 재탐색 중";
 NSString * const KNNaviOffRouteStatus = @"경로 이탈";
+NSString * const KNNaviCheckingStatus = @"경로 확인 중";
+static NSString * const kNextPointTitle = @"다음 지점";
 
 @implementation KNNaviRouteTurn
 @end
@@ -78,6 +80,7 @@ NSString * const KNNaviOffRouteStatus = @"경로 이탈";
 @property(nonatomic, strong) CAShapeLayer *nextDirectionBacking;
 @property(nonatomic, strong) CAShapeLayer *currentDirectionBacking;
 @property(nonatomic, copy) NSString *maneuverTitle;
+@property(nonatomic, copy) NSString *maneuverFallback; // 제목이 한 줄에 안 들어갈 때 대신 쓰는 짧은 동작 이름
 @property(nonatomic, copy) NSString *maneuverStatus;
 @property(nonatomic) BOOL maneuverArrowHidden; // 제목에 맞는 그림이 없어 거리와 제목만 보이는 중
 @property(nonatomic, copy) NSString *writtenDistance; // 앱이 직접 채운 거리 글자. SDK가 다시 쓰면 지운다
@@ -85,6 +88,8 @@ NSString * const KNNaviOffRouteStatus = @"경로 이탈";
 @property(nonatomic) BOOL nextDirectionUnconfirmed;
 @property(nonatomic, strong) KNNaviHiddenViews *directionIconLock;
 @property(nonatomic, strong) UILabel *drivingManeuver;
+@property(nonatomic, strong) UILabel *outgoingManeuver; // 카드 폭이 바뀌는 동안 먼저 사라지는 이전 문구
+@property(nonatomic) CGSize drivingCardViewport; // 회전 문구가 있는 주행 카드를 마지막으로 그린 화면 크기
 @property(nonatomic, strong) UILabel *browsingDistance;
 @property(nonatomic, strong) UILabel *browsingManeuver;
 @property(nonatomic, strong) NSDate *lastSpeedAt;
@@ -97,6 +102,7 @@ NSString * const KNNaviOffRouteStatus = @"경로 이탈";
 @property(nonatomic, copy, nullable) NSArray<UIImage *> *resizedVehicleImages;
 @property(nonatomic) BOOL directionTransitionPending;
 @property(nonatomic) CFTimeInterval nextDirectionRevealAt;
+@property(nonatomic) CGPoint nextDirectionPosition; // 마지막으로 앱이 정한 다음 회전 자리
 @property(nonatomic, copy) NSString *lastBottomNotice;
 @property(nonatomic, weak) UIView *shiftedJunctionPopup;
 @property(nonatomic) CGPoint shiftedJunctionCenter;
@@ -149,6 +155,10 @@ static SDKLaneDraw gOriginalLaneDraw;
 static const CGFloat kLaneArtworkHeight = 38;
 static const CGFloat kLaneToFooterGap = 12;
 static const CGFloat kManeuverMinimumFontSize = 16;
+// 주행 회전 카드는 평소 212pt이고, 문구가 17pt 한 줄에 안 들어갈 때만 필요한 만큼 넓힌다(NAV-206).
+static const CGFloat kDrivingCardMinimumWidth = 212;
+static const CGFloat kDrivingCardExtraWidth = 32;
+static const CGFloat kManeuverPreferredFontSize = 17;
 static const CGFloat kLaneArtworkEdgeGap = 8;
 static const CGFloat kLaneDistanceOutline = 4;
 static const CGFloat kLaneMinimumColumnGap = 4;
@@ -222,8 +232,8 @@ static void AnimateDirectionLayer(CALayer *layer, NSString *key, id from, id to)
 // KNSDK 1.12.14가 경로의 경유지에 실제로 주는 코드. 공개 헤더에는 KNRGCode_Via(1000)만 있다.
 static const NSInteger kRouteViaCode = 1029;
 
-// SDK가 화면 폭에 맞춰 그림을 키우므로 Pro Max 주행 카드에서 문구 자리가 가장 좁다(16pt로 약 93pt).
-// 여기 문구는 그 자리에 한 줄로 들어가야 한다(NAV-204).
+// SDK가 화면 폭에 맞춰 그림을 키우므로 Pro Max 주행 카드에서 문구 자리가 가장 좁다.
+// 여기 문구는 카드를 가장 넓혔을 때 그 자리에 17pt 한 줄로 들어가야 한다(NAV-206).
 NSString *KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMeters) {
   if (current >= KNRGCode_RotaryDirection_1 && current <= KNRGCode_RotaryDirection_12) return @"로터리 통과";
   if (current >= KNRGCode_RoundaboutDirection_1 && current <= KNRGCode_RoundaboutDirection_12) return @"회전교차로";
@@ -231,7 +241,7 @@ NSString *KNNaviManeuverTitle(KNRGCode current, KNRGCode next, NSInteger gapMete
   if ((NSInteger)current == kRouteViaCode) return @"경유지";
   switch (current) {
     case KNRGCode_Straight:
-      return next == KNRGCode_RightTurn && gapMeters > 0 && gapMeters <= 80 ? @"직진→우회전" : @"직진";
+      return next == KNRGCode_RightTurn && gapMeters > 0 && gapMeters <= 80 ? @"직진 후 우회전" : @"직진";
     case KNRGCode_LeftTurn: return @"좌회전";
     case KNRGCode_RightTurn: return @"우회전";
     case KNRGCode_UTurn: return @"유턴";
@@ -431,23 +441,51 @@ static NSArray<NSString *> *ManeuverNames(NSString *title) {
   return names;
 }
 
-// 제목은 항상 한 줄이다. 최소 크기로도 들어가는 표기가 없으면 글자를 비우고 그림과 거리만 남긴다.
-static void FitManeuver(UILabel *label, NSString *title, UIFont *base, CGFloat width) {
+// 제목은 항상 한 줄이고 비우지 않는다. 최소 크기로도 들어가는 표기가 없으면 짧은 동작 이름, 그것도 없으면 ‘다음 지점’을 쓴다.
+static NSArray<NSString *> *ManeuverCandidates(NSString *title, NSString *fallback) {
+  if (!title.length) return @[];
+  return [ManeuverNames(title) arrayByAddingObjectsFromArray:@[fallback ?: kNextPointTitle, kNextPointTitle]];
+}
+
+static CGFloat ManeuverTextWidth(NSString *text, UIFont *font) {
+  return ceil([text sizeWithAttributes:@{NSFontAttributeName: font}].width);
+}
+
+static void FitManeuver(UILabel *label, NSString *title, NSString *fallback, UIFont *base, CGFloat width) {
   NSString *text = nil;
   UIFont *font = base;
-  for (NSString *name in ManeuverNames(title ?: @"")) {
-    for (CGFloat size = base.pointSize; ; size = MAX(kManeuverMinimumFontSize, size - .5)) {
+  for (NSString *name in ManeuverCandidates(title, fallback)) {
+    for (CGFloat size = base.pointSize; ; size = MAX(kManeuverMinimumFontSize, ceil(size * 2) / 2 - .5)) {
       font = [base fontWithSize:size];
-      if (ceil([name sizeWithAttributes:@{NSFontAttributeName: font}].width) <= width) text = name;
+      if (ManeuverTextWidth(name, font) <= width) text = name;
       if (text || size <= kManeuverMinimumFontSize) break;
     }
     if (text) break;
   }
   if (![label.font isEqual:font]) label.font = font;
   if (label.text != text && ![label.text isEqualToString:text]) label.text = text;
-  // 줄이거나 비운 이름도 VoiceOver에서는 전체를 읽는다.
+  // 줄이거나 바꾼 이름도 VoiceOver에서는 전체를 읽는다.
   label.isAccessibilityElement = title.length > 0;
-  label.accessibilityLabel = [title stringByReplacingOccurrencesOfString:@"→" withString:@" 후 "];
+  label.accessibilityLabel = title;
+}
+
+// 가장 넓힌 카드에 들어가는 첫 표기를 고르고, 그 표기가 17pt로 들어가는 만큼만 넓힌다. 거리에는 영향받지 않는다.
+static CGFloat DrivingCardWidth(NSString *title, NSString *fallback, UIFont *base, CGFloat chrome, CGFloat minimum, CGFloat maximum) {
+  UIFont *smallest = [base fontWithSize:kManeuverMinimumFontSize];
+  UIFont *preferred = [base fontWithSize:MIN(base.pointSize, kManeuverPreferredFontSize)];
+  for (NSString *name in ManeuverCandidates(title, fallback)) {
+    if (ManeuverTextWidth(name, smallest) > maximum - chrome) continue;
+    return MIN(maximum, MAX(minimum, ceil(ManeuverTextWidth(name, preferred) + chrome)));
+  }
+  return minimum;
+}
+
+static void AnimateManeuverOpacity(CALayer *layer, NSArray<NSNumber *> *values, NSArray<NSNumber *> *times) {
+  CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+  fade.values = values;
+  fade.keyTimes = times;
+  fade.duration = kCurrentDirectionDuration;
+  [layer addAnimation:fade forKey:@"opacity"];
 }
 
 static void LayoutBrowsingText(KNNaviRouteView *view, UIView *banner, CGRect row, UILabel *distance, NSString *maneuver) {
@@ -465,7 +503,7 @@ static void LayoutBrowsingText(KNNaviRouteView *view, UIView *banner, CGRect row
   CGFloat maneuverStart = CGRectGetMinX(row) + distanceWidth + 8;
   CGRect distanceFrame = CGRectMake(CGRectGetMinX(row), CGRectGetMinY(row), distanceWidth, CGRectGetHeight(row));
   CGRect maneuverFrame = CGRectMake(maneuverStart, CGRectGetMinY(row), MAX(0, CGRectGetMaxX(row) - maneuverStart), CGRectGetHeight(row));
-  FitManeuver(view.browsingManeuver, maneuver, BrowsingManeuverFont(), CGRectGetWidth(maneuverFrame));
+  FitManeuver(view.browsingManeuver, maneuver, view.maneuverFallback, BrowsingManeuverFont(), CGRectGetWidth(maneuverFrame));
   view.browsingDistance.frame = [banner convertRect:distanceFrame toView:view.browsingDistance.superview];
   view.browsingManeuver.frame = [banner convertRect:maneuverFrame toView:view.browsingManeuver.superview];
 }
@@ -526,7 +564,8 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   BOOL landscape = CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds);
   const CGFloat fullWidth = CGRectGetWidth(landscape ? view.bounds : banner.bounds);
   CGFloat available = MAX(0, fullWidth - inset - safeInsets.right - edgeInset);
-  const CGFloat width = browsing ? (landscape ? MIN(340, available / 2) : available) : MIN(212, MAX(0, available - 20));
+  const CGFloat minimumWidth = MIN(kDrivingCardMinimumWidth, MAX(0, available - 20));
+  CGFloat width = browsing ? (landscape ? MIN(340, available / 2) : available) : minimumWidth;
   const CGFloat right = inset + width - padding;
   UIView *icon = content[1];
   UILabel *distance = (UILabel *)content[2];
@@ -555,6 +594,31 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   UILabel *visibleDistance = browsing ? view.browsingDistance : distance;
   UILabel *visibleManeuver = browsing ? view.browsingManeuver : view.drivingManeuver;
   const CGFloat rowHeight = 52;
+  // 이전 카드에 문구가 있었고 화면이 그대로일 때만 폭을 이어서 움직인다.
+  BOOL titled = !browsing && !pending;
+  BOOL resizable = titled && !transition && view.window && !banner.hidden && view.directionMask.path &&
+      CGSizeEqualToSize(view.drivingCardViewport, view.bounds.size) && !UIAccessibilityIsReduceMotionEnabled();
+  view.drivingCardViewport = titled ? view.bounds.size : CGSizeZero;
+  UILabel *driving = view.drivingManeuver;
+  NSString *oldText = driving.text;
+  UIFont *oldFont = driving.font;
+  CGRect oldTextFrame = driving.frame;
+  CGFloat oldTextOpacity = (driving.layer.presentationLayer ?: driving.layer).opacity;
+  CGRect oldCard = view.directionMask.frame;
+  BOOL resizing = [view.directionMask animationForKey:@"path"] != nil;
+  BOOL nextShown = view.nextDirectionBacking.opacity > 0;
+  id shownMaskPath = nil, shownBackingPath = nil, shownNextPath = nil, shownNextPosition = nil;
+  if (resizable) {
+    // 움직이는 중이면 화면에 보이는 값에서, 멈춰 있으면 정해진 값에서 이어 간다.
+    id (^seen)(CALayer *) = ^id(CALayer *layer) { return resizing ? layer.presentationLayer ?: layer : layer; };
+    shownMaskPath = (__bridge id)((CAShapeLayer *)seen(view.directionMask)).path;
+    shownBackingPath = (__bridge id)((CAShapeLayer *)seen(view.currentDirectionBacking)).path;
+    shownNextPath = (__bridge id)((CAShapeLayer *)seen(view.nextDirectionBacking)).path;
+    // SDK가 직전에 다음 회전 뷰를 제 자리로 되돌려 놓았을 수 있어 뷰의 현재 값은 출발점으로 쓰지 않는다.
+    CALayer *nextLayer = view.nextDirView.layer;
+    BOOL nextMoving = [nextLayer animationForKey:@"position"] && nextLayer.presentationLayer;
+    shownNextPosition = [NSValue valueWithCGPoint:nextMoving ? nextLayer.presentationLayer.position : view.nextDirectionPosition];
+  }
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
   distance.alpha = browsing || pending ? 0 : 1;
@@ -573,7 +637,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   }
   if (pending) {
     maneuverFrame = CGRectMake(inset + padding, top, MAX(0, width - 2 * padding), rowHeight);
-    FitManeuver(visibleManeuver, maneuver, browsing ? BrowsingManeuverFont() : maneuverFont,
+    FitManeuver(visibleManeuver, maneuver, nil, browsing ? BrowsingManeuverFont() : maneuverFont,
                 CGRectGetWidth(maneuverFrame));
   } else if (browsing) {
     CGFloat rowStart = arrowHidden ? inset + padding : CGRectGetMaxX(iconFrame) + 10;
@@ -588,8 +652,12 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     // SDK 가로 카드는 거리를 가운데로 맞춘다. 화살표가 없으면 제목과 왼쪽 끝을 맞춘다.
     if (view.maneuverArrowHidden) distanceFrame.size.width = MIN(CGRectGetWidth(distanceFrame), distanceWidth);
     distance.frame = distanceFrame;
-    maneuverFrame.size.width = MAX(0, right - CGRectGetMinX(maneuverFrame));
-    FitManeuver(visibleManeuver, maneuver, maneuverFont, CGRectGetWidth(maneuverFrame));
+    // 거리는 늘 평소 폭 안에 둔다. 카드가 넓어지거나 숫자가 바뀌어도 자리가 움직이지 않는다.
+    CGFloat chrome = CGRectGetMinX(maneuverFrame) - inset + padding;
+    width = DrivingCardWidth(maneuver, view.maneuverFallback, maneuverFont, chrome, minimumWidth,
+                             MIN(minimumWidth + kDrivingCardExtraWidth, MAX(0, available - 20)));
+    maneuverFrame.size.width = MAX(0, width - chrome);
+    FitManeuver(visibleManeuver, maneuver, view.maneuverFallback, maneuverFont, CGRectGetWidth(maneuverFrame));
   }
   if (!browsing || pending) {
     visibleManeuver.frame = [banner convertRect:maneuverFrame toView:visibleManeuver.superview];
@@ -619,6 +687,7 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   if (!browsing) {
     next.origin = CGPointMake(CGRectGetMinX(card), CGRectGetMaxY(card));
     if (!CGRectEqualToRect(nextView.frame, next)) nextView.frame = next;
+    view.nextDirectionPosition = nextView.layer.position;
   }
   nextView.alpha = showNext ? 1 : 0;
 
@@ -627,8 +696,9 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   view.nextDirectionBacking.opacity = joined ? 1 : 0;
   if (joined) {
     CGRect backing = next;
-    // SDK 뷰 크기를 바꾸면 회전 중 SDK가 다시 크기를 쓰므로 보이는 카드만 줄인다.
+    // SDK 뷰 크기를 바꾸면 회전 중 SDK가 다시 크기를 쓰므로 보이는 카드만 바꾼다. 폭은 회전 카드에 맞춘다.
     if (landscape) backing.size = LayoutPortraitSizedNextDirection(nextView);
+    backing.size.width = CGRectGetWidth(card);
     backing.origin.y -= radius;
     backing.size.height += radius;
     UIBezierPath *nextShape = [UIBezierPath bezierPathWithRoundedRect:backing
@@ -661,6 +731,48 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     for (CALayer *layer in @[view.directionMask, view.currentDirectionBacking]) [layer removeAllAnimations];
   }
   // 숨긴 카드는 이전 자리가 없으므로 나타나거나 사라질 때 크기 전환을 붙이지 않는다.
+  BOOL sameText = [driving.text isEqualToString:oldText] && [driving.font isEqual:oldFont];
+  // 레이어에서 되읽은 값의 소수점 오차로 같은 카드를 다시 움직이지 않는다.
+  BOOL widthChanged = fabs(CGRectGetWidth(card) - CGRectGetWidth(oldCard)) > .1;
+  BOOL sameCard = !widthChanged && fabs(CGRectGetHeight(card) - CGRectGetHeight(oldCard)) <= .1;
+  if (resizable && (widthChanged || (resizing && (!sameText || !sameCard)))) {
+    // 글자는 줄이거나 늘리지 않는다. 이전 문구가 잘리기 전에 사라지고, 새 문구는 들어갈 만큼 넓어진 뒤 나타난다.
+    if (!sameText) {
+      UILabel *outgoing = view.outgoingManeuver;
+      CGFloat opacity = oldTextOpacity;
+      // 한 프레임 안에 문구가 두 번 바뀌면 앞 문구는 아직 그려진 적이 없고 지금 폭보다 길 수 있다.
+      CGFloat shownWidth = shownMaskPath ? CGRectGetMaxX(CGPathGetBoundingBox((__bridge CGPathRef)shownMaskPath)) : 0;
+      CGFloat oldTextEnd = CGRectGetMinX([driving.superview convertRect:oldTextFrame toView:banner]) - inset +
+          ManeuverTextWidth(oldText, oldFont);
+      if (opacity > .01 && oldTextEnd <= shownWidth + .5) {
+        outgoing.text = oldText;
+        outgoing.font = oldFont;
+        outgoing.frame = oldTextFrame;
+      } else {
+        opacity = (outgoing.layer.presentationLayer ?: outgoing.layer).opacity;
+      }
+      AnimateManeuverOpacity(outgoing.layer, @[@(opacity), @0, @0], @[@0, resizing ? @.3 : @.5, @1]);
+      AnimateManeuverOpacity(driving.layer, @[@0, @0, @1], @[@0, @.5, @1]);
+    }
+    AnimateDirectionLayer(view.directionMask, @"path", shownMaskPath, (__bridge id)view.directionMask.path);
+    AnimateDirectionLayer(view.currentDirectionBacking, @"path", shownBackingPath, (__bridge id)view.currentDirectionBacking.path);
+    AnimateDirectionLayer(view.currentDirectionBacking, @"shadowPath", shownBackingPath, (__bridge id)view.currentDirectionBacking.shadowPath);
+    if (nextShown && joined && !view.nextDirectionRevealAt) {
+      // 문구 크기에 따라 카드 높이가 몇 pt 달라지면 붙어 있는 다음 회전도 함께 움직인다.
+      AnimateDirectionLayer(nextView.layer, @"position", shownNextPosition, [NSValue valueWithCGPoint:nextView.layer.position]);
+      AnimateDirectionLayer(view.nextDirectionBacking, @"path", shownNextPath, (__bridge id)view.nextDirectionBacking.path);
+      AnimateDirectionLayer(view.nextDirectionBacking, @"shadowPath", shownNextPath, (__bridge id)view.nextDirectionBacking.shadowPath);
+    }
+  }
+  if (!resizable && [view.outgoingManeuver.layer animationForKey:@"opacity"]) {
+    // 폭이 움직이는 도중 둘러보기·상태 문구·화면 회전으로 바뀌면 남은 움직임이 새 카드에 섞이지 않게 멈춘다.
+    [view.outgoingManeuver.layer removeAnimationForKey:@"opacity"];
+    [driving.layer removeAnimationForKey:@"opacity"];
+    [nextView.layer removeAnimationForKey:@"position"];
+    for (CALayer *layer in @[view.directionMask, view.currentDirectionBacking, view.nextDirectionBacking]) {
+      for (NSString *key in @[@"path", @"shadowPath"]) [layer removeAnimationForKey:key];
+    }
+  }
   if (animate && !empty && oldMaskPath) {
     [CATransaction begin];
     for (NSUInteger i = 0; i < layers.count; i++) {
@@ -1358,23 +1470,28 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     if (nextRemaining >= 0 && currentRemaining <= route.totalDist) gapMeters = currentRemaining - nextRemaining;
   }
   NSString *title = KNNaviDirectionTitle(current, next.rgCode, gapMeters);
-  [self showManeuver:title status:status arrowHidden:NO nextUnconfirmed:nextUnconfirmed];
+  NSString *fallback = current ? KNNaviManeuverTitle(current.rgCode, 0, 0) ?: UnnamedManeuverTitle(current.rgCode) : nil;
+  [self showManeuver:title fallback:fallback status:status arrowHidden:NO nextUnconfirmed:nextUnconfirmed];
 }
 
 - (void)showGoalAtDistance:(NSInteger)meters {
   UILabel *distance = self.distanceLabel;
   if (distance) [self writeDistance:meters];
-  [self showManeuver:distance ? KNNaviManeuverTitle(KNRGCode_Goal, 0, 0) : nil status:nil arrowHidden:YES nextUnconfirmed:YES];
+  [self showManeuver:distance ? KNNaviManeuverTitle(KNRGCode_Goal, 0, 0) : nil fallback:nil
+              status:distance ? nil : KNNaviCheckingStatus arrowHidden:YES nextUnconfirmed:YES];
 }
 
-- (void)showManeuver:(NSString *)title status:(NSString *)status arrowHidden:(BOOL)arrowHidden nextUnconfirmed:(BOOL)nextUnconfirmed {
+- (void)showManeuver:(NSString *)title fallback:(NSString *)fallback status:(NSString *)status
+         arrowHidden:(BOOL)arrowHidden nextUnconfirmed:(BOOL)nextUnconfirmed {
   BOOL sameTitle = title == self.maneuverTitle || [title isEqualToString:self.maneuverTitle];
   BOOL sameStatus = title || status == self.maneuverStatus || [status isEqualToString:self.maneuverStatus];
-  if (sameTitle && sameStatus && nextUnconfirmed == self.nextDirectionUnconfirmed &&
+  BOOL sameFallback = fallback == self.maneuverFallback || [fallback isEqualToString:self.maneuverFallback];
+  if (sameTitle && sameFallback && sameStatus && nextUnconfirmed == self.nextDirectionUnconfirmed &&
       arrowHidden == self.maneuverArrowHidden) return;
   // 가로 화면의 가운데 회전·차로·교차로 그림은 카드 자리를 보고 놓는다. 제목에 따라 카드 높이도 달라지므로 함께 다시 놓는다.
   if (!sameTitle || !status != !self.maneuverStatus) [self setNeedsLayout];
   self.maneuverTitle = title;
+  self.maneuverFallback = fallback;
   self.maneuverStatus = status;
   self.maneuverArrowHidden = arrowHidden;
   self.nextDirectionUnconfirmed = nextUnconfirmed;
@@ -1598,6 +1715,11 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
     self.drivingManeuver = [UILabel new];
     self.drivingManeuver.alpha = 0;
     [content[0] addSubview:self.drivingManeuver];
+    self.outgoingManeuver = [UILabel new];
+    self.outgoingManeuver.alpha = 0;
+    self.outgoingManeuver.textColor = UIColor.whiteColor;
+    self.outgoingManeuver.isAccessibilityElement = NO;
+    [content[0] addSubview:self.outgoingManeuver];
     self.browsingDistance = [UILabel new];
     self.browsingDistance.adjustsFontSizeToFitWidth = YES;
     self.browsingDistance.minimumScaleFactor = .6;
@@ -1647,6 +1769,9 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
       !CGPathContainsPoint(backing.path, NULL, point, NO)) {
     return [self.mapView hitTest:[self convertPoint:point toView:self.mapView] withEvent:event];
   }
+  // 회전 카드에 맞춰 넓힌 배경도 카드의 일부다. 지도로 눌림이 새지 않게 한다.
+  if (!next.hidden && next.alpha > 0 && backing.path && backing.opacity > 0 &&
+      (hit == self.mapView || [hit isDescendantOfView:self.mapView]) && CGPathContainsPoint(backing.path, NULL, point, NO)) return next;
   return hit;
 }
 
