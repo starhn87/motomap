@@ -2116,6 +2116,18 @@ static void MoveDirectionDistanceForTest(UILabel *source, NSString *text) {
   source.attributedText = styled;
 }
 
+// 세로 화면의 검색 버튼(GuideShortcuts.tsx)이 움직이기 시작한 지 time초 뒤 간 비율.
+static CGFloat ShortcutProgressForTest(CFTimeInterval time, BOOL leaving) {
+  CGFloat x = leaving ? time / .3 : (time - .2) / .25, x1 = leaving ? .2 : .42, x2 = leaving ? .2 : .58, low = 0, high = 1;
+  if (x <= 0 || x >= 1) return x > 0;
+  for (NSInteger i = 0; i < 30; i++) {
+    CGFloat t = (low + high) / 2;
+    if (3 * (1 - t) * (1 - t) * t * x1 + 3 * (1 - t) * t * t * x2 + t * t * t < x) low = t;
+    else high = t;
+  }
+  return 3 * low * low - 2 * low * low * low;
+}
+
 // 둘러보기 전환에서 거리와 문구가 한 벌만 보이며 주행 자리와 둘러보기 자리 사이를 끊김 없이 옮겨 가는지 본다(NAV-207).
 static void CheckDirectionTextMotion(KNNaviRouteView *view, NSString *orientation, void (^complete)(NSDictionary *)) {
   UIView *banner = view.curDirView;
@@ -2136,7 +2148,15 @@ static void CheckDirectionTextMotion(KNNaviRouteView *view, NSString *orientatio
   void (^show)(NSString *) = ^(NSString *title) {
     [view setValue:title forKey:@"maneuverTitle"]; [view setValue:nil forKey:@"maneuverFallback"]; lay();
   };
-  void (^map)(MapState) = ^(MapState state) { [view naviMapView:view.mapView mapState:state]; lay(); };
+  // 검색 버튼이 받은 움직임: 시작 시각과 방향(끌기 1, 복귀 -1).
+  NSMutableArray<NSArray<NSNumber *> *> *shortcutMoves = [NSMutableArray new];
+  void (^map)(MapState) = ^(MapState state) {
+    BOOL before = view.mapDetached;
+    [view naviMapView:view.mapView mapState:state]; lay();
+    if (before != view.mapDetached) [shortcutMoves addObject:@[@(CACurrentMediaTime()), @(before ? -1 : 1)]];
+  };
+  BOOL portrait = CGRectGetHeight(view.bounds) > CGRectGetWidth(view.bounds);
+  const CGFloat shortcutX = CGRectGetMinX(mask.frame) + CGRectGetWidth(view.bounds) - 24 - 24, shortcutY = CGRectGetMinY(mask.frame) + 24;
   void (^after)(NSInteger, dispatch_block_t) = ^(NSInteger ms, dispatch_block_t block) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * NSEC_PER_MSEC), dispatch_get_main_queue(), block);
   };
@@ -2163,6 +2183,18 @@ static void CheckDirectionTextMotion(KNNaviRouteView *view, NSString *orientatio
     if ((source.alpha > 0) + (browsingDistance.alpha > 0) != !pending) fail(@"VoiceOver가 읽는 거리 수");
     CAShapeLayer *seen = mask.presentationLayer ?: mask;
     CGRect card = CGRectOffset(CGPathGetBoundingBox(seen.path), CGRectGetMinX(mask.frame), CGRectGetMinY(mask.frame));
+    // 카드의 둥근 모서리(14)와 검색 버튼(지름 48) 사이. 앱이 그리는 버튼은 카드보다 20~60ms 늦다(NAV-211).
+    for (NSInteger lag = 20; portrait && lag <= 60; lag += 20) {
+      CGFloat progress = 0;
+      for (NSArray<NSNumber *> *move in shortcutMoves) {
+        progress += move[1].doubleValue * ShortcutProgressForTest(CACurrentMediaTime() - move[0].doubleValue - lag / 1000.0, move[1].doubleValue > 0);
+      }
+      CGFloat dx = MAX(0, shortcutX - (CGRectGetMaxX(card) - 14)), dy = MAX(0, shortcutY + 68 * MIN(1, MAX(0, progress)) - (CGRectGetMaxY(card) - 14));
+      CGFloat space = hypot(dx, dy) - 14 - 24;
+      NSString *key = [step stringByAppendingString:@" 버튼 간격"];
+      measured[key] = @(MIN([measured[key] ?: @(CGFLOAT_MAX) doubleValue], space));
+      if (space < 3) fail(@"검색 버튼에 닿음");
+    }
     // 보이는 다음 회전은 움직이는 카드 아랫변에 붙어 있다(나타날 때 최대 5pt 위에서 내려온다).
     CALayer *next = view.nextDirView.layer.presentationLayer ?: view.nextDirView.layer;
     CGFloat gap = CGRectGetMinY([view convertRect:next.frame toView:banner]) - CGRectGetMaxY(card);
@@ -2212,6 +2244,10 @@ static void CheckDirectionTextMotion(KNNaviRouteView *view, NSString *orientatio
   NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:1.0 / 120 repeats:YES block:^(NSTimer *unused) { sample(); }];
   show(@"우회전");
   after(600, ^{
+    // 배치하기 전에 갔다 돌아오면 보이는 상태가 그대로이므로 움직이지 않는다.
+    step = @"두 번 바뀜";
+    [view naviMapView:view.mapView mapState:MapState_Panning]; [view naviMapView:view.mapView mapState:MapState_CurPos]; lay();
+    if (motion() || [mask animationForKey:@"path"]) fail(@"없던 전환");
     step = @"둘러보기"; map(MapState_Panning); started();
     after(600, ^{
       landed(browsingDistance, browsing);
@@ -2261,17 +2297,17 @@ static void CheckDirectionTextMotion(KNNaviRouteView *view, NSString *orientatio
                   [CATransaction flush];
                   CALayer *old = ((CALayer *)host.sublayers.firstObject).sublayers.firstObject;
                   CGPoint before = (old.presentationLayer ?: old).position;
-                  show(@"강남순환고속도로 앞"); [CATransaction flush];
+                  show(@"강남순환고속도로 진입로 앞"); [CATransaction flush];
                   CGPoint now = (old.presentationLayer ?: old).position;
                   measured[@"복귀 중 문구 변경 이전 문구"] = [NSString stringWithFormat:@"%@ → %@", NSStringFromCGPoint(before), NSStringFromCGPoint(now)];
                   if (!reduced && (now.y < before.y - .7 || now.y > before.y + 25)) fail(@"이전 문구가 튐");
                   if (!reduced && ![[view valueForKey:@"maneuverLeaving"] boolValue]) fail(@"이전 문구가 사라지지 않음");
                   after(800, ^{
-                    if (motion() || ![driving.text isEqualToString:@"강남순환고속도로 앞"]) fail(@"마지막 문구");
+                    if (motion() || ![driving.text isEqualToString:@"강남순환고속도로 진입로 앞"]) fail(@"마지막 문구");
                     step = @"긴 문구"; map(MapState_Panning); started();
                     after(600, ^{
                       landed(browsingDistance, browsing);
-                      step = @"폭 전환 중 끌기"; map(MapState_CurPos);
+                      step = @"폭 전환 중 끌기"; show(@"강남순환고속도로 앞"); map(MapState_CurPos);
                       after(800, ^{
                         show(@"우회전");
                         after(80, ^{

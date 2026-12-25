@@ -161,6 +161,8 @@ static NSString * const kNextPointTitle = @"다음 지점";
 @property(nonatomic) CGFloat vehicleImageDiameter;
 @property(nonatomic, copy, nullable) NSArray<UIImage *> *resizedVehicleImages;
 @property(nonatomic) BOOL directionTransitionPending;
+// ‘동작 줄이기’에서 카드 폭을 검색 버튼 앞에 붙잡아 둘 시각. 배치하기 전에는 음수다.
+@property(nonatomic) CFTimeInterval shortcutHoldUntil;
 @property(nonatomic) CFTimeInterval nextDirectionRevealAt;
 @property(nonatomic, copy) NSString *lastBottomNotice;
 @property(nonatomic, weak) UIView *shiftedJunctionPopup;
@@ -534,17 +536,34 @@ static CGFloat DrivingCardWidth(NSString *title, NSString *fallback, UIFont *bas
   return minimum;
 }
 
-// easeInEaseOut(.42, 0, .58, 1)에서 시간 비율이 time일 때 간 거리.
-static CGFloat EaseInOut(CGFloat time) {
+// 베지어 (x1, 0, x2, 1)에서 시간 비율이 time일 때 간 거리.
+static CGFloat Eased(CGFloat time, CGFloat x1, CGFloat x2) {
   if (time <= 0) return 0;
   if (time >= 1) return 1;
   CGFloat low = 0, high = 1;
   for (NSInteger i = 0; i < 20; i++) {
     CGFloat t = (low + high) / 2, rest = 1 - t;
-    if (3 * rest * rest * t * .42 + 3 * rest * t * t * .58 + t * t * t < time) low = t;
+    if (3 * rest * rest * t * x1 + 3 * rest * t * t * x2 + t * t * t < time) low = t;
     else high = t;
   }
   return 3 * low * low - 2 * low * low * low;
+}
+
+static CGFloat EaseInOut(CGFloat time) { return Eased(time, .42, .58); }
+
+// 세로 화면 오른쪽 검색 버튼(GuideShortcuts.tsx)의 자리와 움직임. 끌 때는 먼저 비키고, 돌아올 때는 카드가 비킨 뒤 올라온다.
+static const CGFloat kShortcutDiameter = 48;
+static const CGFloat kShortcutTravel = 68;
+static const CGFloat kShortcutGap = 4;
+
+static CGFloat ShortcutProgress(CFTimeInterval time, BOOL leaving) {
+  return leaving ? Eased(time / .3, .2, .2) : EaseInOut((time - .2) / .25);
+}
+
+// 아랫변이 bottom인 카드의 오른쪽 끝이 갈 수 있는 곳. 모서리(radius)와 동그란 버튼 사이를 kShortcutGap 이상 띄운다.
+static CGFloat CardEdgeBesideShortcut(CGPoint button, CGFloat bottom, CGFloat radius) {
+  CGFloat reach = kShortcutDiameter / 2 + radius + kShortcutGap, below = MAX(0, button.y - (bottom - radius));
+  return below >= reach ? CGFLOAT_MAX : button.x + radius - sqrt(reach * reach - below * below);
 }
 
 static void AnimateManeuverOpacity(CALayer *layer, NSArray<NSNumber *> *values, NSArray<NSNumber *> *times) {
@@ -680,7 +699,8 @@ static void AddMotionStep(KNNaviRouteView *view, CGFloat progress, CGSize size, 
   view.motionSteps = [view.motionSteps ?: @[] arrayByAddingObject:step];
 }
 
-static MotoMapMotionFrames *MotionFrames(KNNaviRouteView *view, CGRect drivingCard, CGRect browsingCard) {
+// shortcut은 주행 중 검색 버튼의 가운데다. 버튼이 카드 옆을 지나지 않는 화면이면 CGPointZero를 준다.
+static MotoMapMotionFrames *MotionFrames(KNNaviRouteView *view, CGRect drivingCard, CGRect browsingCard, CGPoint shortcut, CGFloat radius) {
   if (!view.motionSteps.count) return nil;
   CGFloat target = view.mapDetached ? 1 : 0;
   CFTimeInterval now = LayerTime(view.directionMask);
@@ -696,16 +716,27 @@ static MotoMapMotionFrames *MotionFrames(KNNaviRouteView *view, CGRect drivingCa
     CFTimeInterval time = frames.duration * i / count;
     CGFloat progress = target;
     CGRect driving = drivingCard;
+    // 버튼은 앱 화면이 따로 움직여 카드보다 조금 늦다. 늦는 정도가 달라도 닿지 않게 그 사이의 자리를 모두 본다.
+    CGFloat shortcuts[] = {target, target, target, target};
     for (MotoMapMotionStep *step in view.motionSteps) {
       CGFloat left = i == count ? 0 : 1 - EaseInOut((time + (step.begin ? now - step.begin : 0)) / step.duration);
       progress -= step.progress * left;
       driving.size.width -= step.size.width * left;
       driving.size.height -= step.size.height * left;
+      for (NSInteger lag = 0; lag < 4; lag++) {
+        CFTimeInterval elapsed = time + (step.begin ? now - step.begin : 0) - lag * .02;
+        shortcuts[lag] -= step.progress * (1 - ShortcutProgress(elapsed, step.progress > 0));
+      }
+    }
+    CGRect card = CGRectMake(CGRectGetMinX(driving), CGRectGetMinY(driving),
+        Mix(CGRectGetWidth(driving), CGRectGetWidth(browsingCard), progress),
+        Mix(CGRectGetHeight(driving), CGRectGetHeight(browsingCard), progress));
+    for (NSInteger lag = 0; lag < 4 && shortcut.x > 0 && i < count; lag++) {
+      CGPoint button = CGPointMake(shortcut.x, shortcut.y + kShortcutTravel * MIN(1, MAX(0, shortcuts[lag])));
+      card.size.width = MIN(CGRectGetWidth(card), CardEdgeBesideShortcut(button, CGRectGetMaxY(card), radius) - CGRectGetMinX(card));
     }
     [progresses addObject:@(progress)];
-    [cards addObject:[NSValue valueWithCGRect:CGRectMake(
-        CGRectGetMinX(driving), CGRectGetMinY(driving), Mix(CGRectGetWidth(driving), CGRectGetWidth(browsingCard), progress),
-        Mix(CGRectGetHeight(driving), CGRectGetHeight(browsingCard), progress))]];
+    [cards addObject:[NSValue valueWithCGRect:card]];
   }
   frames.progresses = progresses;
   frames.cards = cards;
@@ -819,6 +850,23 @@ static void StopDirectionMotion(KNNaviRouteView *view) {
       arrayByAddingObjectsFromArray:[view.curDirView.subviews valueForKey:@"layer"]];
   for (CALayer *layer in layers) {
     for (NSString *key in @[@"path", @"shadowPath", @"position", @"bounds"]) [layer removeAnimationForKey:key];
+  }
+}
+
+// ‘동작 줄이기’에서는 카드와 버튼이 한 번에 자리를 바꾼다. 앱이 그리는 버튼이 한두 프레임 늦으므로 그동안 카드 폭만 버튼 앞에서 멈춘다.
+static void HoldCardBesideShortcut(KNNaviRouteView *view, CGRect card, CGFloat edge, CGFloat radius) {
+  if (view.shortcutHoldUntil < 0) view.shortcutHoldUntil = CACurrentMediaTime() + .05;
+  CFTimeInterval left = view.shortcutHoldUntil - CACurrentMediaTime();
+  if (left <= 0 || CGRectGetMaxX(card) <= edge) return;
+  card.size.width = edge - CGRectGetMinX(card);
+  id mask = (__bridge id)[UIBezierPath bezierPathWithRoundedRect:(CGRect){CGPointZero, card.size} cornerRadius:radius].CGPath;
+  id backing = (__bridge id)[UIBezierPath bezierPathWithRoundedRect:[view.curDirView convertRect:card toView:view] cornerRadius:radius].CGPath;
+  for (NSArray *part in @[@[view.directionMask, @"path", mask], @[view.currentDirectionBacking, @"path", backing],
+                          @[view.currentDirectionBacking, @"shadowPath", backing]]) {
+    CABasicAnimation *hold = [CABasicAnimation animationWithKeyPath:part[1]];
+    hold.fromValue = hold.toValue = part[2];
+    hold.duration = left;
+    [(CALayer *)part[0] addAnimation:hold forKey:part[1]];
   }
 }
 
@@ -1116,6 +1164,9 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   // 보일 카드가 없거나, 화면이 돌았거나, 회전 안내와 상태 문구가 서로 바뀌면 이을 자리가 없으므로 바로 바꾼다.
   if (!now || !last || !CGSizeEqualToSize(now.viewport, last.viewport) || (!transition && !now.distance != !last.distance)) {
     StopDirectionMotion(view);
+    if (browsing && !landscape && !empty && view.shortcutHoldUntil) {
+      HoldCardBesideShortcut(view, card, inset + available - kShortcutDiameter - kShortcutGap, radius);
+    }
     if (browsing) view.browsingText = now;
     else view.drivingText = now;
     return;
@@ -1151,7 +1202,8 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   if (transition ? running && !sameCard : widthChanged || (running && !sameCard)) {
     AddMotionStep(view, 0, change, kCardResizeDuration);
   }
-  MotoMapMotionFrames *frames = MotionFrames(view, browsing && other ? other.card : card, browsing ? card : (other ?: now).card);
+  MotoMapMotionFrames *frames = MotionFrames(view, browsing && other ? other.card : card, browsing ? card : (other ?: now).card,
+      landscape ? CGPointZero : CGPointMake(inset + available - kShortcutDiameter / 2, top + kShortcutDiameter / 2), radius);
   if (!frames) return;
   if (transition || !sameCard || (joined && ![nextView.layer animationForKey:@"position"])) {
     MoveDirectionCard(view, browsing ? other : now, browsing ? now : other, frames, radius, nextShape.CGPath);
@@ -1795,7 +1847,9 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
     return;
   }
   view.mapDetached = detached;
-  view.directionTransitionPending = view.window && !UIAccessibilityIsReduceMotionEnabled();
+  // 배치하기 전에 두 번 바뀌면 보이는 상태는 그대로다. 없던 전환을 더하면 카드가 한 번에 튄다.
+  view.directionTransitionPending = !view.directionTransitionPending && view.window && !UIAccessibilityIsReduceMotionEnabled();
+  view.shortcutHoldUntil = detached && UIAccessibilityIsReduceMotionEnabled() ? -1 : 0;
   view.nextDirectionRevealAt = 0;
   if (compact && (detached || view.directionTransitionPending)) HideNextDirectionCard(view);
   [view setNeedsLayout];
