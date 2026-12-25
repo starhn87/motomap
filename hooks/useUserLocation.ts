@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as Location from 'expo-location';
 
 import { useMapStore } from '@/stores/useMapStore';
@@ -24,6 +24,30 @@ export type HomeStartup = {
 
 function isRecent({ timestamp, coords }: Location.LocationObject): boolean {
   return Date.now() - timestamp <= RECENT_LOCATION_MS && (coords.accuracy ?? Infinity) <= RECENT_LOCATION_ACCURACY_M;
+}
+
+/**
+ * 현재 위치 한 번. iOS의 단발 조회는 마지막 위치가 1분쯤 지나면 10초를 꽉 채워 답하고, 연속 조회는 같은 위치를 바로 준다(MAP-094).
+ * 먼저 온 최근 위치를 쓴다. 연속 조회가 준 오래된 위치는 onOld로만 알리고 계속 기다린다.
+ */
+async function firstPosition(options: Location.LocationOptions, onOld: (position: Location.LocationObject) => void): Promise<Location.LocationObject> {
+  const single = Location.getCurrentPositionAsync(options);
+  if (Platform.OS !== 'ios') return single;
+  let watch: Location.LocationSubscription | undefined;
+  let done = false;
+  const streamed = new Promise<Location.LocationObject>((resolve) => {
+    Location.watchPositionAsync({ accuracy: Location.Accuracy.High }, (position) => {
+      if (isRecent(position)) resolve(position);
+      else if (!done) onOld(position);
+    }).then((subscription) => { if (done) subscription.remove(); else watch = subscription; }, () => {});
+  });
+  try {
+    return await Promise.race([single, streamed]);
+  } finally {
+    done = true;
+    watch?.remove();
+    single.catch(() => {});
+  }
 }
 
 /**
@@ -82,14 +106,18 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
           // OS 권한 자체는 위치 접근이 아니다. 실제 위치 조회 전에만 확인자료를 기록한다.
           return withLocationUse('map', 'naver', async () => {
             // 이용 기록을 남긴 직후 조회한다. 완료 응답까지 기다리면 첫 지도가 서버 왕복만큼 늦어진다.
-            current = Location.getCurrentPositionAsync({ mayShowUserSettingsDialog });
+            const useOld = (position: Location.LocationObject) => {
+              if (homeStartup && !stopped && currentLease()) {
+                homeStartup.fallback({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+              }
+            };
+            current = firstPosition({ mayShowUserSettingsDialog }, useOld);
             current.catch(() => {});
             // 캐시 조회 실패는 최신 위치 조회를 막지 않는다.
             const cached = await Location.getLastKnownPositionAsync().catch(() => null);
             if (cached && !stopped && currentLease()) {
-              const location = { latitude: cached.coords.latitude, longitude: cached.coords.longitude };
-              if (homeStartup && !isRecent(cached)) homeStartup.fallback(location);
-              else setUserLocation(location);
+              if (homeStartup && !isRecent(cached)) useOld(cached);
+              else setUserLocation({ latitude: cached.coords.latitude, longitude: cached.coords.longitude });
             }
             return permission;
           });

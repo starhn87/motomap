@@ -9,6 +9,8 @@ import Animated, { FadeOut, ReduceMotion } from 'react-native-reanimated';
 const IS_ANDROID = Platform.OS === 'android';
 const COVER_FADE = FadeOut.duration(180).reduceMotion(ReduceMotion.System);
 const COVER_LIMIT_MS = 2500;
+// iOS 지도는 야간 색을 입히기 전에 흰 바탕을 0.1초쯤 먼저 그린다. 그동안만 가린다.
+export const IOS_NIGHT_COVER_MS = 200;
 // Android 에는 첫 프레임을 알리는 이벤트가 없다. 지도 준비가 끝난 뒤 첫 프레임이 나오기까지의 여유다.
 const ANDROID_FIRST_FRAME_MS = 300;
 // 화면 전환이 끝났다는 이벤트를 받지 못해도 지도를 붙인다.

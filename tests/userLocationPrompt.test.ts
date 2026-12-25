@@ -6,7 +6,7 @@ import * as tracking from '../lib/userLocationTracking';
 const flush = () => new Promise<void>((done) => setImmediate(done));
 
 // 기기 위치가 꺼진 Android처럼, 창을 띄울 수 있으면 앱이 비활성이 됐다가 취소 후 돌아온다.
-function setup(status = 'granted', onFailure?: (failed: true) => void, home?: { cached: any; startup: object }) {
+function setup(status = 'granted', onFailure?: (failed: true) => void, home?: { cached: any; startup: object }, ios?: { stream: any; single: Promise<any> }) {
   const slots: any[] = [];
   const effects: { deps: any[]; cleanup?: () => void }[] = [];
   let slot = 0, effect = 0, retry = 0, dirty = false;
@@ -32,17 +32,25 @@ function setup(status = 'granted', onFailure?: (failed: true) => void, home?: { 
   const privacy = { revision: 1 };
   const located: any[] = [];
   let complete = () => {};
+  const watching = new Set<any>(), followed: any[] = [];
   const mapStore = { setUserLocation(location: any) { located.push(location); } };
   const { useUserLocation } = loadModule<any>('hooks/useUserLocation.ts', {
     react,
-    'react-native': { AppState: { currentState: 'active', addEventListener(_: string, fn: any) { listener = fn; return { remove() {} }; } } },
+    'react-native': { Platform: { OS: ios ? 'ios' : 'android' }, AppState: { currentState: 'active', addEventListener(_: string, fn: any) { listener = fn; return { remove() {} }; } } },
     'expo-location': {
       Accuracy: { High: 4 },
       getForegroundPermissionsAsync: async () => ({ ...permission }),
       requestForegroundPermissionsAsync: async () => { permission.status = 'granted'; away(); return { ...permission }; },
+      watchPositionAsync: async (options: any, receive: any) => {
+        watching.add(receive);
+        // 첫 위치를 찾는 구독만 바로 답한다. 이어지는 추적(10m 간격)은 따로 센다.
+        if (options.distanceInterval) followed.push(receive); else setImmediate(() => receive(ios!.stream));
+        return { remove() { watching.delete(receive); } };
+      },
       getLastKnownPositionAsync: async () => home?.cached ?? null,
       getCurrentPositionAsync: async (options: any) => {
         prompts.push(options.mayShowUserSettingsDialog);
+        if (ios) return ios.single;
         if (options.mayShowUserSettingsDialog) away();
         throw new Error('위치가 꺼져 있음');
       },
@@ -70,7 +78,7 @@ function setup(status = 'granted', onFailure?: (failed: true) => void, home?: { 
       run.forEach((fn) => fn());
     } while (dirty);
   }
-  return { prompts, toasts, located, complete: () => complete(), away, render, pressMyLocation() { retry += 1; render(); } };
+  return { prompts, toasts, located, watching, followed, complete: () => complete(), away, render, pressMyLocation() { retry += 1; render(); } };
 }
 const settle = async () => { for (let i = 0; i < 6; i++) await flush(); };
 
@@ -130,4 +138,26 @@ test('홈은 최근 위치를 이용 기록의 완료 응답 전에 바로 쓰�
     await settle();
     assert.ok(released > 0, '현재 위치 조회가 실패하면 더 기다리지 않게 한다');
   }
+});
+
+test('iPhone에서는 늦는 단발 조회를 기다리지 않고 연속 조회의 최근 위치를 쓴다', async () => {
+  const position = (latitude: number, ageMs: number) => ({ timestamp: Date.now() - ageMs, coords: { latitude, longitude: 127.38, accuracy: 20 } });
+  const setupHome = (stream: any, single: Promise<any>) => {
+    const fallback: any[] = [];
+    const f = setup('granted', undefined, { cached: null, startup: { fallback: (location: any) => fallback.push(location.latitude), release() {} } }, { stream, single });
+    return { f, fallback };
+  };
+  const recent = setupHome(position(36.35, 80_000), new Promise(() => {}));
+  recent.f.render(); await settle(); recent.f.complete(); await settle();
+  assert.deepEqual(recent.f.located.map((location) => location.latitude), [36.35]);
+  assert.equal(recent.f.followed.length, 1);
+  assert.equal(recent.f.watching.size, 1, '첫 위치를 찾던 구독은 끝내고 추적만 남긴다');
+
+  let answer: (value: any) => void = () => {};
+  const old = setupHome(position(35.1, 3600_000), new Promise((resolve) => { answer = resolve; }));
+  old.f.render(); await settle(); old.f.complete(); await settle();
+  assert.deepEqual([old.fallback, old.f.located.length], [[35.1], 0], '오래된 위치는 첫 지도의 예비로만 쓴다');
+  answer(position(36.35, 0)); await settle();
+  assert.deepEqual(old.f.located.map((location) => location.latitude), [36.35]);
+  assert.equal(old.f.watching.size, 1);
 });

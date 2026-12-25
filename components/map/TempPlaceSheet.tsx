@@ -759,6 +759,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 14,
     padding: 14,
+    // 위 추천 카드(아이콘 24)와 같은 높이
+    minHeight: 54,
   },
   communityShareCard: {
     flexDirection: 'row',

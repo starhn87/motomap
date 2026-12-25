@@ -91,7 +91,7 @@ test('미분류 외부 전달은 자동 통지 생략하지 않고 공급자·�
     assert.equal(await f.withLocationUse('ai','kakao',async()=>1),1);
     assert.equal(noticePolicy.requiresLocationProvisionNotice('ai','kakao'),true);
     const message=guiding ? f.guideNotices[0] : f.toasts[0].message;
-    assert.match(message,/카카오 · AI 추천/);
+    assert.match(message,/카카오 \| AI 추천/);
     assert.ok(message.includes(new Date('2026-10-11T00:00:00Z').toLocaleString('ko-KR')));
     assert.equal(f.toasts.length,guiding ? 0 : 1);
     assert.equal(f.guideNotices.length,guiding ? 1 : 0);
