@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import * as Location from 'expo-location';
 
@@ -26,6 +26,7 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
   const guiding = useGuideSession((s) => !!s.goal);
   const [appState, setAppState] = useState(AppState.currentState);
   const revision = useLocationPrivacyStore((s) => s.revision);
+  const promptedRetry = useRef<number | null>(null);
   const tracking = shouldTrackUserLocation(enabled && locationUseAllowed(), appState, guiding);
 
   useEffect(() => {
@@ -37,6 +38,10 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
   useEffect(() => {
     // 지도 인스턴스·카메라는 보존하되 가려진 지도와 비활성 앱의 센서는 정리한다.
     if (!tracking) return;
+    // Android의 '위치 켜기' 창은 앱을 잠깐 비활성으로 만든다. 닫은 뒤 자동으로 다시 추적할 때도
+    // 띄우면 창이 끝없이 반복되므로, 처음과 내 위치 버튼을 눌렀을 때만 허용한다(NAV-201).
+    const mayShowUserSettingsDialog = promptedRetry.current !== retry;
+    promptedRetry.current = retry;
     const currentLease = () => locationUseAllowed() && revision === useLocationPrivacyStore.getState().revision;
     const assertLease = () => { if (!currentLease()) throw new Error('위치 이용이 중지됐어요.'); };
     return startUserLocationTracking(
@@ -45,6 +50,8 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
           const permission = await getOrRequestLocationPermission(Location.getForegroundPermissionsAsync, () => {
             assertLease();
             releaseHomeStartup?.();
+            // 권한창도 앱을 비활성으로 만들어 추적을 다시 시작하므로 다음 차례에 물을 수 있게 둔다.
+            promptedRetry.current = null;
             return Location.requestForegroundPermissionsAsync();
           });
           assertLease();
@@ -60,10 +67,12 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
           // 홈의 첫 카메라에는 오래되거나 부정확한 캐시를 사용하지 않는다.
           return Location.getLastKnownPositionAsync(releaseHomeStartup ? HOME_LOCATION_CACHE : undefined);
         },
-        current: () => { assertLease(); return Location.getCurrentPositionAsync({}); },
+        current: () => { assertLease(); return Location.getCurrentPositionAsync({ mayShowUserSettingsDialog }); },
         watchPosition: async (callback) => {
           assertLease();
-          const sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.High, distanceInterval: 10 }, callback);
+          const sub = await Location.watchPositionAsync(
+            { accuracy: Location.Accuracy.High, distanceInterval: 10, mayShowUserSettingsDialog }, callback,
+          );
           if (!currentLease()) sub.remove();
           return sub;
         },

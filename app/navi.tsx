@@ -922,7 +922,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
 
         {locationProblem ? (
           <View style={styles.locationIssue}>
-            <Text style={[styles.locationIssueTitle, { color: colors.text }]}>{locationIssue.title}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.locationIssueTitle, { color: colors.text }]}>{locationIssue.title}</Text>
             {locationIssue.message && (
               <Text style={[styles.locationIssueMessage, { color: colors.textSecondary }]}>{locationIssue.message}</Text>
             )}
@@ -980,7 +980,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
             {starting ? (
               <ActivityIndicator size="small" color={colors.background} />
             ) : (
-              <Text style={[styles.startLabel, { color: colors.background }]}>
+              <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.startLabel, { color: colors.background }]}>
                 {courseOnly
                   ? '코스 근처에서 시작할 수 있어요'
                   : waitingForStartLocation
@@ -1153,6 +1153,7 @@ const styles = StyleSheet.create({
   previewOnly: { textAlign: 'center', paddingVertical: 8, fontSize: 13 },
   startButton: {
     height: 50,
+    paddingHorizontal: 12,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
