@@ -6,13 +6,14 @@ import * as tracking from '../lib/userLocationTracking';
 const flush = () => new Promise<void>((done) => setImmediate(done));
 
 // 기기 위치가 꺼진 Android처럼, 창을 띄울 수 있으면 앱이 비활성이 됐다가 취소 후 돌아온다.
-function setup(status = 'granted') {
+function setup(status = 'granted', onFailure?: (failed: true) => void) {
   const slots: any[] = [];
   const effects: { deps: any[]; cleanup?: () => void }[] = [];
   let slot = 0, effect = 0, retry = 0, dirty = false;
   let pending: (() => void)[] = [];
   let listener: (state: string) => void = () => {};
   const prompts: boolean[] = [];
+  const toasts: string[] = [];
   const permission = { status };
   const react = {
     useState(initial: any) {
@@ -46,7 +47,7 @@ function setup(status = 'granted') {
     },
     '@/stores/useMapStore': { useMapStore: (select: any) => select(mapStore) },
     '@/lib/guideSession': { useGuideSession: () => false },
-    '@/lib/toast': { toast: { info() {} } },
+    '@/lib/toast': { toast: { info(title: string) { toasts.push(title); } } },
     '@/lib/userLocationTracking': tracking,
     '@/lib/locationPrivacy': { LocationUsageLimitError: class extends Error {} },
     '@/stores/useLocationPrivacyStore': {
@@ -58,12 +59,12 @@ function setup(status = 'granted') {
   function render() {
     do {
       dirty = false; slot = 0; effect = 0;
-      useUserLocation(true, false, retry);
+      useUserLocation(true, false, retry, undefined, onFailure);
       const run = pending; pending = [];
       run.forEach((fn) => fn());
     } while (dirty);
   }
-  return { prompts, away, render, pressMyLocation() { retry += 1; render(); } };
+  return { prompts, toasts, away, render, pressMyLocation() { retry += 1; render(); } };
 }
 const settle = async () => { for (let i = 0; i < 6; i++) await flush(); };
 
@@ -85,4 +86,26 @@ test('권한창 때문에 다시 추적할 때는 위치 켜기 창을 한 번 �
   f.render();
   await settle();
   assert.deepEqual(f.prompts, [true, false]);
+});
+
+test('실패를 직접 받는 화면에서는 알림 대신 그 화면에만 알린다', async () => {
+  const home = setup();
+  home.render();
+  await settle();
+  assert.ok(home.toasts.length > 0);
+  const failures: boolean[] = [];
+  const navi = setup('granted', (failed) => failures.push(failed));
+  navi.render();
+  await settle();
+  assert.ok(failures.length > 0);
+  assert.deepEqual(navi.toasts, []);
+});
+
+test('권한이 거부된 경우도 실패를 받는 화면에 알린다', async () => {
+  const failures: boolean[] = [];
+  const navi = setup('denied', (failed) => failures.push(failed));
+  navi.render();
+  await settle();
+  assert.deepEqual(failures, [true]);
+  assert.deepEqual(navi.prompts, []);
 });

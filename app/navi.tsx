@@ -129,7 +129,9 @@ function NaviContent({ initial, continuation, previewDestination }: {
   const [startName, setStartName] = useState<string | null>(initial.startName);
   const [startAddress, setStartAddress] = useState(initial.startAddress);
   // 직접 출발지를 지정한 Android 미리보기는 기기 위치 구독이 필요 없다.
-  useUserLocation(isFocused && (!previewOnly || !startName), false, 0, undefined, false);
+  // 출발지를 지정해 열면 현재 위치를 따로 조회하지 않으므로 구독의 실패로 시작 버튼을 알린다.
+  const [trackingFailed, setTrackingFailed] = useState(false);
+  useUserLocation(isFocused && (!previewOnly || !startName), false, 0, undefined, setTrackingFailed);
   // 길찾기 경유지(편집 가능) — 코스 경유지(vias 파라미터)와 별개.
   // null 은 + 로 만든 빈 줄: 탭해서 채우기 전까지 경로에는 안 들어간다.
   const [userVias, setUserVias] = useState<(NavTarget | null)[]>(
@@ -990,7 +992,7 @@ function NaviContent({ initial, continuation, previewDestination }: {
                 {courseOnly
                   ? '코스 근처에서 시작할 수 있어요'
                   : waitingForStartLocation
-                    ? locationError ? '위치를 확인해야 시작할 수 있어요' : '현재 위치 확인 중'
+                    ? locationError || trackingFailed ? '위치를 확인해야 시작할 수 있어요' : '현재 위치 확인 중'
                     : distantStart
                       ? '출발지 근처에서 시작할 수 있어요'
                       : '안내 시작'}
