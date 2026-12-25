@@ -107,7 +107,7 @@ export default function SubmitHazard() {
       setNote('');
       setPhoto(null);
       setPicked(null);
-      toast.success('제보 감사합니다. 다른 라이더에게 바로 표시돼요.');
+      toast.success('제보했어요. 지도에 바로 표시돼요.');
       // 처리 결과를 알림으로 받을 사람이라 이 자리에서 묻는다
       await registerPushToken(true);
     } catch (error: any) {
@@ -209,11 +209,9 @@ export default function SubmitHazard() {
             <Text style={[styles.locationActionText, { color: colors.textSecondary }]}>지도에서</Text>
           </Pressable>
         </View>
-        <Text style={[styles.hint, { color: colors.textSecondary }]}>
-          {picked
-            ? '지도에서 고른 위치로 등록됩니다.'
-            : '지금 서 있는 위치로 등록됩니다. 나중에 제보할 땐 검색이나 지도를 쓰세요.'}
-        </Text>
+        {!picked && (
+          <Text style={[styles.hint, { color: colors.textSecondary }]}>지금 있는 위치로 등록돼요.</Text>
+        )}
 
         <Text style={[styles.sectionTitle, { color: colors.text }]}>
           {type === 'etc' ? '어떤 위험인가요 *' : '메모'}

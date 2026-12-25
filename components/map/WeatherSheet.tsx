@@ -294,9 +294,9 @@ export default function WeatherSheet({
                 accessibilityState={{ disabled: refreshing, busy: refreshing }}
                 disabled={refreshing}
                 onPress={onRetry}
-                style={({ pressed }) => ({ opacity: pressed || refreshing ? 0.65 : 1 })}>
-                <Text style={[styles.gradeComment, { color: colors.textSecondary }]}>갱신하지 못해 이전 예보를 표시해요.</Text>
-                <View style={{ alignSelf: 'flex-start' }}>
+                style={({ pressed }) => ({ flexDirection: 'row', gap: 8, opacity: pressed || refreshing ? 0.65 : 1 })}>
+                <Text style={[styles.gradeComment, { color: colors.textSecondary }]}>이전 예보예요</Text>
+                <View>
                   <Text accessible={false} style={[styles.gradeComment, { color: colors.tint, opacity: refreshing ? 0 : 1 }]}>다시 시도</Text>
                   {refreshing && <ActivityIndicator size="small" color={colors.tint} style={StyleSheet.absoluteFill} />}
                 </View>

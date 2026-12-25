@@ -110,7 +110,7 @@ export default function MySubmissionsList({ active = true, scrollRef }: Activity
         : { label: '대기중', color: '#71717A' };
 
     return (
-      <SwipeDeleteRow label="제보 목록에서 삭제" message="내 목록에서만 숨겨요. 제보 내용과 검토·승인 결과는 그대로 유지돼요." busy={dismissal.isPending}
+      <SwipeDeleteRow label="제보 목록에서 삭제" message="내 목록에서만 숨겨요. 제보는 그대로 남아요." busy={dismissal.isPending}
         onDelete={() => { if (user) dismissal.mutate({ userId: user.id, kind: 'place_submission', id: item.id }); }}>
       {confirmDelete =>
       <Pressable
@@ -168,7 +168,7 @@ export default function MySubmissionsList({ active = true, scrollRef }: Activity
   };
 
   const renderFeedback = ({ item }: { item: MyFeedback }) => (
-    <SwipeDeleteRow label="건의 목록에서 삭제" message="내 목록에서만 숨겨요. 보낸 내용과 답변은 보존돼요." busy={dismissal.isPending}
+    <SwipeDeleteRow label="건의 목록에서 삭제" message="내 목록에서만 숨겨요. 내용과 답변은 그대로 남아요." busy={dismissal.isPending}
       onDelete={() => { if (user) dismissal.mutate({ userId: user.id, kind: 'feedback', id: item.id }); }}>
     {confirmDelete =>
     <View
@@ -240,7 +240,7 @@ export default function MySubmissionsList({ active = true, scrollRef }: Activity
   const emptyContent = showLoading ? (
     <SubmissionSkeletonList />
   ) : failed && !hasItems ? (
-    <EmptyState title="제보 목록을 불러오지 못했어요" hint="연결 상태를 확인하고 다시 시도해 주세요."
+    <EmptyState title="제보 목록을 불러오지 못했어요"
       actionLabel="다시 시도" onAction={() => { void retry(); }} />
   ) : tab === 'all' ? (
     <EmptyState title="아직 제보한 내역이 없습니다" actionLabel="제보하러 가기"

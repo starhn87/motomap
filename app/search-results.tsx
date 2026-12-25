@@ -647,9 +647,9 @@ export default function SearchResultsScreen() {
         {statusHeader}
         <EmptyState
           icon={<Ionicons name="location-outline" size={44} color={colors.textSecondary} />}
-          title={hasQuery ? '주변을 검색할 위치가 필요해요' : '검색어를 입력해 주세요'}
+          title={hasQuery ? '검색할 위치가 필요해요' : '검색어를 입력해 주세요'}
           hint={hasQuery
-            ? locationAllowed ? '지도 홈에서 지역을 선택한 뒤 다시 검색해 주세요.' : '주변 20km를 검색하려면 위치 이용을 허용해 주세요.'
+            ? locationAllowed ? '지도에서 지역을 고른 뒤 다시 검색해 주세요.' : '위치 이용에 동의하면 주변 20km를 찾아요.'
             : undefined}
           actionLabel={hasQuery && !locationAllowed ? '위치정보 설정' : '검색으로 돌아가기'}
           onAction={() => {
@@ -679,7 +679,8 @@ export default function SearchResultsScreen() {
         <EmptyState
           icon={<Ionicons name="cloud-offline-outline" size={44} color={colors.textSecondary} />}
           title="검색 결과를 불러오지 못했어요"
-          hint={friendlyProviderError(searchError)}
+          hint={searchError instanceof ProviderError && (configurationFailure || searchError.kind === 'rate_limited')
+            ? friendlyProviderError(searchError) : undefined}
           actionLabel={configurationFailure ? '검색으로 돌아가기' : '다시 시도'}
           onAction={() => {
             if (configurationFailure) { router.back(); return; }
@@ -698,7 +699,7 @@ export default function SearchResultsScreen() {
         <EmptyState
           icon={<Ionicons name="location-outline" size={44} color={colors.textSecondary} />}
           title="이 지역에 검색 결과가 없어요"
-          hint={`“${query}”에 해당하는 장소를 찾지 못했어요.\n알고 있는 장소가 있다면 라이더들에게 알려주세요.`}
+          hint="알고 있는 장소라면 제보해 주세요."
           actionLabel="새로운 장소 제보"
           onAction={() => {
             track.placeSubmissionOpened({ source: 'search_empty' });
@@ -857,16 +858,10 @@ export default function SearchResultsScreen() {
             </Text>
           ) : null}
           ListHeaderComponent={
-            <View>
-              {searchIncomplete && (
-                <Text style={[styles.countText, { color: colors.textSecondary }]}>
-                  일부 검색 결과를 불러오지 못했어요. 확인된 결과만 표시해요.
-                </Text>
-              )}
-              <Text style={[styles.countText, { color: colors.textSecondary }]}>
-                {loading ? '검색 중…' : `검색 결과 ${items.length}개`}
-              </Text>
-            </View>
+            <Text style={[styles.countText, { color: colors.textSecondary }]}>
+              {loading ? '검색 중…' : `검색 결과 ${items.length}개`}
+              {searchIncomplete ? ' · 일부는 불러오지 못했어요' : ''}
+            </Text>
           }
           ListEmptyComponent={
             loading ? (

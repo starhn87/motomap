@@ -788,7 +788,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
 
   const handleMyLocation = async () => {
     if (!locationUseAllowed()) {
-      toast.info('위치 이용 설정이 필요해요', '현재 위치를 이용하려면 동의하고 다시 시작해 주세요.');
+      toast.info('위치 이용·전달에 동의해 주세요');
       router.push('/location-privacy' as Href);
       return;
     }
@@ -796,12 +796,12 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     if (!userLocation) {
       try {
         if (!await Location.hasServicesEnabledAsync()) {
-          toast.info('기기의 위치 서비스가 꺼져 있어요', '기기 설정에서 위치를 켜 주세요.');
+          toast.info('휴대폰 위치를 켜 주세요');
           return;
         }
         const permission = await Location.getForegroundPermissionsAsync();
         if (permission.status === 'denied') {
-          appAlert('위치 권한이 필요해요', '모토맵 앱의 위치 권한을 허용해 주세요.', [
+          appAlert('위치 권한을 허용해 주세요', undefined, [
             { text: '설정 열기', onPress: () => { void Linking.openSettings().catch(() => {}); } },
             { text: '취소', style: 'cancel' },
           ]);
@@ -811,7 +811,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
         setLocationRetry(previous => previous + 1);
         toast.info('현재 위치를 확인 중이에요');
       } catch {
-        toast.info('현재 위치를 확인할 수 없어요', '잠시 후 다시 시도해 주세요.');
+        toast.info('현재 위치를 찾지 못했어요');
       }
       return;
     }

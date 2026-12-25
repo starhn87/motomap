@@ -180,7 +180,7 @@ export default function NotificationsList({ active = true, scrollRef }: Activity
       if (place) focusPlaceOnMap(destination.id, { source: 'notification', preview: true, place });
       else toast.info('현재 지도에서 볼 수 없는 장소예요');
     } catch {
-      if (placeRequest.current === request) toast.error('장소를 불러오지 못했어요', '잠시 후 다시 시도해 주세요.');
+      if (placeRequest.current === request) toast.error('장소를 불러오지 못했어요');
     } finally {
       if (placeRequest.current === request) {
         placeRequest.current = null;
@@ -248,7 +248,7 @@ export default function NotificationsList({ active = true, scrollRef }: Activity
   }
 
   if (isError && !notifications?.length) {
-    return <EmptyState title="알림을 불러오지 못했어요" hint="연결 상태를 확인하고 다시 시도해 주세요."
+    return <EmptyState title="알림을 불러오지 못했어요"
       actionLabel="다시 시도" onAction={() => { void refetch(); }} />;
   }
 
@@ -267,7 +267,7 @@ export default function NotificationsList({ active = true, scrollRef }: Activity
           onScroll={trackHeaderScroll} scrollEventThrottle={16}
           ref={listRef}
           data={notifications}
-          ListHeaderComponent={isError ? <Text style={{ color: colors.textSecondary }}>새로 불러오지 못해 이전 알림을 보여줘요.</Text> : null}
+          ListHeaderComponent={isError ? <Text style={{ color: colors.textSecondary }}>최신 알림을 불러오지 못했어요.</Text> : null}
           keyExtractor={(item) => item.id}
           contentContainerStyle={[styles.list, { paddingTop: headerInset + 16, paddingBottom: 16 + bottomInset }]}
           scrollIndicatorInsets={{ top: headerInset }}

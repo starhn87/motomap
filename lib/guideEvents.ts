@@ -174,7 +174,7 @@ async function reportHazard() {
     if (!Number.isInteger(picked) || picked < 0 || picked >= HAZARD_LIST.length) return;
     const pos = await posPromise;
     if (!current()) return;
-    if (!pos) { await notice('현재 위치를 확인하지 못했어요. 다시 시도해 주세요.'); return; }
+    if (!pos) { await notice('현재 위치를 찾지 못했어요. 다시 시도해 주세요.'); return; }
     await submitHazard({ type: HAZARD_LIST[picked].key, latitude: pos.coords.latitude, longitude: pos.coords.longitude, canSubmit: current });
     if (current()) await notice('제보했어요. 안전 운행하세요!').catch(() => {});
   } catch {
@@ -250,7 +250,7 @@ async function distanceToGoal(goal: GuideGoal): Promise<number | null> {
 // 도착 리뷰 제안 — 안내 화면 닫힘 애니메이션이 끝난 뒤 지도 위에서 띄운다
 function suggestReview(goal: GuideGoal) {
   setTimeout(() => {
-    appAlert(`${goal.name} 도착!`, '어떠셨나요? 리뷰를 남겨보세요.', [
+    appAlert(`${goal.name} 도착!`, '리뷰를 남겨보세요.', [
       { text: '나중에', style: 'cancel' },
       {
         text: '리뷰 남기기',
@@ -279,7 +279,7 @@ async function suggestPlaceSubmission(goal: GuideGoal) {
     track.placeSubmissionPrompted({ has_address: !!address });
     appAlert(
       `${goal.name} 도착!`,
-      '라이더에게 도움 되는 장소라면 모토맵에 알려주세요. 이름과 위치는 미리 채워둘게요.',
+      '라이더에게 좋은 곳이라면 제보해 주세요.',
       [
         { text: '나중에', style: 'cancel' },
         {
@@ -381,8 +381,8 @@ async function openGuidePoi(point: { name: string; latitude: number; longitude: 
       await KakaoNavi.returnToGuide(token).catch(() => false);
     }
     if (current()) await KakaoNavi.showGuideToast(error instanceof Error && error.message === 'via_limit'
-      ? '경유지는 최대 3개까지 추가할 수 있어요. 코스 안내의 경유지는 고정돼 있어요.'
-      : '경로 미리보기를 열지 못했어요. 다시 시도해 주세요.').catch(() => {});
+      ? '경유지를 더 넣을 수 없어요. (최대 3개)'
+      : '경로 미리보기를 열지 못했어요.').catch(() => {});
   } finally { if (openingPoi === request) openingPoi=null; }
 }
 

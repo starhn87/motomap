@@ -81,7 +81,7 @@ export async function handleGuideGasMenu(id: number) {
     }
     if (handedOff || !current()) return;
     await KakaoNavi.showGuideToast(error instanceof Error && error.message === 'via_limit'
-      ? '경유지는 최대 3개까지 추가할 수 있어요. 코스 안내의 경유지는 고정돼 있어요.'
-      : '경로 미리보기를 열지 못했어요. 다시 시도해 주세요.').catch(() => {});
+      ? '경유지를 더 넣을 수 없어요. (최대 3개)'
+      : '경로 미리보기를 열지 못했어요.').catch(() => {});
   } finally { if (opening === request) opening = null; }
 }

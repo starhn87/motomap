@@ -221,7 +221,7 @@ export default function RidingGuideDetailScreen() {
         </NaverMapView>
       </View>
       <Text style={[styles.mapHint, { color: colors.textSecondary }]}>
-        장소 순서는 추천 순서이며 고정 경로나 필수 경유 순서가 아니에요.
+        추천 순서예요. 꼭 순서대로 들르지 않아도 돼요.
       </Text>
 
       {guide.featuredRoads.length > 0 && (

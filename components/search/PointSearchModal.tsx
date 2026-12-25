@@ -281,7 +281,7 @@ export default function PointSearchModal({
           ...kakaoOnly.map((k) => ({ kind: 'kakao' as const, k })),
         ]);
         if (unified.failedSources?.some((source) => source !== 'ridingGuides')) {
-          setSearchIssue('일부 검색 결과를 불러오지 못했어요. 확인된 결과만 표시해요.');
+          setSearchIssue('일부 결과를 불러오지 못했어요.');
           return;
         }
         const isMyPlaceSetup = !allowSaved;
@@ -306,7 +306,7 @@ export default function PointSearchModal({
         if (controller.signal.aborted) return;
         if (sequence === requestSequence.current) {
           setResults([]);
-          setSearchIssue('검색 결과를 불러오지 못했어요. 연결 상태를 확인해 주세요.');
+          setSearchIssue('검색 결과를 불러오지 못했어요.');
         }
       } finally {
         if (sequence === requestSequence.current) setSearching(false);
@@ -436,7 +436,7 @@ export default function PointSearchModal({
     if (guideShortcut === 'voice') {
       void toggleVoice().catch(() => {
         stopVoice();
-        setSearchIssue('음성 검색을 시작할 수 없어요. 다시 시도해 주세요.');
+        setSearchIssue('음성 검색을 시작하지 못했어요.');
       });
     } else if (overlay && !fuel) {
       inputRef.current?.focus();
@@ -566,8 +566,8 @@ export default function PointSearchModal({
                 )}
               </View>
             ) : searchIssue ? (
-              <View style={styles.searchIssue}>
-                <Text style={{ color: colors.textSecondary }}>{searchIssue}</Text>
+              <View style={[styles.searchIssue, styles.searchIssueRow]}>
+                <Text style={{ flex: 1, color: colors.textSecondary }}>{searchIssue}</Text>
                 {!!query.trim() && (
                   <Pressable accessibilityRole="button" onPress={() => handleChange(query)} style={styles.searchRetry}>
                     <Text style={{ color: colors.tint, fontWeight: '700' }}>다시 시도</Text>
@@ -772,6 +772,7 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   searchIssue: { paddingHorizontal: 20, paddingTop: 16 },
+  searchIssueRow: { minHeight: 52, paddingTop: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
   searchRetry: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
   recentRow: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth },
   recentTarget: { flex: 1, borderBottomWidth: 0 },
