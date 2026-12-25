@@ -988,6 +988,10 @@ internal class KakaoGuideController(
       }
       if (changedManeuver || (browsing && trimBrowsingDirectionPadding(turn))) return@OnPreDrawListener false
     }
+    // SDK 가로 카드의 오른쪽 구분선은 앱이 그린 둥근 모서리 밖으로 나온다. 자리는 남겨 배치를 바꾸지 않는다.
+    naviView?.nextDirComponent?.findViewById<View>(NaviResources.id.next_direction_end_line)?.let {
+      if (it.visibility == View.VISIBLE) it.visibility = View.INVISIBLE
+    }
     val visibleTurn = turn?.takeIf {
       showTurn && it.alpha > 0f && turnContent?.let { content -> content.isShown && content.alpha > 0f } == true
     }
