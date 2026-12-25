@@ -40,19 +40,22 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
   react.useLayoutEffect = react.useEffect;
   const calls = { order: [] as string[], addresses: [] as (string | undefined)[], resumed: [] as any[], started: 0, androidStarted: [] as any[], tracked: 0, marker: 0, replace: [] as string[], dismissTo: [] as string[], errors: [] as string[], blocked: false, backed: 0, gpsAttempts: 0 };
   let selectedPriority = 0;
-  const params: Record<string, string> = os === 'android' || liveIOS ? {} : { resume: '7' };
+  const params: Record<string, string> = (os === 'android' && !edit) || liveIOS ? {} : { resume: '7' };
   let kakaoAllowed = true;
   let holdFailedAudit = false;
+  let guideReturns = true, coverGuide = () => {};
   const listeners: Record<string, () => void> = {};
   let resolveResume!: (value: any) => void, rejectResume!: (error: Error) => void, rejectStart!: (error: Error) => void, finishAudit!: () => void;
   const native = {
     addListener(event: string, fn: any) { listeners[event] = fn; return { remove() { delete listeners[event]; } }; },
     resumeGuide(...args: any[]) { calls.order.push('resume'); calls.resumed.push(args); return new Promise((resolve, reject) => { resolveResume = resolve; rejectResume = reject; }); },
     async presentGuidePreview(token: number) { calls.order.push(`present-${token}`); return true; },
+    async returnToGuide(token: number) { calls.order.push(`return-${token}`); return guideReturns; },
     startGuide() { calls.order.push('start'); calls.started++; return new Promise<void>((_, reject) => { rejectStart = reject; }); },
   };
   const store: any = { goal, priority: previousPriority, viaPlaces: [], preview: { snapshot: { token: 7, start: noGPS ? null : { latitude: 37.4, longitude: 127 }, goal, vias: [], passedVias: [], priority: previousPriority, awaitingPresentation }, edit, returnPending: false },
     start(g: any, p: any, vias: any) { store.goal = g; store.priority = p; store.viaPlaces = vias; },
+    setPreview(preview: any) { store.preview = preview; },
     requestGuideReturn(token: number) { if (store.preview?.snapshot.token === token) store.preview.returnPending = true; },
   };
   const useSession = Object.assign((select: any) => select(store), { getState: () => store });
@@ -92,6 +95,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
         if (_provider === 'device') return result;
         await waitForAudit();
       } },
+    '@/lib/guideCovered': { waitForGuideCover: () => new Promise<void>((resolve) => { coverGuide = resolve; }) },
     '@/lib/guideSession': { useGuideSession: useSession }, '@/lib/guidePreview': previewHelpers,
     '@/lib/naviParams': { ...naviParams, parseNaviParams() { return { goal, start: noGPS ? null : [127, 37.4], startName: null, userVias: [], courseVias: [] }; } },
     '@/lib/navigation': { MODAL_CLOSE_MS: 0 },
@@ -145,6 +149,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     applied: () => resolveResume({ vias: [], passedVias: [] }),
     failed: () => rejectResume(new Error('no route')), startRejected: () => rejectStart(new Error('no route')), finishAudit: () => finishAudit?.(),
     holdFailedAudit: () => { holdFailedAudit = true; },
+    guideCovers: () => coverGuide(), guideWontReturn: () => { guideReturns = false; },
     revokeKakao: () => { kakaoAllowed = false; },
     unmount: () => effects.forEach((effect) => effect?.cleanup?.()) };
 }
@@ -521,6 +526,29 @@ test('Android 안내 시작은 선택 경로를 네이티브에 보내고 실제
   assert.deepEqual(f.calls.dismissTo, ['/']);
   assert.deepEqual(f.calls.replace, []);
   f.unmount();
+});
+
+test('Android에서 경로를 바꿔 다시 시작하면 안내 화면이 덮은 뒤에만 미리보기를 떠난다', async () => {
+  const f = setup(false, 'goal', false, 2, true, 'android', true);
+  f.selectGoal();
+  f.start(); f.render(); await f.flush();
+  f.applied(); await f.flush();
+  assert.equal(f.calls.order.at(-1), 'return-7');
+  assert.deepEqual(f.calls.dismissTo, [], '덮이기 전에 떠나면 홈이 보인다');
+  assert.ok(f.nodes().some(node => node.type === '@/components/navi/PreviewMap'));
+  f.guideCovers(); await f.flush();
+  assert.deepEqual(f.calls.dismissTo, ['/']);
+  assert.equal(f.store.preview, null);
+  f.unmount();
+
+  const retry = setup(false, 'goal', false, 2, true, 'android', true);
+  retry.guideWontReturn();
+  retry.selectGoal();
+  retry.start(); retry.render(); await retry.flush();
+  retry.applied(); await retry.flush();
+  assert.equal(retry.store.preview.returnPending, true, '바로 돌아가지 못하면 홈이 다시 시도한다');
+  assert.deepEqual(retry.calls.dismissTo, ['/']);
+  retry.unmount();
 });
 
 test('카카오 위치 동의 철회 뒤 도착한 Android 시작 신호로 세션을 만들지 않는다', async () => {

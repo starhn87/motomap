@@ -41,6 +41,7 @@ import { getOrRequestLocationPermission } from '@/lib/userLocationTracking';
 import Colors, { androidLightControl } from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import { toast } from '@/lib/toast';
+import { waitForGuideCover } from '@/lib/guideCovered';
 import { useGuideSession, type GuidePreviewContext } from '@/lib/guideSession';
 import { guidePreviewInitial, continuedViaPlaces, continuedGoal } from '@/lib/guidePreview';
 import { markGuideStarted } from '@/lib/guideEvents';
@@ -60,9 +61,9 @@ const BOTTOM_CARD_PADDING = 20;
 const MIN_MAP_H = 160;
 /** 화면이 나타났다는 신호를 기다리는 최대 시간 */
 const SHOWN_FALLBACK_MS = 1000;
-/** 지도 그림을 기다리는 최대 시간 — 넘기면 그림 없이 안내를 시작한다 */
 /** Android에서 나타남 신호 뒤 화면이 실제로 그려질 때까지의 여유 */
 const ANDROID_DRAWN_MS = 150;
+/** 지도 그림을 기다리는 최대 시간 — 넘기면 그림 없이 안내를 시작한다 */
 const MAP_SHOT_TIMEOUT_MS = 800;
 
 // 정한 출발지가 이보다 멀면 실주행이 아니라 경로 미리보기로 본다.
@@ -651,6 +652,18 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
     if (recoversLocation) setLocationAttempt((value) => value + 1);
   }, [recoversLocation]);
 
+  // Android는 홈으로 먼저 돌아가면 안내 화면이 뜰 때까지 홈이 보인다. 미리보기를 둔 채 안내 화면을 부르고 덮인 뒤에 떠난다(NAV-209).
+  const coverThenLeave = async (token: number) => {
+    const covered = waitForGuideCover();
+    const restored = await KakaoNavi.returnToGuide(token).catch(() => false);
+    const session = useGuideSession.getState();
+    if (restored) {
+      if (session.preview?.snapshot.token === token) session.setPreview(null);
+      await covered;
+    } else session.requestGuideReturn(token); // 홈이 다시 시도한다
+    setGuideStarted(true);
+  };
+
   const startGuide = (closureConfirmed = false) => {
     if (continuationRef.current && (!GUIDE_ROUTE_EDITING_ENABLED || !supportsKakaoNaviFeature('guide_route_editing'))) {
       toast.error('안내 중 경로 변경은 이번 버전에서 지원하지 않습니다', GUIDE_MENU_UNAVAILABLE_MESSAGE);
@@ -712,6 +725,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
         startGuideSession(continuedGoal(context.snapshot, previous.goal!, goal, applied.vias, applied.passedVias), priority,
           continuedViaPlaces(committedSnapshot, previous.viaPlaces, userVias, applied.vias));
         resumedRef.current = true;
+        if (Platform.OS === 'android') { void coverThenLeave(context.snapshot.token); return; }
         setGuideStarted(true);
         current.requestGuideReturn(context.snapshot.token);
       }).catch(handleResumeFailure);
@@ -832,12 +846,14 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
       return;
     }
     returningRef.current = true;
-    void KakaoNavi.returnToGuide(pendingPresentation).catch(() => false).then(restored => {
+    const covered = Platform.OS === 'android' ? waitForGuideCover() : undefined;
+    void KakaoNavi.returnToGuide(pendingPresentation).catch(() => false).then(async restored => {
       const session = useGuideSession.getState();
       if (session.preview?.snapshot.token !== pendingPresentation) return;
       if (restored) {
         resumedRef.current = true;
         session.setPreview(null);
+        if (covered) await covered;
       } else session.requestGuideReturn(pendingPresentation);
       leavePreview();
     });
