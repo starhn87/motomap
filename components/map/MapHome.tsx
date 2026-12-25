@@ -60,7 +60,7 @@ import { useProviderLocationAllowed } from '@/hooks/useProviderLocationAllowed';
 import { useAuthStore } from '@/stores/useAuthStore';
 import PlaceBottomSheet from '@/components/map/PlaceBottomSheet';
 import type { NavTarget } from '@/lib/navigation';
-import { useFirstFrameCover } from '@/components/map/useFirstFrameCover';
+import { IOS_NIGHT_COVER_MS, useFirstFrameCover } from '@/components/map/useFirstFrameCover';
 import { usePlaceSheetHandoff } from '@/components/map/usePlaceSheetHandoff';
 import MapOverlayLayer from '@/components/map/MapOverlayLayer';
 import GasStationMarker from '@/components/map/GasStationMarker';
@@ -110,8 +110,8 @@ const EMPTY_MARKER_LIST: never[] = [];
 const EMPTY_OPERATIONAL_STATUSES: Record<string, PlaceOperationalStatus> = {};
 // 이 시간 안에 정확한 위치가 없으면 휴대폰이 기억하는 오래된 위치에서라도 시작한다.
 const HOME_LOCATION_WAIT_MS = 750;
-// 기억하는 위치도 없을 때의 상한. 넘기면 기본 지도를 연다.
-const HOME_LOCATION_LIMIT_MS = 3000;
+// 기억하는 위치도 없을 때의 상한. 짧으면 서울이 보였다가 내 위치로 튄다. 권한 거절·위치 꺼짐은 기다리지 않는다.
+const HOME_LOCATION_LIMIT_MS = 8000;
 // 첫 위치를 바로잡을 때 이만큼은 그대로 두고(오차), 화면을 벗어날 거리면 지나가는 모습 없이 바로 옮긴다.
 const HOME_CENTER_TOLERANCE_M = 50;
 const HOME_CENTER_GLIDE_M = 3000;
@@ -262,9 +262,10 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   const secondRevealFrameRef = useRef<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [restoringMap, setRestoringMap] = useState(false);
-  // 홈은 앱을 켠 뒤 처음 한 번, 장소 미리보기 지도는 열 때마다 덮는다(Android).
+  // 홈은 앱을 켠 뒤 처음 한 번, 장소 미리보기 지도는 열 때마다 덮는다(Android, iOS는 야간만).
   const { mapMounted, cover } = useFirstFrameCover({
     mapReady, backgroundColor: colors.background, waitForTransition: overlay,
+    iosCoverMs: colorScheme === 'dark' ? IOS_NIGHT_COVER_MS : 0,
     paused: initialUserLocation === undefined || startupPlace === undefined,
   });
   const [mapPresentationReady, setMapPresentationReady] = useState(false);

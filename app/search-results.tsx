@@ -38,7 +38,7 @@ import { CATEGORIES } from '@/constants/categories';
 import { placeMarkerImage } from '@/constants/markerImages';
 import PlaceMarkerTransition from '@/components/map/PlaceMarkerTransition';
 import { SEARCH_RADIUS_M } from '@/lib/api/search';
-import { useFirstFrameCover } from '@/components/map/useFirstFrameCover';
+import { IOS_NIGHT_COVER_MS, useFirstFrameCover } from '@/components/map/useFirstFrameCover';
 import { useSearchAnchor } from '@/hooks/useSearchAnchor';
 import {
   compactPlaceName, exactKakaoRows, exactPlaceTargets, isCompleteKakaoPage, nearbyExternalRows, openExactPlace,
@@ -106,8 +106,6 @@ function sheetLatOffset(zoom: number, screenHeightDp: number, lat: number): numb
 
 // 검색 결과 지도 화면 — 검색에서 엔터로 진입한다. 유일한 정확 일치는 지도 상세로
 // 바로 보내고, 그 외 등록 장소·일반 장소는 지도 마커 + 바텀시트 목록으로 비교한다.
-// iOS 지도는 야간 색을 입히기 전에 흰 바탕을 0.07초쯤 먼저 그린다. 그동안만 가린다(NAV-210).
-const IOS_NIGHT_COVER_MS = 200;
 
 export default function SearchResultsScreen() {
   const loadMyPlaces = useMyPlacesStore(state => state.load);
