@@ -98,7 +98,9 @@ import com.kakaomobility.knsdk.ui.view.KNNaviViewState
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import java.lang.ref.WeakReference
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -128,6 +130,8 @@ internal const val GUIDE_DOCKED_FOOTER_HEIGHT_DP = 48
 internal const val GUIDE_LANDSCAPE_PANEL_WIDTH_DP = 328
 private const val SPEED_FRESH_MS = 2_000L
 private const val TURN_CARD_DURATION_MS = 270L
+/** 문구가 바뀌어 회전 카드의 폭만 달라지는 시간. */
+private const val TURN_CARD_RESIZE_DURATION_MS = 450L
 private const val NEXT_TURN_DELAY_MS = 205L
 private const val NEXT_TURN_DURATION_MS = 140L
 private const val LANE_FOOTER_GAP_DP = 12
@@ -174,6 +178,9 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     val contentBottom: Int,
   )
   private data class Frame(val bounds: Rect, val elements: List<Element>)
+  /** 바뀌기 직전에 그려져 있던 동작 문구. [end]는 카드 왼쪽에서 글자 오른쪽 끝까지다. */
+  private class DrawnLabel(val text: String, val paint: TextPaint, val x: Float, val baseline: Float, val end: Float, val alpha: Float)
+  private class LabelChange(var old: DrawnLabel?)
   private inner class ElementMotion(from: Element, private val to: Element) {
     private val view = to.view
     private val startX = from.x - to.x
@@ -266,6 +273,12 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
   private var movingElements = emptyList<ElementMotion>()
   private var resizing = false
   private var resizedLabel: TextView? = null
+  // 아직 그리지 않은 문구 변경과, 폭이 움직이는 동안 사라지는 이전 문구.
+  private var labelChange: LabelChange? = null
+  private var fading = false
+  private var resumed = false
+  private var outgoingLabel: DrawnLabel? = null
+  private var outgoingAlpha = 0f
   private var motion: ValueAnimator? = null
   private var labelRestX = 0f
   private var labelRestY = 0f
@@ -279,6 +292,7 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
   }
 
   fun update(mainView: View?, nextView: View?, showNext: Boolean, mainColor: Int, nextColor: Int) {
+    labelChange = null
     val from = outgoing
     val to = incoming
     val mainChanged = if (from != null && to != null) {
@@ -362,29 +376,68 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
       return
     }
     val from = Rect(main)
+    val change = labelChange
+    val resuming = resizing
     val elements = if (movingElements.isEmpty()) emptyList() else capture(turn, main).elements
     val reveal = revealNext && nextProgress == 0f
     stopMotion()
     outgoing = Frame(from, elements)
     resizing = elements.isEmpty()
+    if (resizing && change != null) {
+      fading = true
+      resumed = resuming
+      outgoingLabel = change.old
+    }
     revealNext = reveal
     nextProgress = if (reveal) 0f else 1f
   }
 
-  /** 새 문구가 아직 넓어지는 카드 밖으로 나가지 않게, 그때의 폭에 맞춰 줄였다가 함께 키운다. */
-  private fun fitResizedLabel() {
+  /**
+   * 동작 문구를 바꾸기 직전에 부른다. 폭이 함께 달라지면 이전 문구를 서서히 지우는 데 쓴다. 폭이 움직이는 중이면 새
+   * 문구의 폭이 같아도 보이는 자리에서 다시 시작한다. [maneuver]가 아닌 상태 문구는 거리 자리와 겹치므로 바로 바꾼다.
+   */
+  fun labelWillChange(turn: View, label: TextView, maneuver: Boolean) {
+    val change = labelChange ?: LabelChange(drawnLabel(turn, label)).also { labelChange = it }
+    if (!maneuver) change.old = null
+    if (resizing && incoming != null) prepareResize(turn)
+  }
+
+  /** 지금 보이는 동작 문구. 새 문구가 나타나기 전이면 사라지던 문구를 이어서 쓴다. */
+  private fun drawnLabel(turn: View, label: TextView): DrawnLabel? {
+    if (label.gravity and Gravity.HORIZONTAL_GRAVITY_MASK == Gravity.CENTER_HORIZONTAL) return null
+    val end = labelEnd(turn, label)
+    if (label.alpha > .01f && end != null && end <= main.width() + .5f) {
+      val group = label.parent as View
+      val paint = TextPaint(label.paint).apply { color = label.currentTextColor }
+      return DrawnLabel(label.text.toString(), paint, turn.x + group.left + label.x + label.compoundPaddingLeft,
+        turn.y + group.top + label.y + label.baseline, end, label.alpha)
+    }
+    return outgoingLabel?.let { DrawnLabel(it.text, it.paint, it.x, it.baseline, it.end, outgoingAlpha) }
+  }
+
+  /** 카드 왼쪽에서 동작 문구의 오른쪽 끝까지. 가운데에 놓인 상태 문구는 옮긴 거리까지 더한다. */
+  private fun labelEnd(turn: View, label: TextView): Float? {
+    val line = label.layout?.takeIf { it.lineCount > 0 }?.getLineRight(0) ?: return null
+    return (label.parent as View).left + label.x + label.compoundPaddingLeft + line
+  }
+
+  /** 글자 크기는 그대로 두고, 카드 끝이 닿기 전에 이전 문구를 지우고 새 문구를 다 덮은 뒤에 보인다. */
+  private fun fadeLabels(turn: View, time: Float) {
     val label = resizedLabel ?: return
     val from = outgoing ?: return
     val to = incoming ?: return
-    // 가운데에 놓인 상태 문구는 왼쪽 빈자리와 옮긴 거리까지 문구의 오른쪽 끝으로 친다.
-    val line = label.layout?.takeIf { it.lineCount > 0 }?.getLineRight(0) ?: return
-    val end = to.bounds.right - interpolate(from.bounds.right, to.bounds.right)
-    val room = label.width - label.compoundPaddingLeft - label.compoundPaddingRight - end - label.translationX
-    val scale = if (line > room && room > 0) room / line else 1f
-    label.pivotX = label.compoundPaddingLeft.toFloat()
-    label.pivotY = label.height / 2f
-    label.scaleX = scale
-    label.scaleY = scale
+    val fade = turnLabelFade(from.bounds.width(), to.bounds.width(), outgoingLabel?.end, labelEnd(turn, label) ?: 0f, resumed)
+    outgoingAlpha = (outgoingLabel?.alpha ?: 0f) * (1f - time / fade.outEnd).coerceIn(0f, 1f)
+    label.alpha = if (fade.inStart == 0f) 1f else ((time - fade.inStart) / (1f - fade.inStart)).coerceIn(0f, 1f)
+  }
+
+  private fun finishLabels() {
+    resizedLabel?.alpha = 1f
+    resizedLabel = null
+    outgoingLabel = null
+    outgoingAlpha = 0f
+    fading = false
+    resumed = false
   }
 
   fun animateTo(turn: View) {
@@ -412,33 +465,31 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     clipPadding.forEach { it.clipToPadding = false }
     progress = 0f
     movingElements.forEach { it.update(1f) }
-    if (resizing) {
+    if (fading) {
       resizedLabel = turn.findViewById(NaviResources.id.cur_direction_name)
-      fitResizedLabel()
+      fadeLabels(turn, 0f)
     }
+    val cardDuration = if (resizing) TURN_CARD_RESIZE_DURATION_MS else TURN_CARD_DURATION_MS
     val currentEasing = AccelerateDecelerateInterpolator()
     val nextEasing = DecelerateInterpolator()
     motion = ValueAnimator.ofFloat(0f, 1f).apply {
-      duration = if (revealNext) NEXT_TURN_DELAY_MS + NEXT_TURN_DURATION_MS else TURN_CARD_DURATION_MS
+      duration = if (revealNext) maxOf(cardDuration, NEXT_TURN_DELAY_MS + NEXT_TURN_DURATION_MS) else cardDuration
       interpolator = LinearInterpolator()
       addUpdateListener {
         val elapsed = it.currentPlayTime
-        progress = currentEasing.getInterpolation((elapsed.toFloat() / TURN_CARD_DURATION_MS).coerceAtMost(1f))
+        val time = (elapsed.toFloat() / cardDuration).coerceAtMost(1f)
+        progress = currentEasing.getInterpolation(time)
         if (revealNext) nextProgress = nextEasing.getInterpolation(
           ((elapsed - NEXT_TURN_DELAY_MS).toFloat() / NEXT_TURN_DURATION_MS).coerceIn(0f, 1f),
         )
         movingElements.forEach { element -> element.update(1f - progress) }
-        fitResizedLabel()
+        fadeLabels(turn, time)
         invalidate()
       }
       doOnEnd {
         movingElements.forEach { it.finish() }
         movingElements = emptyList()
-        resizedLabel?.apply {
-          scaleX = 1f
-          scaleY = 1f
-        }
-        resizedLabel = null
+        finishLabels()
         resizing = false
         clipChildren.forEach { it.clipChildren = true }
         clipPadding.forEach { it.clipToPadding = true }
@@ -455,6 +506,7 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
 
   fun stopMotion() {
     motion?.cancel()
+    finishLabels()
     resizing = false
     outgoing = null
     incoming = null
@@ -533,8 +585,30 @@ private class TurnCardShadow(context: Context, radius: Float, private val blur: 
     canvas.drawPath(nextShape, underlay)
     canvas.drawPath(mainShape, paint)
     canvas.drawPath(mainShape, foreground)
+    val label = outgoingLabel?.takeIf { outgoingAlpha > 0f } ?: return
+    label.paint.alpha = (255 * outgoingAlpha).roundToInt()
+    canvas.drawText(label.text, label.x, label.baseline, label.paint)
   }
 }
+
+/** 카드 폭이 움직이는 동안 이전 문구가 다 사라지는 때와 새 문구가 나타나기 시작하는 때. 전환 시간의 비율이다. */
+internal data class TurnLabelFade(val outEnd: Float, val inStart: Float)
+
+/**
+ * 폭이 [from]에서 [to]로 바뀔 때의 문구 전환. 두 문구는 겹치지 않고, 글자 끝([oldEnd], [newEnd])이 카드 밖에 있는 동안은
+ * 보이지 않는다. 지울 문구가 없으면([oldEnd]가 null) 새 문구를 들어가는 대로 보인다. [resumed]는 움직이던 중에 또 바뀐 때다.
+ */
+internal fun turnLabelFade(from: Int, to: Int, oldEnd: Float?, newEnd: Float, resumed: Boolean): TurnLabelFade {
+  val change = abs(to - from).toFloat()
+  var outEnd = if (resumed) .3f else .5f
+  var inStart = if (oldEnd == null) 0f else .5f
+  if (to < from && oldEnd != null) outEnd = minOf(outEnd, turnCardTime((from - oldEnd) / change)).coerceAtLeast(.05f)
+  if (to > from) inStart = maxOf(inStart, turnCardTime((newEnd - from) / change)).coerceAtMost(.9f)
+  return TurnLabelFade(outEnd, inStart)
+}
+
+/** 카드가 [progress]만큼 움직인 시각의 비율. AccelerateDecelerateInterpolator의 역함수다. */
+internal fun turnCardTime(progress: Float): Float = (acos(1f - 2f * progress.coerceIn(0f, 1f)) / PI).toFloat()
 
 /** 회전을 보여줄 수 없을 때 카드에 쓸 경로 상태. 둘 다 아니면 null이고 [routeDestination]을 쓴다. */
 internal fun turnCardStatus(searching: Boolean, offRoute: Boolean): String? = when {
@@ -913,6 +987,10 @@ internal class KakaoGuideController(
         return@OnPreDrawListener false
       }
       if (changedManeuver || (browsing && trimBrowsingDirectionPadding(turn))) return@OnPreDrawListener false
+    }
+    // SDK 가로 카드의 오른쪽 구분선은 앱이 그린 둥근 모서리 밖으로 나온다. 자리는 남겨 배치를 바꾸지 않는다.
+    naviView?.nextDirComponent?.findViewById<View>(NaviResources.id.next_direction_end_line)?.let {
+      if (it.visibility == View.VISIBLE) it.visibility = View.INVISIBLE
     }
     val visibleTurn = turn?.takeIf {
       showTurn && it.alpha > 0f && turnContent?.let { content -> content.isShown && content.alpha > 0f } == true
@@ -1652,6 +1730,9 @@ internal class KakaoGuideController(
     val height = Paint(label.paint).apply { textSize = maximum.toFloat() }.fontMetricsInt.let { it.descent - it.ascent }
     val gravity = if (turn) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
     var changed = false
+    if (!label.text.contentEquals(shown) || label.textSize != size || label.gravity != gravity) {
+      turnCardShadow?.labelWillChange(banner, label, turn)
+    }
     if (!label.text.contentEquals(shown)) { label.text = shown; changed = true }
     if (label.textSize != size) { label.setTextSize(TypedValue.COMPLEX_UNIT_PX, size); changed = true }
     if (label.gravity != gravity) { label.gravity = gravity; changed = true }
