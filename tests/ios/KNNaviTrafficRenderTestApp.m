@@ -2084,13 +2084,222 @@ static void CheckCardResize(KNNaviRouteView *view, NSString *orientation, void (
   });
 }
 
+// 층을 1:1로 그려 흰 글자가 차지한 자리를 pt로 잰다.
+static CGRect WhiteInk(CGSize size, void (^draw)(CGContextRef)) {
+  UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+  format.scale = 3;
+  UIImage *image = [[[UIGraphicsImageRenderer alloc] initWithSize:size format:format] imageWithActions:^(UIGraphicsImageRendererContext *context) {
+    [UIColor.blackColor setFill];
+    UIRectFill((CGRect){CGPointZero, size});
+    draw(context.CGContext);
+  }];
+  size_t width = CGImageGetWidth(image.CGImage), height = CGImageGetHeight(image.CGImage);
+  NSMutableData *pixels = [NSMutableData dataWithLength:width * height];
+  CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+  CGContextRef bitmap = CGBitmapContextCreate(pixels.mutableBytes, width, height, 8, width, gray, 0);
+  CGContextDrawImage(bitmap, CGRectMake(0, 0, width, height), image.CGImage);
+  CGContextRelease(bitmap); CGColorSpaceRelease(gray);
+  const uint8_t *bytes = pixels.bytes;
+  size_t left = width, right = 0, top = height, bottom = 0;
+  for (size_t y = 0; y < height; y++) for (size_t x = 0; x < width; x++) if (bytes[y * width + x] > 128) {
+    left = MIN(left, x); right = MAX(right, x + 1); top = MIN(top, y); bottom = MAX(bottom, y + 1);
+  }
+  return right > left ? CGRectMake(left / 3.0, top / 3.0, (right - left) / 3.0, (bottom - top) / 3.0) : CGRectNull;
+}
+
+static void MoveDirectionDistanceForTest(UILabel *source, NSString *text) {
+  NSAttributedString *old = source.attributedText;
+  NSMutableAttributedString *styled = [[NSMutableAttributedString alloc] initWithString:text attributes:[old attributesAtIndex:0 effectiveRange:NULL]];
+  [styled setAttributes:[old attributesAtIndex:old.length - 1 effectiveRange:NULL] range:NSMakeRange(text.length - 1, 1)];
+  source.attributedText = styled;
+}
+
+// 둘러보기 전환에서 거리와 문구가 한 벌만 보이며 주행 자리와 둘러보기 자리 사이를 끊김 없이 옮겨 가는지 본다(NAV-207).
+static void CheckDirectionTextMotion(KNNaviRouteView *view, NSString *orientation, void (^complete)(NSDictionary *)) {
+  UIView *banner = view.curDirView;
+  CAShapeLayer *mask = (CAShapeLayer *)banner.layer.mask;
+  CALayer *host = [view valueForKey:@"directionMotion"];
+  UILabel *source = (UILabel *)banner.subviews[2], *driving = [view valueForKey:@"drivingManeuver"];
+  UILabel *browsingDistance = [view valueForKey:@"browsingDistance"], *browsing = [view valueForKey:@"browsingManeuver"];
+  id savedTitle = [view valueForKey:@"maneuverTitle"], savedFallback = [view valueForKey:@"maneuverFallback"];
+  BOOL reduced = UIAccessibilityIsReduceMotionEnabled();
+  Method update = class_getInstanceMethod(KNNaviRouteView.class, NSSelectorFromString(@"showManeuver:fallback:status:arrowHidden:nextUnconfirmed:"));
+  IMP liveUpdate = method_setImplementation(update, imp_implementationWithBlock(^(id a, id b, id c, id d, BOOL e, BOOL f) {}));
+  NSMutableOrderedSet<NSString *> *failed = [NSMutableOrderedSet new];
+  NSMutableDictionary *measured = [NSMutableDictionary new];
+  __block NSString *step = @"";
+  __block NSInteger frames = 0;
+  void (^fail)(NSString *) = ^(NSString *what) { [failed addObject:[NSString stringWithFormat:@"%@ %@", step, what]]; };
+  void (^lay)(void) = ^{ [banner setNeedsLayout]; [view setNeedsLayout]; [view layoutIfNeeded]; [banner layoutIfNeeded]; };
+  void (^show)(NSString *) = ^(NSString *title) {
+    [view setValue:title forKey:@"maneuverTitle"]; [view setValue:nil forKey:@"maneuverFallback"]; lay();
+  };
+  void (^map)(MapState) = ^(MapState state) { [view naviMapView:view.mapView mapState:state]; lay(); };
+  void (^after)(NSInteger, dispatch_block_t) = ^(NSInteger ms, dispatch_block_t block) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * NSEC_PER_MSEC), dispatch_get_main_queue(), block);
+  };
+  CAAnimation *(^motion)(void) = ^CAAnimation *{ return [host animationForKey:@"shadowRadius"]; };
+  // 거리의 첫 글자가 지금 화면에 있는 자리.
+  CGPoint (^first)(void) = ^CGPoint {
+    CALayer *glyph = host.sublayers.lastObject.sublayers.firstObject;
+    return (glyph.presentationLayer ?: glyph).position;
+  };
+  void (^sample)(void) = ^{
+    [CATransaction flush];
+    if (!motion()) return;
+    UILabel *shown = view.mapDetached ? browsing : driving;
+    CGFloat moved = (host.presentationLayer ?: host).opacity, real = (shown.layer.presentationLayer ?: shown.layer).opacity;
+    // 시간이 다 된 전환은 치워지기 전에도 이미 실제 라벨로 바뀌어 있다.
+    if (moved < .01 && real > .99) return;
+    frames++;
+    BOOL pending = [view valueForKey:@"maneuverTitle"] == nil;
+    if (moved < .99) fail(@"옮기는 글자가 안 보임");
+    if (real > .01 && ![[view valueForKey:@"maneuverLeaving"] boolValue]) fail(@"문구가 두 벌");
+    shown = view.mapDetached ? browsingDistance : source;
+    if (!pending && (shown.layer.presentationLayer ?: shown.layer).opacity > .01) fail(@"거리가 두 벌");
+    if ((source.alpha > 0) + (browsingDistance.alpha > 0) != !pending) fail(@"VoiceOver가 읽는 거리 수");
+    CAShapeLayer *seen = mask.presentationLayer ?: mask;
+    CGRect card = CGRectOffset(CGPathGetBoundingBox(seen.path), CGRectGetMinX(mask.frame), CGRectGetMinY(mask.frame));
+    NSArray<CALayer *> *glyphs = host.sublayers.lastObject.sublayers;
+    // 한 글자의 두 서체 가운데 하나는 늘 완전히 보인다.
+    for (NSUInteger i = 0; i < glyphs.count / 2; i++) {
+      CGFloat a = (glyphs[i].presentationLayer ?: glyphs[i]).opacity, b = (glyphs[i + glyphs.count / 2].presentationLayer ?: glyphs[i + glyphs.count / 2]).opacity;
+      if (MAX(a, b) < .97) fail([NSString stringWithFormat:@"거리가 흐려짐 %.2f/%.2f", a, b]);
+    }
+    for (CALayer *line in host.sublayers) for (CALayer *glyph in line.sublayers) {
+      CALayer *g = glyph.presentationLayer ?: glyph;
+      if (g.opacity * (line.presentationLayer ?: line).opacity < .1) continue;
+      CGFloat half = (g.bounds.size.width / 2 - 5) * [[g valueForKeyPath:@"transform.scale.x"] doubleValue];
+      CGFloat sx = [[g valueForKeyPath:@"transform.scale.x"] doubleValue], sy = [[g valueForKeyPath:@"transform.scale.y"] doubleValue];
+      if (fabs(sx - sy) > .001) fail(@"글자 비율");
+      if (g.position.x + half > CGRectGetMaxX(card) + .5 || g.position.x - half < CGRectGetMinX(card) - .5 ||
+          g.position.y > CGRectGetMaxY(card) - 1) {
+        fail(@"글자가 카드 밖");
+        measured[[step stringByAppendingString:@" 카드 밖"]] = [NSString stringWithFormat:@"%@ %@", NSStringFromCGPoint(g.position), NSStringFromCGRect(card)];
+      }
+    }
+  };
+  // 끝난 뒤 남은 층(보이지 않음)은 도착 자리에 있다. 실제 라벨과 글자 자리가 같아야 바뀌는 순간이 보이지 않는다.
+  void (^landed)(UILabel *, UILabel *) = ^(UILabel *distance, UILabel *maneuver) {
+    if (motion() || [distance.layer animationForKey:@"motomapDirectionTextHold"] || [maneuver.layer animationForKey:@"motomapDirectionTextHold"]) fail(@"끝난 뒤 남은 전환");
+    if (reduced) { if (host.sublayers.count) fail(@"동작 줄이기에 옮기는 글자"); return; }
+    NSArray<UILabel *> *labels = @[maneuver, distance];
+    if (host.sublayers.count != 2) { fail(@"옮긴 줄 수"); return; }
+    for (NSUInteger i = 0; i < 2; i++) {
+      UILabel *label = labels[i];
+      CGRect frame = [label.superview convertRect:label.frame toView:banner];
+      CGSize size = CGSizeMake(CGRectGetMaxX(frame) + 20, CGRectGetMaxY(frame) + 20);
+      CGRect real = WhiteInk(size, ^(CGContextRef context) { CGContextTranslateCTM(context, frame.origin.x, frame.origin.y); [label.layer renderInContext:context]; });
+      CGRect moved = WhiteInk(size, ^(CGContextRef context) { [host.sublayers[i] renderInContext:context]; });
+      measured[[NSString stringWithFormat:@"%@ %@", step, i ? @"거리" : @"문구"]] = [NSString stringWithFormat:@"%@ 라벨 %@ 옮긴 글자 %@", label.text, NSStringFromCGRect(real), NSStringFromCGRect(moved)];
+      if (CGRectIsNull(real) || CGRectIsNull(moved) || fabs(CGRectGetMinX(real) - CGRectGetMinX(moved)) > 1 || fabs(CGRectGetMaxX(real) - CGRectGetMaxX(moved)) > 1 ||
+          fabs(CGRectGetMinY(real) - CGRectGetMinY(moved)) > 1 || fabs(CGRectGetMaxY(real) - CGRectGetMaxY(moved)) > 1) fail(i ? @"거리 도착 자리" : @"문구 도착 자리");
+    }
+  };
+  void (^started)(void) = ^{
+    if (reduced ? motion() != nil : fabs(motion().duration - [mask animationForKey:@"path"].duration) > .001) fail(@"카드와 다른 시간");
+  };
+  NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:1.0 / 120 repeats:YES block:^(NSTimer *unused) { sample(); }];
+  show(@"우회전");
+  after(600, ^{
+    step = @"둘러보기"; map(MapState_Panning); started();
+    after(500, ^{
+      landed(browsingDistance, browsing);
+      step = @"복귀"; map(MapState_CurPos); started();
+      after(700, ^{
+        landed(source, driving);
+        step = @"되돌리기"; map(MapState_Panning);
+        after(130, ^{
+          [CATransaction flush];
+          CGPoint before = first();
+          map(MapState_CurPos); started(); [CATransaction flush];
+          CGPoint now = first();
+          if (!reduced && hypot(before.x - now.x, before.y - now.y) > 3) fail([NSString stringWithFormat:@"튐 %@ %@", NSStringFromCGPoint(before), NSStringFromCGPoint(now)]);
+          after(60, ^{
+            // 짧게 되돌린 뒤 다시 끌어도 문구가 비지 않는다.
+            step = @"다시 끌기"; map(MapState_Panning); started(); [CATransaction flush];
+            CALayer *line = host.sublayers.firstObject;
+            if (!reduced && (line.presentationLayer ?: line).opacity < .99) fail(@"문구가 빔");
+            after(60, ^{
+              // 옮기는 도중 숫자가 바뀌면 같은 시간표로 새 숫자를 옮긴다.
+              step = @"거리 변경";
+              CFTimeInterval began = motion().beginTime;
+              CGPoint before = first();
+              NSString *text = [source.attributedText.string isEqualToString:@"70m"] ? @"60m" : @"70m";
+              MoveDirectionDistanceForTest(source, text); lay();
+              if (!reduced && (![[view valueForKeyPath:@"movingText.distance.string"] isEqual:browsingDistance.attributedText.string] ||
+                               fabs(motion().beginTime - began) > .001)) fail(@"새 숫자나 시간표");
+              [CATransaction flush];
+              CGPoint now = first();
+              if (!reduced && fabs(before.y - now.y) > 3) fail(@"높이가 튐");
+              after(500, ^{
+                landed(browsingDistance, browsing);
+                step = @"복귀 중 문구 변경"; map(MapState_CurPos);
+                after(100, ^{
+                  [CATransaction flush];
+                  CALayer *old = ((CALayer *)host.sublayers.firstObject).sublayers.firstObject;
+                  CGPoint before = (old.presentationLayer ?: old).position;
+                  show(@"강남순환고속도로 앞"); [CATransaction flush];
+                  CGPoint now = (old.presentationLayer ?: old).position;
+                  measured[@"복귀 중 문구 변경 이전 문구"] = [NSString stringWithFormat:@"%@ → %@", NSStringFromCGPoint(before), NSStringFromCGPoint(now)];
+                  if (!reduced && hypot(before.x - now.x, before.y - now.y) > 3) fail(@"이전 문구가 튐");
+                  if (!reduced && ![[view valueForKey:@"maneuverLeaving"] boolValue]) fail(@"이전 문구가 사라지지 않음");
+                  if (!reduced && [mask animationForKey:@"path"].duration > .27) fail(@"카드가 화살표보다 늦게 끝남");
+                  after(700, ^{
+                    if (motion() || ![driving.text isEqualToString:@"강남순환고속도로 앞"]) fail(@"마지막 문구");
+                    step = @"긴 문구"; map(MapState_Panning); started();
+                    after(500, ^{
+                      landed(browsingDistance, browsing);
+                      step = @"폭 전환 중 끌기"; map(MapState_CurPos);
+                      after(700, ^{
+                        show(@"우회전");
+                        after(80, ^{
+                          map(MapState_Panning); started();
+                          after(500, ^{
+                            landed(browsingDistance, browsing);
+                            step = @"상태 문구"; map(MapState_CurPos);
+                            [view setValue:KNNaviReroutingStatus forKey:@"maneuverStatus"]; show(nil);
+                            if (motion()) fail(@"상태로 바뀔 때 남은 전환");
+                            after(500, ^{
+                              map(MapState_Panning); started();
+                              if (!reduced && host.sublayers.count != 1) fail(@"거리 없이 옮긴 줄 수");
+                              after(500, ^{
+                                map(MapState_CurPos);
+                                [view setValue:nil forKey:@"maneuverStatus"]; [view setValue:savedFallback forKey:@"maneuverFallback"];
+                                [view setValue:savedTitle forKey:@"maneuverTitle"]; lay();
+                                after(700, ^{
+                                  [timer invalidate];
+                                  imp_removeBlock(method_setImplementation(update, liveUpdate));
+                                  if (!reduced && frames < 30) [failed addObject:[NSString stringWithFormat:@"확인한 프레임 %ld", (long)frames]];
+                                  complete(@{@"passed": @(failed.count == 0), @"failed": failed.array, @"frames": @(frames), @"measured": measured});
+                                });
+                              });
+                            });
+                          });
+                        });
+                      });
+                    });
+                  });
+                });
+              });
+            });
+          });
+        });
+      });
+    });
+  });
+}
+
 static void CheckTurnMotion(KNNaviRouteView *view, NSString *orientation, void (^complete)(NSDictionary *)) {
   CheckCardResize(view, orientation, ^(NSDictionary *resize) {
     CheckNextTurnGhost(view, orientation, ^(NSDictionary *ghost) {
-      NSMutableDictionary *result = ghost.mutableCopy;
-      result[@"cardResize"] = resize;
-      result[@"passed"] = @([ghost[@"passed"] boolValue] && [resize[@"passed"] boolValue]);
-      complete(result);
+      CheckDirectionTextMotion(view, orientation, ^(NSDictionary *text) {
+        NSMutableDictionary *result = ghost.mutableCopy;
+        result[@"cardResize"] = resize;
+        result[@"textMotion"] = text;
+        result[@"passed"] = @([ghost[@"passed"] boolValue] && [resize[@"passed"] boolValue] && [text[@"passed"] boolValue]);
+        complete(result);
+      });
     });
   });
 }

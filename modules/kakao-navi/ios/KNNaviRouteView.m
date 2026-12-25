@@ -64,6 +64,35 @@ static NSString * const kNextPointTitle = @"다음 지점";
 @implementation KNNaviRouteTurn
 @end
 
+// 회전 카드가 한 상태에서 멈췄을 때의 거리와 문구 자리. 좌표는 모두 카드(banner) 기준이다.
+@interface MotoMapDirectionText : NSObject <NSCopying>
+@property(nonatomic) CGSize viewport;
+@property(nonatomic) CGRect card;
+@property(nonatomic, copy) NSAttributedString *distance; // 상태 문구만 있으면 nil
+@property(nonatomic) CGRect distanceFrame;
+@property(nonatomic) NSTextAlignment distanceAlignment;
+@property(nonatomic) CGFloat distanceMinimumScale;
+@property(nonatomic, copy) NSString *title;
+@property(nonatomic, copy) NSAttributedString *maneuver;
+@property(nonatomic) CGRect maneuverFrame;
+@end
+
+@implementation MotoMapDirectionText
+- (id)copyWithZone:(NSZone *)zone {
+  MotoMapDirectionText *copy = [MotoMapDirectionText new];
+  for (NSString *key in @[@"viewport", @"card", @"distance", @"distanceFrame", @"distanceAlignment", @"distanceMinimumScale",
+                          @"title", @"maneuver", @"maneuverFrame"]) [copy setValue:[self valueForKey:key] forKey:key];
+  return copy;
+}
+- (BOOL)isEqual:(MotoMapDirectionText *)other {
+  return [other isKindOfClass:MotoMapDirectionText.class] && CGSizeEqualToSize(self.viewport, other.viewport) &&
+      CGRectEqualToRect(self.card, other.card) && CGRectEqualToRect(self.distanceFrame, other.distanceFrame) &&
+      CGRectEqualToRect(self.maneuverFrame, other.maneuverFrame) && [self.maneuver isEqualToAttributedString:other.maneuver] &&
+      (self.distance == other.distance || [self.distance isEqualToAttributedString:other.distance]);
+}
+- (NSUInteger)hash { return self.maneuver.hash; }
+@end
+
 @interface KNNaviRouteView ()
 @property(nonatomic, readwrite) BOOL didBlockSafetyMode;
 @property(nonatomic, readwrite) BOOL mapDetached;
@@ -91,6 +120,15 @@ static NSString * const kNextPointTitle = @"다음 지점";
 @property(nonatomic) CGSize drivingCardViewport; // 회전 문구가 있는 주행 카드를 마지막으로 그린 화면 크기
 @property(nonatomic, strong) UILabel *browsingDistance;
 @property(nonatomic, strong) UILabel *browsingManeuver;
+// 둘러보기 전환에서 거리와 문구를 한 글자씩 옮겨 그리는 층(NAV-207). 접근성에는 없고, 실제 라벨은 그동안 그리지만 않는다.
+@property(nonatomic, strong) CALayer *directionMotion;
+@property(nonatomic) BOOL mapStateChanging; // SDK가 지도 상태를 바꾸며 카드를 임시 크기로 배치하는 중
+@property(nonatomic, strong) MotoMapDirectionText *drivingText;
+@property(nonatomic, strong) MotoMapDirectionText *browsingText;
+@property(nonatomic, strong) MotoMapDirectionText *movingText; // 지금 움직임을 만든 글자
+@property(nonatomic) CGFloat directionMotionFrom; // 움직임을 시작한 자리. 0은 주행, 1은 둘러보기
+@property(nonatomic) BOOL maneuverLeaving; // 복귀 도중 문구가 바뀌어 옮기던 이전 문구만 사라지는 중
+@property(nonatomic, readonly) UILabel *distanceLabel;
 @property(nonatomic, strong) NSDate *lastSpeedAt;
 @property(nonatomic, weak) UIView *speedMeter;
 @property(nonatomic, weak) UIView *speedLimitSign;
@@ -219,13 +257,13 @@ static const CFTimeInterval kCardResizeDuration = .45;
 static const CFTimeInterval kNextDirectionRevealDelay = .205;
 static const CFTimeInterval kNextDirectionRevealDuration = .14;
 
-static void AnimateDirectionLayer(CALayer *layer, NSString *key, id from, id to, CFTimeInterval duration) {
+static void AnimateDirectionLayer(CALayer *layer, NSString *key, id from, id to, CFTimeInterval duration, CAMediaTimingFunctionName timing) {
   if (!from || [from isEqual:to]) return;
   CABasicAnimation *animation = [CABasicAnimation animationWithKeyPath:key];
   animation.fromValue = from;
   animation.toValue = to;
   animation.duration = duration;
-  animation.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+  animation.timingFunction = [CAMediaTimingFunction functionWithName:timing];
   [layer addAnimation:animation forKey:key];
 }
 
@@ -496,11 +534,11 @@ static CGFloat EaseTimeForProgress(CGFloat progress) {
   return 3 * rest * rest * low * .42 + 3 * rest * low * low * .58 + low * low * low;
 }
 
-static void AnimateManeuverOpacity(CALayer *layer, NSArray<NSNumber *> *values, NSArray<NSNumber *> *times) {
+static void AnimateManeuverOpacity(CALayer *layer, NSArray<NSNumber *> *values, NSArray<NSNumber *> *times, CFTimeInterval duration) {
   CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
   fade.values = values;
   fade.keyTimes = times;
-  fade.duration = kCardResizeDuration;
+  fade.duration = duration;
   [layer addAnimation:fade forKey:@"opacity"];
 }
 
@@ -524,6 +562,227 @@ static void LayoutBrowsingText(KNNaviRouteView *view, UIView *banner, CGRect row
   view.browsingManeuver.frame = [banner convertRect:maneuverFrame toView:view.browsingManeuver.superview];
 }
 
+// 한 줄 글자에서 글자 하나의 자리.
+@interface MotoMapGlyph : NSObject
+@property(nonatomic, strong) NSAttributedString *text;
+@property(nonatomic) CGFloat offset; // 줄 왼쪽 끝에서 글자 가운데까지
+@property(nonatomic) CGFloat size;   // 화면에 보이는 대문자 높이. 서체가 달라도 같은 높이로 맞춘다
+@end
+@implementation MotoMapGlyph
+@end
+
+@interface MotoMapTextLine : NSObject
+@property(nonatomic, strong) NSArray<MotoMapGlyph *> *glyphs;
+@property(nonatomic) CGPoint origin; // 왼쪽 끝과 기준선
+@property(nonatomic) CGFloat width;
+@end
+@implementation MotoMapTextLine
+@end
+
+static MotoMapTextLine *TextLine(NSAttributedString *text, CGRect frame, NSTextAlignment alignment, CGFloat minimumScale) {
+  CGFloat width = text.size.width;
+  __block CGFloat ascender = 0, lineHeight = 0;
+  [text enumerateAttribute:NSFontAttributeName inRange:NSMakeRange(0, text.length) options:0 usingBlock:^(UIFont *font, NSRange range, BOOL *stop) {
+    ascender = MAX(ascender, font.ascender);
+    lineHeight = MAX(lineHeight, font.lineHeight);
+  }];
+  // UILabel은 폭뿐 아니라 높이가 모자라도 글자를 줄인다. SDK 거리 라벨은 줄 높이보다 낮아 늘 조금 줄어 있다.
+  CGFloat scale = MIN(1, MAX(minimumScale, MIN(CGRectGetWidth(frame) / MAX(1, width), CGRectGetHeight(frame) / MAX(1, lineHeight))));
+  NSMutableArray<MotoMapGlyph *> *glyphs = [NSMutableArray new];
+  [text.string enumerateSubstringsInRange:NSMakeRange(0, text.length) options:NSStringEnumerationByComposedCharacterSequences
+                               usingBlock:^(NSString *character, NSRange range, NSRange enclosing, BOOL *stop) {
+    MotoMapGlyph *glyph = [MotoMapGlyph new];
+    glyph.text = [text attributedSubstringFromRange:range];
+    UIFont *font = [glyph.text attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+    CGFloat kern = [[glyph.text attribute:NSKernAttributeName atIndex:0 effectiveRange:NULL] doubleValue];
+    CGFloat start = [text attributedSubstringFromRange:NSMakeRange(0, range.location)].size.width;
+    CGFloat end = [text attributedSubstringFromRange:NSMakeRange(0, NSMaxRange(range))].size.width;
+    glyph.offset = (start + end - kern) / 2 * scale;
+    glyph.size = font.capHeight * scale;
+    [glyphs addObject:glyph];
+  }];
+  MotoMapTextLine *line = [MotoMapTextLine new];
+  line.glyphs = glyphs;
+  line.width = width * scale;
+  CGFloat left = alignment == NSTextAlignmentCenter ? CGRectGetMidX(frame) - line.width / 2 : CGRectGetMinX(frame);
+  line.origin = CGPointMake(left, CGRectGetMidY(frame) + (ascender - lineHeight / 2) * scale);
+  return line;
+}
+
+// 다른 상태의 글꼴로 지금 글자를 쓴다. 거리의 숫자와 단위는 각각의 글꼴을 따른다.
+static NSAttributedString *Restyled(NSAttributedString *style, NSString *text) {
+  if (!style.length || !text.length || [style.string isEqualToString:text]) return style;
+  NSMutableAttributedString *styled = [[NSMutableAttributedString alloc] initWithString:text
+      attributes:[style attributesAtIndex:0 effectiveRange:NULL]];
+  NSRange unit = [text rangeOfString:@"(?:km|m)$" options:NSRegularExpressionSearch];
+  if (unit.location != NSNotFound) [styled setAttributes:[style attributesAtIndex:style.length - 1 effectiveRange:NULL] range:unit];
+  return styled;
+}
+
+static CALayer *GlyphLayer(NSAttributedString *text, CGFloat displayScale) {
+  UIFont *font = [text attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+  const CGFloat margin = 4;
+  CGFloat ascender = ceil(font.ascender);
+  CGFloat kern = [[text attribute:NSKernAttributeName atIndex:0 effectiveRange:NULL] doubleValue];
+  CGFloat advance = text.size.width - kern;
+  CGSize size = CGSizeMake(ceil(advance) + 2 * margin, ascender + ceil(-font.descender) + 2 * margin);
+  UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+  format.scale = displayScale;
+  UIImage *image = [[[UIGraphicsImageRenderer alloc] initWithSize:size format:format] imageWithActions:^(UIGraphicsImageRendererContext *context) {
+    // 줄 단위 옵션이 없으면 원점이 기준선이다.
+    [text drawWithRect:CGRectMake((size.width - advance) / 2, margin + ascender, 0, 0) options:0 context:nil];
+  }];
+  CALayer *layer = [CALayer layer];
+  layer.contents = (__bridge id)image.CGImage;
+  layer.contentsScale = displayScale;
+  layer.bounds = (CGRect){CGPointZero, size};
+  layer.anchorPoint = CGPointMake(.5, (margin + ascender) / size.height);
+  return layer;
+}
+
+static CGFloat Mix(CGFloat from, CGFloat to, CGFloat progress) { return from + (to - from) * progress; }
+
+static void AddMotion(CALayer *layer, NSString *path, NSArray *values, CFTimeInterval begin) {
+  CAKeyframeAnimation *animation = [CAKeyframeAnimation animationWithKeyPath:path];
+  animation.values = values;
+  animation.duration = kCurrentDirectionDuration;
+  animation.beginTime = begin;
+  // 카드 모양과 같은 가감속이어야 글자가 카드 밖으로 나가지 않는다.
+  animation.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+  [layer addAnimation:animation forKey:path];
+}
+
+// 글자의 자리는 진행도(0 주행, 1 둘러보기)로만 정한다. 그래서 도중에 되돌리거나 숫자가 바뀌어도 보이는 자리에서 이어진다.
+static void AddMovingLine(CALayer *host, MotoMapTextLine *driving, MotoMapTextLine *browsing, BOOL browsingFont, BOOL paired,
+                          BOOL maneuver, CGRect drivingCard, CGRect browsingCard, CGFloat from, CGFloat to,
+                          CFTimeInterval begin, CGFloat displayScale) {
+  if (driving.glyphs.count != browsing.glyphs.count) return;
+  const NSInteger steps = 24;
+  NSMutableArray<NSNumber *> *opacities = [NSMutableArray new];
+  NSMutableArray<NSNumber *> *progresses = [NSMutableArray new];
+  for (NSInteger step = 0; step <= steps; step++) {
+    CGFloat progress = Mix(from, to, (CGFloat)step / steps);
+    [progresses addObject:@(progress)];
+    // 같은 글자면 도착 서체를 먼저 다 덮고 출발 서체를 지워 흐려지는 순간이 없다. 다른 표기면 겹치지 않게 차례로 바꾼다.
+    CGFloat covered = MIN(1, MAX(0, (progress - .32) / .15)), cleared = MIN(1, MAX(0, (progress - .53) / .15));
+    [opacities addObject:@(paired ? (browsingFont ? covered : 1 - cleared)
+                                  : MAX(0, browsingFont ? 2 * progress - 1 : 1 - 2 * progress))];
+  }
+  for (NSUInteger i = 0; i < driving.glyphs.count; i++) {
+    MotoMapGlyph *a = driving.glyphs[i], *b = browsing.glyphs[i], *drawn = browsingFont ? b : a;
+    if (![drawn.text.string stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].length) continue;
+    CGFloat capHeight = ((UIFont *)[drawn.text attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL]).capHeight;
+    NSMutableArray<NSValue *> *positions = [NSMutableArray new];
+    NSMutableArray<NSNumber *> *scales = [NSMutableArray new];
+    for (NSNumber *value in progresses) {
+      CGFloat p = value.doubleValue, rest = 1 - p;
+      // 문구가 거리 줄 옆으로 먼저 빠진 뒤 올라가야 두 글자가 겹치지 않는다. 거리는 그 자리를 조금 일찍 비운다.
+      CGFloat x = Mix(driving.origin.x, browsing.origin.x, maneuver ? 1 - rest * rest * rest : 1 - rest * rest);
+      CGFloat y = Mix(driving.origin.y, browsing.origin.y, maneuver ? p * p : p);
+      // 긴 문구는 아직 덜 넓어진 카드 안에 머문다.
+      CGFloat overflow = x + Mix(driving.width, browsing.width, p) + 4 -
+          Mix(CGRectGetMaxX(drivingCard), CGRectGetMaxX(browsingCard), p);
+      if (maneuver && overflow > 0) x = MAX(MIN(driving.origin.x, browsing.origin.x), x - overflow);
+      [positions addObject:[NSValue valueWithCGPoint:CGPointMake(x + Mix(a.offset, b.offset, p), y)]];
+      [scales addObject:@(Mix(a.size, b.size, p) / capHeight)];
+    }
+    CALayer *layer = GlyphLayer(drawn.text, displayScale);
+    [host addSublayer:layer];
+    layer.position = positions.lastObject.CGPointValue;
+    layer.opacity = opacities.lastObject.floatValue;
+    layer.transform = CATransform3DMakeScale(scales.lastObject.doubleValue, scales.lastObject.doubleValue, 1);
+    AddMotion(layer, @"position", positions, begin);
+    AddMotion(layer, @"transform.scale", scales, begin);
+    AddMotion(layer, @"opacity", opacities, begin);
+  }
+}
+
+static NSString * const kDirectionMotionProgress = @"shadowRadius"; // 그림자가 없는 층이라 보이지 않는 값으로 진행도를 잰다
+static NSString * const kDirectionTextHold = @"motomapDirectionTextHold";
+
+static void HoldDirectionText(UIView *label, CFTimeInterval begin) {
+  CABasicAnimation *hold = [CABasicAnimation animationWithKeyPath:@"opacity"];
+  hold.fromValue = hold.toValue = @0;
+  hold.duration = kCurrentDirectionDuration;
+  hold.beginTime = begin;
+  [label.layer addAnimation:hold forKey:kDirectionTextHold];
+}
+
+static void StopDirectionTextMotion(KNNaviRouteView *view) {
+  [view.directionMotion removeAllAnimations];
+  view.directionMotion.sublayers = nil;
+  view.movingText = nil;
+  view.maneuverLeaving = NO;
+  for (UIView *label in @[view.drivingManeuver ?: UIView.new, view.browsingDistance ?: UIView.new,
+                          view.browsingManeuver ?: UIView.new, view.distanceLabel ?: UIView.new]) {
+    [label.layer removeAnimationForKey:kDirectionTextHold];
+  }
+}
+
+// 지금 배치한 글자(now)와 다른 상태의 글자 사이를 잇는다. start가 아니면 움직이는 중일 때만 새 글자를 같은 시간표에 반영한다.
+static void MoveDirectionText(KNNaviRouteView *view, MotoMapDirectionText *now, UILabel *distance, UILabel *maneuver,
+                              BOOL start, CGFloat maneuverOpacity) {
+  BOOL browsing = view.mapDetached;
+  CALayer *host = view.directionMotion;
+  CAAnimation *running = [host animationForKey:kDirectionMotionProgress];
+  if (browsing) view.browsingText = now;
+  else view.drivingText = now;
+  MotoMapDirectionText *other = [(browsing ? view.drivingText : view.browsingText) copy];
+  if ((!start && !running) || !now || !other || !CGSizeEqualToSize(now.viewport, other.viewport) ||
+      !now.distance != !other.distance) {
+    if (host.sublayers.count) StopDirectionTextMotion(view);
+    return;
+  }
+  if (!start && [now isEqual:view.movingText]) return;
+  CGFloat from = view.directionMotionFrom, to = browsing ? 1 : 0;
+  CFTimeInterval begin = running.beginTime;
+  BOOL leaving = view.maneuverLeaving && !start && host.sublayers.count;
+  if (start) {
+    CALayer *shown = running ? host.presentationLayer : nil;
+    from = shown ? shown.shadowRadius : 1 - to;
+    begin = 0;
+  }
+  other.distance = Restyled(other.distance, now.distance.string);
+  if (![other.title isEqualToString:now.title]) other.maneuver = Restyled(other.maneuver, now.maneuver.string);
+  MotoMapDirectionText *a = browsing ? other : now, *b = browsing ? now : other;
+  CGFloat displayScale = view.traitCollection.displayScale;
+
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  if (!leaving) StopDirectionTextMotion(view);
+  // 사라지는 문구는 그대로 두고 거리만 새로 만든다.
+  while (host.sublayers.count > 1) [host.sublayers.lastObject removeFromSuperlayer];
+  view.movingText = now;
+  view.directionMotionFrom = from;
+  host.position = [maneuver.superview convertPoint:CGPointZero fromView:view.curDirView];
+  if (!leaving) {
+    CALayer *maneuverLine = [CALayer layer];
+    [host addSublayer:maneuverLine];
+    BOOL paired = [a.maneuver.string isEqualToString:b.maneuver.string];
+    for (NSNumber *font in @[@NO, @YES]) {
+      NSString *text = (font.boolValue ? b : a).maneuver.string;
+      AddMovingLine(maneuverLine, TextLine(Restyled(a.maneuver, text), a.maneuverFrame, NSTextAlignmentLeft, 1),
+                    TextLine(Restyled(b.maneuver, text), b.maneuverFrame, NSTextAlignmentLeft, 1),
+                    font.boolValue, paired, YES, a.card, b.card, from, to, begin, displayScale);
+    }
+    if (maneuverOpacity < 1) AddMotion(maneuverLine, @"opacity", @[@(maneuverOpacity), @1, @1, @1], begin);
+    HoldDirectionText(maneuver, begin);
+  }
+  if (now.distance) {
+    CALayer *distanceLine = [CALayer layer];
+    [host addSublayer:distanceLine];
+    for (NSNumber *font in @[@NO, @YES]) {
+      AddMovingLine(distanceLine, TextLine(a.distance, a.distanceFrame, a.distanceAlignment, a.distanceMinimumScale),
+                    TextLine(b.distance, b.distanceFrame, b.distanceAlignment, b.distanceMinimumScale),
+                    font.boolValue, YES, NO, a.card, b.card, from, to, begin, displayScale);
+    }
+    HoldDirectionText(distance, begin);
+  }
+  AddMotion(host, kDirectionMotionProgress, @[@(from), @(to)], begin);
+  AddMotion(host, @"opacity", @[@1, @1], begin);
+  [CATransaction commit];
+}
+
 static CGRect DirectionTextFrame(UILabel *label, UIView *banner) {
   if (label.hidden || label.alpha <= 0 || !label.text.length || CGRectIsEmpty(label.bounds)) return CGRectNull;
   CGRect text = [label textRectForBounds:label.bounds limitedToNumberOfLines:1];
@@ -543,11 +802,10 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   NSMutableArray<NSDictionary *> *previous = nil;
   id oldMaskPath = nil;
   id oldBackingPath = nil;
-  if (animate) {
+  if (animate && banner.subviews.count == 4) {
     previous = [NSMutableArray new];
-    layers = [@[view.directionMask, view.currentDirectionBacking,
-        view.drivingManeuver.layer, view.browsingDistance.layer, view.browsingManeuver.layer]
-        arrayByAddingObjectsFromArray:[banner.subviews valueForKey:@"layer"]];
+    layers = @[view.directionMask, view.currentDirectionBacking,
+        banner.subviews[0].layer, banner.subviews[1].layer];
     for (CALayer *layer in layers) {
       CALayer *visible = layer.presentationLayer ?: layer;
       [previous addObject:[visible dictionaryWithValuesForKeys:@[@"position", @"bounds", @"opacity"]]];
@@ -559,6 +817,9 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   }
   ((void (*)(id, SEL))gOriginalDirectionLayout)(banner, selector);
   if (banner != view.curDirView || !view.compactDrivingDirection) return;
+  // SDK는 상태를 알리기 전에 그림과 글자를 새 크기로 먼저 배치한다. 그 값을 주행 카드의 자리로 읽으면
+  // 옮길 글자가 엉뚱한 크기에서 출발하므로 상태가 정해진 뒤 다시 배치한다.
+  if (view.mapStateChanging) return;
   NSArray<UIView *> *content = banner.subviews;
   if (content.count != 4 || ![content[2] isKindOfClass:UILabel.class]) return;
   UIView *road = content[3];
@@ -618,6 +879,8 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   UIFont *oldFont = driving.font;
   CGRect oldTextFrame = driving.frame;
   CGFloat oldTextOpacity = (driving.layer.presentationLayer ?: driving.layer).opacity;
+  CGFloat outgoingOpacity = (view.outgoingManeuver.layer.presentationLayer ?: view.outgoingManeuver.layer).opacity;
+  BOOL moving = [view.directionMotion animationForKey:kDirectionMotionProgress] != nil;
   CGRect oldCard = view.directionMask.frame;
   BOOL resizing = [view.directionMask animationForKey:@"path"] != nil;
   BOOL nextShown = view.nextDirectionBacking.opacity > 0;
@@ -751,6 +1014,15 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
   BOOL widthChanged = fabs(CGRectGetWidth(card) - CGRectGetWidth(oldCard)) > .1;
   BOOL sameCard = !widthChanged && fabs(CGRectGetHeight(card) - CGRectGetHeight(oldCard)) <= .1;
   if (resizable && (widthChanged || (resizing && (!sameText || !sameCard)))) {
+    CFTimeInterval resizeDuration = kCardResizeDuration;
+    CAMediaTimingFunctionName resizeTiming = kCAMediaTimingFunctionEaseInEaseOut;
+    if (moving) {
+      // 둘러보기에서 돌아오는 도중이면 화살표·거리·다음 회전과 함께 끝나도록 남은 시간만 쓴다. 늦으면 다음 카드와 틈이 벌어진다.
+      CFTimeInterval begin = [view.directionMotion animationForKey:kDirectionMotionProgress].beginTime;
+      CFTimeInterval elapsed = begin > 0 ? [view.directionMotion convertTime:CACurrentMediaTime() fromLayer:nil] - begin : 0;
+      resizeDuration = MAX(.1, kCurrentDirectionDuration - elapsed);
+      resizeTiming = kCAMediaTimingFunctionEaseOut;
+    }
     // 글자는 줄이거나 늘리지 않는다. 이전 문구가 잘리기 전에 사라지고, 새 문구는 들어갈 만큼 넓어진 뒤 나타난다(EaseTimeForProgress).
     if (!sameText) {
       UILabel *outgoing = view.outgoingManeuver;
@@ -777,17 +1049,44 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
       } else if (newWidth > shownWidth) {
         fadeIn = MIN(.9, MAX(fadeIn, EaseTimeForProgress(MAX(0, newEnd - shownWidth) / change)));
       }
-      AnimateManeuverOpacity(outgoing.layer, @[@(opacity), @0, @0], @[@0, @(fadeOut), @1]);
-      AnimateManeuverOpacity(driving.layer, @[@0, @0, @1], @[@0, @(fadeIn), @1]);
+      if (moving) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        // 둘러보기에서 돌아오는 도중이면 옮기던 문구가 이전 문구다. 카드의 가감속이 달라지므로
+        // 보이던 자리에 멈춰 사라지고, 새 문구는 제자리에 나타난다.
+        opacity = 0;
+        CALayer *line = view.directionMotion.sublayers.firstObject;
+        if (!view.maneuverLeaving) {
+          NSArray<CALayer *> *seen = view.directionMotion.presentationLayer.sublayers.firstObject.sublayers;
+          for (NSUInteger i = 0; i < MIN(seen.count, line.sublayers.count); i++) {
+            CALayer *glyph = line.sublayers[i], *shown = seen[i];
+            glyph.position = shown.position;
+            glyph.transform = shown.transform;
+            glyph.opacity = shown.opacity;
+            [glyph removeAllAnimations];
+          }
+          line.opacity = 0;
+          CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+          fade.fromValue = @1;
+          fade.toValue = @0;
+          fade.duration = resizeDuration * fadeOut;
+          [line addAnimation:fade forKey:@"opacity"];
+        }
+        view.maneuverLeaving = YES;
+        [driving.layer removeAnimationForKey:kDirectionTextHold];
+        [CATransaction commit];
+      }
+      AnimateManeuverOpacity(outgoing.layer, @[@(opacity), @0, @0], @[@0, @(fadeOut), @1], resizeDuration);
+      AnimateManeuverOpacity(driving.layer, @[@0, @0, @1], @[@0, @(fadeIn), @1], resizeDuration);
     }
-    AnimateDirectionLayer(view.directionMask, @"path", shownMaskPath, (__bridge id)view.directionMask.path, kCardResizeDuration);
-    AnimateDirectionLayer(view.currentDirectionBacking, @"path", shownBackingPath, (__bridge id)view.currentDirectionBacking.path, kCardResizeDuration);
-    AnimateDirectionLayer(view.currentDirectionBacking, @"shadowPath", shownBackingPath, (__bridge id)view.currentDirectionBacking.shadowPath, kCardResizeDuration);
+    AnimateDirectionLayer(view.directionMask, @"path", shownMaskPath, (__bridge id)view.directionMask.path, resizeDuration, resizeTiming);
+    AnimateDirectionLayer(view.currentDirectionBacking, @"path", shownBackingPath, (__bridge id)view.currentDirectionBacking.path, resizeDuration, resizeTiming);
+    AnimateDirectionLayer(view.currentDirectionBacking, @"shadowPath", shownBackingPath, (__bridge id)view.currentDirectionBacking.shadowPath, resizeDuration, resizeTiming);
     if (nextShown && joined && !view.nextDirectionRevealAt) {
       // 문구 크기에 따라 카드 높이가 몇 pt 달라지면 붙어 있는 다음 회전도 함께 움직인다.
-      AnimateDirectionLayer(nextView.layer, @"position", shownNextPosition, [NSValue valueWithCGPoint:nextView.layer.position], kCardResizeDuration);
-      AnimateDirectionLayer(view.nextDirectionBacking, @"path", shownNextPath, (__bridge id)view.nextDirectionBacking.path, kCardResizeDuration);
-      AnimateDirectionLayer(view.nextDirectionBacking, @"shadowPath", shownNextPath, (__bridge id)view.nextDirectionBacking.shadowPath, kCardResizeDuration);
+      AnimateDirectionLayer(nextView.layer, @"position", shownNextPosition, [NSValue valueWithCGPoint:nextView.layer.position], resizeDuration, resizeTiming);
+      AnimateDirectionLayer(view.nextDirectionBacking, @"path", shownNextPath, (__bridge id)view.nextDirectionBacking.path, resizeDuration, resizeTiming);
+      AnimateDirectionLayer(view.nextDirectionBacking, @"shadowPath", shownNextPath, (__bridge id)view.nextDirectionBacking.shadowPath, resizeDuration, resizeTiming);
     }
   }
   if (!resizable && [view.outgoingManeuver.layer animationForKey:@"opacity"]) {
@@ -804,13 +1103,51 @@ static void MotoMapDrivingDirectionLayout(UIView *banner, SEL selector) {
     for (NSUInteger i = 0; i < layers.count; i++) {
       CALayer *layer = layers[i];
       NSDictionary *oldValues = previous[i];
-      for (NSString *key in oldValues) AnimateDirectionLayer(layer, key, oldValues[key], [layer valueForKey:key], kCurrentDirectionDuration);
+      for (NSString *key in oldValues) AnimateDirectionLayer(layer, key, oldValues[key], [layer valueForKey:key], kCurrentDirectionDuration, kCAMediaTimingFunctionEaseInEaseOut);
     }
-    AnimateDirectionLayer(view.directionMask, @"path", oldMaskPath, (__bridge id)view.directionMask.path, kCurrentDirectionDuration);
-    AnimateDirectionLayer(view.currentDirectionBacking, @"path", oldBackingPath, (__bridge id)view.currentDirectionBacking.path, kCurrentDirectionDuration);
-    AnimateDirectionLayer(view.currentDirectionBacking, @"shadowPath", oldBackingPath, (__bridge id)view.currentDirectionBacking.shadowPath, kCurrentDirectionDuration);
+    AnimateDirectionLayer(view.directionMask, @"path", oldMaskPath, (__bridge id)view.directionMask.path, kCurrentDirectionDuration, kCAMediaTimingFunctionEaseInEaseOut);
+    AnimateDirectionLayer(view.currentDirectionBacking, @"path", oldBackingPath, (__bridge id)view.currentDirectionBacking.path, kCurrentDirectionDuration, kCAMediaTimingFunctionEaseInEaseOut);
+    AnimateDirectionLayer(view.currentDirectionBacking, @"shadowPath", oldBackingPath, (__bridge id)view.currentDirectionBacking.shadowPath, kCurrentDirectionDuration, kCAMediaTimingFunctionEaseInEaseOut);
     [CATransaction commit];
   }
+
+  MotoMapDirectionText *now = nil;
+  if (!empty && !banner.hidden && view.window && !UIAccessibilityIsReduceMotionEnabled()) {
+    now = [MotoMapDirectionText new];
+    now.viewport = view.bounds.size;
+    now.card = card;
+    now.title = maneuver;
+    now.maneuver = [[NSAttributedString alloc] initWithString:visibleManeuver.text ?: @""
+        attributes:@{NSFontAttributeName: visibleManeuver.font, NSForegroundColorAttributeName: visibleManeuver.textColor}];
+    now.maneuverFrame = [visibleManeuver.superview convertRect:visibleManeuver.frame toView:banner];
+    if (!pending) {
+      NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithAttributedString:
+          visibleDistance.attributedText ?: [NSAttributedString new]];
+      NSRange whole = NSMakeRange(0, text.length);
+      [text addAttribute:NSForegroundColorAttributeName value:visibleDistance.textColor range:whole];
+      [text enumerateAttribute:NSFontAttributeName inRange:whole options:0 usingBlock:^(UIFont *font, NSRange range, BOOL *stop) {
+        if (!font) [text addAttribute:NSFontAttributeName value:visibleDistance.font range:range];
+      }];
+      now.distance = text;
+      now.distanceFrame = [visibleDistance.superview convertRect:visibleDistance.frame toView:banner];
+      now.distanceAlignment = visibleDistance.textAlignment;
+      now.distanceMinimumScale = visibleDistance.adjustsFontSizeToFitWidth ? visibleDistance.minimumScaleFactor : 1;
+    }
+  }
+  CGFloat maneuverOpacity = 1;
+  if (animate && browsing && resizing && (!moving || view.maneuverLeaving)) {
+    // 폭이 바뀌며 문구가 교체되던 중이면 더 진하게 보이던 쪽에서 이어 간다.
+    if (outgoingOpacity > oldTextOpacity && view.drivingText.maneuver) {
+      UILabel *outgoing = view.outgoingManeuver;
+      view.drivingText.maneuver = [[NSAttributedString alloc] initWithString:outgoing.text ?: @""
+          attributes:@{NSFontAttributeName: outgoing.font, NSForegroundColorAttributeName: outgoing.textColor}];
+      view.drivingText.maneuverFrame = [outgoing.superview convertRect:outgoing.frame toView:banner];
+    }
+    // 카드도 지금 보이는 폭에서 출발한다.
+    if (oldMaskPath) view.drivingText.card = CGRectOffset(CGPathGetBoundingBox((__bridge CGPathRef)oldMaskPath), inset, top);
+    maneuverOpacity = MAX(outgoingOpacity, oldTextOpacity);
+  }
+  MoveDirectionText(view, now, visibleDistance, visibleManeuver, animate, maneuverOpacity);
 }
 
 static void MotoMapDrivingMapLayout(KNNaviMapView *mapView, SEL selector) {
@@ -1381,7 +1718,10 @@ static void InstallJunctionLayout(void) {
 
 static IMP gOriginalMapState = NULL;
 static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *map, MapState state) {
+  view.mapStateChanging = YES;
   ((void (*)(id, SEL, id, MapState))gOriginalMapState)(view, selector, map, state);
+  view.mapStateChanging = NO;
+  [view.curDirView setNeedsLayout];
   if (map != view.mapView || state > MapState_CurPos) return;
   BOOL detached = state != MapState_None && state != MapState_CurPos;
   BOOL compact = view.compactDrivingDirection && view.directionMask &&
@@ -1719,6 +2059,7 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
     self.directionTransitionPending = NO;
     self.nextDirectionRevealAt = 0;
     CancelNextDirectionReveal(self);
+    StopDirectionTextMotion(self);
     self.drivingManeuver.alpha = 0;
     self.browsingDistance.alpha = 0;
     self.browsingManeuver.alpha = 0;
@@ -1755,6 +2096,9 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
     self.browsingManeuver = [UILabel new];
     self.browsingManeuver.alpha = 0;
     [content[0] addSubview:self.browsingManeuver];
+    self.directionMotion = [CALayer layer];
+    self.directionMotion.opacity = 0;
+    [content[0].layer addSublayer:self.directionMotion];
     self.directionMask = [CAShapeLayer layer];
     self.directionShadow = [CALayer layer];
     [self.layer insertSublayer:self.directionShadow below:self.directionStatusBackground.layer];
