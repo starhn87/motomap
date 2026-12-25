@@ -19,12 +19,14 @@ const ANDROID_MOUNT_FALLBACK_MS = 500;
  * 지도는 화면이 나타나는 동안 붙으면 덮개가 있어도 그 자리가 검게 비친다. [waitForTransition]이면 전환이 끝난 뒤
  * 덮개 아래에서 붙인다.
  */
-export function useFirstFrameCover({ mapReady, backgroundColor, waitForTransition = true, iosCoverMs = 0 }: {
+export function useFirstFrameCover({ mapReady, backgroundColor, waitForTransition = true, iosCoverMs = 0, paused = false }: {
   mapReady: boolean;
   backgroundColor: string;
   waitForTransition?: boolean;
   /** iOS에서 덮어 둘 시간. 지도 신호를 기다리지 않아 지도가 이보다 늦게 보이지 않는다. */
   iosCoverMs?: number;
+  /** 위치·장소를 기다리느라 아직 지도를 만들지 않았다. 덮개의 제한 시간은 지도를 만들 때부터 잰다. */
+  paused?: boolean;
 }): { mapMounted: boolean; cover: ReactNode } {
   const [covered, setCovered] = useState(IS_ANDROID || iosCoverMs > 0);
   const [mapMounted, setMapMounted] = useState(!IS_ANDROID || !waitForTransition);
@@ -38,13 +40,13 @@ export function useFirstFrameCover({ mapReady, backgroundColor, waitForTransitio
   // 타일을 못 받거나 이벤트가 빠져도 덮개가 남지 않는다.
   const delay = !IS_ANDROID ? iosCoverMs : mapReady ? ANDROID_FIRST_FRAME_MS : COVER_LIMIT_MS;
   useEffect(() => {
-    if (!covered) return;
+    if (!covered || paused) return;
     const timer = setTimeout(() => setCovered(false), delay);
     return () => clearTimeout(timer);
-  }, [covered, delay]);
+  }, [covered, paused, delay]);
   return {
     mapMounted,
-    cover: covered ? <Animated.View pointerEvents="none" exiting={IS_ANDROID ? COVER_FADE : undefined}
+    cover: covered && !paused ? <Animated.View pointerEvents="none" exiting={IS_ANDROID ? COVER_FADE : undefined}
       style={[StyleSheet.absoluteFill, { backgroundColor }]} /> : null,
   };
 }

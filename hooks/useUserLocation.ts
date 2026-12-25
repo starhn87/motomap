@@ -9,7 +9,22 @@ import { getOrRequestLocationPermission, shouldTrackUserLocation, startUserLocat
 import { LocationUsageLimitError } from '@/lib/locationPrivacy';
 import { useLocationPrivacyStore, locationUseAllowed, withLocationUse } from '@/stores/useLocationPrivacyStore';
 
-const HOME_LOCATION_CACHE = { maxAge: 30_000, requiredAccuracy: 250 };
+// 홈의 첫 지도를 바로 열 수 있는 최근 위치. 이보다 오래되거나 넓으면 정확한 위치를 잠깐 기다린다(MAP-094).
+const RECENT_LOCATION_MS = 10 * 60_000;
+const RECENT_LOCATION_ACCURACY_M = 1000;
+
+type Coordinates = { latitude: number; longitude: number };
+/** 홈이 첫 지도를 열기 전에 위치를 기다리는 동안의 신호 */
+export type HomeStartup = {
+  /** 오래된 위치 — 정확한 위치를 제때 받지 못하면 첫 지도의 중심으로만 쓴다 */
+  fallback: (location: Coordinates) => void;
+  /** 위치를 더 기다리지 않는다 */
+  release: () => void;
+};
+
+function isRecent({ timestamp, coords }: Location.LocationObject): boolean {
+  return Date.now() - timestamp <= RECENT_LOCATION_MS && (coords.accuracy ?? Infinity) <= RECENT_LOCATION_ACCURACY_M;
+}
 
 /**
  * 포그라운드 위치 권한을 얻어 현재 위치를 추적해 스토어에 반영하고,
@@ -20,7 +35,7 @@ const HOME_LOCATION_CACHE = { maxAge: 30_000, requiredAccuracy: 250 };
  * 쓰이지도 않으면서 위치·나침반 콜백마다 리렌더를 일으켜 발열만 보탠다.
  * 지도 마커의 방위는 수신 품질과 작은 각도 변화를 걸러서 표시한다.
  */
-export function useUserLocation(enabled = true, trackHeading = true, retry = 0, releaseHomeStartup?: () => void, onFailure?: (failed: true) => void) {
+export function useUserLocation(enabled = true, trackHeading = true, retry = 0, homeStartup?: HomeStartup, onFailure?: (failed: true) => void) {
   const setUserLocation = useMapStore((s) => s.setUserLocation);
   const [heading, setHeading] = useState(0);
   const guiding = useGuideSession((s) => !!s.goal);
@@ -44,31 +59,42 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
     promptedRetry.current = retry;
     const currentLease = () => locationUseAllowed() && revision === useLocationPrivacyStore.getState().revision;
     const assertLease = () => { if (!currentLease()) throw new Error('위치 이용이 중지됐어요.'); };
-    return startUserLocationTracking(
+    let stopped = false;
+    let current: Promise<Location.LocationObject>;
+    const stop = startUserLocationTracking(
       {
         requestPermission: async () => {
           const permission = await getOrRequestLocationPermission(Location.getForegroundPermissionsAsync, () => {
             assertLease();
-            releaseHomeStartup?.();
+            homeStartup?.release();
             // 권한창도 앱을 비활성으로 만들어 추적을 다시 시작하므로 다음 차례에 물을 수 있게 둔다.
             promptedRetry.current = null;
             return Location.requestForegroundPermissionsAsync();
           });
           assertLease();
           if (permission.status !== 'granted') {
-            releaseHomeStartup?.();
+            homeStartup?.release();
             onFailure?.(true);
             return permission;
           }
+          // 권한창을 닫으며 추적이 새로 시작됐으면 이 차례는 위치를 조회하지 않는다.
+          if (stopped) return permission;
           // OS 권한 자체는 위치 접근이 아니다. 실제 위치 조회 전에만 확인자료를 기록한다.
-          return withLocationUse('map', 'naver', async () => permission);
+          return withLocationUse('map', 'naver', async () => {
+            // 이용 기록을 남긴 직후 조회한다. 완료 응답까지 기다리면 첫 지도가 서버 왕복만큼 늦어진다.
+            current = Location.getCurrentPositionAsync({ mayShowUserSettingsDialog });
+            current.catch(() => {});
+            // 캐시 조회 실패는 최신 위치 조회를 막지 않는다.
+            const cached = await Location.getLastKnownPositionAsync().catch(() => null);
+            if (cached && !stopped && currentLease()) {
+              const location = { latitude: cached.coords.latitude, longitude: cached.coords.longitude };
+              if (homeStartup && !isRecent(cached)) homeStartup.fallback(location);
+              else setUserLocation(location);
+            }
+            return permission;
+          });
         },
-        lastKnown: () => {
-          assertLease();
-          // 홈의 첫 카메라에는 오래되거나 부정확한 캐시를 사용하지 않는다.
-          return Location.getLastKnownPositionAsync(releaseHomeStartup ? HOME_LOCATION_CACHE : undefined);
-        },
-        current: () => { assertLease(); return Location.getCurrentPositionAsync({ mayShowUserSettingsDialog }); },
+        current: () => { assertLease(); return current; },
         watchPosition: async (callback) => {
           assertLease();
           const sub = await Location.watchPositionAsync(
@@ -88,7 +114,7 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
       (value) => { if (currentLease()) setHeading(value); },
       (error) => {
         if (!currentLease()) return;
-        releaseHomeStartup?.();
+        homeStartup?.release();
         // 길찾기는 내 위치 버튼이 없어 알림 대신 하단 카드에서 알린다(NAV-201).
         if (onFailure) {
           onFailure(true);
@@ -102,7 +128,8 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
       },
       trackHeading,
     );
-  }, [setUserLocation, tracking, trackHeading, revision, retry, releaseHomeStartup, onFailure]);
+    return () => { stopped = true; stop(); };
+  }, [setUserLocation, tracking, trackHeading, revision, retry, homeStartup, onFailure]);
 
   return { heading, tracking };
 }

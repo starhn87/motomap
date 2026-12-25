@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Script } from 'node:vm';
 import ts from 'typescript';
+import { haversine } from '../lib/distance';
 
 function findSource<T extends ts.Node>(path: string, find: (node: ts.Node) => T | undefined) {
   const source = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -60,7 +61,7 @@ test('위치 없이 둘러보거나 복원·목적지 카메라가 있으면 첫
   function initialLocation(overrides: Record<string, unknown>) {
     return evaluate<() => unknown>(source, {
       useMapStore: { getState: () => ({ userLocation: null }) },
-      isAndroidHome: true, mapCameraAtMount: null, hasPlaceTarget: false, isMapFocused: true,
+      overlay: false, mapCameraAtMount: null, hasPlaceTarget: false, isMapFocused: true,
       rootNavigation: { isFocused: () => true },
       providerLocationAllowed: () => true,
       ...overrides,
@@ -69,47 +70,106 @@ test('위치 없이 둘러보거나 복원·목적지 카메라가 있으면 첫
   assert.equal(initialLocation({}), undefined);
   assert.equal(initialLocation({ providerLocationAllowed: () => false }), null);
   assert.equal(initialLocation({ hasPlaceTarget: true }), null);
-  assert.equal(initialLocation({ isAndroidHome: false }), null);
+  assert.equal(initialLocation({ overlay: true }), null);
   assert.equal(initialLocation({ rootNavigation: { isFocused: () => false } }), null);
   assert.equal(initialLocation({ mapCameraAtMount: { latitude: 35, longitude: 129 } }), null);
 });
 
-test('홈의 첫 위치 대기는 좌표가 준비되거나 750ms가 지나면 끝난다', () => {
+test('홈은 정확한 위치를 먼저 기다리고, 늦으면 기억하는 위치로, 그것도 없으면 상한에서 기본 지도로 연다', () => {
   const path = 'components/map/MapHome.tsx';
   const source = findSource(path, node =>
     ts.isCallExpression(node) && node.expression.getText() === 'useEffect'
     && node.arguments[0]?.getText().includes('subscribe(acceptPosition)') ? node.arguments[0] : undefined);
-  const deadline = findSource(path, node =>
-    ts.isVariableDeclaration(node) && node.name.getText() === 'HOME_LOCATION_WAIT_MS' ? node.initializer : undefined);
+  const startup = findSource(path, node =>
+    ts.isVariableDeclaration(node) && node.name.getText() === 'homeStartup' && node.initializer && ts.isCallExpression(node.initializer)
+      ? node.initializer.arguments[0] : undefined);
+  const constant = (name: string) => evaluate<number>(findSource(path, node =>
+    ts.isVariableDeclaration(node) && node.name.getText() === name ? node.initializer : undefined), {})();
   type Coordinates = { latitude: number; longitude: number };
-  for (const coordinateArrivesFirst of [true, false]) {
+  const precise = { latitude: 35.1796, longitude: 129.0756 }, old = { latitude: 36.35, longitude: 127.38 };
+  function setup() {
     let initial: Coordinates | null | undefined;
     let receive: ((state: { userLocation: Coordinates }) => void) | undefined;
-    let expire: (() => void) | undefined;
-    const wait = evaluate<() => () => void>(source, {
+    const timers: { fn: () => void; ms: number }[] = [];
+    const scope: Record<string, unknown> = {
+      startupFallbackRef: { current: null }, startupWaitedRef: { current: false },
+      setInitialUserLocation: (update: (previous: typeof initial) => typeof initial) => { initial = update(initial); },
+    };
+    const homeStartup = evaluate<() => { release(): void; fallback(location: Coordinates): void }>(startup, scope)()();
+    const cleanup = evaluate<() => () => void>(source, { ...scope, homeStartup,
       initialUserLocation: undefined, isMapFocused: true, hasPlaceTarget: false,
       rootNavigation: { isFocused: () => true }, providerLocationAllowed: () => true,
       useMapStore: {
         subscribe(listener: typeof receive) { receive = listener; return () => { receive = undefined; }; },
         getState: () => ({ userLocation: null }),
       },
-      setInitialUserLocation: (update: (previous: typeof initial) => typeof initial) => { initial = update(initial); },
-      releaseHomeStartup: () => { if (initial === undefined) initial = null; },
-      HOME_LOCATION_WAIT_MS: evaluate<number>(deadline, {})(),
-      setTimeout(callback: () => void, ms: number) { assert.equal(ms, 750); expire = callback; },
-      clearTimeout() { expire = undefined; },
-    });
-    const cleanup = wait()();
-    assert.equal(initial, undefined);
-    const location = { latitude: 35.1796, longitude: 129.0756 };
-    if (coordinateArrivesFirst) receive?.({ userLocation: location });
-    expire?.();
-    receive?.({ userLocation: location });
-    assert.equal(initial, coordinateArrivesFirst ? location : null);
-    cleanup();
-    assert.equal(receive, undefined);
-    assert.equal(expire, undefined);
+      HOME_LOCATION_WAIT_MS: constant('HOME_LOCATION_WAIT_MS'), HOME_LOCATION_LIMIT_MS: constant('HOME_LOCATION_LIMIT_MS'),
+      setTimeout(fn: () => void, ms: number) { timers.push({ fn, ms }); return timers.length - 1; },
+      clearTimeout(id: number) { timers[id].fn = () => {}; },
+    })()();
+    const [wait, limit] = timers;
+    assert.ok(wait.ms < limit.ms && limit.ms <= 3000);
+    return { homeStartup, cleanup, wait: () => wait.fn(), limit: () => limit.fn(), initial: () => initial,
+      receive: (userLocation: Coordinates) => receive?.({ userLocation }), subscribed: () => !!receive };
   }
+
+  const fast = setup();
+  fast.homeStartup.fallback(old);
+  fast.receive(precise); fast.wait(); fast.limit();
+  assert.equal(fast.initial(), precise);
+  fast.cleanup();
+  assert.equal(fast.subscribed(), false);
+
+  const slow = setup();
+  slow.homeStartup.fallback(old);
+  assert.equal(slow.initial(), undefined, '오래된 위치로 바로 열지 않는다');
+  slow.wait();
+  assert.equal(slow.initial(), old);
+
+  const lateCache = setup();
+  lateCache.wait();
+  assert.equal(lateCache.initial(), undefined, '기본 중심을 먼저 보이지 않고 더 기다린다');
+  lateCache.homeStartup.fallback(old);
+  assert.equal(lateCache.initial(), old);
+
+  const none = setup();
+  none.wait(); none.limit();
+  assert.equal(none.initial(), null, '끝내 모르면 기본 지도로 연다');
+  none.receive(precise);
+  assert.equal(none.initial(), null);
+
+  const failed = setup();
+  failed.homeStartup.release();
+  assert.equal(failed.initial(), null, '권한 거절·위치 꺼짐은 기다리지 않는다');
+});
+
+test('첫 지도의 중심은 정확한 위치로 한 번만 맞추고, 먼 곳은 지나가는 모습 없이 바로 옮긴다', () => {
+  const path = 'components/map/MapHome.tsx';
+  const source = findSource(path, node => ts.isVariableDeclaration(node) && node.name.getText() === 'syncCameraToLocation' ? node.initializer : undefined);
+  const constant = (name: string) => evaluate<number>(findSource(path, node =>
+    ts.isVariableDeclaration(node) && node.name.getText() === name ? node.initializer : undefined), {})();
+  const start = { latitude: 36.35, longitude: 127.38 };
+  const north = (meters: number) => ({ latitude: start.latitude + meters / 111_195, longitude: start.longitude });
+  function sync(overrides: Record<string, unknown>, ...locations: typeof start[]) {
+    const moves: number[] = [];
+    const run = evaluate<(location: typeof start) => void>(source, {
+      overlay: false, isMapFocusedRef: { current: true }, didCenterOnUserRef: { current: false }, followingRef: { current: false },
+      mapPresentationReady: true, mapCameraAtMount: null, hasPlaceTarget: false, initialUserLocation: start, haversine, DEFAULT_ZOOM: 12,
+      HOME_CENTER_TOLERANCE_M: constant('HOME_CENTER_TOLERANCE_M'), HOME_CENTER_GLIDE_M: constant('HOME_CENTER_GLIDE_M'),
+      mapRef: { current: { animateCameraTo: ({ duration }: { duration: number }) => moves.push(duration) } }, ...overrides,
+    })();
+    locations.forEach(location => run(location));
+    return moves;
+  }
+  assert.deepEqual(sync({}, start, start), []);
+  assert.deepEqual(sync({}, start, north(20), north(500)), [], '작은 오차는 두고 이후 이동은 따라가지 않는다');
+  assert.deepEqual(sync({}, start, north(500), north(900)), [320]);
+  assert.deepEqual(sync({}, north(20_000)), [0]);
+  assert.deepEqual(sync({ initialUserLocation: null }, start), [0], '기본 지도에서 날아가지 않는다');
+  assert.deepEqual(sync({ mapCameraAtMount: start }, north(500)), [], '보던 지도를 유지한다');
+  assert.deepEqual(sync({ hasPlaceTarget: true }, north(500)), [], '링크의 장소가 먼저다');
+  assert.deepEqual(sync({ mapPresentationReady: false }, north(500)), []);
+  assert.deepEqual(sync({ didCenterOnUserRef: { current: true }, followingRef: { current: true } }, north(500)), [600], '따라가기는 그대로다');
 });
 
 test('같은 날씨 격자의 GPS 좌표들은 지도 화면 구독값을 바꾸지 않는다', () => {
