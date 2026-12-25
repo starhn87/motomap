@@ -578,7 +578,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                 { borderColor: pressed ? colors.tint : colors.border, opacity: pressed ? 0.72 : 1 },
               ]}>
               <View style={styles.submitCopy}>
-                <Text textBreakStrategy="balanced" style={[styles.submitTitle, { color: colors.text }]}>
+                <Text textBreakStrategy="balanced" lineBreakStrategyIOS="hangul-word" style={[styles.submitTitle, { color: colors.text }]}>
                   바이크 특화 장소로 제보하기
                 </Text>
                 <Text style={[styles.submitDescription, { color: colors.textSecondary }]}>

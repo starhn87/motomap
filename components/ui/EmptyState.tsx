@@ -20,8 +20,8 @@ export default function EmptyState({ icon, title, hint, actionLabel, onAction }:
   return (
     <View style={styles.container}>
       {icon ? (typeof icon === 'string' ? <Text style={styles.icon}>{icon}</Text> : <View style={styles.icon}>{icon}</View>) : null}
-      <Text textBreakStrategy="balanced" style={[styles.title, { color: colors.text }]}>{title}</Text>
-      {hint ? <Text textBreakStrategy="balanced" style={[styles.hint, { color: colors.textSecondary }]}>{hint}</Text> : null}
+      <Text textBreakStrategy="balanced" lineBreakStrategyIOS="hangul-word" style={[styles.title, { color: colors.text }]}>{title}</Text>
+      {hint ? <Text textBreakStrategy="balanced" lineBreakStrategyIOS="hangul-word" style={[styles.hint, { color: colors.textSecondary }]}>{hint}</Text> : null}
       {actionLabel && onAction ? (
         <Pressable
           onPress={onAction}

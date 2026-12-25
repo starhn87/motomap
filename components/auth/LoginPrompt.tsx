@@ -291,7 +291,7 @@ export default function LoginPrompt({ message }: { message?: string }) {
       <Text style={[styles.title, { color: colors.text }]}>
         {needsOnboarding ? '프로필 완성' : isSignUp ? '회원가입' : '로그인이 필요합니다'}
       </Text>
-      <Text textBreakStrategy="balanced" style={[styles.message, { color: colors.textSecondary }]}>
+      <Text textBreakStrategy="balanced" lineBreakStrategyIOS="hangul-word" style={[styles.message, { color: colors.textSecondary }]}>
         {needsOnboarding
           ? '닉네임과 약관만 확인하면 끝나요.'
           : message ?? '로그인하고 라이더 커뮤니티에 참여하세요.'}
