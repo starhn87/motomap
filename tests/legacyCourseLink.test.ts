@@ -31,6 +31,7 @@ test('과거 링크는 연결된 라이딩 추천만 연다', () => {
   assert.equal(element.type, 'Redirect');
   assert.equal(element.props.href.pathname, '/riding/[id]');
   assert.equal(element.props.href.params.id, 'riding-guide-1');
+  assert.equal(element.props.href.params.replaced, '1', '로딩 화면에 이어 한 번 더 밀려 들어오지 않는다');
 });
 
 test('연결 없거나 조회 실패한 과거 링크는 기존 화면을 열지 않는다', () => {

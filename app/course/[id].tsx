@@ -17,7 +17,7 @@ export default function LegacyCourseLinkScreen() {
   } = useLegacyCourseGuide(typeof id === 'string' ? id : null);
 
   if (ridingGuideId) {
-    return <Redirect href={{ pathname: '/riding/[id]', params: { id: ridingGuideId } }} />;
+    return <Redirect href={{ pathname: '/riding/[id]', params: { id: ridingGuideId, replaced: '1' } }} />;
   }
   return (
     <View style={{ flex: 1, justifyContent: 'center', backgroundColor: colors.background }}>

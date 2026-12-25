@@ -159,7 +159,11 @@ function ActiveRootLayoutNav({ onReady }: { onReady?: () => void }) {
             <Stack.Screen name="blocked-users" options={{ ...settingsDetailHeader, title: '차단 관리' }} />
             <Stack.Screen name="legal/[type]" options={settingsDetailHeader} />
             <Stack.Screen name="course/[id]" options={{ title: '라이딩 추천' }} />
-            <Stack.Screen name="riding/[id]" options={{ title: '라이딩 추천' }} />
+            <Stack.Screen name="riding/[id]" options={({ route }) => ({
+              title: '라이딩 추천',
+              // 예전 코스 링크의 로딩 화면이 이미 밀려 들어왔으므로 자리만 바꾼다. 뒤로 갈 때는 원래대로 움직인다.
+              ...(route.params && 'replaced' in route.params && route.params.replaced ? { animation: 'none' } : null),
+            })} />
             <Stack.Screen name="navi" options={({ route }) => ({
               headerShown: false,
               animation: route.params && 'resume' in route.params ? 'none' : 'fade',

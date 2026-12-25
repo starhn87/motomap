@@ -10,7 +10,8 @@ import {
 import { Text } from '@/components/ui/AppText';
 import { Image } from 'expo-image';
 import { useEffect, useRef } from 'react';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation, type NativeStackNavigationProp } from 'expo-router';
+import type { ParamListBase } from 'expo-router/react-navigation';
 import { NaverMapMarkerOverlay, NaverMapView } from '@mj-studio/react-native-naver-map';
 
 import Colors from '@/constants/Colors';
@@ -87,7 +88,12 @@ function cameraFor(stops: RidingGuideStop[]) {
 }
 
 export default function RidingGuideDetailScreen() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, replaced } = useLocalSearchParams<{ id?: string; replaced?: string }>();
+  const navigation = useNavigation<NativeStackNavigationProp<ParamListBase>>();
+  useEffect(() => {
+    if (!replaced) return;
+    return navigation.addListener('transitionEnd', ({ data }) => { if (!data.closing) router.setParams({ replaced: undefined }); });
+  }, [navigation, replaced]);
   const guideId = typeof id === 'string' ? id : null;
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
