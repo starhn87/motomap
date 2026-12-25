@@ -106,7 +106,7 @@ static NSString * const kNextPointTitle = @"다음 지점";
 @implementation MotoMapMotionStep
 @end
 
-// 지금부터 끝날 때까지 1/60초 간격으로 편 진행도와 카드 자리.
+// 지금부터 끝날 때까지 1/120초 간격으로 편 진행도와 카드 자리.
 @interface MotoMapMotionFrames : NSObject
 @property(nonatomic) CFTimeInterval begin;
 @property(nonatomic) CFTimeInterval duration;
@@ -709,7 +709,8 @@ static MotoMapMotionFrames *MotionFrames(KNNaviRouteView *view, CGRect drivingCa
   for (MotoMapMotionStep *step in view.motionSteps) {
     frames.duration = MAX(frames.duration, step.duration - (step.begin ? MAX(0, now - step.begin) : 0));
   }
-  NSInteger count = MAX(1, (NSInteger)ceil(frames.duration * 60));
+  // 더 성기면 270ms 전환에서 거리의 두 서체가 바뀌는 때를 건너뛰어 글자가 잠깐 옅어진다.
+  NSInteger count = MAX(1, (NSInteger)ceil(frames.duration * 120));
   NSMutableArray<NSNumber *> *progresses = [NSMutableArray new];
   NSMutableArray<NSValue *> *cards = [NSMutableArray new];
   for (NSInteger i = 0; i <= count; i++) {
