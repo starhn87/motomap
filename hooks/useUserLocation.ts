@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState } from 'react-native';
 import * as Location from 'expo-location';
 
 import { useMapStore } from '@/stores/useMapStore';
@@ -27,16 +27,17 @@ function isRecent({ timestamp, coords }: Location.LocationObject): boolean {
 }
 
 /**
- * 현재 위치 한 번. iOS의 단발 조회는 마지막 위치가 1분쯤 지나면 10초를 꽉 채워 답하고, 연속 조회는 같은 위치를 바로 준다(MAP-094).
- * 먼저 온 최근 위치를 쓴다. 연속 조회가 준 오래된 위치는 onOld로만 알리고 계속 기다린다.
+ * 현재 위치 한 번. 단발 조회와 정밀한 연속 조회를 함께 시작해 먼저 온 최근 위치를 쓴다(MAP-094).
+ * iOS의 단발 조회는 마지막 위치가 1분쯤 지나면 10초를 꽉 채워 답하고, 연속 조회는 같은 위치를 바로 준다. Android의 단발 조회는
+ * 와이파이·기지국 위치를 못 얻으면 GPS가 잡혀 있어도 답하지 않는다. 연속 조회가 준 오래된 위치는 onOld로만 알리고 계속 기다린다.
  */
 async function firstPosition(options: Location.LocationOptions, onOld: (position: Location.LocationObject) => void): Promise<Location.LocationObject> {
   const single = Location.getCurrentPositionAsync(options);
-  if (Platform.OS !== 'ios') return single;
   let watch: Location.LocationSubscription | undefined;
   let done = false;
   const streamed = new Promise<Location.LocationObject>((resolve) => {
-    Location.watchPositionAsync({ accuracy: Location.Accuracy.High }, (position) => {
+    // 위치 켜기 창은 단발 조회만 띄운다.
+    Location.watchPositionAsync({ accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: false }, (position) => {
       if (isRecent(position)) resolve(position);
       else if (!done) onOld(position);
     }).then((subscription) => { if (done) subscription.remove(); else watch = subscription; }, () => {});

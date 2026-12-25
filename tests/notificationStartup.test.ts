@@ -36,10 +36,10 @@ async function startup(outcomes: ResumeStartupOutcome[]) {
   return { stages, checks, downloads, reloads };
 }
 
-test('콜드 승인 탭은 OTA 확인·재시작 없이 상세 요청을 활성 앱에 넘긴다', async () => {
+test('콜드 승인 탭은 OTA 적용·재시작 없이 상세 요청을 활성 앱에 넘긴다', async () => {
   const result = await startup(['navigation']);
   assert.equal(result.stages.at(-1), 'active');
-  assert.equal(result.checks, 0);
+  assert.equal(result.downloads, 0);
   assert.equal(result.reloads, 0);
 });
 

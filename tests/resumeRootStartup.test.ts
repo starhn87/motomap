@@ -15,7 +15,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
 function rootFixture(settle: () => Promise<ResumeStartupOutcome>, available = false,
   download: () => Promise<{ isNew: boolean }> = async () => ({ isNew: true }), checkError = false,
   status: ServiceStatus | null = activeStatus, platform: 'ios' | 'android' = 'ios',
-  androidMinimum?: string) {
+  androidMinimum?: string, wait: { status?: Promise<void>; check?: Promise<void> } = {}) {
   const effects: Array<() => (() => void) | void> = [];
   const stages: string[] = [];
   const storeUrls: string[] = [];
@@ -48,6 +48,7 @@ function rootFixture(settle: () => Promise<ResumeStartupOutcome>, available = fa
       channel: 'production',
       checkForUpdateAsync: async () => {
         checks++;
+        await wait.check;
         if (checkError) throw new Error('offline');
         return { isAvailable: available };
       },
@@ -63,7 +64,7 @@ function rootFixture(settle: () => Promise<ResumeStartupOutcome>, available = fa
       fetchAppCompatibilityPolicy: async () => androidMinimum ? { minimumSupportedVersion: androidMinimum } : null,
     },
     '@/lib/appVersion': { getInstalledAppVersion: () => platform === 'android' ? '1.0.0' : '1.2.8' },
-    '@/lib/serviceStatus': { fetchServiceStatus: async () => status, resolveServiceGate },
+    '@/lib/serviceStatus': { fetchServiceStatus: async () => { await wait.status; return status; }, resolveServiceGate },
     '@/lib/startupSplash': { STARTUP_SPLASH_FADE_MS: 180, scheduleStartupSplashHide() {} },
     '@/lib/setupServiceResumeNotification': { setupResumeStoreLink: () => controller },
   }, { __DEV__: false, performance: { now: () => 0 } });
@@ -90,15 +91,15 @@ test('Android 1.0.0은 원격 Android 정책이 없을 때 기존 iOS 최소 버
   root.dispose();
 });
 
-test('루트는 알림 처리 완료 전에 OTA 확인·재시작으로 응답을 잃지 않는다', async () => {
+test('루트는 알림 처리 완료 전에 OTA 적용·재시작으로 응답을 잃지 않는다', async () => {
   let finish: (value: ResumeStartupOutcome) => void = () => {};
   const pending = new Promise<ResumeStartupOutcome>((resolve) => { finish = resolve; });
   const root = rootFixture(() => pending, true);
   await flush();
-  assert.deepEqual(root.counts(), { checks: 0, downloads: 0, reloads: 0 });
+  assert.deepEqual(root.counts(), { checks: 1, downloads: 0, reloads: 0 });
   finish('opened');
   await flush();
-  assert.deepEqual(root.counts(), { checks: 0, downloads: 0, reloads: 0 });
+  assert.deepEqual(root.counts(), { checks: 1, downloads: 0, reloads: 0 });
   assert.equal(root.stages.at(-1), 'active');
   root.dispose();
 });
@@ -134,7 +135,7 @@ test('알림 조회 시간 초과는 시작을 막지 않고, 확인되지 않�
   const root = rootFixture(async () => 'unavailable', true);
   await flush();
   assert.equal(root.stages.at(-1), 'active');
-  assert.deepEqual(root.counts(), { checks: 0, downloads: 0, reloads: 0 });
+  assert.deepEqual(root.counts(), { checks: 1, downloads: 0, reloads: 0 });
   root.dispose();
 });
 
@@ -159,9 +160,28 @@ test('명시된 운영 중단 응답도 최소 버전을 충족하면 시작한�
 });
 
 test('상태 조회에 실패하면 OTA를 추가로 기다리지 않는다', async () => {
-  const root = rootFixture(async () => 'none', true, undefined, false, null);
+  const root = rootFixture(async () => 'none', true, undefined, false, null, 'ios', undefined, { check: new Promise(() => {}) });
   await flush();
   assert.equal(root.stages.at(-1), 'active');
-  assert.deepEqual(root.counts(), { checks: 0, downloads: 0, reloads: 0 });
+  assert.deepEqual(root.counts(), { checks: 1, downloads: 0, reloads: 0 });
   root.dispose();
+});
+
+test('OTA 확인은 상태 조회와 함께 시작하되, 최소 버전을 확인하기 전에는 적용하지 않는다', async () => {
+  let answer = () => {};
+  const root = rootFixture(async () => 'none', true, undefined, false, activeStatus, 'ios', undefined,
+    { status: new Promise<void>((resolve) => { answer = resolve; }) });
+  await flush();
+  assert.deepEqual(root.counts(), { checks: 1, downloads: 0, reloads: 0 });
+  assert.equal(root.stages.at(-1), 'checking');
+  answer();
+  await flush();
+  assert.deepEqual(root.counts(), { checks: 1, downloads: 1, reloads: 1 });
+  root.dispose();
+
+  const blocked = rootFixture(async () => 'none', true, undefined, false, { ...activeStatus, minimumAppVersion: '9.0.0' });
+  await flush();
+  assert.equal(blocked.stages.at(-1), 'update');
+  assert.deepEqual(blocked.counts(), { checks: 1, downloads: 0, reloads: 0 });
+  blocked.dispose();
 });
