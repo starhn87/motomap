@@ -248,6 +248,7 @@ test('길안내의 장소 검색과 주유소는 안내 위 패널에서 열고 
 });
 
 test('안내 안에 붙는 검색·주유소 시트는 별도 모달을 띄우지 않는다', () => {
+  let keyboard = 0;
   const pan = {
     enabled: () => pan, activeOffsetY: () => pan, failOffsetX: () => pan,
     onStart: () => pan, onUpdate: () => pan, onEnd: () => pan,
@@ -255,7 +256,7 @@ test('안내 안에 붙는 검색·주유소 시트는 별도 모달을 띄우�
   const { default: Sheet } = loadModule<{ default: (props: Record<string, unknown>) => Element }>(
     'components/navigation/GuideLookupSheet.tsx', {
       'react/jsx-runtime': { jsx, jsxs: jsx },
-      react: { useState: (value: unknown) => [value, () => {}], useCallback: (callback: unknown) => callback,
+      react: { useState: (value: unknown) => [value === 0 ? keyboard : value, () => {}], useCallback: (callback: unknown) => callback,
         useEffect: () => {}, useRef: (current: unknown) => ({ current }) },
       'react-native': { Modal: 'Modal', Platform: { OS: 'android' }, useWindowDimensions: () => ({ height: 400 }),
         StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles } },
@@ -284,4 +285,9 @@ test('안내 안에 붙는 검색·주유소 시트는 별도 모달을 띄우�
   assert.equal(sheetStyle.maxWidth, undefined);
   assert.equal(sheetStyle.paddingLeft, 35);
   assert.equal(sheetStyle.paddingRight, 8);
+
+  keyboard = 300;
+  const typing = inline.props.children.type(inline.props.children.props);
+  assert.equal(typing.props.style.paddingBottom, undefined, 'Android 시트가 짧아지면 아랫변 그림자가 바탕 위에 줄로 보인다');
+  assert.equal(Object.assign({}, ...typing.props.children[2].props.style).paddingBottom, 300);
 });
