@@ -4,8 +4,6 @@ import * as appConstants from '../constants/app';
 import releasePolicy from '../config/release-policy.json';
 import { loadModule } from './helpers/loadModule';
 
-const releaseNotes = { '1.3.3': { title: '모토맵 1.3.3이 새로워졌어요', androidBody: ['Android 공지'] } };
-
 const storePolicy = {
   latest_version: '1.3.4',
   recommended_version: '1.3.3',
@@ -53,7 +51,6 @@ function fixture(platform: 'android' | 'ios', row: typeof storePolicy | null) {
       setItem: async (key: string, value: string) => { stored.set(key, value); },
     },
     '@/constants/app': appConstants,
-    '@/config/release-notes.json': releaseNotes,
     '@/lib/appCompatibility': compatibility,
     '@/lib/appVersion': { getInstalledAppVersion: () => '1.3.3' },
     '@/lib/dialog': {
@@ -82,12 +79,12 @@ test('Android는 런타임이 없을 때 Android 앱 버전과 최소 지원 버
   assert.equal(androidPolicy.minimumSupportedVersion, releasePolicy.android.minimumSupportedVersion);
 });
 
-test('Android 정책이 비어 있으면 Apple 최신 버전을 조회하지 않고 설치 버전 공지를 표시한다', async () => {
+test('Android 정책이 비어 있으면 Apple 최신 버전을 조회하지 않고 아무 안내도 띄우지 않는다', async () => {
   const f = fixture('android', null);
   await f.startup.checkStartupNotices();
   assert.equal(f.appleRequests(), 0);
   assert.deepEqual(f.platformQueries, ['android']);
-  assert.equal(f.shown[0]?.title, releaseNotes['1.3.3'].title);
+  assert.equal(f.shown.length, 0);
   assert.equal(await f.compatibility.fetchStoreVersion(), null);
 });
 
@@ -123,4 +120,10 @@ test('iOS는 Apple 최신 버전과 App Store 링크를 사용한다', async () 
   assert.match(f.shown[0]?.message ?? '', /1\.3\.5/);
   f.shown[0]?.press?.();
   assert.deepEqual(f.opened, [appConstants.APP_STORE_URL]);
+});
+
+test('최신 버전을 쓰고 있으면 업데이트 뒤 첫 실행에도 변경 안내를 띄우지 않는다', async () => {
+  const f = fixture('android', { ...storePolicy, latest_version: '1.3.3' });
+  await f.startup.checkStartupNotices();
+  assert.equal(f.shown.length, 0);
 });

@@ -2,7 +2,6 @@ import { Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { getStoreUrl } from '@/constants/app';
-import releaseNotes from '@/config/release-notes.json';
 import {
   compareVersions,
   fetchAppCompatibilityPolicy,
@@ -18,14 +17,6 @@ import { appAlert } from '@/lib/dialog';
 
 // 이미 안내한 스토어 버전 — 같은 버전으로 매 실행 조르지 않는다
 const PROMPTED_KEY = Platform.OS === 'android' ? 'store-update-prompted:android' : 'store-update-prompted';
-const RELEASE_NOTES_SEEN_PREFIX = 'release-notes-seen:';
-
-// 새 버전을 준비할 때 해당 버전 항목을 함께 추가한다. 버전 키가 정확히 일치할
-// 때만 보여서 릴리즈 노트를 빠뜨린 빌드가 이전 공지를 잘못 띄우지 않는다.
-const RELEASE_NOTES = releaseNotes as Record<
-  string,
-  { title: string; body?: string[]; androidBody?: string[] }
->;
 
 async function promptUpdateOnce(
   version: string,
@@ -73,53 +64,26 @@ async function checkCompatibilityPolicy(
 async function checkStoreUpdate(
   current: string,
   policy: AppCompatibilityPolicy | null,
-): Promise<boolean> {
+): Promise<void> {
   try {
     const latest = Platform.OS === 'android' ? policy?.latestVersion : await fetchStoreVersion();
-    if (!latest || compareVersions(latest, current) <= 0) return false;
+    if (!latest || compareVersions(latest, current) <= 0) return;
     await promptUpdateOnce(
       latest,
       `모토맵 ${latest} 버전이 나왔어요.`,
       getStoreUrl(Platform.OS),
     );
-    return true;
   } catch {
     // 네트워크 실패 등 — 다음 실행에 다시 시도된다
-    return false;
   }
 }
 
-/** 설치된 버전의 새로운 기능을 기기당 한 번만 안내한다. */
-async function showReleaseNotesIfNeeded(): Promise<void> {
-  if (__DEV__) return;
-  try {
-    const current = getInstalledAppVersion();
-    if (!current) return;
-    const release = RELEASE_NOTES[current];
-    if (!release) return;
-    const body = Platform.OS === 'android' ? release.androidBody : release.body;
-    if (!body?.length) return;
-    const seenKey = `${RELEASE_NOTES_SEEN_PREFIX}${current}`;
-    if ((await AsyncStorage.getItem(seenKey)) === '1') return;
-    await AsyncStorage.setItem(seenKey, '1');
-    appAlert(
-      release.title,
-      body.map((line) => `• ${line}`).join('\n'),
-    );
-  } catch {
-    // 저장소 접근 실패가 앱 시작을 막지 않게 한다
-  }
-}
-
-/** 앱 시작 후 한 번 호출 — 업데이트 안내와 현재 버전 공지가 겹치지 않게 조율한다. */
+/** 앱 시작 후 한 번 호출 — 필수·권장 업데이트를 먼저 보고, 없으면 스토어 새 버전을 알린다. */
 export async function checkStartupNotices(): Promise<void> {
   if (__DEV__) return;
   const current = getInstalledAppVersion();
-  if (current) {
-    const policy = await fetchAppCompatibilityPolicy();
-    const compatibility = await checkCompatibilityPolicy(current, policy);
-    if (compatibility !== 'none') return;
-    if (await checkStoreUpdate(current, policy)) return;
-  }
-  await showReleaseNotesIfNeeded();
+  if (!current) return;
+  const policy = await fetchAppCompatibilityPolicy();
+  if ((await checkCompatibilityPolicy(current, policy)) !== 'none') return;
+  await checkStoreUpdate(current, policy);
 }
