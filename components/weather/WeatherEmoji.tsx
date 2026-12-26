@@ -60,6 +60,13 @@ const androidWeatherIcons: Record<string, { label: string; glyphs: WeatherGlyph[
   },
 };
 
+// iOS 이모지는 줄이 빠듯하면 가운데보다 위에 그려지고, 작은 크기에서는 글자 크기보다 커서 줄 밖이 잘린다.
+// 홈 버튼에서만 차지하는 자리는 그대로 두고 위아래로 줄을 늘려 중앙에 온전히 그린다. 버튼 크기가 정해져 있어
+// 큰 글자 설정에서도 키우지 않는다(MAP-096).
+const HOME_LINE_ROOM = 4;
+// 달과 구름을 겹친 그림은 겹친 모양을 지키려고 통째로 내린다.
+const HOME_NIGHT_CLOUDY_DROP = 3.5;
+
 /** 구름 많은 밤에는 기존 시스템 달·구름 이모지를 한 칸 안에 겹쳐 표시한다. */
 export default function WeatherEmoji({ emoji, size, lineHeight, homeButton = false, sunriseSun = homeButton }: Props) {
   const boxHeight = lineHeight ?? Math.round(size * 1.2);
@@ -103,7 +110,9 @@ export default function WeatherEmoji({ emoji, size, lineHeight, homeButton = fal
   }
 
   if (emoji !== NIGHT_PARTLY_CLOUDY_EMOJI) {
-    return <Text style={{ fontSize: size, lineHeight: boxHeight }}>{emoji}</Text>;
+    return <Text allowFontScaling={!homeButton} style={homeButton
+      ? { fontSize: size, lineHeight: boxHeight + HOME_LINE_ROOM * 2, marginVertical: -HOME_LINE_ROOM }
+      : { fontSize: size, lineHeight: boxHeight }}>{emoji}</Text>;
   }
 
   return (
@@ -111,8 +120,9 @@ export default function WeatherEmoji({ emoji, size, lineHeight, homeButton = fal
       accessible
       accessibilityLabel="구름 많은 밤"
       pointerEvents="none"
-      style={{ width: size, height: boxHeight }}>
+      style={[{ width: size, height: boxHeight }, homeButton && { transform: [{ translateY: HOME_NIGHT_CLOUDY_DROP }] }]}>
       <Text
+        allowFontScaling={!homeButton}
         style={[
           styles.layer,
           {
@@ -121,10 +131,12 @@ export default function WeatherEmoji({ emoji, size, lineHeight, homeButton = fal
             fontSize: size * 0.38,
             lineHeight: size * 0.46,
           },
+          homeButton && { marginTop: -HOME_LINE_ROOM, paddingTop: HOME_LINE_ROOM },
         ]}>
         🌙
       </Text>
       <Text
+        allowFontScaling={!homeButton}
         style={[
           styles.layer,
           {
@@ -133,6 +145,8 @@ export default function WeatherEmoji({ emoji, size, lineHeight, homeButton = fal
             fontSize: size * 0.9,
             lineHeight: size,
           },
+          // 구름이 글자 폭과 줄보다 크게 그려져 위와 오른쪽이 잘리지 않게 한다.
+          homeButton && { left: -size / 4, right: -size / 4, textAlign: 'center', paddingTop: HOME_LINE_ROOM },
         ]}>
         ☁️
       </Text>

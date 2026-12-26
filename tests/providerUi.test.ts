@@ -101,11 +101,11 @@ test('이전 날씨는 명시적으로 표시하고 상세 토글과 공통 지�
   assert.equal(opens, 1);
 });
 
-function androidWeatherEmoji() {
+function androidWeatherEmoji(os = 'android') {
   const jsx = (type: unknown, props: unknown) => ({ type, props });
   return loadModule<{ default: (props: any) => Element }>('components/weather/WeatherEmoji.tsx', {
     'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react-native': { Platform: { OS: 'android' }, View: 'View', StyleSheet: { create: (styles: unknown) => styles } },
+    'react-native': { Platform: { OS: os }, View: 'View', StyleSheet: { create: (styles: unknown) => styles } },
     '@expo/vector-icons/MaterialCommunityIcons': 'Icon',
     '@/components/ui/AppText': { Text: 'Text' },
     '@/constants/weather': { NIGHT_PARTLY_CLOUDY_EMOJI },
@@ -128,6 +128,26 @@ test('Android 홈 날씨 버튼은 맑은 밤과 구름 많은 밤의 달만 확
       assert.equal(enlarged[index].props.size, original[index].props.size);
       assert.equal(enlarged[index].props.style[2], false);
     }
+  }
+});
+
+test('iOS 홈 날씨 버튼은 자리를 바꾸지 않고 줄에 여유를 줘 이모지를 자르지 않으며, 날씨 시트는 그대로다', () => {
+  const WeatherEmoji = androidWeatherEmoji('ios');
+  for (const [size, lineHeight] of [[24, 28], [18, 20]]) {
+    for (const homeButton of [false, true]) {
+      assert.equal(WeatherEmoji({ emoji: '🌧️', size, lineHeight, homeButton }).props.allowFontScaling, !homeButton);
+    }
+    const sheet = WeatherEmoji({ emoji: '🌧️', size, lineHeight }).props.style;
+    assert.deepEqual({ ...sheet }, { fontSize: size, lineHeight });
+    const home = WeatherEmoji({ emoji: '🌧️', size, lineHeight, homeButton: true }).props.style;
+    assert.equal(home.fontSize, size);
+    assert.ok(home.lineHeight >= size * 1.4, '그림이 줄 밖으로 나가지 않는다');
+    assert.equal(home.lineHeight + home.marginVertical * 2, lineHeight, '이전 예보 글자의 자리는 그대로다');
+
+    const night = (homeButton: boolean) => WeatherEmoji({ emoji: NIGHT_PARTLY_CLOUDY_EMOJI, size, lineHeight, homeButton });
+    assert.equal(night(false).props.style[1], false);
+    assert.ok(night(true).props.style[1].transform[0].translateY > 0);
+    for (const layer of night(false).props.children) assert.equal(layer.props.style[2], false);
   }
 });
 
