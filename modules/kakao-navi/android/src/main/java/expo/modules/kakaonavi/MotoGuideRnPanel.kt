@@ -185,6 +185,9 @@ internal class MotoGuideRnPanel(
 
   private fun accepts(key: String) = !closed && token == key
 
+  val lookupOpen: Boolean
+    get() = previousSoftInputMode != null
+
   fun handleLookupBack(): Boolean {
     if (previousSoftInputMode == null) return false
     reactHost.onBackPressed()

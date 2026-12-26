@@ -1,0 +1,7 @@
+<!-- iOS 선택 시트의 목적지 핀과 같은 24단위 도형 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="25dp" android:height="25dp" android:viewportWidth="24" android:viewportHeight="24">
+  <path android:pathData="M19,10 C19,15 12,21 12,21 C12,21 5,15 5,10 A7,7 0 0,1 19,10 Z"
+    android:strokeColor="#FF000000" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <path android:pathData="M9.5,10 A2.5,2.5 0 1,0 14.5,10 A2.5,2.5 0 1,0 9.5,10 Z" android:fillColor="#FF000000" />
+</vector>

@@ -73,3 +73,10 @@ export function proposeGuidePoiPreview(snapshot: GuidePreviewSnapshot, point: Gu
   }
   return { ...snapshot, goal: selected, goalReplaced: true, vias: courseMode ? [] : snapshot.vias };
 }
+
+// 누른 경유지만 뺀다. 시트를 띄운 사이 지나친 경유지는 이미 목록에 없다.
+export function removeGuideVia(snapshot: GuidePreviewSnapshot, point: { latitude: number; longitude: number }): GuidePreviewSnapshot {
+  const index = snapshot.vias.findIndex((via) => samePoint(via, point));
+  if (index < 0) throw new Error('via_passed');
+  return { ...snapshot, vias: snapshot.vias.filter((_, i) => i !== index) };
+}
