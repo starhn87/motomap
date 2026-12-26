@@ -120,11 +120,11 @@ function SheetContent({ visible, landscape, inline, onClose, onShow, children, r
   const keyboardPadding = manualKeyboardPadding && keyboardHeight > 0 ? keyboardHeight + insets.bottom : 0;
   const marginTop = landscape ? (compact ? (inline ? 32 : 64) : 98) : insets.top + 100;
   return (
-    <KeyboardAvoidingView style={[styles.root, manualKeyboardPadding && { paddingBottom: keyboardPadding }]}
+    <KeyboardAvoidingView style={styles.root}
       pointerEvents={visible ? 'auto' : 'none'} behavior={!manualKeyboardPadding && (Platform.OS === 'ios' || inline) ? 'padding' : undefined}>
       <Pressable accessibilityRole="button" accessibilityLabel="패널 밖에서 닫기"
         style={StyleSheet.absoluteFill} onPress={onClose} />
-      {/* 시트는 키보드만큼 짧아진다. 키보드가 오르내리는 동안 그 사이로 지도가 비치지 않게 시트 뒤를 화면 끝까지 채운다. */}
+      {/* iOS 시트는 키보드만큼 짧아진다. 키보드가 오르내리는 동안 그 사이로 지도가 비치지 않게 시트 뒤를 화면 끝까지 채운다. */}
       <Animated.View testID="guide-lookup-backdrop"
         style={[styles.backdrop, { top: marginTop + 32, backgroundColor: colors.background }, slide]} />
       <Animated.View accessibilityViewIsModal onAccessibilityEscape={onClose} testID="guide-lookup-sheet"
@@ -132,7 +132,8 @@ function SheetContent({ visible, landscape, inline, onClose, onShow, children, r
         styles.sheet,
         { backgroundColor: colors.background, marginTop,
           paddingLeft: insets.left, paddingRight: insets.right,
-          paddingBottom: insets.bottom },
+          // Android는 시트를 줄이지 않고 안쪽만 비운다. 짧아진 시트의 아랫변 그림자가 바탕 위에 줄로 보이지 않는다.
+          paddingBottom: insets.bottom + keyboardPadding },
         !visible && sheetHeight.current > 0 && { flex: 0, height: sheetHeight.current },
         slide,
       ]}>
