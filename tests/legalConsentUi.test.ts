@@ -52,7 +52,7 @@ function elements(node:any):Element[]{
   return [node,...elements(node.props.children)];
 }
 function checkAll(f:ReturnType<typeof fixture>){
-  elements(f.render()).filter(n=>n.props.accessibilityRole==='checkbox' && n.props.accessibilityLabel !== '방문·주행 기록 저장 (선택)').forEach(n=>n.props.onPress());
+  elements(f.render()).filter(n=>n.props.accessibilityRole==='checkbox' && n.props.accessibilityLabel !== '방문과 주행 기록 저장 (선택)').forEach(n=>n.props.onPress());
 }
 function submit(f:ReturnType<typeof fixture>){
   return elements(f.render()).find(n=>n.type==='Pressable' && ['동의하고 시작하기','동의하고 저장'].includes(n.props.accessibilityLabel))!;
@@ -69,7 +69,7 @@ test('설정에서 동의를 저장한 뒤 다시 열면 필수 동의가 체크
   for (const guest of [false,true]) {
     const f=fixture({needsLegal:false,showProvidersInline:true,guest});
     const agreement=()=>elements(f.render()).find(n=>n.props.accessibilityRole==='checkbox'
-      && elements(n).some(c=>c.props.children==='만 14세 이상 · 위치 이용·전달 동의'))!;
+      && elements(n).some(c=>c.props.children==='만 14세 이상, 위치 이용과 전달 동의'))!;
     assert.equal(agreement().props.accessibilityState.checked,false);
     agreement().props.onPress();
     submit(f).props.onPress();
@@ -151,9 +151,9 @@ test('이미 약관을 확인한 이용자는 위치 동의만 저장하고 두 
 test('동의 문구는 연령·이용·전달 의미를 유지하면서 짧게 표시한다',()=>{
   const f=fixture({needsLegal:false});
   const checkbox=elements(f.render()).find(n=>n.props.accessibilityRole==='checkbox')!;
-  assert.ok(elements(checkbox).some(n=>n.props.children==='만 14세 이상 · 위치 이용·전달 동의'));
+  assert.ok(elements(checkbox).some(n=>n.props.children==='만 14세 이상, 위치 이용과 전달 동의'));
   const terms=elements(fixture().render()).filter(n=>n.props.accessibilityRole==='checkbox');
-  assert.ok(elements(terms[0]).some(n=>n.props.children==='만 14세 이상 · 이용약관 동의'));
+  assert.ok(elements(terms[0]).some(n=>n.props.children==='만 14세 이상, 이용약관 동의'));
 });
 
 test('저장 중 버튼에는 문구 대신 스피너만 표시하고 크기·접근성·중복 탭 차단을 유지한다',async()=>{
@@ -190,7 +190,7 @@ function visibleElements(node:any):Element[]{
 }
 test('Android 최초 위치 동의는 약관 보기 앞까지 누를 수 있고 명시적 선택으로만 시작 버튼을 연다', () => {
   const f=fixture({platform:'android',needsLegal:false,guest:true});
-  const label='만 14세 이상 · 위치 이용·전달 동의';
+  const label='만 14세 이상, 위치 이용과 전달 동의';
   const getAgreement=()=>visibleElements(f.render()).find(n=>n.props.accessibilityLabel===label)!;
   const agreement=getAgreement();
   const row=visibleElements(f.render()).find(n=>n.type==='View' && Array.isArray(n.props.children)
@@ -227,7 +227,7 @@ test('Android 동의 화면과 약관 보기에서 티맵 선택을 숨기고 �
     find('location 보기').props.onPress();
     assert.equal(hasTmap(nodes()),false);
     find('약관 문서 닫기').props.onPress();
-    find('만 14세 이상 · 위치 이용·전달 동의').props.onPress();
+    find('만 14세 이상, 위치 이용과 전달 동의').props.onPress();
     submit(f).props.onPress();
     assert.deepEqual(f.consentArgs()[3],['kakao','tmap']);
   }
@@ -241,7 +241,7 @@ test('동의 범위 변경에 TMAP을 숨기고 다른 범위 저장 시 기존 
     assert.ok(!nodes.some(n=>['위치 전달 범위 변경','모토맵 시작하기'].includes(n.props.children)));
     const provider=nodes.find(n=>n.props.accessibilityRole==='checkbox'&&elements(n).some(c=>c.props.children==='기상청'))!;
     provider.props.onPress();
-    nodes.find(n=>n.props.accessibilityRole==='checkbox'&&elements(n).some(c=>c.props.children==='만 14세 이상 · 위치 이용·전달 동의'))!.props.onPress();
+    nodes.find(n=>n.props.accessibilityRole==='checkbox'&&elements(n).some(c=>c.props.children==='만 14세 이상, 위치 이용과 전달 동의'))!.props.onPress();
     assert.equal(submit(f).props.accessibilityLabel,'동의하고 저장');
     submit(f).props.onPress();await new Promise(done=>setTimeout(done,0));
     assert.deepEqual(f.consentArgs()[3],[...existingProviders.filter(p=>p!=='naver'),'kma']);
@@ -260,7 +260,7 @@ test('기존 온보딩은 제공자 목록을 본문에 자동 노출하지 않�
 
 test('최초 동의에서 기록 저장은 별도로 선택하며 필수 동의를 대신하지 않는다', async () => {
   const f=fixture();
-  const optional=()=>elements(f.render()).find(n=>n.props.accessibilityLabel==='방문·주행 기록 저장 (선택)')!;
+  const optional=()=>elements(f.render()).find(n=>n.props.accessibilityLabel==='방문과 주행 기록 저장 (선택)')!;
   assert.equal(optional().props.accessibilityState.checked,false);
   optional().props.onPress(); assert.equal(submit(f).props.disabled,true);
   checkAll(f); await submit(f).props.onPress(); await new Promise(done=>setTimeout(done,0));
@@ -284,7 +284,7 @@ test('최초 화면에서 문서를 열지 않아도 사용 중인 기능의 위
 test('비회원의 최초 동의 화면에는 기록 저장 행이 없고 위치 동의만 저장한다', async () => {
   const f=fixture({needsLegal:false,guest:true});
   const nodes=visibleElements(f.render());
-  assert.ok(!nodes.some(n=>n.props.accessibilityLabel==='방문·주행 기록 저장 (선택)'));
+  assert.ok(!nodes.some(n=>n.props.accessibilityLabel==='방문과 주행 기록 저장 (선택)'));
   assert.ok(!nodes.some(n=>n.props.children==='기록 저장은 로그인 후 선택할 수 있어요.'));
   assert.ok(nodes.some(n=>n.props.accessibilityLabel==='기능별 위치 전달 선택'));
   checkAll(f); await submit(f).props.onPress(); await new Promise(done=>setTimeout(done,0));

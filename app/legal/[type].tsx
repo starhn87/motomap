@@ -37,7 +37,7 @@ export default function LegalScreen() {
           <View style={styles.notice}>
             <Text style={[styles.body, { color: colors.text }]}>{LEGAL_DRAFT_NOTICE}</Text>
             <Text style={[styles.body, { color: colors.textSecondary }]}>
-              {'\n'}주요 변경 사항{'\n'}{LEGAL_CHANGE_SUMMARY.map((item) => `· ${item}`).join('\n')}
+              {'\n'}주요 변경 사항{'\n'}{LEGAL_CHANGE_SUMMARY.map((item) => `- ${item}`).join('\n')}
             </Text>
           </View>
         )}

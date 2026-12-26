@@ -92,9 +92,9 @@ export default function LegalConsentScreen({ needsLegal = true, showProvidersInl
       {!showProvidersInline && <Text style={styles.title}>모토맵 시작하기</Text>}
       <Text style={styles.body}>필요한 동의를 확인해 주세요. 설정에서 언제든 바꿀 수 있어요.</Text>
       {types.map(type => {
-        const label = type === 'terms' ? '만 14세 이상 · 이용약관 동의'
+        const label = type === 'terms' ? '만 14세 이상, 이용약관 동의'
           : type === 'privacy' ? '개인정보 처리방침 동의'
-          : needsLegal ? '위치정보 이용·전달 동의' : '만 14세 이상 · 위치 이용·전달 동의';
+          : needsLegal ? '위치정보 이용과 전달 동의' : '만 14세 이상, 위치 이용과 전달 동의';
         return <View key={type} style={[styles.row, IS_ANDROID && styles.androidRow]}>
           <Pressable accessibilityRole="checkbox" accessibilityLabel={IS_ANDROID ? label : undefined}
             accessibilityState={{ checked: !!agreed[type], disabled: loading }} disabled={loading}
@@ -114,12 +114,12 @@ export default function LegalConsentScreen({ needsLegal = true, showProvidersInl
           {visibleProviders.length ? `위치 전달: ${visibleProviders.map(provider => RECIPIENT_LABELS[provider]).join(', ')}` : '선택한 추가 전달 대상이 없어요.'}
         </Text>
         {state.actor && <>
-          <Pressable accessibilityRole="checkbox" accessibilityLabel="방문·주행 기록 저장 (선택)"
+          <Pressable accessibilityRole="checkbox" accessibilityLabel="방문과 주행 기록 저장 (선택)"
             accessibilityState={{ checked: historyAllowed, disabled: loading }}
             disabled={loading} style={styles.agreement}
             onPress={() => setHistoryAllowed(old => !old)}>
             <View style={[styles.checkbox, historyAllowed && styles.checked]}>{historyAllowed && <Text style={styles.checkmark}>✓</Text>}</View>
-            <Text style={styles.label}>방문·주행 기록 저장 (선택)</Text>
+            <Text style={styles.label}>방문과 주행 기록 저장 (선택)</Text>
           </Pressable>
           <Text style={styles.body}>방문한 장소와 주행 기록을 저장해요. 선택하지 않아도 길안내를 이용할 수 있어요.</Text>
         </>}
