@@ -2725,3 +2725,25 @@ iPhone은 위치를 기다리지 않았고, Android는 30초가 지난 위치를
   새로 만든다. iOS는 `pausesLocationUpdatesAutomatically`가 기본으로 켜져 있어 멈춘 뒤 재시작이 앱 책임이다. 앱이 앞에 있을 때도
   멈추는지는 Apple 문서에 없고 시뮬레이터에서 재현하지 못했다.
 - 끊긴 상태에서 내 위치 버튼을 누르면 바로 다시 시작하고, 새 위치로 한 번 맞춘다. 앱을 켠 뒤 지도가 계속 따라가지 않는 것은 그대로다.
+
+## MAP-095 — iOS 위치 서비스가 답하지 않아도 앱의 나머지는 멈추지 않는다
+
+- 날짜: 2026-12-27
+- 상태: 활성 — 사용자 요청 / 시뮬레이터 확인, 새 바이너리 필요, 실기기 확인 전
+- 관련: `patches/expo-location+57.0.20.patch`, `package.json`의 `expo.autolinking.ios.buildFromSource`,
+  `lib/userLocationTracking.ts`, `hooks/useUserLocation.ts`, `components/map/MapHome.tsx`, `app/navi.tsx`, `app/directions.tsx`,
+  `tests/expoLocationPatch.test.ts`, MAP-094
+
+시뮬레이터를 다시 켠 직후 앱을 열면 검색이 불러오는 상태로 멈췄다. iOS의 위치 서비스(`locationd`)가 권한 확인에 답하지 않았고,
+Expo는 이 확인과 로그인 정보 읽기를 같은 대기열에서 하나씩 처리해 서버 요청까지 모두 멈췄다. 실제 iPhone에서도 이런 일이
+있는지는 모른다.
+
+- **네이티브:** expo-location이 권한과 위치 켜짐을 읽는 함수를 전용 대기열로 옮겼다. 메인 스레드로 옮기면 화면이 멈추므로 쓰지
+  않는다. `CLLocationManager`를 만드는 스레드와 delegate, 다른 모듈은 그대로다.
+- **소스 빌드:** Expo 모듈은 미리 컴파일된 것으로 들어가 patch만 두면 앱에 반영되지 않는다. ExpoLocation만 소스로 빌드한다.
+  이미 만든 `ios` 폴더는 `pod install`을 다시 해야 한다. 앱에 들어갔는지는 실행 파일의 `expo.modules.location.StatusQueue`로 본다.
+- **시간 한도:** 권한과 위치 켜짐 확인은 8초를 넘으면 권한 거부가 아니라 위치를 못 찾은 것으로 다룬다. 지도 추적은 MAP-094의 재시도
+  간격으로 다시 하고, 늦은 답이 오면 남은 간격을 기다리지 않고 바로 잇는다. 권한창을 띄운 요청은 사람이 답할 때까지 기다린다.
+- 이용 기록을 남긴 뒤에만 위치를 조회하는 순서는 그대로다.
+
+재검토 조건: expo-location을 올리면 patch와 대기열을 다시 확인한다. Expo가 위치 확인을 공용 대기열에서 빼면 patch와 소스 빌드를 없앤다.

@@ -4,12 +4,30 @@ type Position = { coords: { latitude: number; longitude: number; accuracy?: numb
 type Heading = { trueHeading: number; magHeading: number; accuracy?: number };
 type Subscription = { remove(): void };
 
+// 휴대폰의 위치 서비스가 답하지 않으면 권한과 위치 켜짐 확인이 끝나지 않는다. 그때까지 기다리는 시간.
+export const LOCATION_ANSWER_LIMIT_MS = 8_000;
+
+/** 위치 서비스가 제때 답하지 않음. 권한 거부가 아니다. answered는 늦은 답이 오면 끝난다. */
+export class LocationAnswerTimeout extends Error {
+  constructor(readonly answered: Promise<unknown>) {
+    super('위치 서비스가 답하지 않음');
+  }
+}
+
+/** 권한이나 위치 켜짐을 확인할 때만 쓴다. 권한창을 띄우는 요청은 사람이 답할 때까지 기다려야 하므로 감싸지 않는다. */
+export function withLocationAnswerLimit<T>(answer: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new LocationAnswerTimeout(answer.then(() => {}, () => {}))), LOCATION_ANSWER_LIMIT_MS);
+    answer.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
 // 이미 결정된 Android 권한을 다시 요청하면 Activity가 잠깐 비활성화될 수 있다.
 export async function getOrRequestLocationPermission<T extends { status: string }>(
   read: () => Promise<T>,
   request: () => Promise<T>,
 ): Promise<T> {
-  const permission = await read();
+  const permission = await withLocationAnswerLimit(read());
   return permission.status === 'undetermined' ? request() : permission;
 }
 
@@ -118,7 +136,7 @@ export function startUserLocationTracking(
     if (stopped) return;
     onStatus('stalled');
     if (retries >= RETRY_LIMIT) return;
-    retryTimer = setTimeout(() => { void run(); }, RETRY_DELAYS_MS[retries] ?? RETRY_INTERVAL_MS);
+    retryTimer = setTimeout(() => { retryTimer = undefined; void run(); }, RETRY_DELAYS_MS[retries] ?? RETRY_INTERVAL_MS);
     retries += 1;
   };
 
@@ -173,8 +191,17 @@ export function startUserLocationTracking(
         ({ status } = await source.requestPermission());
       } catch (error) {
         report(error);
-        if (source.canRetry?.(error) ?? true) retryLater(start);
-        else if (!stopped) onStatus('stalled');
+        if (source.canRetry?.(error) ?? true) {
+          retryLater(start);
+          const waiting = retryTimer;
+          // 늦게라도 답이 오면 남은 간격을 기다리지 않고 바로 잇는다.
+          if (error instanceof LocationAnswerTimeout) void error.answered.then(() => {
+            if (stopped || retryTimer !== waiting) return;
+            clearTimeout(waiting);
+            retryTimer = undefined;
+            void start();
+          });
+        } else if (!stopped) onStatus('stalled');
         return;
       }
       if (stopped || status !== 'granted') return;

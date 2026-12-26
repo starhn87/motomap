@@ -110,7 +110,7 @@ lib/                  Supabase 클라이언트, API 래퍼, 유틸
   api/                places, ridingGuides, reviews, weather, gasStations, kakaoLocal, ...
 hooks/                React Query 훅 (usePlaces, useRidingGuides, useNotifications, ...)
 stores/               Zustand (auth, chat, map, myPlaces)
-patches/              네이버맵 심벌 탭 네이티브 패치 (postinstall 자동 적용)
+patches/              네이버맵 심벌 탭, iOS 위치 확인 등 패키지 패치 (postinstall 자동 적용)
 supabase/
   migrations/         스키마 마이그레이션 (SQL Editor에서 번호 순서대로 실행)
   functions/          Edge Functions (judge-submission, weather-kr, air-kr, gas-stations, moto-chat, ...)

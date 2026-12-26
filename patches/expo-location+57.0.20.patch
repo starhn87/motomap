@@ -1,0 +1,145 @@
+diff --git a/node_modules/expo-location/ios/LocationModule.swift b/node_modules/expo-location/ios/LocationModule.swift
+index 6d41d09..b846b8b 100644
+--- a/node_modules/expo-location/ios/LocationModule.swift
++++ b/node_modules/expo-location/ios/LocationModule.swift
+@@ -45,10 +45,11 @@ public final class LocationModule: Module {
+         "locationServicesEnabled": CLLocationManager.locationServicesEnabled(),
+         "backgroundModeEnabled": true
+       ]
+-    }
++    }.runOnQueue(locationQueue)
+ 
+     AsyncFunction("getCurrentPositionAsync") { (options: LocationOptions) -> [String: Any] in
+-      try ensureForegroundLocationPermissions(appContext)
++      let appContext = self.appContext
++      try await onLocationQueue { try ensureForegroundLocationPermissions(appContext) }
+ 
+       let requester = await LocationRequester(options: options)
+       let location = try await requester.requestLocation()
+@@ -57,7 +58,8 @@ public final class LocationModule: Module {
+     }
+ 
+     AsyncFunction("watchPositionImplAsync") { (watchId: Int, options: LocationOptions) in
+-      try ensureForegroundLocationPermissions(appContext)
++      let appContext = self.appContext
++      try await onLocationQueue { try ensureForegroundLocationPermissions(appContext) }
+ 
+       let streamer = await LocationsStreamer(options: options)
+ 
+@@ -66,7 +68,7 @@ public final class LocationModule: Module {
+       // Start streaming in another task, so the returned promise is not waiting for the stream to end.
+       Task {
+         do {
+-          for try await locations in try streamer.streamLocations() {
++          for try await locations in try await onLocationQueue({ try streamer.streamLocations() }) {
+             guard let location = locations.last else {
+               continue
+             }
+@@ -90,10 +92,11 @@ public final class LocationModule: Module {
+         return exportLocation(location)
+       }
+       return nil
+-    }
++    }.runOnQueue(locationQueue)
+ 
+     AsyncFunction("watchDeviceHeading") { (watchId: Int) in
+-      try ensureForegroundLocationPermissions(appContext)
++      let appContext = self.appContext
++      try await onLocationQueue { try ensureForegroundLocationPermissions(appContext) }
+ 
+       let options = LocationOptions(accuracy: .bestForNavigation, distanceInterval: 0)
+       let streamer = await DeviceHeadingStreamer(options: options)
+@@ -176,7 +179,7 @@ public final class LocationModule: Module {
+         streamer.stopStreaming()
+       }
+       motionActivityStreamers[watchId] = nil
+-    }
++    }.runOnQueue(locationQueue)
+ 
+     AsyncFunction("geocodeAsync") { (address: String) in
+       return try await Geocoder.geocode(address: address)
+@@ -196,31 +199,31 @@ public final class LocationModule: Module {
+ 
+     AsyncFunction("getPermissionsAsync") { (promise: Promise) in
+       try getPermissionUsingRequester(EXLocationPermissionRequester.self, appContext: appContext, promise: promise)
+-    }
++    }.runOnQueue(locationQueue)
+ 
+     AsyncFunction("requestPermissionsAsync") { (promise: Promise) in
+       try askForPermissionUsingRequester(EXLocationPermissionRequester.self, appContext: appContext, promise: promise)
+-    }
++    }.runOnQueue(locationQueue)
+ 
+     AsyncFunction("getForegroundPermissionsAsync") { (promise: Promise) in
+       try getPermissionUsingRequester(EXForegroundPermissionRequester.self, appContext: appContext, promise: promise)
+-    }
++    }.runOnQueue(locationQueue)
+ 
+     AsyncFunction("requestForegroundPermissionsAsync") { (promise: Promise) in
+       try askForPermissionUsingRequester(EXForegroundPermissionRequester.self, appContext: appContext, promise: promise)
+-    }
++    }.runOnQueue(locationQueue)
+ 
+     AsyncFunction("getBackgroundPermissionsAsync") { (promise: Promise) in
+       try getPermissionUsingRequester(EXBackgroundLocationPermissionRequester.self, appContext: appContext, promise: promise)
+-    }
++    }.runOnQueue(locationQueue)
+ 
+     AsyncFunction("requestBackgroundPermissionsAsync") { (promise: Promise) in
+       try askForPermissionUsingRequester(EXBackgroundLocationPermissionRequester.self, appContext: appContext, promise: promise)
+-    }
++    }.runOnQueue(locationQueue)
+ 
+     AsyncFunction("hasServicesEnabledAsync") {
+       return CLLocationManager.locationServicesEnabled()
+-    }
++    }.runOnQueue(locationQueue)
+ 
+     // Background location
+ 
+@@ -241,7 +244,7 @@ public final class LocationModule: Module {
+       }
+ 
+       try taskManager.registerTask(withName: taskName, consumer: EXLocationTaskConsumer.self, options: options)
+-    }
++    }.runOnQueue(locationQueue)
+ 
+     AsyncFunction("stopLocationUpdatesAsync") { (taskName: String) in
+       let taskManager = try taskManager
+@@ -268,7 +271,7 @@ public final class LocationModule: Module {
+       }
+ 
+       try taskManager.registerTask(withName: taskName, consumer: EXGeofencingTaskConsumer.self, options: options)
+-    }
++    }.runOnQueue(locationQueue)
+ 
+     AsyncFunction("stopGeofencingAsync") { (taskName: String) in
+       let taskManager = try taskManager
+diff --git a/node_modules/expo-location/ios/LocationUtils.swift b/node_modules/expo-location/ios/LocationUtils.swift
+index 752762e..18aebd5 100644
+--- a/node_modules/expo-location/ios/LocationUtils.swift
++++ b/node_modules/expo-location/ios/LocationUtils.swift
+@@ -51,6 +51,23 @@ internal func ensureLocationServicesEnabled() throws {
+   }
+ }
+ 
++// MARK: - Location queue
++
++/**
++ Core Location answers status reads (authorization, services enabled) with a synchronous call to the
++ system location service. When that service does not reply, the call never returns, so it must not run
++ on the queue that every Expo module shares or on the Swift concurrency thread pool.
++ */
++internal let locationQueue = DispatchQueue(label: "expo.modules.location.StatusQueue", qos: .userInitiated)
++
++internal func onLocationQueue<Value>(_ work: @escaping () throws -> Value) async throws -> Value {
++  return try await withCheckedThrowingContinuation { continuation in
++    locationQueue.async {
++      continuation.resume(with: Result(catching: work))
++    }
++  }
++}
++
+ // MARK: - Permissions
+ 
+ internal func getPermissionUsingRequester<Requester: EXPermissionsRequester>(

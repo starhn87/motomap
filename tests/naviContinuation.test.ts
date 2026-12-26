@@ -3,6 +3,7 @@ import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
 import * as previewHelpers from '@/lib/guidePreview';
 import * as naviParams from '@/lib/naviParams';
+import * as tracking from '@/lib/userLocationTracking';
 
 type Element = { type: any; props: any };
 // 목적지 시간표·확인창 — 기본은 시간표 없음(확인창 없이 시작)
@@ -104,7 +105,10 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/lib/mapFocus': { hasMapOverlayInStack: () => false },
     '@/stores/useMapStore': { useMapStore: Object.assign((s: any) => s({ userLocation: trackedLocation, requestMapReset() {} }), { getState: () => ({ userLocation: trackedLocation, requestMapReset() {} }) }) },
     '@/hooks/useUserLocation': { useUserLocation() {} },
-    '@/lib/userLocationTracking': { getOrRequestLocationPermission: async () => ({ status: device.permission }) },
+    '@/lib/userLocationTracking': { ...tracking, getOrRequestLocationPermission: async () => {
+      if (device.permission === 'silent') throw new tracking.LocationAnswerTimeout(Promise.resolve());
+      return { status: device.permission };
+    } },
     '@/hooks/useBikeRoutes': { useBikeRoutes: () => ({ priority: selectedPriority, setPriority(value: number) { selectedPriority = value; dirty = true; }, route: routesLoading ? undefined : { distance: 1200, duration: 600 }, alternatives: [], mapRoutes: [], trafficParts: [], loading: routesLoading, courseOnly: false, flatVias: [], effVias: [], resetRoutes() {},
       ...(routeFailure && { route: undefined, routeError: '경로 없음', canRetryRoute: true, retryRoute() {}, ...routeFailure }) }) },
     '@/lib/recentSearches': { loadRecentSearches: async () => [], recentTargets: () => [] },
@@ -372,6 +376,8 @@ test('위치 문제는 원인에 맞는 제목과 버튼을 보이고 설정에�
     { os: 'ios', permission: 'denied', services: false, title: '휴대폰 위치를 켜 주세요', action: '다시 확인', opens: null },
     { os: 'android', permission: 'granted', services: false, title: '휴대폰 위치를 켜 주세요', action: '설정 열기', opens: 'android.settings.LOCATION_SOURCE_SETTINGS' },
     { os: 'ios', permission: 'granted', services: true, title: '현재 위치를 찾지 못했어요', action: '다시 확인', opens: null },
+    // 위치 서비스가 답하지 않은 것은 권한 거부도 위치 꺼짐도 아니다
+    { os: 'ios', permission: 'silent', services: false, title: '현재 위치를 찾지 못했어요', action: '다시 확인', opens: null },
   ];
   try {
     for (const c of cases) {

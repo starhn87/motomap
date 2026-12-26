@@ -37,7 +37,7 @@ import { useLaunchCheck } from '@/hooks/useLaunchCheck';
 import { describeArrivalClosure } from '@/lib/hours';
 import { appAlert } from '@/lib/dialog';
 import { useUserLocation } from '@/hooks/useUserLocation';
-import { getOrRequestLocationPermission } from '@/lib/userLocationTracking';
+import { getOrRequestLocationPermission, LocationAnswerTimeout, withLocationAnswerLimit } from '@/lib/userLocationTracking';
 import Colors, { androidLightControl } from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import { toast } from '@/lib/toast';
@@ -627,9 +627,11 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
         setLocationChecking(false);
         setStart([current.coords.longitude, current.coords.latitude]);
       }
-    }).catch(async () => {
+    }).catch(async (error) => {
       // iOS는 기기의 위치 서비스가 꺼져 있어도 권한 거부로 알려 주므로 먼저 가린다.
-      const servicesOn = await Location.hasServicesEnabledAsync().catch(() => true);
+      // 위치 서비스가 답하지 않은 것이면 다시 물어도 같으므로 바로 알린다.
+      const servicesOn = error instanceof LocationAnswerTimeout
+        || await withLocationAnswerLimit(Location.hasServicesEnabledAsync()).catch(() => true);
       if (!cancelled) {
         setLocationError(!servicesOn ? 'services' : permissionDenied ? 'permission' : 'unavailable');
         setLocationChecking(false);
@@ -650,7 +652,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
     let active = true;
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
-      void Promise.all([Location.hasServicesEnabledAsync(), Location.getForegroundPermissionsAsync()])
+      void withLocationAnswerLimit(Promise.all([Location.hasServicesEnabledAsync(), Location.getForegroundPermissionsAsync()]))
         .then(([servicesOn, permission]) => {
           if (active && servicesOn && permission.status === 'granted') setLocationAttempt((value) => value + 1);
         })

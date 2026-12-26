@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
+import * as tracking from '../lib/userLocationTracking';
 
 type Element = { type: any; props: Record<string, any> };
 const goal = { name: '목적지', latitude: 37.4, longitude: 127.1 };
@@ -38,7 +39,9 @@ function setup(platform = 'ios', currentLocation?: { latitude: number; longitude
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', ActivityIndicator: 'Spinner',
       Platform: { OS: platform }, StyleSheet: { create: (x: unknown) => x } },
     'expo-router': { router: { push() {} }, useLocalSearchParams: () => ({}), useFocusEffect() {}, Stack: { Screen: 'StackScreen' } },
+    '@/lib/userLocationTracking': tracking,
     'expo-location': {
+      getForegroundPermissionsAsync: async () => ({ status: 'granted' }),
       requestForegroundPermissionsAsync: async () => ({ status: 'granted' }),
       getCurrentPositionAsync: async () => ({ coords: currentLocation }),
       Accuracy: { Balanced: 3 },
@@ -79,7 +82,7 @@ function setup(platform = 'ios', currentLocation?: { latitude: number; longitude
   const fields = () => nodes(tree).filter((node) => node.type?.name === 'FieldRow');
   const modal = () => nodes(tree).find((node) => node.type === 'PointSearchModal')!;
   const button = () => nodes(tree).find((node) => node.props.accessibilityLabel === '현재 지점으로 경로 보기');
-  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); render(); };
+  const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); render(); };
   const select = async (index: number, point: unknown) => {
     fields()[index].props.onPress(); render(); modal().props.onSelect(point); await flush();
   };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
-import { getOrRequestLocationPermission, markerHeadingMotion, markerPositionMotion, shouldTrackUserLocation, smoothMapHeading, startUserLocationTracking, type UserLocationSource } from '../lib/userLocationTracking';
+import { getOrRequestLocationPermission, LocationAnswerTimeout, withLocationAnswerLimit, markerHeadingMotion, markerPositionMotion, shouldTrackUserLocation, smoothMapHeading, startUserLocationTracking, type UserLocationSource } from '../lib/userLocationTracking';
 
 // 재시도와 조용할 때의 확인은 실제 시간을 기다리지 않는다.
 mock.timers.enable({ apis: ['setTimeout'] });
@@ -342,4 +342,57 @@ test('가만히 있으면 구독을 유지하고, 알림 없이 멈춘 채 움�
   await f.wait(30_000);
   assert.deepEqual([f.counts.watches, f.counts.records, f.shown.at(-1), f.live.size], [2, 1, 37.002, 1]);
   stop();
+});
+
+test('위치 서비스가 답하지 않으면 8초 뒤 거부가 아닌 시간 초과로 끝내고, 권한창은 사람이 답할 때까지 기다린다', async () => {
+  const failures: unknown[] = [];
+  void getOrRequestLocationPermission(() => new Promise<{ status: string }>(() => {}), async () => ({ status: 'granted' })).catch(error => { failures.push(error); });
+  await flush(); mock.timers.tick(7_999); await flush();
+  assert.equal(failures.length, 0);
+  mock.timers.tick(1); await flush();
+  assert.ok(failures[0] instanceof LocationAnswerTimeout);
+
+  const dialog = deferred<{ status: string }>();
+  let asked: unknown;
+  void getOrRequestLocationPermission(async () => ({ status: 'undetermined' }), () => dialog.promise).then(value => { asked = value; }, error => { asked = error; });
+  await flush(); mock.timers.tick(600_000); await flush();
+  assert.equal(asked, undefined);
+  dialog.resolve({ status: 'denied' }); await flush();
+  assert.deepEqual(asked, { status: 'denied' });
+
+  await assert.rejects(withLocationAnswerLimit(Promise.reject(new Error('원래 오류'))), /원래 오류/);
+});
+
+test('늦은 권한 확인은 간격을 두고 다시 시도하고, 답이 오면 남은 간격을 기다리지 않고 한 번만 잇는다', async () => {
+  const f = recovering();
+  const reads: ReturnType<typeof deferred<{ status: string }>>[] = [];
+  let answering = false;
+  f.source.requestPermission = () => {
+    f.counts.records += 1;
+    return getOrRequestLocationPermission(() => {
+      if (answering) return Promise.resolve({ status: 'granted' });
+      const read = deferred<{ status: string }>(); reads.push(read); return read.promise;
+    }, async () => ({ status: 'granted' }));
+  };
+  const stop = f.start();
+  await f.wait(8_000);
+  assert.deepEqual([f.counts.alerts, f.statuses.at(-1), f.counts.watches], [1, 'stalled', 0]);
+  await f.wait(3_000); await f.wait(8_000);
+  assert.deepEqual([reads.length, f.counts.alerts], [2, 1]);
+  // 밀린 확인 두 개가 한꺼번에 답한다
+  answering = true;
+  reads.forEach(read => read.resolve({ status: 'granted' }));
+  await flush(); await flush();
+  assert.deepEqual([f.counts.records, f.counts.watches, f.statuses.at(-1), f.live.size], [3, 1, 'live', 1]);
+  await f.wait(20_000);
+  assert.deepEqual([f.counts.records, f.counts.watches], [3, 1], '예약한 재시도가 겹치지 않는다');
+  stop();
+
+  const left = recovering();
+  const read = deferred<{ status: string }>();
+  left.source.requestPermission = () => { left.counts.records += 1; return getOrRequestLocationPermission(() => read.promise, async () => ({ status: 'granted' })); };
+  const leave = left.start();
+  await left.wait(8_000);
+  leave(); read.resolve({ status: 'granted' }); await flush();
+  assert.deepEqual([left.counts.records, left.counts.watches], [1, 0], '떠난 뒤의 늦은 답은 잇지 않는다');
 });

@@ -21,6 +21,7 @@ import Colors from '@/constants/Colors';
 import CloseIcon from '@/components/ui/CloseIcon';
 import { useColorScheme } from '@/components/useColorScheme';
 import { openNavigation, useNavLaunching, type NavTarget } from '@/lib/navigation';
+import { withLocationAnswerLimit } from '@/lib/userLocationTracking';
 import PointSearchModal, { type Point } from '@/components/search/PointSearchModal';
 import { useMapStore } from '@/stores/useMapStore';
 import { useMyPlacesStore, type MyPlaceSlot } from '@/stores/useMyPlacesStore';
@@ -464,6 +465,8 @@ async function currentAsTarget(): Promise<NavTarget> {
   // 지도가 이미 받아 둔 위치가 있으면 검색 창에서 새 위치를 기다리지 않는다.
   const cached = useMapStore.getState().userLocation;
   if (cached) return { name: '현재 위치', latitude: cached.latitude, longitude: cached.longitude };
+  // 위치 서비스가 답하지 않으면 권한창도 뜨지 않으므로, 먼저 답하는지 확인하고 요청한다.
+  await withLocationAnswerLimit(Location.getForegroundPermissionsAsync());
   const { status } = await Location.requestForegroundPermissionsAsync();
   if (status !== 'granted') throw new Error('permission');
   const { coords } = await Location.getCurrentPositionAsync({

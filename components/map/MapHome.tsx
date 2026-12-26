@@ -39,7 +39,7 @@ import { useMapDeepLinks } from '@/hooks/useMapDeepLinks';
 import { focusPlaceOnMap, setMapFocusOverride } from '@/lib/mapFocus';
 import { getHeldPlaceLink, setPlaceLinkHandler, takeHeldPlaceLink } from '@/lib/placeLinks';
 import type { HomeStartup } from '@/hooks/useUserLocation';
-import type { TrackingStatus } from '@/lib/userLocationTracking';
+import { withLocationAnswerLimit, type TrackingStatus } from '@/lib/userLocationTracking';
 import { haversine } from '@/lib/distance';
 import { getStartupNotificationPlaceId } from '@/lib/push';
 import { queryClient } from '@/lib/queryClient';
@@ -897,11 +897,11 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     const { userLocation } = useMapStore.getState();
     if (!userLocation) {
       try {
-        if (!await Location.hasServicesEnabledAsync()) {
+        if (!await withLocationAnswerLimit(Location.hasServicesEnabledAsync())) {
           toast.info('휴대폰 위치를 켜 주세요');
           return;
         }
-        const permission = await Location.getForegroundPermissionsAsync();
+        const permission = await withLocationAnswerLimit(Location.getForegroundPermissionsAsync());
         if (permission.status === 'denied') {
           appAlert('위치 권한을 허용해 주세요', undefined, [
             { text: '설정 열기', onPress: () => { void Linking.openSettings().catch(() => {}); } },
