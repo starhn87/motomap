@@ -89,11 +89,19 @@ export class LocationUsageLimitError extends Error {}
 // 비밀값은 분석·오류 로그에 넣지 않는다. 원격 실패를 성공/동의로 바꾸지 않는다.
 export async function locationPrivacyRpc(action: string, secret: string, payload: Record<string, Json | undefined>, actor: string | null): Promise<Json> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // 만료된 로그인은 요청 전에 토큰부터 갱신한다. abort 신호는 그 대기를 끊지 못하므로 시간도 따로 잰다.
+  // 신호가 꺼진 뒤에는 갱신이 끝나도 요청을 보내지 않는다.
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('위치정보 설정을 처리하지 못했어요. 다시 시도해 주세요.'));
+    }, 8000);
+  });
   try {
-    const { data, error } = await supabase.rpc('location_privacy', {
+    const { data, error } = await Promise.race([supabase.rpc('location_privacy', {
       p_action: action, p_secret: secret, p_payload: { ...payload, expectedActor: actor, clientCapabilities: ['tmap'] },
-    }).abortSignal(controller.signal);
+    }).abortSignal(controller.signal), timeout]);
     if (error?.code === 'P0001' && ['usage limit reached', 'location daily limit reached'].includes(error.message)) {
       throw new LocationUsageLimitError('위치 이용 요청이 잠시 제한됐어요.');
     }

@@ -255,6 +255,18 @@ test('서버 요청은 시작 당시 계정을 CAS 인자로 고정한다', asyn
   await module.locationPrivacyRpc('withdraw','private-token',{},'A');
   assert.deepEqual(JSON.parse(JSON.stringify(args)),{p_action:'withdraw',p_secret:'private-token',p_payload:{expectedActor:'A',clientCapabilities:['tmap']}});
 });
+test('토큰 갱신을 기다리느라 요청이 나가지 못해도 8초에 끝내고, 늦게라도 보내지 않게 중단 신호를 남긴다', async () => {
+  let expire=()=>{}; let delay=0; let signal: AbortSignal | undefined;
+  const module=loadModule<typeof Contract>('lib/locationPrivacy.ts', {
+    'expo-crypto': {}, '@/lib/authStorage': {authStorage:{}},
+    '@/lib/supabase': {supabase:{rpc:()=>({abortSignal:(value:AbortSignal)=>{signal=value; return new Promise(()=>{});}})}},
+  },{AbortController,setTimeout:(run:()=>void,ms:number)=>{expire=run; delay=ms; return 1;},clearTimeout:()=>{}});
+  const request=module.locationPrivacyRpc('record','private-token',{},'A');
+  assert.equal(delay,8000); assert.equal(signal?.aborted,false);
+  expire();
+  await assert.rejects(request);
+  assert.equal(signal?.aborted,true);
+});
 test('위치 관리 화면 전체를 마스킹한다', () => {
   const panel=readFileSync(new URL('../components/LocationPrivacyPanel.tsx',import.meta.url),'utf8');
   assert.match(panel,/<PostHogMaskView/); assert.match(panel,/<\/PostHogMaskView>/);
