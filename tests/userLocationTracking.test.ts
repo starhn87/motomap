@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import { getOrRequestLocationPermission, markerHeadingMotion, markerPositionMotion, shouldTrackUserLocation, smoothMapHeading, startUserLocationTracking, type UserLocationSource } from '../lib/userLocationTracking';
+
+// 재시도와 조용할 때의 확인은 실제 시간을 기다리지 않는다.
+mock.timers.enable({ apis: ['setTimeout'] });
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -36,6 +39,7 @@ function fixture() {
     requestPermission: async () => { calls.push('permission'); return { status: 'granted' }; },
     current: async () => { calls.push('current'); return { coords }; },
     watchPosition: async (callback) => { calls.push('position'); positionCallback = callback; return positionSub; },
+    check: async () => { calls.push('check'); return { coords }; },
     watchHeading: async (callback) => { calls.push('heading'); headingCallback = callback; return headingSub; },
   };
   return {
@@ -241,4 +245,101 @@ test('표시용 화살표는 북쪽을 지나 양방향으로 최단 회전한�
   assert.equal(markerHeadingMotion(350, 10)?.(0.5), 0);
   assert.equal(markerHeadingMotion(10, 350)?.(0.75), 355);
   assert.equal(markerHeadingMotion(50, 50), null);
+});
+
+// 끊김과 복구를 다루는 시험용 위치 원천
+function recovering() {
+  let deliver: (position: any) => void = () => {};
+  let fail: () => void = () => {};
+  const live = new Set<object>();
+  const counts = { records: 0, watches: 0, checks: 0, alerts: 0 };
+  const shown: number[] = [];
+  const statuses: string[] = [];
+  const at = (latitude: number, accuracy = 5) => ({ coords: { latitude, longitude: 127, accuracy } });
+  const source: UserLocationSource = {
+    requestPermission: async () => { counts.records += 1; return { status: 'granted' }; },
+    current: async () => at(37),
+    watchPosition: async (callback, onError) => {
+      counts.watches += 1; deliver = callback; fail = onError;
+      const sub = { remove: () => { live.delete(sub); } }; live.add(sub); return sub;
+    },
+    check: async () => { counts.checks += 1; return at(37); },
+    watchHeading: async () => ({ remove() {} }),
+  };
+  const start = () => startUserLocationTracking(source, (c) => shown.push(c.latitude), () => {}, () => { counts.alerts += 1; }, false, (s) => statuses.push(s));
+  const wait = async (ms: number) => { await flush(); mock.timers.tick(ms); await flush(); };
+  return { source, counts, shown, statuses, live, at, start, wait, deliver: (p: any) => deliver(p), fail: () => fail() };
+}
+
+test('이용 기록 실패는 한 번만 알리고 간격을 두어 다시 시도하며, 기록 전에는 위치를 구독하지 않는다', async () => {
+  const f = recovering();
+  let online = false;
+  f.source.requestPermission = async () => { f.counts.records += 1; if (!online) throw new Error('오프라인'); return { status: 'granted' }; };
+  const stop = f.start();
+  await f.wait(2_999);
+  assert.deepEqual([f.counts.records, f.counts.watches], [1, 0]);
+  await f.wait(1);
+  assert.equal(f.counts.records, 2);
+  assert.equal(f.statuses.at(-1), 'stalled');
+  online = true;
+  await f.wait(6_000);
+  assert.deepEqual([f.counts.records, f.counts.watches, f.counts.alerts, f.live.size], [3, 1, 1, 1]);
+  assert.equal(f.statuses.at(-1), 'live');
+  stop();
+});
+
+test('기록이 계속 실패하면 30번에서 멈추고, 서버 한도에 걸렸거나 종료했으면 다시 시도하지 않는다', async () => {
+  const f = recovering();
+  f.source.requestPermission = async () => { f.counts.records += 1; throw new Error('오프라인'); };
+  const stop = f.start();
+  for (let i = 0; i < 100; i++) await f.wait(60_000);
+  assert.deepEqual([f.counts.records, f.counts.alerts], [31, 1]);
+  stop();
+
+  const limited = recovering();
+  limited.source.requestPermission = async () => { limited.counts.records += 1; throw new Error('한도'); };
+  limited.source.canRetry = () => false;
+  const stopLimited = limited.start();
+  await limited.wait(600_000);
+  assert.deepEqual([limited.counts.records, limited.statuses.at(-1)], [1, 'stalled']);
+  stopLimited();
+
+  const left = recovering();
+  left.source.requestPermission = f.source.requestPermission;
+  const before = f.counts.records;
+  left.start()();
+  await left.wait(600_000);
+  assert.equal(f.counts.records, before + 1);
+});
+
+test('위치 구독이 끊기면 기록을 다시 남기지 않고 구독만 새로 잇는다', async () => {
+  const f = recovering();
+  const stop = f.start();
+  await flush();
+  f.fail();
+  assert.deepEqual([f.live.size, f.statuses.at(-1)], [0, 'stalled']);
+  await f.wait(3_000);
+  assert.deepEqual([f.counts.records, f.counts.watches, f.counts.alerts, f.live.size], [1, 2, 0, 1]);
+  f.deliver(f.at(37.01));
+  assert.equal(f.shown.at(-1), 37.01);
+  f.fail();
+  stop();
+  await f.wait(600_000);
+  assert.deepEqual([f.counts.watches, f.live.size], [2, 0], '멈춘 뒤에는 다시 잇지 않는다');
+});
+
+test('가만히 있으면 구독을 유지하고, 알림 없이 멈춘 채 움직였으면 새로 잇는다', async () => {
+  const f = recovering();
+  const stop = f.start();
+  await flush();
+  for (let i = 0; i < 10; i++) await f.wait(30_000);
+  assert.deepEqual([f.counts.checks, f.counts.watches, f.counts.records, f.shown.length], [10, 1, 1, 1]);
+  // 오차 안의 흔들림은 이동이 아니다
+  f.source.check = async () => f.at(37.0005, 100);
+  await f.wait(30_000);
+  assert.equal(f.counts.watches, 1);
+  f.source.check = async () => f.at(37.002);
+  await f.wait(30_000);
+  assert.deepEqual([f.counts.watches, f.counts.records, f.shown.at(-1), f.live.size], [2, 1, 37.002, 1]);
+  stop();
 });

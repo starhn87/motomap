@@ -1,6 +1,6 @@
 import { haversine } from './distance';
 
-type Position = { coords: { latitude: number; longitude: number } };
+type Position = { coords: { latitude: number; longitude: number; accuracy?: number | null } };
 type Heading = { trueHeading: number; magHeading: number; accuracy?: number };
 type Subscription = { remove(): void };
 
@@ -19,9 +19,14 @@ export function shouldTrackUserLocation(enabled: boolean, appState: string | nul
 }
 
 export interface UserLocationSource {
+  /** 권한을 확인하고 이용 기록을 남긴다. 실패하면 간격을 두고 다시 부른다. */
   requestPermission(): Promise<{ status: string }>;
   current(): Promise<Position>;
-  watchPosition(callback: (position: Position) => void): Promise<Subscription>;
+  watchPosition(callback: (position: Position) => void, onError: () => void): Promise<Subscription>;
+  /** 갱신이 조용할 때 위치를 한 번 확인한다 */
+  check(): Promise<Position>;
+  /** 다시 시도해도 되는 기록 실패인지. 서버 한도에 걸렸으면 되풀이하지 않는다. */
+  canRetry?(error: unknown): boolean;
   watchHeading(callback: (heading: Heading) => void): Promise<Subscription>;
 }
 
@@ -65,6 +70,18 @@ export function markerPositionMotion(from: Position['coords'], to: Position['coo
   });
 }
 
+/** starting: 준비 중, live: 구독 중, stalled: 끊겨서 다시 시도를 기다리거나 그만둠 */
+export type TrackingStatus = 'starting' | 'live' | 'stalled';
+
+// 연속 실패의 재시도 간격. 다 쓰면 60초마다 하고, 합쳐 30번이면 멈춘다. 위치를 받으면 처음부터 센다.
+const RETRY_DELAYS_MS = [3_000, 6_000, 12_000, 30_000];
+const RETRY_INTERVAL_MS = 60_000;
+const RETRY_LIMIT = 30;
+// iOS는 오래 서 있으면 알림 없이 갱신을 멈출 수 있다. 정지 중의 침묵과 구별하려고 위치를 한 번만 확인하고,
+// 실제로 움직였을 때만 구독을 새로 만든다.
+const QUIET_CHECK_MS = 30_000;
+const QUIET_MOVED_M = 10;
+
 // 화면 종료와 비동기 native 구독 생성의 경합을 한 수명 안에서 처리한다.
 export function startUserLocationTracking(
   source: UserLocationSource,
@@ -72,8 +89,14 @@ export function startUserLocationTracking(
   onHeading: (heading: number) => void,
   onUnavailable: (error: unknown) => void,
   trackHeading = true,
+  onStatus: (status: TrackingStatus) => void = () => {},
 ): () => void {
   let stopped = false;
+  let retries = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let quietTimer: ReturnType<typeof setTimeout> | undefined;
+  let watchId = 0;
+  let shown: Position['coords'] | null = null;
   let positionSub: Subscription | null = null;
   let headingSub: Subscription | null = null;
   let shownHeading: number | null = null;
@@ -86,12 +109,74 @@ export function startUserLocationTracking(
   };
 
   const updatePosition = (position: Position) => {
-    if (!stopped) onPosition({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+    if (stopped) return;
+    shown = position.coords;
+    onPosition({ latitude: position.coords.latitude, longitude: position.coords.longitude });
   };
 
-  void (async () => {
+  const retryLater = (run: () => Promise<void>) => {
+    if (stopped) return;
+    onStatus('stalled');
+    if (retries >= RETRY_LIMIT) return;
+    retryTimer = setTimeout(() => { void run(); }, RETRY_DELAYS_MS[retries] ?? RETRY_INTERVAL_MS);
+    retries += 1;
+  };
+
+  // 같은 이용 기록 안에서 위치 구독만 새로 만든다.
+  const watch = async () => {
+    const id = ++watchId;
+    clearTimeout(quietTimer);
+    positionSub?.remove();
+    positionSub = null;
+    const lost = () => {
+      if (stopped || id !== watchId) return;
+      watchId += 1;
+      clearTimeout(quietTimer);
+      positionSub?.remove();
+      positionSub = null;
+      retryLater(watch);
+    };
+    const checkWhenQuiet = () => {
+      clearTimeout(quietTimer);
+      quietTimer = setTimeout(async () => {
+        const position = await source.check().catch(() => null);
+        if (stopped || id !== watchId) return;
+        if (position && (!shown || haversine(shown, position.coords) > Math.max(QUIET_MOVED_M, position.coords.accuracy ?? 0))) {
+          updatePosition(position);
+          void watch();
+        } else checkWhenQuiet();
+      }, QUIET_CHECK_MS);
+    };
     try {
-      const { status } = await source.requestPermission();
+      const subscription = await source.watchPosition((position) => {
+        if (stopped || id !== watchId) return;
+        retries = 0;
+        updatePosition(position);
+        checkWhenQuiet();
+      }, lost);
+      if (stopped || id !== watchId) {
+        subscription.remove();
+        return;
+      }
+      positionSub = subscription;
+      onStatus('live');
+      checkWhenQuiet();
+    } catch {
+      lost();
+    }
+  };
+
+  const start = async () => {
+    try {
+      let status: string;
+      try {
+        ({ status } = await source.requestPermission());
+      } catch (error) {
+        report(error);
+        if (source.canRetry?.(error) ?? true) retryLater(start);
+        else if (!stopped) onStatus('stalled');
+        return;
+      }
       if (stopped || status !== 'granted') return;
 
       // 기기 위치를 막 켠 직후에는 첫 조회가 실패할 수 있다. 알리되 구독은 이어 가서
@@ -103,14 +188,9 @@ export function startUserLocationTracking(
       }
       if (stopped) return;
 
-      const position = await source.watchPosition(updatePosition);
-      if (stopped) {
-        position.remove();
-        return;
-      }
-      positionSub = position;
+      await watch();
       // 경로 미리보기는 최신 위치만 필요하고 방향 센서는 사용하지 않는다.
-      if (!trackHeading) return;
+      if (stopped || !trackHeading) return;
 
       const heading = await source.watchHeading((value) => {
         if (stopped) return;
@@ -129,11 +209,15 @@ export function startUserLocationTracking(
     } catch (error) {
       report(error);
     }
-  })();
+  };
+  onStatus('starting');
+  void start();
 
   return () => {
     if (stopped) return;
     stopped = true;
+    clearTimeout(retryTimer);
+    clearTimeout(quietTimer);
     positionSub?.remove();
     headingSub?.remove();
     positionSub = null;

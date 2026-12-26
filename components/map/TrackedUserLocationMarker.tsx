@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { UserLocationMarker } from '@/components/map/UserLocationMarker';
 import { useUserLocation, type HomeStartup } from '@/hooks/useUserLocation';
-import { markerHeadingMotion, markerPositionMotion } from '@/lib/userLocationTracking';
+import { markerHeadingMotion, markerPositionMotion, type TrackingStatus } from '@/lib/userLocationTracking';
 import { useMapStore } from '@/stores/useMapStore';
 
 function useMarkerTransition<T>(
@@ -42,13 +42,14 @@ function useMarkerTransition<T>(
 const MapLocationContext = createContext({ heading: 0, tracking: false });
 
 // 센서 수명은 지도 준비와 분리하고 방향 갱신은 위치 마커에만 전달한다.
-export function MapLocationTracking({ enabled, retry, homeStartup, children }: {
+export function MapLocationTracking({ enabled, retry, homeStartup, statusRef, children }: {
   enabled: boolean;
   retry: number;
   homeStartup?: HomeStartup;
+  statusRef?: { current: TrackingStatus };
   children: ReactNode;
 }) {
-  const location = useUserLocation(enabled, true, retry, homeStartup);
+  const location = useUserLocation(enabled, true, retry, homeStartup, undefined, statusRef);
   return <MapLocationContext.Provider value={location}>{children}</MapLocationContext.Provider>;
 }
 

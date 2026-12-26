@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import { loadModule } from './helpers/loadModule';
 import * as tracking from '../lib/userLocationTracking';
 
+// 재시도와 조용할 때의 확인은 실제 시간을 기다리지 않는다.
+mock.timers.enable({ apis: ['setTimeout'] });
 const flush = () => new Promise<void>((done) => setImmediate(done));
 
 // 기기 위치가 꺼진 Android처럼, 창을 띄울 수 있으면 앱이 비활성이 됐다가 취소 후 돌아온다.
@@ -164,4 +166,14 @@ for (const os of ['ios', 'android']) test(`${os}에서 답하지 않는 단발 �
   answer(position(36.35, 0)); await settle();
   assert.deepEqual(old.f.located.map((location) => location.latitude), [36.35]);
   assert.equal(old.f.watching.size, 1);
+});
+
+test('이용 기록의 완료 응답이 늦어도 이동 추적을 바로 시작한다', async () => {
+  const coords = { latitude: 36.35, longitude: 127.38, accuracy: 20 };
+  const position = { timestamp: Date.now(), coords };
+  const f = setup('granted', undefined, { cached: position, startup: { fallback() {}, release() {} } }, { os: 'ios', stream: position, single: new Promise(() => {}) });
+  f.render(); await settle();
+  assert.equal(f.followed.length, 1, '완료 응답을 기다리지 않는다');
+  f.followed[0]({ ...position, coords: { ...coords, latitude: 36.36 } });
+  assert.equal(f.located.at(-1).latitude, 36.36);
 });

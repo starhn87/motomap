@@ -39,6 +39,7 @@ import { useMapDeepLinks } from '@/hooks/useMapDeepLinks';
 import { focusPlaceOnMap, setMapFocusOverride } from '@/lib/mapFocus';
 import { getHeldPlaceLink, setPlaceLinkHandler, takeHeldPlaceLink } from '@/lib/placeLinks';
 import type { HomeStartup } from '@/hooks/useUserLocation';
+import type { TrackingStatus } from '@/lib/userLocationTracking';
 import { haversine } from '@/lib/distance';
 import { getStartupNotificationPlaceId } from '@/lib/push';
 import { queryClient } from '@/lib/queryClient';
@@ -253,7 +254,9 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   });
   const mapRef = useRef<NaverMapViewRef>(null);
   const markerMotion = useMapMarkerMotion(mapRef);
-  const followingRef = useRef(false);
+  // 'once'는 끊긴 추적을 내 위치 버튼으로 되살렸을 때 새 위치로 한 번만 맞춘다.
+  const followingRef = useRef<boolean | 'once'>(false);
+  const trackingStatusRef = useRef<TrackingStatus>('starting');
   const handledFocusTransitionRef = useRef<string | null>(null);
   const isMapFocusedRef = useRef(isMapFocused);
   isMapFocusedRef.current = isMapFocused;
@@ -497,6 +500,8 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
       }
       if (followingRef.current) {
         mapRef.current?.animateCameraTo({ ...userLocation, duration: 600 });
+        // 다시 이어지기 전에 먼저 온 캐시 위치로는 끝내지 않는다.
+        if (followingRef.current === 'once' && trackingStatusRef.current === 'live') followingRef.current = false;
       }
     };
 
@@ -914,6 +919,11 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
 
     // 내 위치를 지도 중앙으로 이동(현재 줌 유지)
     didCenterOnUserRef.current = true;
+    // 추적이 끊겨 있으면 옛 위치로만 가지 않게 다시 시작한다.
+    if (trackingStatusRef.current === 'stalled') {
+      if (!followingRef.current) followingRef.current = 'once';
+      setLocationRetry(previous => previous + 1);
+    }
     mapRef.current.animateCameraTo({
       latitude: userLocation.latitude,
       longitude: userLocation.longitude,
@@ -1202,7 +1212,8 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
       <MapLocationTracking
         enabled={!suspendMap && isMapFocused && (overlay || mapPresentationReady)}
         retry={locationRetry}
-        homeStartup={overlay ? undefined : homeStartup}>
+        homeStartup={overlay ? undefined : homeStartup}
+        statusRef={trackingStatusRef}>
         <MarkerMotionContext.Provider value={Platform.OS === 'android' && !isMapFocused ? null : markerMotion.controller}>
           {!suspendMap && mapContent}
         </MarkerMotionContext.Provider>

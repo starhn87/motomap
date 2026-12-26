@@ -170,6 +170,26 @@ test('첫 지도의 중심은 정확한 위치로 한 번만 맞추고, 먼 곳�
   assert.deepEqual(sync({ hasPlaceTarget: true }, north(500)), [], '링크의 장소가 먼저다');
   assert.deepEqual(sync({ mapPresentationReady: false }, north(500)), []);
   assert.deepEqual(sync({ didCenterOnUserRef: { current: true }, followingRef: { current: true } }, north(500)), [600], '따라가기는 그대로다');
+  // 끊긴 추적을 버튼으로 되살리면 캐시 위치가 아니라 다시 이어진 위치까지 맞추고 끝낸다
+  const once = { current: 'once' }, trackingStatusRef = { current: 'starting' };
+  const reconnect = { didCenterOnUserRef: { current: true }, followingRef: once, trackingStatusRef };
+  assert.deepEqual(sync(reconnect, north(500)), [600]);
+  trackingStatusRef.current = 'live';
+  assert.deepEqual(sync(reconnect, north(900), north(1200)), [600]);
+});
+
+test('내 위치 버튼은 추적이 끊겼을 때만 다시 시작하고, 이어져 있으면 지도만 옮긴다', async () => {
+  const source = findSource('components/map/MapHome.tsx', node => ts.isVariableDeclaration(node) && node.name.getText() === 'handleMyLocation' ? node.initializer : undefined);
+  for (const [status, following, restarts, next] of [['stalled', false, 1, 'once'], ['stalled', true, 1, true], ['live', false, 0, false], ['starting', false, 0, false]] as const) {
+    let started = 0, moved = 0;
+    const followingRef = { current: following };
+    await evaluate<() => Promise<void>>(source, {
+      locationUseAllowed: () => true, useMapStore: { getState: () => ({ userLocation: { latitude: 36, longitude: 127 } }) },
+      mapRef: { current: { animateCameraTo: () => { moved++; } } }, didCenterOnUserRef: { current: false }, followingRef,
+      trackingStatusRef: { current: status }, setLocationRetry: () => { started++; }, mapCenter: null, DEFAULT_ZOOM: 12,
+    })()();
+    assert.deepEqual([started, moved, followingRef.current], [restarts, 1, next], status);
+  }
 });
 
 test('같은 날씨 격자의 GPS 좌표들은 지도 화면 구독값을 바꾸지 않는다', () => {

@@ -5,13 +5,15 @@ import * as Location from 'expo-location';
 import { useMapStore } from '@/stores/useMapStore';
 import { useGuideSession } from '@/lib/guideSession';
 import { toast } from '@/lib/toast';
-import { getOrRequestLocationPermission, shouldTrackUserLocation, startUserLocationTracking } from '@/lib/userLocationTracking';
+import { getOrRequestLocationPermission, shouldTrackUserLocation, startUserLocationTracking, type TrackingStatus } from '@/lib/userLocationTracking';
 import { LocationUsageLimitError } from '@/lib/locationPrivacy';
 import { useLocationPrivacyStore, locationUseAllowed, withLocationUse } from '@/stores/useLocationPrivacyStore';
 
 // 홈의 첫 지도를 바로 열 수 있는 최근 위치. 이보다 오래되거나 넓으면 정확한 위치를 잠깐 기다린다(MAP-094).
 const RECENT_LOCATION_MS = 10 * 60_000;
 const RECENT_LOCATION_ACCURACY_M = 1000;
+// 조용할 때 확인하는 위치. 이보다 늦거나 오래된 답은 버린다.
+const CHECK_LIMIT_MS = 15_000;
 
 type Coordinates = { latitude: number; longitude: number };
 /** 홈이 첫 지도를 열기 전에 위치를 기다리는 동안의 신호 */
@@ -51,6 +53,19 @@ async function firstPosition(options: Location.LocationOptions, onOld: (position
   }
 }
 
+/** 지금 위치 한 번. 휴대폰이 기억하던 옛 위치는 이동의 근거로 쓰지 않는다. */
+async function checkPosition(): Promise<Location.LocationObject> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('위치 확인이 늦음')), CHECK_LIMIT_MS); });
+  try {
+    const position = await Promise.race([
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: false }), limit,
+    ]);
+    if (Date.now() - position.timestamp > CHECK_LIMIT_MS) throw new Error('오래된 위치');
+    return position;
+  } finally { clearTimeout(timer); }
+}
+
 /**
  * 포그라운드 위치 권한을 얻어 현재 위치를 추적해 스토어에 반영하고,
  * 기기 heading(방위)을 반환한다. 캐시된 마지막 위치를 먼저 반영해 초기 표시를 앞당긴다.
@@ -60,7 +75,7 @@ async function firstPosition(options: Location.LocationOptions, onOld: (position
  * 쓰이지도 않으면서 위치·나침반 콜백마다 리렌더를 일으켜 발열만 보탠다.
  * 지도 마커의 방위는 수신 품질과 작은 각도 변화를 걸러서 표시한다.
  */
-export function useUserLocation(enabled = true, trackHeading = true, retry = 0, homeStartup?: HomeStartup, onFailure?: (failed: true) => void) {
+export function useUserLocation(enabled = true, trackHeading = true, retry = 0, homeStartup?: HomeStartup, onFailure?: (failed: true) => void, statusRef?: { current: TrackingStatus }) {
   const setUserLocation = useMapStore((s) => s.setUserLocation);
   const [heading, setHeading] = useState(0);
   const guiding = useGuideSession((s) => !!s.goal);
@@ -85,6 +100,7 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
     const currentLease = () => locationUseAllowed() && revision === useLocationPrivacyStore.getState().revision;
     const assertLease = () => { if (!currentLease()) throw new Error('위치 이용이 중지됐어요.'); };
     let stopped = false;
+    let mayPromptWatch = mayShowUserSettingsDialog;
     let current: Promise<Location.LocationObject>;
     const stop = startUserLocationTracking(
       {
@@ -105,8 +121,9 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
           // 권한창을 닫으며 추적이 새로 시작됐으면 이 차례는 위치를 조회하지 않는다.
           if (stopped) return permission;
           // OS 권한 자체는 위치 접근이 아니다. 실제 위치 조회 전에만 확인자료를 기록한다.
-          return withLocationUse('map', 'naver', async () => {
-            // 이용 기록을 남긴 직후 조회한다. 완료 응답까지 기다리면 첫 지도가 서버 왕복만큼 늦어진다.
+          // 완료 응답은 기다리지 않는다. 기다리면 늦은 만큼(최대 8초) 첫 지도와 내 위치가 멈춘다.
+          return new Promise<typeof permission>((resolve, reject) => { withLocationUse('map', 'naver', async () => {
+            // 이용 기록을 남긴 직후 조회한다.
             const useOld = (position: Location.LocationObject) => {
               if (homeStartup && !stopped && currentLease()) {
                 homeStartup.fallback({ latitude: position.coords.latitude, longitude: position.coords.longitude });
@@ -120,18 +137,22 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
               if (homeStartup && !isRecent(cached)) useOld(cached);
               else setUserLocation({ latitude: cached.coords.latitude, longitude: cached.coords.longitude });
             }
-            return permission;
-          });
+            resolve(permission);
+          }).catch(reject); });
         },
         current: () => { assertLease(); return current; },
-        watchPosition: async (callback) => {
+        watchPosition: async (callback, onError) => {
           assertLease();
           const sub = await Location.watchPositionAsync(
-            { accuracy: Location.Accuracy.High, distanceInterval: 10, mayShowUserSettingsDialog }, callback,
+            { accuracy: Location.Accuracy.High, distanceInterval: 10, mayShowUserSettingsDialog: mayPromptWatch }, callback, onError,
           );
+          // 끊긴 구독을 다시 만들 때는 위치 켜기 창을 띄우지 않는다.
+          mayPromptWatch = false;
           if (!currentLease()) sub.remove();
           return sub;
         },
+        check: async () => { assertLease(); return checkPosition(); },
+        canRetry: (error) => currentLease() && !(error instanceof LocationUsageLimitError),
         watchHeading: async (callback) => {
           assertLease();
           const sub = await Location.watchHeadingAsync(callback);
@@ -156,9 +177,10 @@ export function useUserLocation(enabled = true, trackHeading = true, retry = 0, 
         toast.info('현재 위치를 찾지 못했어요', '잠시 후 내 위치 버튼을 눌러 주세요.');
       },
       trackHeading,
+      (status) => { if (statusRef) statusRef.current = status; },
     );
     return () => { stopped = true; stop(); };
-  }, [setUserLocation, tracking, trackHeading, revision, retry, homeStartup, onFailure]);
+  }, [setUserLocation, tracking, trackHeading, revision, retry, homeStartup, onFailure, statusRef]);
 
   return { heading, tracking };
 }
