@@ -26,6 +26,8 @@ import kotlin.math.roundToInt
 
 private const val OPEN_MS = 250L
 private const val CLOSE_MS = 200L
+/** 한 줄 버튼의 아이콘 크기. 글자 크기 설정을 따라 같이 커진다. */
+private const val ROW_ICON_RATIO = 1.3f
 
 /** iOS 선택 시트([KNNaviHazardSheet])와 같은 주간, 야간 색. */
 private enum class PoiSheetTone(val sheet: Int, val ink: Int, val muted: Int, val option: Int, val stroke: Int, val cancel: Int) {
@@ -214,9 +216,17 @@ internal class GuidePoiSheet(
   /** 하나뿐인 선택지는 아이콘과 글자를 한 줄에 놓고 아래 취소 버튼과 높이를 맞춘다. */
   private fun rowOption(text: String, icon: Int, index: Int) = optionBox(text, index).apply {
     minimumHeight = maxOf(cancel.minimumHeight, cancel.lineHeight + cancel.paddingTop + cancel.paddingBottom)
-    setPadding(dp(8), dp(8), dp(8), dp(8))
-    addView(optionIcon(icon), LinearLayout.LayoutParams(dp(20), dp(20)))
-    addView(label(text, 15, 400), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+    setPadding(dp(8), 0, dp(8), 0)
+    val title = TextView(context).apply {
+      this.text = text
+      buttonStyle()
+      setTextColor(tone.ink)
+      // 글자보다 큰 아이콘이 취소보다 버튼을 높이지 않게 위아래 여백은 글자에만 둔다.
+      setPadding(0, dp(8), 0, dp(8))
+    }
+    val size = (title.textSize * ROW_ICON_RATIO).roundToInt()
+    addView(optionIcon(icon), LinearLayout.LayoutParams(size, size))
+    addView(title, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
   }
 
   private fun optionBox(text: String, index: Int) = object : LinearLayout(context) {
@@ -236,7 +246,7 @@ internal class GuidePoiSheet(
 
   private fun cancelButton() = Button(context).apply {
     text = "취소"
-    style(17, 700)
+    buttonStyle()
     setTextColor(tone.ink)
     isAllCaps = false
     stateListAnimator = null
@@ -257,6 +267,9 @@ internal class GuidePoiSheet(
   }
 
   private fun dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
+
+  /** 한 줄 버튼의 글자. 취소와 경유지 삭제가 같이 쓴다. */
+  private fun TextView.buttonStyle() = style(17, 700)
 
   private fun TextView.style(size: Int, weight: Int) {
     setTextSize(TypedValue.COMPLEX_UNIT_SP, size.toFloat())
