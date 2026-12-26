@@ -285,3 +285,39 @@ test('안내 안에 붙는 검색·주유소 시트는 별도 모달을 띄우�
   assert.equal(sheetStyle.paddingLeft, 35);
   assert.equal(sheetStyle.paddingRight, 8);
 });
+
+test('iPhone에서 키보드가 떠 있으면 시트는 키보드와 함께 천천히 내려가고, 끌기 시작하면 키보드를 내린다', () => {
+  const close = (os: string, keyboard: boolean) => {
+    const durations: number[] = [];
+    let dismissed = 0, startDrag = () => {};
+    const pan: any = {};
+    for (const name of ['enabled', 'activeOffsetY', 'failOffsetX', 'onUpdate', 'onEnd']) pan[name] = () => pan;
+    pan.onStart = (start: () => void) => { startDrag = start; return pan; };
+    const { default: Sheet } = loadModule<{ default: (props: Record<string, unknown>) => Element }>(
+      'components/navigation/GuideLookupSheet.tsx', {
+        'react/jsx-runtime': { jsx, jsxs: jsx },
+        react: { useState: (value: unknown) => [value, () => {}], useCallback: (callback: unknown) => callback,
+          useEffect: (run: () => void) => { run(); }, useRef: (current: unknown) => ({ current }) },
+        'react-native': { Modal: 'Modal', Platform: { OS: os }, useWindowDimensions: () => ({ height: 874 }),
+          BackHandler: { addEventListener: () => ({ remove() {} }) },
+          Keyboard: { isVisible: () => keyboard, dismiss: () => { dismissed += 1; } },
+          StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles } },
+        'react-native-gesture-handler': { GestureHandlerRootView: 'GestureRoot', Gesture: { Pan: () => pan } },
+        'react-native-reanimated': { __esModule: true, default: { View: 'Animated.View' }, Easing: { out: () => null },
+          ReduceMotion: { System: 'system' }, useSharedValue: (value: unknown) => ({ value }), useAnimatedStyle: () => ({}),
+          runOnJS: (callback: unknown) => callback,
+          withTiming: (_: number, options: { duration: number }) => { durations.push(options.duration); } },
+        'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 34 }) },
+        '@/constants/Colors': { light: { background: 'white', textSecondary: 'gray' } },
+        '@/components/useColorScheme': { useColorScheme: () => 'light' },
+        '@/modules/kakao-navi': { getKakaoNaviCapabilities: () => ({ bridgeVersion: 106 }) },
+      });
+    const inline = Sheet({ visible: false, landscape: false, inline: true, onClose() {}, children: null });
+    (inline.props.children.type as (props: object) => Element)(inline.props.children.props);
+    startDrag();
+    return [durations.at(-1), dismissed];
+  };
+  assert.deepEqual(close('ios', true), [450, 1]);
+  assert.deepEqual(close('ios', false), [240, 1]);
+  assert.deepEqual(close('android', true), [240, 0]);
+});

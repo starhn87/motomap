@@ -8,6 +8,8 @@ import { useColorScheme } from '@/components/useColorScheme';
 import { getKakaoNaviCapabilities } from '@/modules/kakao-navi';
 
 export const GUIDE_LOOKUP_ORIENTATIONS = ['portrait', 'landscape-left', 'landscape-right'] as const;
+// iOS 키보드는 약 0.5초에 걸쳐 내려간다. 시트가 먼저 빠지면 지도 위에 키보드만 떠 있어 함께 내려가게 한다.
+const IOS_KEYBOARD_CLOSE_MS = 450;
 const motion = { easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System };
 
 type Props = {
@@ -19,6 +21,8 @@ type Props = {
   onDismiss?: () => void;
   children: ReactNode;
 };
+
+const dismissKeyboard = () => Keyboard.dismiss();
 
 export default function GuideLookupSheet(props: Props) {
   const [presented, setPresented] = useState(props.visible);
@@ -77,14 +81,19 @@ function SheetContent({ visible, landscape, inline, onClose, onShow, children, r
     } else {
       closing.value = true;
     }
-    offset.value = withTiming(visible ? 0 : viewportHeight.current, { ...motion, duration: visible ? 280 : 240 }, finished => {
+    const closeDuration = Platform.OS === 'ios' && !visible && Keyboard.isVisible() ? IOS_KEYBOARD_CLOSE_MS : 240;
+    offset.value = withTiming(visible ? 0 : viewportHeight.current, { ...motion, duration: visible ? 280 : closeDuration }, finished => {
       if (finished) runOnJS(visible ? didOpen : dismiss)();
     });
   }, [closing, didOpen, dismiss, offset, ready, visible]);
 
   const drag = Gesture.Pan().enabled(visible && opened)
     .activeOffsetY(6).failOffsetX([-16, 16])
-    .onStart(() => { dragOrigin.value = offset.value; })
+    .onStart(() => {
+      dragOrigin.value = offset.value;
+      // 끌어 내린 시트가 키보드 뒤로 들어가면 지도 위에 키보드만 남는다.
+      if (Platform.OS === 'ios') runOnJS(dismissKeyboard)();
+    })
     .onUpdate(event => { offset.value = Math.max(0, Math.min(height, dragOrigin.value + event.translationY)); })
     .onEnd((event, success) => {
       if (closing.value) return;
