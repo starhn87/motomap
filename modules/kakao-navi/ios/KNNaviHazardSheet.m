@@ -28,8 +28,22 @@ static const CGFloat KNNaviOptionIconSize=21;
 - (void)updateTitle:(NSString *)title detail:(NSString *)detail {
   if (self.closed || self.closing) return;
   if (title.length) { self.headingTitle = title; self.titleLabel.text = title; }
+  BOOL revealsDetail = detail.length && self.detailLabel.hidden;
   if (detail.length) { self.headingDetail = detail; self.detailLabel.text = detail; self.detailLabel.hidden = NO; }
   [self.view setNeedsLayout];
+  if (!self.appeared) return;
+  // 가격 줄이 붙어 커지는 높이를 올라오는 움직임에 이어 준다. 한 번에 바꾸면 시트가 튀어 보인다.
+  if (revealsDetail) self.detailLabel.alpha = 0;
+  [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled() ? 0 : 0.25 delay:0
+                      options:UIViewAnimationOptionAllowUserInteraction animations:^{
+    self.detailLabel.alpha = 1;
+    [self.view layoutIfNeeded];
+    [self.view layoutIfNeeded]; // 첫 배치에서 새 높이를 정하고 이어서 그 높이로 다시 놓는다
+  } completion:nil];
+  // 처음 보이는 줄은 날아오지 않고 제목 아래 제자리에서 나타난다.
+  if (revealsDetail) for (NSString *key in self.detailLabel.layer.animationKeys) {
+    if (![key hasPrefix:@"opacity"]) [self.detailLabel.layer removeAnimationForKey:key];
+  }
 }
 - (instancetype)initWithOptions:(NSArray<NSDictionary<NSString *,NSString *> *> *)options completion:(void (^)(NSInteger))completion {
   return [self initWithTitle:@"위험 제보" detail:@"유형을 선택하면 바로 제보돼요" options:options completion:completion];
@@ -79,6 +93,8 @@ static const CGFloat KNNaviOptionIconSize=21;
   self.sheet.layer.cornerRadius = 20;
   self.sheet.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
   self.sheet.accessibilityViewIsModal = YES;
+  // 화면에 붙은 뒤에야 아래에서 올린다. 그 전에 제자리에 한 번 그려지면 깜빡여 보인다.
+  self.sheet.hidden = YES;
   self.sheet.translatesAutoresizingMaskIntoConstraints = NO; [self.view addSubview:self.sheet];
   self.heightConstraint = [self.sheet.heightAnchor constraintEqualToConstant:480];
   [NSLayoutConstraint activateConstraints:@[
@@ -172,8 +188,9 @@ static const CGFloat KNNaviOptionIconSize=21;
 }
 - (void)viewDidAppear:(BOOL)animated {
   [super viewDidAppear:animated];
-  if (self.appeared) return; self.appeared = YES;
+  if (self.appeared || self.closing) return; self.appeared = YES;
   [self.view layoutIfNeeded]; self.sheet.transform = CGAffineTransformMakeTranslation(0,self.sheet.bounds.size.height);
+  self.sheet.hidden = NO;
   [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled() ? 0 : 0.25 animations:^{ self.sheet.transform = CGAffineTransformIdentity; self.backdrop.alpha = 1; }
                    completion:^(BOOL finished) { if (!self.closing) UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification,self.sheet); }];
 }
