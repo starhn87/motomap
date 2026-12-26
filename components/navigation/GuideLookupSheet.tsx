@@ -10,6 +10,9 @@ import { getKakaoNaviCapabilities } from '@/modules/kakao-navi';
 export const GUIDE_LOOKUP_ORIENTATIONS = ['portrait', 'landscape-left', 'landscape-right'] as const;
 // iOS 키보드는 약 0.5초에 걸쳐 내려간다. 시트가 먼저 빠지면 지도 위에 키보드만 떠 있어 함께 내려가게 한다.
 const IOS_KEYBOARD_CLOSE_MS = 450;
+// Android 키보드는 제자리에서 약 0.2초에 걸쳐 흐려진다. 그동안 시트가 키보드 자리를 덮고 있도록 천천히 출발해 빠르게 내려간다.
+const ANDROID_KEYBOARD_HIDE_MS = 200;
+const ANDROID_KEYBOARD_CLOSE = { duration: 340, easing: Easing.in(Easing.cubic) };
 const motion = { easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System };
 
 type Props = {
@@ -66,12 +69,19 @@ function SheetContent({ visible, landscape, inline, onClose, onShow, children, r
   const viewportHeight = useRef(height);
   const sheetHeight = useRef(0);
   if (visible) viewportHeight.current = height;
+  const keyboardHiddenAt = useRef(0);
   const showCallback = useRef(onShow);
   const [opened, setOpened] = useState(false);
   useEffect(() => { showCallback.current = onShow; }, [onShow]);
   const didOpen = useCallback(() => {
     setOpened(true);
     showCallback.current?.();
+  }, []);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    // 이 이벤트는 키보드가 흐려지기 시작할 때 온다.
+    const hide = Keyboard.addListener('keyboardDidHide', () => { keyboardHiddenAt.current = Date.now(); });
+    return () => hide.remove();
   }, []);
   useEffect(() => {
     if (visible) {
@@ -81,18 +91,31 @@ function SheetContent({ visible, landscape, inline, onClose, onShow, children, r
     } else {
       closing.value = true;
     }
-    const closeDuration = Platform.OS === 'ios' && !visible && Keyboard.isVisible() ? IOS_KEYBOARD_CLOSE_MS : 240;
-    offset.value = withTiming(visible ? 0 : viewportHeight.current, { ...motion, duration: visible ? 280 : closeDuration }, finished => {
+    const keyboardVisible = !visible && Keyboard.isVisible();
+    const closeDuration = Platform.OS === 'ios' && keyboardVisible ? IOS_KEYBOARD_CLOSE_MS : 240;
+    const androidKeyboard = Platform.OS === 'android' && !visible &&
+      (keyboardVisible || Date.now() - keyboardHiddenAt.current < ANDROID_KEYBOARD_HIDE_MS);
+    if (androidKeyboard) dismissKeyboard();
+    offset.value = withTiming(visible ? 0 : viewportHeight.current, {
+      ...motion, duration: visible ? 280 : closeDuration, ...(androidKeyboard && ANDROID_KEYBOARD_CLOSE),
+    }, finished => {
       if (finished) runOnJS(visible ? didOpen : dismiss)();
     });
   }, [closing, didOpen, dismiss, offset, ready, visible]);
 
+  // 가로에서는 키보드가 내려가면 위 여백이 커진다. Android에서 끄는 동안 시트가 손가락에서 떨어지지 않게 여백을 붙잡아 둔다.
+  const [compactHeld, setCompactHeld] = useState(false);
+  const startDrag = () => {
+    if (Platform.OS === 'android') setCompactHeld(compact);
+    dismissKeyboard();
+  };
+  const cancelDrag = () => setCompactHeld(false);
   const drag = Gesture.Pan().enabled(visible && opened)
     .activeOffsetY(6).failOffsetX([-16, 16])
     .onStart(() => {
       dragOrigin.value = offset.value;
       // 끌어 내린 시트가 키보드 뒤로 들어가면 지도 위에 키보드만 남는다.
-      if (Platform.OS === 'ios') runOnJS(dismissKeyboard)();
+      runOnJS(startDrag)();
     })
     .onUpdate(event => { offset.value = Math.max(0, Math.min(height, dragOrigin.value + event.translationY)); })
     .onEnd((event, success) => {
@@ -100,6 +123,7 @@ function SheetContent({ visible, landscape, inline, onClose, onShow, children, r
       if (success && (event.translationY >= 72 || (event.translationY >= 24 && event.velocityY >= 650))) {
         runOnJS(onClose)();
       } else {
+        runOnJS(cancelDrag)();
         offset.value = withTiming(0, { ...motion, duration: 180 });
       }
     });
@@ -108,7 +132,7 @@ function SheetContent({ visible, landscape, inline, onClose, onShow, children, r
   const manualKeyboardPadding = Platform.OS === 'android' && Boolean(inline) &&
     getKakaoNaviCapabilities().bridgeVersion >= 106;
   const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const compact = landscape && keyboardHeight > 0 && (inline || Platform.OS === 'android');
+  const compact = landscape && (keyboardHeight > 0 || compactHeld) && (inline || Platform.OS === 'android');
   useEffect(() => {
     if (!visible || (!manualKeyboardPadding && (!landscape || (!inline && Platform.OS !== 'android')))) return;
     setKeyboardHeight(Keyboard.metrics()?.height ?? 0);

@@ -261,7 +261,7 @@ test('안내 안에 붙는 검색·주유소 시트는 별도 모달을 띄우�
       'react-native': { Modal: 'Modal', Platform: { OS: 'android' }, useWindowDimensions: () => ({ height: 400 }),
         StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles } },
       'react-native-gesture-handler': { GestureHandlerRootView: 'GestureRoot', Gesture: { Pan: () => pan } },
-      'react-native-reanimated': { __esModule: true, default: { View: 'Animated.View' }, Easing: { out: () => null },
+      'react-native-reanimated': { __esModule: true, default: { View: 'Animated.View' }, Easing: { in: () => null, out: () => null },
         ReduceMotion: { System: 'system' }, useSharedValue: (value: unknown) => ({ value }), useAnimatedStyle: () => ({}) },
       'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, left: 35, right: 8, bottom: 0 }) },
       '@/constants/Colors': { light: { background: 'white', textSecondary: 'gray' } },
@@ -292,9 +292,9 @@ test('안내 안에 붙는 검색·주유소 시트는 별도 모달을 띄우�
   assert.equal(Object.assign({}, ...typing.props.children[2].props.style).paddingBottom, 300);
 });
 
-test('iPhone에서 키보드가 떠 있으면 시트는 키보드와 함께 천천히 내려가고, 끌기 시작하면 키보드를 내린다', () => {
-  const close = (os: string, keyboard: boolean) => {
-    const durations: number[] = [];
+test('키보드가 떠 있으면 시트는 키보드가 사라질 때까지 그 자리를 덮으며 내려가고, 끌기 시작하면 키보드를 내린다', () => {
+  const close = (os: string, keyboard: boolean, justHidden = false) => {
+    const timings: unknown[] = [];
     let dismissed = 0, startDrag = () => {};
     const pan: any = {};
     for (const name of ['enabled', 'activeOffsetY', 'failOffsetX', 'onUpdate', 'onEnd']) pan[name] = () => pan;
@@ -306,13 +306,14 @@ test('iPhone에서 키보드가 떠 있으면 시트는 키보드와 함께 천�
           useEffect: (run: () => void) => { run(); }, useRef: (current: unknown) => ({ current }) },
         'react-native': { Modal: 'Modal', Platform: { OS: os }, useWindowDimensions: () => ({ height: 874 }),
           BackHandler: { addEventListener: () => ({ remove() {} }) },
-          Keyboard: { isVisible: () => keyboard, dismiss: () => { dismissed += 1; } },
+          Keyboard: { isVisible: () => keyboard, dismiss: () => { dismissed += 1; },
+            addListener: (_: string, hidden: () => void) => { if (justHidden) hidden(); return { remove() {} }; } },
           StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles } },
         'react-native-gesture-handler': { GestureHandlerRootView: 'GestureRoot', Gesture: { Pan: () => pan } },
-        'react-native-reanimated': { __esModule: true, default: { View: 'Animated.View' }, Easing: { out: () => null },
+        'react-native-reanimated': { __esModule: true, default: { View: 'Animated.View' }, Easing: { cubic: 'cubic', in: () => 'in', out: () => 'out' },
           ReduceMotion: { System: 'system' }, useSharedValue: (value: unknown) => ({ value }), useAnimatedStyle: () => ({}),
           runOnJS: (callback: unknown) => callback,
-          withTiming: (_: number, options: { duration: number }) => { durations.push(options.duration); } },
+          withTiming: (_: number, options: { duration: number; easing: string }) => { timings.push(options.duration, options.easing); } },
         'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 34 }) },
         '@/constants/Colors': { light: { background: 'white', textSecondary: 'gray' } },
         '@/components/useColorScheme': { useColorScheme: () => 'light' },
@@ -320,10 +321,13 @@ test('iPhone에서 키보드가 떠 있으면 시트는 키보드와 함께 천�
       });
     const inline = Sheet({ visible: false, landscape: false, inline: true, onClose() {}, children: null });
     (inline.props.children.type as (props: object) => Element)(inline.props.children.props);
+    const dismissedOnClose = dismissed;
     startDrag();
-    return [durations.at(-1), dismissed];
+    return [...timings, dismissedOnClose, dismissed - dismissedOnClose];
   };
-  assert.deepEqual(close('ios', true), [450, 1]);
-  assert.deepEqual(close('ios', false), [240, 1]);
-  assert.deepEqual(close('android', true), [240, 0]);
+  assert.deepEqual(close('ios', true), [450, 'out', 0, 1]);
+  assert.deepEqual(close('ios', false), [240, 'out', 0, 1]);
+  assert.deepEqual(close('android', true), [340, 'in', 1, 1]);
+  assert.deepEqual(close('android', false), [240, 'out', 0, 1]);
+  assert.deepEqual(close('android', false, true), [340, 'in', 1, 1], '막 내려가기 시작한 키보드도 아직 화면에 보인다');
 });
