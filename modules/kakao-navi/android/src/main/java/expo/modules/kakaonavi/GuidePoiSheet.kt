@@ -26,6 +26,8 @@ import kotlin.math.roundToInt
 
 private const val OPEN_MS = 250L
 private const val CLOSE_MS = 200L
+/** 한 줄 버튼의 아이콘 크기. 글자 크기 설정을 따라 같이 커진다. */
+private const val ROW_ICON_RATIO = 1.3f
 
 /** iOS 선택 시트([KNNaviHazardSheet])와 같은 주간, 야간 색. */
 private enum class PoiSheetTone(val sheet: Int, val ink: Int, val muted: Int, val option: Int, val stroke: Int, val cancel: Int) {
@@ -76,6 +78,7 @@ internal class GuidePoiSheet(
     // 올라오기 전에 제자리에 한 번 그려지면 깜빡여 보인다.
     visibility = INVISIBLE
   }
+  private val cancel = cancelButton()
   private var shownHeight = 0
 
   init {
@@ -87,7 +90,7 @@ internal class GuidePoiSheet(
       addView(options(choices), ViewGroup.LayoutParams(-1, -2))
       // 큰 글씨나 낮은 화면에서는 선택지만 줄어들어 스크롤된다. 취소는 늘 보인다.
     }, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(12) })
-    sheet.addView(cancelButton(), LinearLayout.LayoutParams(-1, -2))
+    sheet.addView(cancel, LinearLayout.LayoutParams(-1, -2))
     ViewCompat.setAccessibilityPaneTitle(sheet, title)
     ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
       val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -196,33 +199,54 @@ internal class GuidePoiSheet(
 
   private fun options(choices: List<GuidePoiOption>) = LinearLayout(context).apply {
     choices.forEachIndexed { index, choice ->
-      addView(option(choice.label, choice.icon, index),
+      addView(if (choice == GuidePoiOption.REMOVE_VIA) rowOption(choice.label, choice.icon, index) else option(choice.label, choice.icon, index),
         LinearLayout.LayoutParams(0, -1, 1f).apply { if (index > 0) marginStart = dp(8) })
     }
   }
 
-  private fun option(text: String, icon: Int, index: Int) = object : LinearLayout(context) {
-    override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
-  }.apply {
+  private fun option(text: String, icon: Int, index: Int) = optionBox(text, index).apply {
     orientation = LinearLayout.VERTICAL
-    gravity = Gravity.CENTER
     minimumHeight = dp(72)
     setPadding(dp(8), dp(12), dp(8), dp(12))
+    addView(optionIcon(icon), LinearLayout.LayoutParams(dp(25), dp(25)))
+    addView(label(text, 15, 400).apply { gravity = Gravity.CENTER },
+      LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(5) })
+  }
+
+  /** 하나뿐인 선택지는 아이콘과 글자를 한 줄에 놓고 아래 취소 버튼과 높이를 맞춘다. */
+  private fun rowOption(text: String, icon: Int, index: Int) = optionBox(text, index).apply {
+    minimumHeight = maxOf(cancel.minimumHeight, cancel.lineHeight + cancel.paddingTop + cancel.paddingBottom)
+    setPadding(dp(8), 0, dp(8), 0)
+    val title = TextView(context).apply {
+      this.text = text
+      buttonStyle()
+      setTextColor(tone.ink)
+      // 글자보다 큰 아이콘이 취소보다 버튼을 높이지 않게 위아래 여백은 글자에만 둔다.
+      setPadding(0, dp(8), 0, dp(8))
+    }
+    val size = (title.textSize * ROW_ICON_RATIO).roundToInt()
+    addView(optionIcon(icon), LinearLayout.LayoutParams(size, size))
+    addView(title, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+  }
+
+  private fun optionBox(text: String, index: Int) = object : LinearLayout(context) {
+    override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
+  }.apply {
+    gravity = Gravity.CENTER
     background = pressable(tone.option, tone.stroke)
     isFocusable = true
     contentDescription = text
-    addView(ImageView(context).apply {
-      setImageResource(icon)
-      imageTintList = ColorStateList.valueOf(tone.ink)
-    }, LinearLayout.LayoutParams(dp(25), dp(25)))
-    addView(label(text, 15, 400).apply { gravity = Gravity.CENTER },
-      LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(5) })
     setOnClickListener { close(index) }
+  }
+
+  private fun optionIcon(icon: Int) = ImageView(context).apply {
+    setImageResource(icon)
+    imageTintList = ColorStateList.valueOf(tone.ink)
   }
 
   private fun cancelButton() = Button(context).apply {
     text = "취소"
-    style(17, 700)
+    buttonStyle()
     setTextColor(tone.ink)
     isAllCaps = false
     stateListAnimator = null
@@ -243,6 +267,9 @@ internal class GuidePoiSheet(
   }
 
   private fun dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
+
+  /** 한 줄 버튼의 글자. 취소와 경유지 삭제가 같이 쓴다. */
+  private fun TextView.buttonStyle() = style(17, 700)
 
   private fun TextView.style(size: Int, weight: Int) {
     setTextSize(TypedValue.COMPLEX_UNIT_SP, size.toFloat())
