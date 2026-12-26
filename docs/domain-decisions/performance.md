@@ -417,3 +417,21 @@ iPhone 16 시뮬레이터의 Release 네이티브 빌드에서 공개 좌표의 
 - **업데이트 확인 중에 로그인 복원을 먼저 시작하기.** 토큰을 새로 받는 도중 업데이트로 앱이 다시 시작하면 로그인이 풀릴 수 있다.
 
 남은 대기: 서비스 상태 응답이 0.8~1.7초로 가장 길다. 개발 컴퓨터에서 직접 불러도 0.5~1.3초여서 앱이 아니라 서버 쪽에서 줄여야 한다.
+
+## PERF-013 — 시작할 때 최소 버전은 서울 서버에서 읽고, 업데이트 확인에는 시간 한도를 둔다
+
+- 날짜: 2026-12-26
+- 상태: 활성, 사용자 승인("1,2,4번 작업해")
+- 부분 대체: OPS-014의 시작 시 `service-status` 조회, PERF-012의 남은 대기
+- 관련: `app/_layout.tsx`, `lib/startupPolicy.ts`, `lib/settleWithin.ts`, `tests/startupPolicy.test.ts`, `tests/resumeRootStartup.test.ts`
+
+앱은 시작할 때마다 `motomap.kr/service-status`를 기다렸다. 이 주소는 한국에서 불러도 Cloudflare 시애틀(SEA)을 거쳐 처리됐다.
+같은 컴퓨터에서 새 연결로 12번씩 잰 중간값은 `service-status` 0.41초, Supabase의 최소 버전 정책 조회 0.16초였다.
+OPS-014 이후 시작 화면이 쓰는 값은 최소 버전뿐이고, 같은 값이 `app_compatibility_policy`에 이미 있다.
+
+- 두 앱 모두 `app_compatibility_policy`의 최소 버전만 읽는다. 재시도를 합쳐 3초를 넘기지 않는다(전에는 3초씩 두 번).
+- 로그인 복원을 앞당기지 않도록 Supabase 클라이언트가 아니라 공개 키로 직접 읽는다. 업데이트 재시작이 토큰 갱신과 겹치면 로그인이 풀릴 수 있다(PERF-012 기각안).
+- 행이 없는 응답은 연결 성공이다. 운영 표에는 아직 Android 행이 없으므로 이를 실패로 보면 Android가 OTA를 받지 못한다.
+- 업데이트 확인은 3초, 내려받기는 10초까지만 기다린다. iOS의 기본 한도는 60초였다. 넘기면 설치된 버전으로 시작하고,
+  뒤늦게 받은 업데이트는 사용 중에 적용하지 않고 다음 실행에 맡긴다.
+- 강제 업데이트가 필요하면 `app_compatibility_policy.minimum_supported_version`을 올린다. `service-status`는 구버전 앱을 위해 그대로 둔다.

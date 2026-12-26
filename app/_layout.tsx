@@ -10,9 +10,9 @@ import { captureHandledException } from '@/lib/errorTracking';
 import ServiceLoadingScreen from '@/components/ServiceLoadingScreen';
 import ServiceResumeScreen from '@/components/ServiceResumeScreen';
 import { getStoreUrl } from '@/constants/app';
-import { fetchAppCompatibilityPolicy } from '@/lib/appCompatibility';
 import { getInstalledAppVersion } from '@/lib/appVersion';
-import { fetchServiceStatus, resolveServiceGate } from '@/lib/serviceStatus';
+import { settleWithin } from '@/lib/settleWithin';
+import { fetchStartupPolicy, resolveServiceGate } from '@/lib/startupPolicy';
 import { scheduleStartupSplashHide, STARTUP_SPLASH_FADE_MS } from '@/lib/startupSplash';
 import { setupResumeStoreLink } from '@/lib/setupServiceResumeNotification';
 
@@ -33,11 +33,14 @@ SplashScreen.setOptions({ fade: true, duration: STARTUP_SPLASH_FADE_MS });
 // 최소 버전 확인 뒤에 지도·인증·분석을 시작한다.
 const ActiveRootLayout = lazy(() => import('@/components/ActiveRootLayout'));
 
+// 서버가 답하지 않아도 로고에서 오래 멈추지 않는다. 늦게 받은 업데이트는 다음 실행에 적용된다(PERF-013).
+const UPDATE_CHECK_LIMIT_MS = 3000;
+const UPDATE_DOWNLOAD_LIMIT_MS = 10000;
+
 type GateStage = 'checking' | 'update' | 'active';
 
 export default function RootLayout() {
   const [stage, setStage] = useState<GateStage>('checking');
-  const [storeUrl, setStoreUrl] = useState(() => getStoreUrl(Platform.OS));
   const requestSequence = useRef(0);
   const resumeController = useRef<ReturnType<typeof setupResumeStoreLink> | null>(null);
   const startupStartedAt = useRef(performance.now());
@@ -47,18 +50,11 @@ export default function RootLayout() {
   async function checkStatus() {
     const requestId = ++requestSequence.current;
     setStage('checking');
-    // 서로 기다릴 필요가 없는 두 확인을 함께 시작한다. 결과는 상태와 최소 버전을 확인한 뒤에만 쓴다(PERF-012).
-    const updateCheck = __DEV__ ? null : Updates.checkForUpdateAsync();
-    updateCheck?.catch(() => {});
-    const [status, androidPolicy] = await Promise.all([
-      fetchServiceStatus(),
-      Platform.OS === 'android' ? fetchAppCompatibilityPolicy() : null,
-    ]);
+    // 서로 기다릴 필요가 없는 두 확인을 함께 시작한다. 결과는 최소 버전을 확인한 뒤에만 쓴다(PERF-012).
+    const updateCheck = __DEV__ ? null : settleWithin(Updates.checkForUpdateAsync(), UPDATE_CHECK_LIMIT_MS);
+    const policy = await fetchStartupPolicy(Platform.OS);
     if (requestId !== requestSequence.current) return;
-    if (status && Platform.OS !== 'android') setStoreUrl(status.storeUrl);
-    const gate = resolveServiceGate(
-      status, getInstalledAppVersion(), Platform.OS, androidPolicy?.minimumSupportedVersion,
-    );
+    const gate = resolveServiceGate(getInstalledAppVersion(), Platform.OS, policy?.minimumVersion);
     if (gate !== 'check-update') {
       setStage(gate);
       return;
@@ -73,8 +69,8 @@ export default function RootLayout() {
       return;
     }
 
-    // 상태 조회에 실패하면 OTA까지 기다리지 않고 설치된 지원 버전으로 시작한다.
-    if (!status || !updateCheck) {
+    // 서버에 연결하지 못하면 OTA까지 기다리지 않고 설치된 지원 버전으로 시작한다.
+    if (!policy || !updateCheck) {
       setStage('active');
       return;
     }
@@ -82,10 +78,10 @@ export default function RootLayout() {
     try {
       const update = await updateCheck;
       if (requestId !== requestSequence.current) return;
-      if (update.isAvailable) {
-        const downloaded = await Updates.fetchUpdateAsync();
+      if (update?.isAvailable) {
+        const downloaded = await settleWithin(Updates.fetchUpdateAsync(), UPDATE_DOWNLOAD_LIMIT_MS);
         if (requestId !== requestSequence.current) return;
-        if (!downloaded.isNew) {
+        if (!downloaded?.isNew) {
           setStage('active');
           return;
         }
@@ -136,7 +132,7 @@ export default function RootLayout() {
   } else if (stage === 'checking') {
     content = <ServiceLoadingScreen />;
   } else {
-    content = <ServiceResumeScreen storeUrl={storeUrl} />;
+    content = <ServiceResumeScreen storeUrl={getStoreUrl(Platform.OS)} />;
   }
 
   return (

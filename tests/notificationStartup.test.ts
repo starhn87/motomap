@@ -23,9 +23,9 @@ async function startup(outcomes: ResumeStartupOutcome[]) {
     '@/components/ErrorFallback': { ErrorFallback: () => null },
     '@/lib/errorTracking': { captureHandledException() {} },
     '@/constants/app': appConstants,
-    '@/lib/appCompatibility': { fetchAppCompatibilityPolicy: async () => null },
     '@/lib/appVersion': { getInstalledAppVersion: () => '1.2.8' },
-    '@/lib/serviceStatus': { fetchServiceStatus: async () => ({}), resolveServiceGate: () => 'check-update' },
+    '@/lib/startupPolicy': { fetchStartupPolicy: async () => ({ minimumVersion: null }), resolveServiceGate: () => 'check-update' },
+    '@/lib/settleWithin': { settleWithin: (work: Promise<unknown>) => work },
     '@/lib/startupSplash': { scheduleStartupSplashHide() {}, STARTUP_SPLASH_FADE_MS: 180 },
     '@/lib/setupServiceResumeNotification': { setupResumeStoreLink: () => ({ dispose() {}, settleStartup: async () => outcomes.shift() ?? 'none' }) },
   }, { __DEV__: false, performance: { now: () => 0 } });
