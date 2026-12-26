@@ -50,3 +50,29 @@ export function isSameExternalPlace(
       normalizePlaceName(place.name.normalize('NFKC')) !== normalizePlaceName(external.placeName.normalize('NFKC'))) return false;
   return isSamePlace(place, { ...external, name: external.placeName });
 }
+
+/**
+ * 경로 지점이 등록 장소와 같은 곳이면 그 장소. 지점은 검색이나 즐겨찾기로 골라 등록 장소 ID가 없거나
+ * 좌표가 조금 다를 수 있다. '집'처럼 짧은 이름은 옆 가게 이름에 들어 있을 수 있어 완전히 같을 때만 본다.
+ */
+export function findRegisteredPlace<T extends MapNamedPoint & { id: string }>(
+  point: MapNamedPoint & { placeId?: string },
+  places: readonly T[],
+): T | undefined {
+  const byId = point.placeId && places.find((place) => place.id === point.placeId);
+  if (byId) return byId;
+  let nearest: T | undefined;
+  let nearestDistance = Infinity;
+  for (const place of places) {
+    const distance = approxMeters(point, place);
+    if (distance > 150 || distance >= nearestDistance) continue;
+    const name = normalizePlaceName(point.name.normalize('NFKC'));
+    const placeName = normalizePlaceName(place.name.normalize('NFKC'));
+    const sameName = name === placeName ||
+      (Math.min(name.length, placeName.length) >= 4 && (name.includes(placeName) || placeName.includes(name)));
+    if (distance >= 10 && !sameName) continue;
+    nearest = place;
+    nearestDistance = distance;
+  }
+  return nearest;
+}

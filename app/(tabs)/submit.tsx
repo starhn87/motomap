@@ -13,13 +13,13 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Text, TextInput } from '@/components/ui/AppText';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto';
 import { pickImages, uploadImage, removeUploadedImage } from '@/lib/uploadImage';
 import PhotoDragList from '@/components/review/PhotoDragList';
 import ImageViewer from '@/components/ui/ImageViewer';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import BackIcon from '@/components/ui/BackIcon';
 
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -34,7 +34,7 @@ import LoginPrompt from '@/components/auth/LoginPrompt';
 import SubmitFeedback from '@/components/submit/SubmitFeedback';
 import SubmitHazard from '@/components/submit/SubmitHazard';
 import AddressSearchModal from '@/components/submit/AddressSearchModal';
-import { withNativeTabScreen } from '@/components/navigation/NativeTabScreen';
+import { useTabHeaderLeft, withNativeTabScreen } from '@/components/navigation/NativeTabScreen';
 import { TabScrollSpacer } from '@/components/navigation/tabOcclusion';
 import { HeaderInsetContext, useContentHeaderInset } from '@/components/navigation/headerInset';
 import HeaderBackdrop from '@/components/ui/HeaderBackdrop';
@@ -436,22 +436,25 @@ function SubmitScreen() {
     }
   }, [prefillSource, prefillTs]);
 
-  const backToPlace = canReturnToPlace && (
+  // 돌아가기 버튼은 제목 행의 왼쪽에 둔다. 처리 함수만 매번 갱신해 버튼은 다시 만들지 않는다.
+  const returnToPlace = useRef(() => {});
+  returnToPlace.current = () => {
+    setCanReturnToPlace(false);
+    if (prefillName && prefillLat && prefillLng) router.navigate({ pathname: '/', params: {
+      kakaoName: prefillName, kakaoAddress: prefillAddress, kakaoLat: prefillLat, kakaoLng: prefillLng,
+      kakaoPhone: returnPhone, kakaoId: returnProviderId, kakaoUrl: returnPlaceUrl,
+      kakaoCategoryCode: undefined, kakaoCategoryName: undefined,
+      generalPlaceId: returnGeneralPlaceId, focusTs: String(Date.now()), focusInstant: '1',
+      focusPlaceId: undefined, focusReviewId: undefined, focusSource: undefined,
+    } });
+  };
+  useTabHeaderLeft(useMemo(() => canReturnToPlace ? (
     <Pressable accessibilityRole="button" accessibilityLabel="장소 상세로 돌아가기"
-      onPress={() => {
-        setCanReturnToPlace(false);
-        if (prefillName && prefillLat && prefillLng) router.navigate({ pathname: '/', params: {
-          kakaoName: prefillName, kakaoAddress: prefillAddress, kakaoLat: prefillLat, kakaoLng: prefillLng,
-          kakaoPhone: returnPhone, kakaoId: returnProviderId, kakaoUrl: returnPlaceUrl,
-          kakaoCategoryCode: undefined, kakaoCategoryName: undefined,
-          generalPlaceId: returnGeneralPlaceId, focusTs: String(Date.now()), focusInstant: '1',
-          focusPlaceId: undefined, focusReviewId: undefined, focusSource: undefined,
-        } });
-      }}
-      style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-      <Ionicons name="chevron-back" size={24} color={colors.text} />
+      onPress={() => returnToPlace.current()}
+      style={[styles.headerBack, Platform.OS === 'android' && { marginLeft: 4 }]}>
+      <BackIcon color={colors.text} />
     </Pressable>
-  );
+  ) : null, [canReturnToPlace, colors.text]));
 
   // 도착·일반 장소·빈 검색에서 들어온 제보가 로그인 벽에 막히면 버튼 시도가 없다.
   useEffect(() => {
@@ -480,11 +483,7 @@ function SubmitScreen() {
 
   if (!user) {
     return <View style={{ flex: 1, backgroundColor: colors.background }}>
-      {backToPlace && <View style={{ paddingTop: headerInset, paddingLeft: 12 }}>{backToPlace}</View>}
-      {/* 돌아가기 버튼이 헤더 자리를 이미 비웠으면 한 번 더 띄우지 않는다. */}
-      <HeaderInsetContext.Provider value={backToPlace ? 0 : headerInset}>
-        <LoginPrompt message="로그인하고 제보하세요." />
-      </HeaderInsetContext.Provider>
+      <LoginPrompt message="로그인하고 제보하세요." />
     </View>;
   }
 
@@ -499,7 +498,6 @@ function SubmitScreen() {
       style={[styles.tabRow, fixedSelector ? styles.fixedTabRow : [styles.overlayTabRow, { top: headerInset }]]}
       onLayout={fixedSelector ? undefined : event => setTabHeight(event.nativeEvent.layout.height)}>
       {!fixedSelector && <HeaderBackdrop />}
-      {backToPlace}
       {fixedSelector ? renderTabs() : (
         <View style={styles.iosSegments}>
           {renderNativeSegments ? (
@@ -533,6 +531,7 @@ export default withNativeTabScreen(SubmitScreen, { title: '제보' });
 const styles = StyleSheet.create({
   container: { flex: 1 },
   overlayTabRow: { position: 'absolute', left: 0, right: 0, zIndex: 5, overflow: 'hidden' },
+  headerBack: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   fixedTabRow: { paddingHorizontal: 16 },
   tabRow: {
     flexDirection: 'row',

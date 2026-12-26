@@ -92,7 +92,7 @@ test('iOS 제보 세그먼트가 입력을 직접 받아 폼을 바꾼다', () =
   const tablist = renderPart('app/(tabs)/submit.tsx', node => ts.isParenthesizedExpression(node)
     && ts.isVariableDeclaration(node.parent) && node.parent.name.getText() === 'selector', {
     fixedSelector: false, focused: true, headerInset: 0, setTabHeight() {}, HeaderBackdrop: 'Backdrop',
-    backToPlace: null, renderNativeSegments: true, NativeChoiceControl: 'NativeChoiceControl',
+    renderNativeSegments: true, NativeChoiceControl: 'NativeChoiceControl',
     submitType: selected, setSubmitType: selectType, SUBMIT_OPTIONS: options,
     renderTabs: () => assert.fail('네이티브 컨트롤 위에 탭 버튼이 겹치면 안 됨'),
   });

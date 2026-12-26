@@ -11,7 +11,7 @@ import {
 } from '@mj-studio/react-native-naver-map';
 
 import { approxMeters } from '@/lib/distance';
-import { findPlaceAtMapSymbol } from '@/lib/searchMatching';
+import { findPlaceAtMapSymbol, findRegisteredPlace } from '@/lib/searchMatching';
 import { latLngsFromFlat, type BikeRoute, type RoutePriority } from '@/modules/kakao-navi';
 import type { NavTarget } from '@/lib/navigation';
 import type { TrafficPart } from '@/lib/api/directions';
@@ -58,18 +58,6 @@ const ORIGIN_LABEL_SPOTS = [
   { align: 'Top', x: 0, y: -26 },
 ] as const;
 const NO_ALTERNATIVES: { value: RoutePriority; route: BikeRoute }[] = [];
-
-function matchesGoal(
-  goal: NavTarget,
-  latitude: number,
-  longitude: number,
-  placeId?: string,
-) {
-  return (
-    (!!placeId && placeId === goal.placeId) ||
-    approxMeters({ latitude, longitude }, goal) < 10
-  );
-}
 
 // 미리보기 지도 — 경로선(혼잡색), 출발 도트, 경유지 번호, 경로 주변의 등록
 // 장소·즐겨찾기 마커까지 이 안에서 그린다. 화면(NaviScreen)은 지점과 경로만
@@ -165,25 +153,21 @@ export default function PreviewMap({
     const places = (nearbyPlaces ?? []).filter((place) =>
       isInMapRenderWindow(place, mapCenter),
     );
+    // 등록 장소로 이미 그린 곳에 일반 장소 즐겨찾기를 겹쳐 그리지 않는다.
     const favs = (favorites?.general ?? []).filter((favorite) =>
-      isInMapRenderWindow(favorite, mapCenter),
+      isInMapRenderWindow(favorite, mapCenter) && !findRegisteredPlace(favorite, places),
     );
     return { places, favs };
   }, [nearbyPlaces, favorites, mapCenter]);
   const favoriteIds = useMemo(() => new Set(favorites?.placeIds ?? []), [favorites]);
 
-  // 도착지 자리에 등록 장소·즐겨찾기 마커가 이미 있으면 슬레이트 핀은 접는다 —
-  // 하단 앵커 핀 두 장이 같은 좌표에 겹치면 위 것만 보여 그리는 의미가 없고,
-  // 그 장소의 진짜 마커가 정체성을 더 잘 말해 준다. 10m: 같은 DB 좌표만 매칭
-  // (더 넓히면 옆 가게 핀을 도착지로 오독할 수 있다).
-  const goalCovered = useMemo(() => {
-    return (
-      visibleOnMap.places.some((pl) =>
-        matchesGoal(goal, pl.latitude, pl.longitude, pl.id),
-      ) ||
-      visibleOnMap.favs.some((f) => matchesGoal(goal, f.latitude, f.longitude))
-    );
-  }, [visibleOnMap, goal]);
+  // 도착지가 등록 장소면 어떤 길로 골랐든 등록 장소 마커를 선택 핀으로 키우고 슬레이트 핀은 접는다.
+  // 검색이나 즐겨찾기로 고른 도착지는 등록 장소 ID가 없고 좌표도 조금 달라 이름까지 함께 본다.
+  // 등록 장소가 아니면 같은 자리(10m)의 즐겨찾기 마커가 대신한다.
+  const goalPlaceId = useMemo(() => findRegisteredPlace(goal, visibleOnMap.places)?.id, [visibleOnMap, goal]);
+  const goalFavoriteId = useMemo(() => goalPlaceId ? undefined
+    : visibleOnMap.favs.find((favorite) => approxMeters(favorite, goal) < 10)?.id, [visibleOnMap, goal, goalPlaceId]);
+  const goalCovered = !!goalPlaceId || !!goalFavoriteId;
 
   // 핀은 도로 위가 아니라 실제 지점에 찍히므로 경로선만 맞추면 도로에서 떨어진
   // 출발·도착지가 카드 밑으로 들어간다. 그려지는 지점을 모두 범위에 넣는다.
@@ -447,7 +431,7 @@ export default function PreviewMap({
       {/* 미리보기에서도 등록 장소를 합치지 않는다. 경로 주변 장소는 원형,
           현재 목적지만 선택 핀으로 표시해 메인 지도와 의미를 맞춘다. */}
       {visibleOnMap.places.map((place) => {
-        const isGoal = matchesGoal(goal, place.latitude, place.longitude, place.id);
+        const isGoal = place.id === goalPlaceId;
         const isFavorite = favoriteIds.has(place.id);
         return (
           <NaverMapMarkerOverlay
@@ -483,7 +467,7 @@ export default function PreviewMap({
         );
       })}
       {visibleOnMap.favs.map((favorite) => {
-        const isGoal = matchesGoal(goal, favorite.latitude, favorite.longitude);
+        const isGoal = favorite.id === goalFavoriteId;
         return (
           <NaverMapMarkerOverlay
             key={`fav:${favorite.id}`}

@@ -46,6 +46,7 @@ import { useMapStore } from '@/stores/useMapStore';
 import { useThemeStore } from '@/stores/useThemeStore';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
 import { createAnalyticsId, track } from '@/lib/analytics';
+import Collapsible from '@/components/ui/Collapsible';
 import Skeleton from '@/components/ui/Skeleton';
 import {
   loadRecentSearches,
@@ -62,7 +63,7 @@ import GlassButton from '@/components/ui/GlassButton';
 import BackIcon from '@/components/ui/BackIcon';
 import AndroidSearchBar, { androidSearchInputStyle } from '@/components/search/AndroidSearchBar';
 
-// 검색 전용 화면 — 입력 전에는 최근 검색·즐겨찾기·추천 목적지를 모아 보여주고,
+// 검색 전용 화면 — 입력 전에는 최근 검색·추천 목적지를 모아 보여주고,
 // 2자 이상 입력하면 통합 검색 결과로 전환된다. 장소 선택은 지도 탭의
 // focusPlaceId 파라미터(승인 푸시 딥링크와 같은 경로)로 전달한다.
 
@@ -218,6 +219,21 @@ export default function SearchScreen() {
   const [recentExpanded, setRecentExpanded] = useState(false);
   const [recentLoading, setRecentLoading] = useState(true);
   const recentEdited = useRef(false);
+  // 지운 항목은 저장 목록에서 바로 빼고, 화면에서는 다 접힌 뒤에 뺀다.
+  const [removingRecent, setRemovingRecent] = useState<ReadonlySet<string>>(new Set());
+  const keptRecent = recent.filter((entry) => !removingRecent.has(recentKey(entry)));
+  const previewRecent = new Set(keptRecent.slice(0, RECENT_PREVIEW_COUNT));
+  const recentRows = recentExpanded ? recent
+    : recent.filter((entry) => previewRecent.has(entry) || removingRecent.has(recentKey(entry)));
+  const removeRecent = (key: string) => {
+    recentEdited.current = true;
+    setRemovingRecent((current) => new Set(current).add(key));
+    void saveRecentSearches(keptRecent.filter((entry) => recentKey(entry) !== key));
+  };
+  const dropRecent = (key: string) => {
+    setRecent((current) => current.filter((entry) => recentKey(entry) !== key));
+    setRemovingRecent((current) => { const next = new Set(current); next.delete(key); return next; });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -247,6 +263,7 @@ export default function SearchScreen() {
     const clear = () => {
       recentEdited.current = true;
       setRecent([]);
+      setRemovingRecent(new Set());
       setRecentExpanded(false);
       void clearRecentSearches();
     };
@@ -738,7 +755,7 @@ export default function SearchScreen() {
       ) : landingLoading ? (
         <SearchLandingSkeleton />
       ) : (
-        // 입력 전 — AI 추천 · 최근 검색 · 즐겨찾기 · 추천 목적지
+        // 입력 전 — AI 추천 · 최근 검색 · 추천 목적지. 즐겨찾기는 위의 버튼으로 본다.
         <ScrollView
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -768,7 +785,7 @@ export default function SearchScreen() {
 
           {recent.length > 0 && (
             <>
-              {sectionTitle(
+              <Collapsible open={keptRecent.length > 0}>{sectionTitle(
                 '최근 검색',
                 <Pressable
                   hitSlop={8}
@@ -777,12 +794,14 @@ export default function SearchScreen() {
                     지우기
                   </Text>
                 </Pressable>,
-              )}
-              {(recentExpanded ? recent : recent.slice(0, RECENT_PREVIEW_COUNT)).map((entry) => {
+              )}</Collapsible>
+              {recentRows.map((entry) => {
                 const key = recentKey(entry);
                 return (
+                  // 앞의 항목이 접히는 만큼 다음 항목이 펼쳐져 아래 내용이 튀지 않는다.
+                  <Collapsible key={key} open={!removingRecent.has(key)} animateIn={!recentExpanded && removingRecent.size > 0}
+                    onClosed={() => dropRecent(key)}>
                   <Pressable
-                    key={key}
                     onPress={() => {
                       if (entry.type === 'place') goToPlace(entry.place);
                       else if (entry.type === 'riding') goToRidingGuide(entry.id, entry.name);
@@ -820,26 +839,23 @@ export default function SearchScreen() {
                     </View>
                     <Pressable
                       hitSlop={8}
-                      onPress={() => {
-                        recentEdited.current = true;
-                        const next = recent.filter((item) => recentKey(item) !== key);
-                        setRecent(next);
-                        void saveRecentSearches(next);
-                      }}
+                      onPress={() => removeRecent(key)}
                       style={styles.removeButton}>
                       <CloseIcon size={15} color={colors.textSecondary} />
                     </Pressable>
                   </Pressable>
+                  </Collapsible>
                 );
               })}
               {recent.length > RECENT_PREVIEW_COUNT && (
+                <Collapsible open={keptRecent.length > RECENT_PREVIEW_COUNT}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ expanded: recentExpanded }}
                   onPress={() => setRecentExpanded((value) => !value)}
                   style={({ pressed }) => [styles.recentToggle, { opacity: pressed ? 0.6 : 1 }]}>
                   <Text style={[styles.sectionAction, { color: colors.textSecondary }]}>
-                    {recentExpanded ? '접기' : `펼치기 (${recent.length - RECENT_PREVIEW_COUNT})`}
+                    {recentExpanded ? '접기' : `펼치기 (${Math.max(1, keptRecent.length - RECENT_PREVIEW_COUNT)})`}
                   </Text>
                   <Ionicons
                     name={recentExpanded ? 'chevron-up' : 'chevron-down'}
@@ -847,58 +863,8 @@ export default function SearchScreen() {
                     color={colors.textSecondary}
                   />
                 </Pressable>
+                </Collapsible>
               )}
-            </>
-          )}
-
-          {!!user &&
-            ((favorites?.places.length ?? 0) + (favorites?.general.length ?? 0)) > 0 && (
-            <>
-              {sectionTitle(
-                '⭐ 즐겨찾기',
-                <Pressable hitSlop={8} onPress={() => router.push('/favorites')}>
-                  <Text style={[styles.sectionAction, { color: colors.tint }]}>더보기</Text>
-                </Pressable>,
-              )}
-              {favorites!.places.slice(0, 5).map((p) => placeRow(p, 'fav'))}
-              {favorites!.general
-                .slice(0, Math.max(0, 5 - favorites!.places.length))
-                .map((f) => (
-                  <Pressable
-                    key={`fav-general-${f.id}`}
-                    onPress={() =>
-                      goToKakaoPlace(
-                        f.name,
-                        f.address,
-                        f.latitude,
-                        f.longitude,
-                        f.phone,
-                        f.providerId,
-                        f.placeUrl,
-                        undefined,
-                        f.generalPlaceId,
-                      )
-                    }
-                    style={({ pressed }) => [
-                      styles.row,
-                      { borderBottomColor: colors.border, opacity: pressed ? 0.7 : 1 },
-                    ]}>
-                    <View style={styles.rowIconWrap}>
-                      <SearchPlaceIcon point={f} favorite />
-                    </View>
-                    <View style={styles.rowInfo}>
-                      <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
-                        {f.name}
-                      </Text>
-                      <Text
-                        style={[styles.rowSub, { color: colors.textSecondary }]}
-                        numberOfLines={1}>
-                        {f.address}
-                      </Text>
-                    </View>
-                    <Text style={[styles.rowBadge, { color: colors.textSecondary }]}>즐겨찾기</Text>
-                  </Pressable>
-                ))}
             </>
           )}
 

@@ -52,7 +52,8 @@ test('선택한 카테고리는 주간·야간 모두 색을 채우고 체크를
       const label = nodes(chip).find(node => node.type === 'Text');
       assert.ok(contrast(style.backgroundColor, flat(label.props.style).color) >= 4.5, `${scheme} ${active} ${label.props.children}`);
       assert.equal(nodes(chip).some(node => node.type === 'Icon' && node.props.name === 'checkmark-circle'), selected);
-      if (selected && scheme === 'dark') assert.ok(contrast(style.borderColor, '#24262B') >= 4.5);
+      // 다른 색 테두리를 두르면 채운 색이 둥근 모서리 밖으로 비친다.
+      if (selected) assert.equal(style.borderColor, style.backgroundColor);
     }
     assert.equal(chips.filter(chip => chip.props.accessibilityState.selected).length, 1);
   }

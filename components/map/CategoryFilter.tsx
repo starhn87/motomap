@@ -75,7 +75,7 @@ function FilterChip({
           backgroundColor: isActive ? SELECTED_CHIP_FILL[categoryKey] : colors.background,
           borderColor: isActive ? SELECTED_CHIP_FILL[categoryKey] : colors.border,
         },
-        isDark && (isActive ? styles.darkChipSelected : styles.darkChip),
+        isDark && !isActive && styles.darkChip,
       ]}>
       {/* 색만으로 구분하지 않도록 같은 크기의 체크로 바꾼다. 칩 폭은 그대로다. */}
       <View style={styles.chipIcon}>
@@ -125,7 +125,7 @@ function RiderShareFilterChip({ isActive, onPress }: { isActive: boolean; onPres
             : colors.background,
           borderColor: isActive ? colors.text : colors.border,
         },
-        isDark && (isActive ? styles.darkChipSelected : styles.darkChip),
+        isDark && !isActive && styles.darkChip,
       ]}>
       <Ionicons
         name={isActive ? 'checkmark-circle' : 'checkmark-circle-outline'}
@@ -212,8 +212,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#24262B',
     borderColor: '#41444B',
   },
-  // 어두운 지도 위에서 채운 색의 가장자리가 묻히지 않게 한다.
-  darkChipSelected: { borderColor: '#FFFFFF' },
   darkChipLabel: { color: '#E4E4E7' },
   container: {
     paddingHorizontal: 16,

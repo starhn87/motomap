@@ -11,7 +11,7 @@ type AlertButton = { text: string; onPress?: () => void };
 type TransitionListener = (event: { data: { closing: boolean } }) => void;
 type SearchStatus = 'pending' | 'debouncing' | 'refetching' | 'settled';
 
-function setup(platform: 'ios' | 'android') {
+function setup(platform: 'ios' | 'android', stored: unknown[] = [external]) {
   const state: any[] = [];
   const effects: (() => void)[] = [];
   const alerts: AlertButton[][] = [];
@@ -42,7 +42,7 @@ function setup(platform: 'ios' | 'android') {
   const module = loadModule<{ default: () => Element }>('app/search.tsx', {
     ...Object.fromEntries([
       '@/components/search/PointSearchModal', '@/components/search/SearchPlaceIcon',
-      '@/components/ui/CloseIcon', '@/components/ui/Skeleton', '@/components/ui/GlassSurface',
+      '@/components/ui/CloseIcon', '@/components/ui/Collapsible', '@/components/ui/Skeleton', '@/components/ui/GlassSurface',
       '@/components/ui/GlassButton', '@/components/ui/BackIcon',
       '@expo/vector-icons/MaterialCommunityIcons', '@expo/vector-icons/Ionicons',
     ].map(name => [name, { __esModule: true, default: name.split('/').at(-1) }])),
@@ -99,7 +99,7 @@ function setup(platform: 'ios' | 'android') {
       favoritesFirst: (items: unknown[]) => items, mergeFavoriteCandidates: (results: unknown) => results,
     },
     '@/lib/recentSearches': {
-      loadRecentSearches: async () => [external],
+      loadRecentSearches: async () => stored,
       saveRecentSearches: async (list: unknown) => { writes.push(list); },
       clearRecentSearches: async () => { writes.push('clear'); },
       recentKey: (entry: typeof external) => entry.name,
@@ -211,5 +211,31 @@ for (const platform of ['ios', 'android'] as const) {
     assert.equal(after.find(node => node.type === 'TextInput')?.props.clearButtonMode, 'never');
     assert.ok(!after.some(node => node.type === 'Text' && node.props.children === external.name));
     assert.deepEqual(app.writes, ['clear']);
+  });
+
+  test(`${platform} 최근 검색을 하나 지우면 접히는 동안 다음 항목이 들어오고 저장은 바로 한다`, async () => {
+    const list = Array.from({ length: 7 }, (_, i) => ({ ...external, name: `장소 ${i}` }));
+    const app = setup(platform, list);
+    await Promise.resolve();
+    const rows = () => app.render().filter(node => node.type === 'Collapsible' && node.props.onClosed);
+    const names = (collapsibles: Element[]) => collapsibles.map(row =>
+      app.nodes(row).find(node => /^장소 \d$/.test(node.props.children))!.props.children);
+    const remove = (row: Element) => app.nodes(row).filter(node => node.type === 'Pressable').at(-1)!.props.onPress();
+
+    const first = rows();
+    assert.deepEqual(names(first), ['장소 0', '장소 1', '장소 2', '장소 3', '장소 4']);
+    remove(first[1]);
+    const closing = rows();
+    assert.deepEqual(names(closing), ['장소 0', '장소 1', '장소 2', '장소 3', '장소 4', '장소 5']);
+    assert.deepEqual(closing.map(row => row.props.open), [true, false, true, true, true, true]);
+    assert.equal(closing[5].props.animateIn, true);
+    remove(closing[2]);
+    assert.deepEqual((app.writes.at(-1) as { name: string }[]).map(item => item.name), ['장소 0', '장소 3', '장소 4', '장소 5', '장소 6']);
+
+    closing[1].props.onClosed();
+    rows().find(row => !row.props.open)!.props.onClosed();
+    const settled = rows();
+    assert.deepEqual(names(settled), ['장소 0', '장소 3', '장소 4', '장소 5', '장소 6']);
+    assert.ok(settled.every(row => row.props.open));
   });
 }

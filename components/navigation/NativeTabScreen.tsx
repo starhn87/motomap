@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useState, type ComponentType } from 'react';
-import { useIsFocused } from 'expo-router';
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { useIsFocused, useNavigation } from 'expo-router';
 import { Platform, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { SafeAreaView } from 'react-native-screens/experimental';
@@ -17,6 +17,17 @@ type Options = { title?: string; settings?: boolean };
 // NativeTabs가 만드는 tab-local provider 대신 기존 화면·전체화면 모달은 기기 가장자리의
 // inset을 계속 받는다. 탭 가림 높이는 native probe로 실측해 조작부·목록에 전달한다.
 export const NativeTabDeviceInsetsContext = createContext<EdgeInsets | null>(null);
+const HeaderLeftContext = createContext<((node: ReactNode) => void) | null>(null);
+
+/** 탭 제목 행의 왼쪽에 버튼을 둔다. node는 화면이 다시 그려져도 같은 값이어야 한다(useMemo). */
+export function useTabHeaderLeft(node: ReactNode) {
+  const setHeaderLeft = useContext(HeaderLeftContext);
+  const navigation = useNavigation();
+  useLayoutEffect(() => {
+    if (setHeaderLeft) setHeaderLeft(node);
+    else navigation.setOptions({ headerLeft: node ? () => node : undefined });
+  }, [navigation, node, setHeaderLeft]);
+}
 
 function NativeTabFrame({ Screen, title, settings }: Options & { Screen: ComponentType }) {
   const colors = Colors[useColorScheme() ?? 'light'];
@@ -26,6 +37,7 @@ function NativeTabFrame({ Screen, title, settings }: Options & { Screen: Compone
   // 프로바이더를 덮어쓰기 전에 읽는다. 붙은 탭은 시스템 탭 윗변까지의 inset을 준다.
   const tabLocalBottom = useSafeAreaInsets().bottom;
   const [probed, setProbed] = useState(0);
+  const [headerLeft, setHeaderLeft] = useState<ReactNode>(null);
   const [headerHeight, setHeaderHeight] = useState((deviceInsets?.top ?? 0) + 44);
   const occlusion = Math.max(probed, tabLocalBottom);
   useEffect(() => { if (focused) setVisited(true); }, [focused]);
@@ -53,13 +65,16 @@ function NativeTabFrame({ Screen, title, settings }: Options & { Screen: Compone
           />
           <View collapsable={false} style={styles.content}>
             <HeaderInsetContext.Provider value={title ? headerHeight : 0}>
-              {(visited || focused) && <Screen />}
+              <HeaderLeftContext.Provider value={setHeaderLeft}>
+                {(visited || focused) && <Screen />}
+              </HeaderLeftContext.Provider>
             </HeaderInsetContext.Provider>
           </View>
           {title && <View style={[styles.header, { paddingTop: deviceInsets?.top ?? 0 }]}
             onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
             <HeaderBackdrop />
             <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{title}</Text>
+            {headerLeft && <View style={[styles.left, { top: deviceInsets?.top ?? 0 }]}>{headerLeft}</View>}
             {settings && <View style={[styles.right, { top: deviceInsets?.top ?? 0 }]}><SettingsButton /></View>}
           </View>}
         </SafeAreaView>
@@ -97,5 +112,6 @@ const styles = StyleSheet.create({
     marginVertical: 10,
     marginHorizontal: 64,
   },
+  left: { position: 'absolute', left: 4, top: 0, bottom: 0, justifyContent: 'center' },
   right: { position: 'absolute', right: 4, top: 0, bottom: 0, justifyContent: 'center' },
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { isSamePlace, isSameExternalPlace } from '@/lib/searchMatching';
+import { findRegisteredPlace, isSamePlace, isSameExternalPlace } from '@/lib/searchMatching';
 
 const registered = { name: '티하우스 에덴', latitude: 37.5, longitude: 127 };
 
@@ -49,4 +49,15 @@ test('이름이 같아도 150m 밖이면 다른 장소로 본다', () => {
     }),
     false,
   );
+});
+
+test('경로 지점은 ID, 같은 자리, 가까운 같은 이름 순서와 상관없이 등록 장소로 찾고 옆 가게로 착각하지 않는다', () => {
+  const at = (id: string, name: string, meters: number) => ({ id, name, latitude: 37 + meters / 111_320, longitude: 127 });
+  const goal = { name: '라이더 카페 양평점', latitude: 37, longitude: 127 };
+  assert.equal(findRegisteredPlace(goal, [at('a', '라이더카페', 80)])?.id, 'a');
+  assert.equal(findRegisteredPlace(goal, [at('a', '다른 이름', 5)])?.id, 'a');
+  assert.equal(findRegisteredPlace(goal, [at('a', '옆 가게', 15)]), undefined);
+  assert.equal(findRegisteredPlace(goal, [at('a', '라이더카페', 200)]), undefined);
+  assert.equal(findRegisteredPlace({ ...goal, name: '집' }, [at('a', '집밥 식당', 30)]), undefined);
+  assert.equal(findRegisteredPlace({ ...goal, placeId: 'b' }, [at('a', '라이더카페', 0), at('b', '라이더카페', 9)])?.id, 'b');
 });

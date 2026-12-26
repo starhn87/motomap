@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
-import { findPlaceAtMapSymbol } from '../lib/searchMatching';
+import { findPlaceAtMapSymbol, findRegisteredPlace } from '../lib/searchMatching';
 
 // 실제 컴포넌트를 렌더해 지도 초기화·카드 실측 순서와 SDK 호출 계약을 검사한다.
 function previewHarness(os = 'ios') {
@@ -62,7 +62,7 @@ function previewHarness(os = 'ios') {
         NaverMapMultiPathOverlay: 'multi-path', NaverMapMarkerOverlay: 'marker',
       },
       '@/lib/distance': { approxMeters: () => 100 },
-      '@/lib/searchMatching': { findPlaceAtMapSymbol },
+      '@/lib/searchMatching': { findPlaceAtMapSymbol, findRegisteredPlace },
       '@/modules/kakao-navi': { latLngsFromFlat: (flat: number[]) => Array.from({ length: flat.length / 2 }, (_, i) => ({ longitude: flat[i * 2], latitude: flat[i * 2 + 1] })) },
       '@/components/map/TempPlaceMarker': {},
       '@/hooks/usePlaces': { usePlaces: () => ({}), isInMapRenderWindow: () => true },
