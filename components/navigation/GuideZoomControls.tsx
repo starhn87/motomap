@@ -1,6 +1,5 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect } from 'react';
-import { Platform, Pressable, StyleSheet } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import GlassSurface from '@/components/ui/GlassSurface';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -10,6 +9,9 @@ import { guideControlColor } from './guideControlColor';
 export type GuideZoomAction = 'zoomIn' | 'zoomOut';
 
 const BUTTON_SIZE = 48;
+// 검색 아이콘(Ionicons search 28)의 선 굵기에 맞춘다. 아이콘 글꼴의 +와 -에는 이 굵기가 없어 직접 그린다.
+const SIGN_SIZE = 16;
+const SIGN_STROKE = 2.75;
 const nativeGlassPlatform = Platform.OS === 'ios';
 
 export default function GuideZoomControls({ visible, night, right, bottom, lookupRightInset = 0, onPress }: {
@@ -37,11 +39,15 @@ export default function GuideZoomControls({ visible, night, right, bottom, looku
       const zoomIn = action === 'zoomIn';
       const press = () => onPress(action);
       return <GlassSurface key={action} interactive circleDiameter={BUTTON_SIZE} style={styles.button} fallbackStyle={fallbackStyle}>
-        {glass => <Pressable accessibilityRole="button" accessibilityLabel={zoomIn ? '지도 확대' : '지도 축소'}
-          onPress={press} onAccessibilityTap={press}
-          style={({ pressed }) => [styles.content, pressed && !glass && styles.pressed]}>
-          <Ionicons name={zoomIn ? 'add' : 'remove'} size={25} color={glass ? glassInk : '#FFFFFF'} />
-        </Pressable>}
+        {glass => {
+          const bar = [styles.bar, { backgroundColor: glass ? glassInk : '#FFFFFF' }];
+          return <Pressable accessibilityRole="button" accessibilityLabel={zoomIn ? '지도 확대' : '지도 축소'}
+            onPress={press} onAccessibilityTap={press}
+            style={({ pressed }) => [styles.content, pressed && !glass && styles.pressed]}>
+            <View style={bar} />
+            {zoomIn && <View style={[bar, styles.upright]} />}
+          </Pressable>;
+        }}
       </GlassSurface>;
     })}
   </Animated.View>;
@@ -51,5 +57,7 @@ const styles = StyleSheet.create({
   stack: { position: 'absolute', gap: 8 },
   button: { borderWidth: 0 },
   content: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  bar: { position: 'absolute', width: SIGN_SIZE, height: SIGN_STROKE, borderRadius: SIGN_STROKE / 2 },
+  upright: { transform: [{ rotate: '90deg' }] },
   pressed: { opacity: 0.74 },
 });

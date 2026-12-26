@@ -15,7 +15,7 @@ function fixture(platform: 'ios' | 'android') {
       'react/jsx-runtime': { jsx, jsxs: jsx },
       react: { useEffect: (effect: () => void) => effect() },
       'react-native': {
-        Platform: { OS: platform }, Pressable: 'Pressable',
+        Platform: { OS: platform }, Pressable: 'Pressable', View: 'View',
         StyleSheet: { create: (style: unknown) => style },
       },
       'react-native-reanimated': {
@@ -28,7 +28,6 @@ function fixture(platform: 'ios' | 'android') {
           return target;
         },
       },
-      '@expo/vector-icons/Ionicons': 'Ionicons',
       '@/components/ui/GlassSurface': { __esModule: true, default: 'GlassSurface' },
       '@/components/useColorScheme': { useColorScheme: () => 'light' },
       '@/constants/Colors': { __esModule: true, default: { light: { text: '#18181B' } } },
@@ -71,8 +70,12 @@ test('길안내 확대·축소는 각각 원형 Glass와 기존 단색 폴백을
     const glass = surface.props.children(true);
     const fallback = surface.props.children(false);
     assert.equal(glass.props.accessibilityLabel, ['지도 확대', '지도 축소'][index]);
-    assert.equal(glass.props.children.props.color, '#18181B');
-    assert.equal(fallback.props.children.props.color, '#FFFFFF');
+    for (const [control, color] of [[glass, '#18181B'], [fallback, '#FFFFFF']] as const) {
+      const bars = control.props.children.filter(Boolean).map((bar: Element) => Object.assign({}, ...bar.props.style.flat()));
+      assert.equal(bars.length, index === 0 ? 2 : 1, '+는 두 줄, -는 한 줄이다');
+      assert.ok(bars.every((bar: { backgroundColor: string }) => bar.backgroundColor === color));
+      assert.equal(bars[1]?.transform[0].rotate, index === 0 ? '90deg' : undefined);
+    }
     assert.equal(glass.props.style({ pressed: true })[1], false);
     assert.equal(fallback.props.style({ pressed: true })[1].opacity, 0.74);
     (index === 0 ? glass.props.onPress : fallback.props.onAccessibilityTap)();
