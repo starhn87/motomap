@@ -131,6 +131,19 @@ test('Android 홈 날씨 버튼은 맑은 밤과 구름 많은 밤의 달만 확
   }
 });
 
+test('Android 날씨 그림은 홈 버튼에서만 중앙으로 옮기고 아이콘 크기에 비례한다', () => {
+  const WeatherEmoji = androidWeatherEmoji();
+  const offset = (props: object) => {
+    const { left = 0, top = 0 } = WeatherEmoji({ emoji: '⛅', size: 24, ...props }).props.children.props.style[1] ?? {};
+    return [left, top];
+  };
+  const [left, top] = offset({ homeButton: true });
+  assert.ok(left > 0 && top > 1);
+  assert.deepEqual(offset({ homeButton: true, size: 12 }), [left / 2, top / 2]);
+  assert.deepEqual(offset({ sunriseSun: true }), [0, 0]);
+  assert.deepEqual(offset({ homeButton: true, emoji: '☀️' }), [0, 0]);
+});
+
 test('Android 홈·날씨 점수·시간대별 예보는 같은 온전한 해와 구름을 사용한다', () => {
   const WeatherEmoji = androidWeatherEmoji();
   const { render } = weatherButton();

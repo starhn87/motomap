@@ -38,17 +38,19 @@ const partlyCloudy = [
 ];
 
 // 날씨별 기본 그림과 각 화면에서 공유하는 레이어 배치.
-const androidWeatherIcons: Record<string, { label: string; glyphs: WeatherGlyph[] }> = {
+// home은 그림이 글리프 칸의 한쪽에 몰린 날씨를 둥근 홈 버튼의 중앙으로 옮기는 거리다. 실제 화면에서 쟀다(MAP-085).
+const androidWeatherIcons: Record<string, { label: string; glyphs: WeatherGlyph[]; home?: { x: number; y: number } }> = {
   '☀️': { label: '맑음', glyphs: [sun] },
-  '🌙': { label: '맑은 밤', glyphs: [moon] },
-  '⛅': { label: '구름 많음', glyphs: [{ ...sun, size: 0.65 }, ...partlyCloudy] },
+  '🌙': { label: '맑은 밤', glyphs: [moon], home: { x: -0.044, y: -0.012 } },
+  '⛅': { label: '구름 많음', glyphs: [{ ...sun, size: 0.65 }, ...partlyCloudy], home: { x: 0.028, y: 0.067 } },
   [NIGHT_PARTLY_CLOUDY_EMOJI]: {
     label: '구름 많은 밤',
     glyphs: [{ ...moon, size: 0.61, x: -0.07 }, ...partlyCloudy],
+    home: { x: 0.024, y: 0.02 },
   },
   '☁️': { label: '흐림', glyphs: [cloudShade, cloud] },
-  '🌧️': { label: '비', glyphs: [...cloudWithPrecipitation, rain, { ...rain, x: 0.52, y: 0.7 }] },
-  '🌨️': { label: '눈 또는 비와 눈', glyphs: [...cloudWithPrecipitation, snow, { ...snow, x: 0.52, y: 0.68 }] },
+  '🌧️': { label: '비', glyphs: [...cloudWithPrecipitation, rain, { ...rain, x: 0.52, y: 0.7 }], home: { x: 0, y: 0.02 } },
+  '🌨️': { label: '눈 또는 비와 눈', glyphs: [...cloudWithPrecipitation, snow, { ...snow, x: 0.52, y: 0.68 }], home: { x: 0, y: 0.016 } },
   '⛈️': {
     label: '천둥번개',
     glyphs: [
@@ -57,6 +59,7 @@ const androidWeatherIcons: Record<string, { label: string; glyphs: WeatherGlyph[
       rain,
       { name: 'lightning-bolt', color: '#F8AF28', size: 0.47, x: 0.42, y: 0.49 },
     ],
+    home: { x: 0, y: 0.02 },
   },
 };
 
@@ -66,13 +69,16 @@ export default function WeatherEmoji({ emoji, size, lineHeight, homeButton = fal
 
   const androidIcon = Platform.OS === 'android' ? androidWeatherIcons[emoji] : undefined;
   if (androidIcon) {
+    const nudge = homeButton ? androidIcon.home : undefined;
     return (
       <View
         accessible
         accessibilityLabel={androidIcon.label}
         pointerEvents="none"
         style={[styles.icon, { width: size, height: boxHeight }]}>
-        <View style={{ width: size, height: size }} importantForAccessibility="no-hide-descendants">
+        <View
+          style={[{ width: size, height: size }, nudge && { left: size * nudge.x, top: size * nudge.y }]}
+          importantForAccessibility="no-hide-descendants">
           {androidIcon.glyphs.map((glyph, index) => sunriseSun && glyph.name === sun.name ? (
             <View key={index} style={[styles.layer, styles.icon, {
               left: size * glyph.x, top: size * glyph.y, width: size * glyph.size, height: size * glyph.size,
