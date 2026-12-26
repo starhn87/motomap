@@ -21,7 +21,9 @@ const DocumentSafeArea = IS_ANDROID ? InsetView : SafeAreaView;
 export default function LegalConsentScreen({ needsLegal = true, showProvidersInline = false, onReady, onComplete }:
   { needsLegal?: boolean; showProvidersInline?: boolean; onReady?: () => void; onComplete?: () => void }) {
   const state = useLocationPrivacyStore();
-  const colors = Colors[useColorScheme() ?? 'light'];
+  // 이 화면은 항상 어둡다. iPhone의 유리 버튼은 바탕이 비치므로 버튼도 어두운 모양으로 고정한다.
+  const systemScheme = useColorScheme() ?? 'light';
+  const closeScheme = IS_ANDROID ? systemScheme : 'dark';
   const [agreed, setAgreed] = useState<Partial<Record<LegalDocType, boolean>>>(() => ({
     location: showProvidersInline && state.ready && state.status === 'active' && state.version === LOCATION_CONSENT_VERSION,
   }));
@@ -148,9 +150,9 @@ export default function LegalConsentScreen({ needsLegal = true, showProvidersInl
       <DocumentSafeArea style={styles.screen}>
         <View style={styles.documentHeader}>
           <Text accessibilityRole="header" style={styles.documentTitle}>{viewing && LEGAL_DOCS[viewing].title}</Text>
-          <GlassButton compact accessibilityRole="button" accessibilityLabel="약관 문서 닫기"
+          <GlassButton compact colorScheme={closeScheme} accessibilityRole="button" accessibilityLabel="약관 문서 닫기"
             style={{ width: 44, height: 44, borderRadius: 22 }} onPress={() => setViewing(null)}>
-            <CloseIcon size={22} color={colors.text} />
+            <CloseIcon size={22} color={Colors[closeScheme].text} />
           </GlassButton>
         </View>
         <ScrollView key={viewing} contentContainerStyle={styles.content}>

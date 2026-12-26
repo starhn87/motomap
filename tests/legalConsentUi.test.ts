@@ -5,7 +5,7 @@ import { Script } from 'node:vm';
 import { transformSync } from 'esbuild';
 
 type Element = { type: unknown; props: Record<string, any> };
-function fixture(options: { needsLegal?: boolean; showProvidersInline?: boolean; guest?: boolean; historyAllowed?: boolean; platform?: 'android' | 'ios'; savedProviders?: string[]; status?: 'unknown' | 'active' | 'paused' | 'withdrawn'; version?: string; ready?: boolean; consent?:()=>Promise<void>; legal?:()=>Promise<void> } = {}) {
+function fixture(options: { needsLegal?: boolean; showProvidersInline?: boolean; guest?: boolean; historyAllowed?: boolean; platform?: 'android' | 'ios'; scheme?: 'light' | 'dark'; savedProviders?: string[]; status?: 'unknown' | 'active' | 'paused' | 'withdrawn'; version?: string; ready?: boolean; consent?:()=>Promise<void>; legal?:()=>Promise<void> } = {}) {
   const states: any[]=[]; let cursor=0; let actor: string | null=options.guest?null:'A'; const calls: string[]=[];
   let consentArgs: unknown[]=[];
   const currentVersion='2026-10-11-location-v2';
@@ -23,8 +23,8 @@ function fixture(options: { needsLegal?: boolean; showProvidersInline?: boolean;
   const dependencies: Record<string,unknown>={
     '@/components/ui/CloseIcon': { __esModule: true, default: 'CloseIcon' },
     '@/components/ui/GlassButton': { __esModule: true, default: 'GlassButton' },
-    '@/components/useColorScheme': { useColorScheme: () => 'light' },
-    '@/constants/Colors': { __esModule: true, default: { light: { text: '#18181B' } } },
+    '@/components/useColorScheme': { useColorScheme: () => options.scheme ?? 'light' },
+    '@/constants/Colors': { __esModule: true, default: { light: { text: '#18181B' }, dark: { text: '#F5F5F2' } } },
     react:{useState(initial:any){const i=cursor++; if(!(i in states)) states[i]=typeof initial==='function'?initial():initial;
       return [states[i],(v:any)=>{states[i]=typeof v==='function'?v(states[i]):v;}];},
       useRef(initial:any){const i=cursor++; if(!(i in states)) states[i]={current:initial}; return states[i];}},
@@ -303,4 +303,15 @@ test('추가 전달 대상을 비워도 기본 지도 이용까지 전달이 없
   elements(f.render()).find(n=>n.props.accessibilityLabel==='기능별 위치 전달 선택')!.props.onPress();
   visibleElements(f.render()).filter(n=>n.props.accessibilityRole==='checkbox' && n.props.accessibilityState.checked).forEach(n=>n.props.onPress());
   assert.ok(visibleElements(f.render()).some(n=>typeof n.props.children==='object' && Array.isArray(n.props.children) && n.props.children.includes('선택한 추가 전달 대상이 없어요.')));
+});
+
+test('약관 닫기 버튼은 휴대폰 테마와 상관없이 바탕과 구분되는 색을 쓴다',()=>{
+  for (const [platform, scheme, expected] of [
+    ['ios','light','dark'],['ios','dark','dark'],['android','light','light'],['android','dark','dark'],
+  ] as const) {
+    const f=fixture({platform,scheme});
+    const close=elements(f.render()).find(n=>n.props.accessibilityLabel==='약관 문서 닫기')!;
+    assert.equal(close.props.colorScheme,expected);
+    assert.equal(elements(close).find(n=>n.type==='CloseIcon')!.props.color,expected==='dark'?'#F5F5F2':'#18181B');
+  }
 });

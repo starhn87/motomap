@@ -23,11 +23,14 @@ type Props = Omit<ViewProps, 'children'> & {
   fallbackStyle?: ViewProps['style'];
   circleDiameter?: number;
   glassEffectStyle?: 'regular' | 'clear';
+  /** 휴대폰 테마와 상관없이 색이 고정된 화면에서만 지정한다. */
+  colorScheme?: 'light' | 'dark';
   children?: ReactNode | ((nativeGlass: boolean) => ReactNode);
 };
 
-export default function GlassSurface({ style, children, interactive = false, glassEffectStyle = 'regular', homeMap = false, fallbackStyle, circleDiameter, ...props }: Props) {
-  const scheme = useColorScheme() ?? 'light';
+export default function GlassSurface({ style, children, interactive = false, glassEffectStyle = 'regular', homeMap = false, fallbackStyle, circleDiameter, colorScheme, ...props }: Props) {
+  const systemScheme = useColorScheme() ?? 'light';
+  const scheme = colorScheme ?? systemScheme;
   const colors = Colors[scheme];
   // 접근성 설정 조회 전에도 불투명 배경으로 안전하게 시작한다.
   const [reduceTransparency, setReduceTransparency] = useState(true);
