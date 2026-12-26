@@ -4,7 +4,7 @@ import { loadModule } from './helpers/loadModule';
 import { findPlaceAtMapSymbol, findRegisteredPlace } from '../lib/searchMatching';
 
 // 실제 컴포넌트를 렌더해 지도 초기화·카드 실측 순서와 SDK 호출 계약을 검사한다.
-function previewHarness(os = 'ios', data: { places?: any[]; detail?: any; detailLoading?: boolean; general?: any[] } = {}) {
+function previewHarness(os = 'ios', data: { places?: any[]; detail?: any; detailLoading?: boolean; offscreen?: string; general?: any[] } = {}) {
   const slots: any[] = [];
   let cursor = 0;
   let effects: (() => void)[] = [];
@@ -65,7 +65,7 @@ function previewHarness(os = 'ios', data: { places?: any[]; detail?: any; detail
       '@/lib/searchMatching': { findPlaceAtMapSymbol, findRegisteredPlace },
       '@/modules/kakao-navi': { latLngsFromFlat: (flat: number[]) => Array.from({ length: flat.length / 2 }, (_, i) => ({ longitude: flat[i * 2], latitude: flat[i * 2 + 1] })) },
       '@/components/map/TempPlaceMarker': { __esModule: true, default: 'general-pin' },
-      '@/hooks/usePlaces': { usePlaces: () => ({ data: data.places }), isInMapRenderWindow: () => true },
+      '@/hooks/usePlaces': { usePlaces: () => ({ data: data.places }), isInMapRenderWindow: (place: any) => !data.offscreen || place.id !== data.offscreen },
       '@/hooks/usePlace': { usePlace: (id: string | null) => id ? { data: data.detail, isLoading: !!data.detailLoading } : {} },
       '@/hooks/useFavorites': { useFavorites: () => ({ data: data.general && { placeIds: [], general: data.general } }) },
       '@/constants/markerImages': { MARKER_IMAGES: { cafe: 'cafe-pin' }, MARKER_IMAGES_CIRCLE: { cafe: 'cafe-circle' }, GENERAL_MARKER_CIRCLE_FAV: 'general-circle', VIA_MARKERS: [1] },
@@ -396,6 +396,7 @@ test('도착지가 등록 장소면 어떤 경로로 골라도 등록 장소 핀
   assert.deepEqual(markers({ places: [place, other] }, byId), ['cafe-pin', 'cafe-circle'], '마커를 눌러 고름');
   assert.deepEqual(markers({ detail: place }, byId), ['cafe-pin'], '주변 조회 실패');
   assert.deepEqual(markers({ places: [other], detail: place }, byId), ['cafe-circle', 'cafe-pin'], '주변 목록에 없음');
+  assert.deepEqual(markers({ places: [place, other], offscreen: 'cafe-1' }, byId), ['cafe-circle', 'cafe-pin'], '조회했지만 카메라가 가기 전이라 화면 창 밖');
   assert.deepEqual(markers({ places: [other], detailLoading: true }, byId), ['cafe-circle'], '찾는 동안 일반 핀을 보이지 않음');
   assert.deepEqual(markers({ places: [place] }, { name: '라이더카페', ...near(100) }), ['cafe-pin'], 'ID 없이 좌표가 다름');
   assert.deepEqual(markers({ places: [place], general: [{ id: 'g', name: '라이더카페', ...near(60) }] }, byId), ['cafe-pin'], '일반 즐겨찾기와 겹침');

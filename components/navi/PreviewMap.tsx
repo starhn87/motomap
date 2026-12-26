@@ -120,8 +120,10 @@ export default function PreviewMap({
   const { data: nearbyPlaces } = usePlaces(null, mapCenter, true);
   const { data: favorites } = useFavorites();
   // 도착지가 등록 장소면 주변 조회가 늦거나 실패해도 그 장소를 따로 찾아 등록 마커로 그린다.
-  const goalNearby = !!goal.placeId && !!nearbyPlaces?.some((place) => place.id === goal.placeId);
+  const goalNearby = goal.placeId ? nearbyPlaces?.find((place) => place.id === goal.placeId) : undefined;
   const { data: goalDetail, isLoading: goalLoading } = usePlace(goal.placeId && !goalNearby ? goal.placeId : null);
+  // 주변 조회에 있어도 카메라가 옮겨 가기 전에는 화면 창 밖일 수 있다.
+  const goalPlace = goalNearby ?? goalDetail;
 
   // 폴리라인은 수천 좌표라 리렌더마다 새로 만들면 네이티브 브리지로 통째로
   // 재전송된다 — 경로가 바뀔 때만 변환하고, 혼잡도 색 경로가 있으면 단색용
@@ -157,13 +159,13 @@ export default function PreviewMap({
     const places = (nearbyPlaces ?? []).filter((place) =>
       isInMapRenderWindow(place, mapCenter),
     );
-    if (goalDetail && !places.some((place) => place.id === goalDetail.id)) places.push(goalDetail);
+    if (goalPlace && !places.some((place) => place.id === goalPlace.id)) places.push(goalPlace);
     // 등록 장소로 이미 그린 곳에 일반 장소 즐겨찾기를 겹쳐 그리지 않는다.
     const favs = (favorites?.general ?? []).filter((favorite) =>
       isInMapRenderWindow(favorite, mapCenter) && !findRegisteredPlace(favorite, places),
     );
     return { places, favs };
-  }, [nearbyPlaces, favorites, mapCenter, goalDetail]);
+  }, [nearbyPlaces, favorites, mapCenter, goalPlace]);
   const favoriteIds = useMemo(() => new Set(favorites?.placeIds ?? []), [favorites]);
 
   // 도착지가 등록 장소면 어떤 길로 골랐든 등록 장소 마커를 선택 핀으로 키우고 슬레이트 핀은 접는다.
