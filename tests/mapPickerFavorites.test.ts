@@ -6,7 +6,7 @@ import { findPlaceAtMapSymbol } from '../lib/searchMatching';
 import { sameSearchPlace } from '../lib/placeSearchResults';
 import { cameraForNearestResult } from '../lib/resultCamera';
 
-function setup(overrides: Record<string, unknown> = {}, platform = 'android', { top = 0, left = 0 } = {}) {
+function setup(overrides: Record<string, unknown> = {}, platform = 'android', { top = 0, left = 0, parentInsets = undefined as { top: number; left: number; bottom: number } | undefined } = {}) {
   const values: any[] = [], effects: any[] = [], scheduled: (() => void)[] = [];
   let cursor = 0, effectCursor = 0, dirty = false, tree: any;
   const addresses: { resolve: (address: string) => void }[] = [], picked: any[] = [];
@@ -46,7 +46,8 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', Modal: 'Modal', ActivityIndicator: 'Spinner', useWindowDimensions: () => ({ width: 400, height: 900 }), Platform: { OS: platform }, StyleSheet: { create: (v: any) => v, absoluteFill: {} } },
     '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Icon' },
     '@mj-studio/react-native-naver-map': { NaverMapView: 'Map', NaverMapMarkerOverlay: 'Marker' },
-    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top, left, bottom: 0 }) },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => parentInsets ?? { top, left, bottom: 0 }, initialWindowMetrics: null,
+      SafeAreaProvider: 'SafeAreaProvider', SafeAreaInsetsContext: { Consumer: 'InsetsConsumer' } },
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/components/ui/CloseIcon': { __esModule: true, default: 'Close' }, '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/lib/api/kakaoLocal': { coordToAddress: async () => new Promise(resolve => { addresses.push({ resolve }); }) },
@@ -95,7 +96,8 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
     throw Error('렌더가 안정화되지 않음');
   };
   const all = (type: string, node = tree): any[] => !node || typeof node !== 'object' ? [] : Array.isArray(node)
-    ? node.flatMap(child => all(type, child)) : [...(node.type === type ? [node] : []), ...all(type, node.props?.children ?? null)];
+    ? node.flatMap(child => all(type, child)) : [...(node.type === type ? [node] : []),
+      ...all(type, node.type === 'InsetsConsumer' ? node.props.children({ top, left, bottom: 0 }) : node.props?.children ?? null)];
   const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); render(); };
   render();
   // 일반 장소 시트는 닫힌 채(place=null) 계속 붙어 있으므로 장소가 든 시트만 연 것으로 본다.
@@ -126,6 +128,13 @@ test('지도 선택 닫기는 iOS와 Android에서 44pt 원 안에 X를 놓고 �
   }
   android.onPress();
   assert.equal(closed, true);
+});
+
+test('길안내 시트처럼 위 여백이 0인 곳에서 열어도 X는 상태 표시줄 아래에 놓인다', () => {
+  for (const [platform, expected] of [['android', 75], ['ios', 71]] as const) {
+    const button = setup({}, platform, { top: 59, parentInsets: { top: 0, left: 0, bottom: 0 } }).all('GlassButton')[0].props;
+    assert.equal(Object.assign({}, ...button.style).top, expected);
+  }
 });
 
 test('지도에서 즐겨찾기를 선택하면 ID를 보존하고 이전 역지오코딩이 덮지 않는다', async () => {

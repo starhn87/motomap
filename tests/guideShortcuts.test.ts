@@ -273,7 +273,12 @@ test('안내 안에 붙는 검색·주유소 시트는 별도 모달을 띄우�
   assert.equal(inline.props.children.props.children, '시트 내용');
   assert.equal(Sheet(props).type, 'Modal');
   const content = inline.props.children.type(inline.props.children.props);
-  const sheetStyle = Object.assign({}, ...content.props.children[1].props.style);
+  const [, backdrop, sheet] = content.props.children;
+  const sheetStyle = Object.assign({}, ...sheet.props.style);
+  const backdropStyle = Object.assign({}, ...backdrop.props.style);
+  assert.deepEqual([backdropStyle.position, backdropStyle.bottom, backdropStyle.backgroundColor], ['absolute', 0, 'white'],
+    '키보드가 시트를 밀어 올려도 그 아래로 지도가 비치지 않는다');
+  assert.ok(backdropStyle.top > sheetStyle.marginTop + sheetStyle.borderTopLeftRadius, '시트의 둥근 모서리 밖으로 나오지 않는다');
   assert.equal(sheetStyle.alignSelf, 'stretch');
   assert.equal(sheetStyle.width, undefined);
   assert.equal(sheetStyle.maxWidth, undefined);

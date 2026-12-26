@@ -109,15 +109,19 @@ function SheetContent({ visible, landscape, inline, onClose, onShow, children, r
     return () => { show.remove(); hide.remove(); };
   }, [inline, landscape, manualKeyboardPadding, visible]);
   const keyboardPadding = manualKeyboardPadding && keyboardHeight > 0 ? keyboardHeight + insets.bottom : 0;
+  const marginTop = landscape ? (compact ? (inline ? 32 : 64) : 98) : insets.top + 100;
   return (
     <KeyboardAvoidingView style={[styles.root, manualKeyboardPadding && { paddingBottom: keyboardPadding }]}
       pointerEvents={visible ? 'auto' : 'none'} behavior={!manualKeyboardPadding && (Platform.OS === 'ios' || inline) ? 'padding' : undefined}>
       <Pressable accessibilityRole="button" accessibilityLabel="패널 밖에서 닫기"
         style={StyleSheet.absoluteFill} onPress={onClose} />
+      {/* 시트는 키보드만큼 짧아진다. 키보드가 오르내리는 동안 그 사이로 지도가 비치지 않게 시트 뒤를 화면 끝까지 채운다. */}
+      <Animated.View testID="guide-lookup-backdrop"
+        style={[styles.backdrop, { top: marginTop + 32, backgroundColor: colors.background }, slide]} />
       <Animated.View accessibilityViewIsModal onAccessibilityEscape={onClose} testID="guide-lookup-sheet"
         onLayout={event => { if (visible) sheetHeight.current = event.nativeEvent.layout.height; }} style={[
         styles.sheet,
-        { backgroundColor: colors.background, marginTop: landscape ? (compact ? (inline ? 32 : 64) : 98) : insets.top + 100,
+        { backgroundColor: colors.background, marginTop,
           paddingLeft: insets.left, paddingRight: insets.right,
           paddingBottom: insets.bottom },
         !visible && sheetHeight.current > 0 && { flex: 0, height: sheetHeight.current },
@@ -139,6 +143,7 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   inline: StyleSheet.absoluteFill,
   sheet: { flex: 1, alignSelf: 'stretch', overflow: 'hidden', borderTopLeftRadius: 22, borderTopRightRadius: 22, elevation: 8 },
+  backdrop: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   handleTarget: { height: 32, alignItems: 'center', justifyContent: 'center' },
   compactHandle: { height: 24 },
   handle: { borderRadius: 3, width: 36, height: 4, opacity: 0.45 },

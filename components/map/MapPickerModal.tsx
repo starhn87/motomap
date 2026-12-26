@@ -4,7 +4,7 @@ import { Text } from '@/components/ui/AppText';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { NaverMapView, NaverMapMarkerOverlay, type NaverMapViewRef } from '@mj-studio/react-native-naver-map';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { initialWindowMetrics, SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets, type EdgeInsets } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import Colors from '@/constants/Colors';
@@ -77,7 +77,9 @@ type PlaceDetail = { kind: 'registered'; place: Place } | { kind: 'general'; pla
 export default function MapPickerModal({ visible, layer = false, supportedOrientations, initial, allowPlaces = false, searchResults = NO_RESULTS, confirmLabel = '이 위치로 선택', onClose, onDismiss, onPick }: Props) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
-  const insets = useSafeAreaInsets();
+  const parentInsets = useSafeAreaInsets();
+  // 결과에 맞춰 카메라를 옮길 때 쓰는, 지도가 실제로 놓인 창의 여백.
+  const pickerInsets = useRef(parentInsets);
   const window = useWindowDimensions();
 
   const [marker, setMarker] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -159,7 +161,7 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
     resultFitPending.current = false;
     const camera = cameraForNearestResult(mapCenter, {
       width: window.width, height: window.height,
-      top: insets.top + CLOSE_MARGIN + HEADER_CONTROL_SIZE, bottom: insets.bottom + FOOTER_HEIGHT,
+      top: pickerInsets.current.top + CLOSE_MARGIN + HEADER_CONTROL_SIZE, bottom: pickerInsets.current.bottom + FOOTER_HEIGHT,
     }, searchResults.map(item => item.kind === 'place' ? item.place : item.k));
     if (camera) mapRef.current?.animateCameraTo({ ...camera, duration: 500, easing: 'Fly' });
   }
@@ -257,7 +259,9 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
       : { latitude: place.latitude, longitude: place.longitude, name: place.name, generalPlaceId: detail.place.generalPlaceId, address: place.address || null, searchResult: detail.searchResult });
   };
 
-  const content = (
+  const renderContent = (insets: EdgeInsets) => {
+    pickerInsets.current = insets;
+    return (
     <>
       {/* 모달 안은 앱 루트의 제스처 영역 밖이라 상세 시트 드래그를 위해 따로 감싼다. */}
       <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.background }]}>
@@ -442,12 +446,16 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
         </View>}
       </GestureHandlerRootView>
     </>
-  );
-  if (layer) return <MapPickerLayer visible={visible} height={window.height}>{content}</MapPickerLayer>;
+    );
+  };
+  if (layer) return <MapPickerLayer visible={visible} height={window.height}>{renderContent(parentInsets)}</MapPickerLayer>;
+  // 길안내의 검색 시트는 상태 표시줄 아래에서 시작해 위 여백이 0이다. 화면 전체를 덮는 이 창은 여백을 직접 잰다.
   return (
     <Modal visible={visible} animationType="slide" supportedOrientations={supportedOrientations}
       onRequestClose={onClose} onDismiss={onDismiss}>
-      {content}
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+        <SafeAreaInsetsContext.Consumer>{insets => renderContent(insets ?? parentInsets)}</SafeAreaInsetsContext.Consumer>
+      </SafeAreaProvider>
     </Modal>
   );
 }
