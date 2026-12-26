@@ -140,8 +140,10 @@ export function formatMeters(meters: number): string {
 }
 
 export function formatSeconds(seconds: number): string {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.round((seconds % 3600) / 60);
-  if (hours > 0) return `${hours}시간 ${minutes}분`;
-  return `${minutes}분`;
+  // 분으로 먼저 반올림한다. 시간을 떼고 반올림하면 1시간 59분 40초가 ‘1시간 60분’이 된다.
+  const total = Math.round(seconds / 60);
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  if (!hours) return `${minutes}분`;
+  return minutes ? `${hours}시간 ${minutes}분` : `${hours}시간`;
 }
