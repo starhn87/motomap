@@ -121,6 +121,29 @@ export async function searchAll(
   };
 }
 
+// 한쪽 응답이 끝내 오지 않아도 다른 쪽 결과를 보여 준다. 로그인 토큰 갱신처럼 요청을 보내기 전에
+// 멈추는 경우는 요청 취소로 끝나지 않아 기다리는 시간 자체를 제한한다.
+const SOURCE_TIMEOUT_MS = 12_000;
+
+async function withinTime<T>(work: (signal: AbortSignal) => Promise<T>, outer?: AbortSignal): Promise<T> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  outer?.addEventListener('abort', abort, { once: true });
+  if (outer?.aborted) abort();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work(controller.signal), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new ProviderError('search', 'query', 'timeout'));
+        abort();
+      }, SOURCE_TIMEOUT_MS);
+    })]);
+  } finally {
+    clearTimeout(timer);
+    outer?.removeEventListener('abort', abort);
+  }
+}
+
 /** 등록 장소·라이딩 추천·일반 장소를 같은 검색 요청 생명주기로 묶는다. */
 export async function searchUnifiedPlaces(
   query: string,
@@ -128,8 +151,8 @@ export async function searchUnifiedPlaces(
   options: { signal?: AbortSignal; nearOnly?: boolean } = {},
 ): Promise<UnifiedPlaceSearchResults> {
   const [registeredResult, kakaoResult] = await Promise.allSettled([
-    searchAll(query, near, options.nearOnly, options.signal),
-    searchExternalPlacesPage(query, near, { signal: options.signal }),
+    withinTime((signal) => searchAll(query, near, options.nearOnly, signal), options.signal),
+    withinTime((signal) => searchExternalPlacesPage(query, near, { signal }), options.signal),
   ]);
   if (options.signal?.aborted) throw new ProviderError('search', 'query', 'cancelled');
   if (registeredResult.status === 'rejected' && kakaoResult.status === 'rejected') {

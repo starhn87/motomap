@@ -12,7 +12,8 @@ type AlertButton = { text: string; onPress?: () => void };
 type TransitionListener = (event: { data: { closing: boolean } }) => void;
 type SearchStatus = 'pending' | 'debouncing' | 'refetching' | 'settled';
 
-function setup(platform: 'ios' | 'android', stored: unknown[] = [external]) {
+function setup(platform: 'ios' | 'android', stored: unknown[] = [external], recommendedLoading = false) {
+  const timers: (() => void)[] = [];
   const state: any[] = [];
   const effects: (() => void)[] = [];
   const alerts: AlertButton[][] = [];
@@ -71,7 +72,7 @@ function setup(platform: 'ios' | 'android', stored: unknown[] = [external]) {
     '@/constants/categories': {}, '@/constants/course': {},
     '@/hooks/useSearchAnchor': { useSearchAnchor: () => ({}) },
     '@/hooks/useFavorites': { useFavoritePlaces: () => ({}) },
-    '@/hooks/usePlaces': { useRecommendedPlaces: () => ({}) },
+    '@/hooks/usePlaces': { useRecommendedPlaces: () => ({ isLoading: recommendedLoading }) },
     '@/hooks/useVoiceSearch': { useVoiceSearch: () => ({ listening }) },
     '@/hooks/useUnifiedPlaceSearch': { useUnifiedPlaceSearch: ({ query }: { query: string }) => {
       const isDebouncing = searchStatus === 'debouncing';
@@ -106,6 +107,8 @@ function setup(platform: 'ios' | 'android', stored: unknown[] = [external]) {
       recentKey: (entry: typeof external) => entry.name,
     },
   }, {
+    setTimeout(run: () => void) { timers.push(run); return timers.length; },
+    clearTimeout() {},
     requestAnimationFrame(run: () => void) { frames.set(++nextFrame, run); return nextFrame; },
     cancelAnimationFrame(frame: number) { frames.delete(frame); },
   });
@@ -124,6 +127,7 @@ function setup(platform: 'ios' | 'android', stored: unknown[] = [external]) {
     setSearchStatus: (next: SearchStatus) => { searchStatus = next; },
     focusScreen: () => focusEffect?.(),
     endTransition: (closing: boolean) => transitionListener?.({ data: { closing } }),
+    elapse() { timers.splice(0).forEach(run => run()); },
     paint() { const queued = [...frames.values()]; frames.clear(); queued.forEach(run => run()); },
   };
 }
@@ -245,4 +249,14 @@ for (const platform of ['ios', 'android'] as const) {
 test('접히는 칸은 줄어든 높이와 상관없이 내용의 원래 높이를 잰다', () => {
   const source = readFileSync('components/ui/Collapsible.tsx', 'utf8');
   assert.match(source, /clip: \{ overflow: 'scroll' \}/);
+});
+
+test('추천 장소 응답이 끝내 오지 않아도 잠시 뒤 최근 검색을 보여 준다', async () => {
+  const app = setup('ios', [external], true);
+  await Promise.resolve();
+  const skeleton = () => app.render().some(node => typeof node.type === 'function' && node.type.name === 'SearchLandingSkeleton');
+  assert.ok(skeleton());
+  app.elapse();
+  assert.ok(!skeleton());
+  assert.ok(app.render().some(node => node.props.children === external.name));
 });

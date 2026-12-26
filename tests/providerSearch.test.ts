@@ -132,7 +132,7 @@ type SearchModule = {
     places: { name: string }[]; ridingGuides: unknown[]; kakaoOnly: unknown[]; failedSources?: string[];
   }>;
 };
-function searchFixture(options: { placesFail?: boolean; guidesFail?: boolean; kakaoFail?: boolean } = {}) {
+function searchFixture(options: { placesFail?: boolean; guidesFail?: boolean; kakaoFail?: boolean; backendHangs?: boolean; kakaoHangs?: boolean } = {}) {
   return loadModule<SearchModule>('lib/api/search.ts', {
     '@/stores/useLocationPrivacyStore': allowedLocationPrivacy,
     '@/supabase/functions/_shared/placeSearchIntent': placeSearchIntent,
@@ -141,6 +141,7 @@ function searchFixture(options: { placesFail?: boolean; guidesFail?: boolean; ka
       const data = name === 'search_places_v2'
         ? [{ id: 'registered', name: '테스트 카페', latitude: 37.5, longitude: 127.1 }]
         : [{ id: 'riding', title: '테스트 라이딩' }];
+      if (options.backendHangs) { const never = new Promise<never>(() => {}); return Object.assign(never, { abortSignal: () => never }); }
       const request = Promise.resolve({ data: failed ? null : data, error: failed ? { code: '42501' } : null, status: failed ? 403 : 200 });
       return Object.assign(request, { abortSignal: () => request });
     } } },
@@ -148,13 +149,14 @@ function searchFixture(options: { placesFail?: boolean; guidesFail?: boolean; ka
     '@/lib/placeSearchResults': placeSearchResults,
     '@/lib/api/places': { rowToPlace: (row: unknown) => row },
     '@/lib/api/externalPlaces': { searchExternalPlacesPage: async () => {
+      if (options.kakaoHangs) return new Promise<never>(() => {});
       if (options.kakaoFail) throw new providerErrors.ProviderError('kakao-local', 'search', 'temporary');
       return { results: [{ placeName: '테스트 카페', latitude: 37.5, longitude: 127.1 },
         { placeName: '다른 카페', latitude: 37.6, longitude: 127.2 }] };
     } },
     '@/lib/searchMatching': { isSameExternalPlace }, '@/lib/providerErrors': providerErrors,
     '@/lib/distance': distance,
-  });
+  }, { AbortController, setTimeout: (run: () => void, ms: number) => { assert.equal(ms, 12_000); return setTimeout(run, 20); } });
 }
 
 test('통합 검색은 정상 중복을 제거하고 실패한 소스와 성공한 결과를 함께 반환한다', async () => {
@@ -206,3 +208,14 @@ test('이름 없는 길안내 주유소 아이콘은 30m 안의 카카오 주유
   await assert.rejects(kakaoFixture({ body: { documents: null } }).api.findKakaoGasStationAt(point));
 });
 
+
+test('한쪽 응답이 끝내 오지 않아도 다른 쪽 결과를 보이고, 둘 다 오지 않으면 오류로 끝낸다', async () => {
+  const kakao = await searchFixture({ backendHangs: true }).searchUnifiedPlaces('카페');
+  assert.equal(kakao.kakaoOnly.length, 2);
+  assert.deepEqual(Array.from(kakao.failedSources ?? []), ['places', 'ridingGuides']);
+  const registered = await searchFixture({ kakaoHangs: true }).searchUnifiedPlaces('카페');
+  assert.equal(registered.places.length, 1);
+  assert.deepEqual(Array.from(registered.failedSources ?? []), ['kakao', 'naver']);
+  await assert.rejects(searchFixture({ backendHangs: true, kakaoHangs: true }).searchUnifiedPlaces('카페'),
+    (error: unknown) => (error as providerErrors.ProviderError).kind === 'timeout');
+});

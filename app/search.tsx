@@ -69,6 +69,8 @@ import AndroidSearchBar, { androidSearchInputStyle } from '@/components/search/A
 
 // 최근 검색은 앞쪽만 보이고 나머지는 펼쳐서 본다.
 const RECENT_PREVIEW_COUNT = 5;
+// 첫 화면은 여러 조회를 이 시간까지만 함께 기다린다. 늦거나 끝나지 않는 조회가 최근 검색까지 가리지 않게 한다.
+const LANDING_WAIT_MS = 1000;
 // 엔터 뒤 이 시간 안에 정확히 하나로 정해지지 않으면 결과 지도를 열어 이어서 찾는다.
 const EXACT_SEARCH_WAIT_MS = 1200;
 
@@ -365,11 +367,16 @@ export default function SearchScreen() {
   };
 
   const { data: recommended, isLoading: recommendedLoading } = useRecommendedPlaces();
-  const landingLoading =
+  const [landingWaited, setLandingWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLandingWaited(true), LANDING_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const landingLoading = recentLoading || (!landingWaited && (
     (myPlacesEnabled && !myPlacesLoaded) ||
-    recentLoading ||
     recommendedLoading ||
-    (!!user && favoritesLoading);
+    (!!user && favoritesLoading)
+  ));
 
   // 등록 장소가 0건이면 한 번 남긴다 — 카카오까지 0건일 때만 세면 거의 안 찍힌다
   // (카카오는 웬만한 문자열에 뭐라도 돌려준다). 정작 알고 싶은 건 우리 DB 가
