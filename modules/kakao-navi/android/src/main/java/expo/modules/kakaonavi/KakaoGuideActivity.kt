@@ -2417,6 +2417,9 @@ internal class KakaoGuideController(
     if (arrival == null || engine.guideState == KNGuideState.KNGuideState_OnSafetyGuide)
       naviView.initWithGuidance(engine, trip, activePriority, avoidOptions)
     else naviView.guidance = engine
+    // SDK는 연결하는 도중 화면 상태를 먼저 알리고, 그때 앱이 맞춘 회전을 뒤이어 자기 지시로 덮는다. 아래에서 다시 맞춘다.
+    currentTurnGuide = null
+    maneuverTitle = null
     // SDK는 경로를 비운 뒤 새로 만든 지도에 도착 핀과 점선을 그리지 않는다.
     goalPin = null
     arrivalPin = null

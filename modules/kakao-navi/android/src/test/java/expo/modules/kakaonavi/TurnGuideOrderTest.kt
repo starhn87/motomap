@@ -20,8 +20,13 @@ class TurnGuideOrderTest {
   }
 
   @Test fun `새 화면은 보관한 지시를 비우고 SDK 화면을 채운 뒤 지시를 다시 넣는다`() {
-    assertOrder(body("fun attach(screen: KakaoGuideActivity)"), "view = naviView\n", "currentTurnGuide = null",
-      "maneuverTitle = null", "naviView.initWithGuidance(", "restoreTurnGuide()")
+    val attach = body("fun attach(screen: KakaoGuideActivity)")
+    assertOrder(attach, "view = naviView\n", "naviView.initWithGuidance(", "restoreTurnGuide()")
+    val connect = "naviView.initWithGuidance("
+    // 연결하는 도중 앱이 맞춘 지시도 SDK가 자기 지시로 덮으므로 연결한 뒤에 한 번 더 비운다.
+    for (part in listOf(attach.substringBefore(connect), attach.substringAfter(connect).substringBefore("restoreTurnGuide()"))) {
+      assertOrder(part, "currentTurnGuide = null", "maneuverTitle = null")
+    }
   }
 
   @Test fun `첫 갱신 전에 시작 상태를 켜고 시작 알림은 한 번만 보낸다`() {
