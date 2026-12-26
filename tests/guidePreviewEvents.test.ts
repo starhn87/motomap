@@ -16,7 +16,7 @@ function setup(failOpen = false, enabled = true, routeEditing = enabled, capabil
   const snapshot = { token: 9, goal: { name: '목적지', latitude:37.5, longitude:127 }, vias: [{ name: '경유지 1', latitude: 37.3, longitude: 127 }, { name: '경유지 2', latitude: 37.4, longitude: 127 }].slice(0, viaCount), passedVias: [] };
   let finishAudit!: () => void, clearCount = 0;
   const pushed: any[] = [], notices: string[] = [];
-  const store: any = { goal: snapshot.goal, preview: null, setPreview(value: any) { store.preview = value; }, clear() { clearCount++; store.goal = null; } };
+  const store: any = { viaNames: [], goal: snapshot.goal, preview: null, setPreview(value: any) { store.preview = value; }, clear() { clearCount++; store.goal = null; } };
   const module = loadModule<{ registerGuideEvents(): () => void }>('lib/guideEvents.ts', {
     '@/lib/guidePreview': guidePreview,
     '@/lib/guideMenuPolicy': { GUIDE_MENU_ACTIONS_ENABLED: enabled, GUIDE_ROUTE_EDITING_ENABLED: routeEditing, GUIDE_MENU_UNAVAILABLE_MESSAGE: '이번 버전에서는 안내 음량과 종료만 지원해요.' },
@@ -162,6 +162,10 @@ test('경유지 핀은 이름과 주소를 보이고, 삭제를 고르면 그 �
   open(); sheetGate = null; await f.flush();
   assert.deepEqual(f.store.preview.snapshot.vias.map((via: any) => via.name), ['경유지 1']);
   assert.equal(f.pushed.length, 1); assert.equal(f.store.goal, original); assert.equal(f.clears, 0); f.finishAudit();
+
+  const named = setup(false, false, true, true, -1, 2); titleUpdates.length = 0;
+  named.store.viaNames = [{ name: '모토 카페 둔산', latitude: 37.40001, longitude: 127 }];
+  named.callbacks.onGuideViaTap(second); await named.flush(); assert.deepEqual(titleUpdates, ['모토 카페 둔산']);
 
   const cancelled = setup(false, false, true, true, -1, 2); cancelled.callbacks.onGuideViaTap(second); await cancelled.flush();
   assert.equal(cancelled.pushed.length, 0); assert.equal(cancelled.store.preview, null);

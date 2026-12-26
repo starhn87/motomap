@@ -120,3 +120,11 @@ test('안내 중 추가한 경유지와 목적지는 미리보기로 돌아와�
   assert.equal(initial.goal.address, '서울시 강남구');
   assert.equal(initial.userVias.find((via) => via.name === added.name)?.address, '서울시 송파구');
 });
+
+test('안내 중 연 미리보기의 경유지는 처음 고른 이름을 쓰고, 새로 넣은 경유지 이름은 바꾸지 않는다', () => {
+  const sdk = { ...remaining, name: '경유지 1' };
+  const names = [{ ...remaining, name: '모토 카페' }];
+  assert.equal(guidePreviewInitial({ ...snapshot, vias: [sdk] }, goal, [], names).userVias[0]?.name, '모토 카페');
+  const added = proposeGuidePoiPreview({ ...snapshot, vias: [] }, { ...remaining, name: '지도 장소' }, true, false);
+  assert.equal(guidePreviewInitial(added, goal, [], names).userVias[0]?.name, '지도 장소');
+});

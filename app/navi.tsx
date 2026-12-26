@@ -86,8 +86,9 @@ export default function NaviScreen() {
   const context = useGuideSession((s) => s.preview);
   const goal = useGuideSession((s) => s.goal);
   const viaPlaces = useGuideSession((s) => s.viaPlaces);
+  const viaNames = useGuideSession((s) => s.viaNames);
   const [continuation] = useState(() => typeof resume === 'string' && context?.snapshot.token === Number(resume) ? context : null);
-  const [initial] = useState(() => resume ? (continuation && goal ? guidePreviewInitial(continuation.snapshot, goal, viaPlaces) : null) : parseNaviParams(params));
+  const [initial] = useState(() => resume ? (continuation && goal ? guidePreviewInitial(continuation.snapshot, goal, viaPlaces, viaNames) : null) : parseNaviParams(params));
   return initial ? <NaviContent initial={initial} continuation={continuation} previewDestination={params.previewDestination}
     launchCheck={params.check} covered={!!params.covered} /> : <InvalidNaviParams />;
 }
@@ -560,6 +561,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
               }]
             : [],
         ),
+        userVias,
       );
       // 오버레이(출발 도트·경로선)를 먼저 정상 해제시키고 화면을 뗀다
       setGuideStarted(true);
@@ -737,7 +739,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
         // 위치 이용 감사 RPC의 후처리를 기다리지 않고 엔진 적용 ack 즉시 맥락을 맞춘다.
         const committedSnapshot = { ...context.snapshot, passedVias: applied.passedVias };
         startGuideSession(continuedGoal(context.snapshot, previous.goal!, goal, applied.vias, applied.passedVias), priority,
-          continuedViaPlaces(committedSnapshot, previous.viaPlaces, userVias, applied.vias));
+          continuedViaPlaces(committedSnapshot, previous.viaPlaces, userVias, applied.vias), userVias);
         resumedRef.current = true;
         if (Platform.OS === 'android') { void coverThenLeave(context.snapshot.token); return; }
         setGuideStarted(true);

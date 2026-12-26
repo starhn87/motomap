@@ -13,7 +13,7 @@ import KakaoNavi, {
   supportsKakaoNaviFeature,
   type GuidePreviewSnapshot,
 } from '@/modules/kakao-navi';
-import { proposeGuidePoiPreview, removeGuideVia } from '@/lib/guidePreview';
+import { guideViaName, proposeGuidePoiPreview, removeGuideVia } from '@/lib/guidePreview';
 import { useGuideSession, type GuideShortcut } from '@/lib/guideSession';
 import { HAZARD_LIST } from '@/constants/hazards';
 import { submitHazard } from '@/lib/api/hazards';
@@ -412,7 +412,8 @@ async function openGuideVia(point: { name: string; latitude: number; longitude: 
     if (providerLocationAllowed('kakao')) void coordToAddress(point.latitude, point.longitude).then(async address => {
       if (address && sheetOpen && openingPoi === request && current()) await KakaoNavi.updateGuidePoiOptions(null, address);
     }).catch(() => {});
-    const picked = await KakaoNavi.showGuideViaOptions(point.name.trim().slice(0,200) || '경유지');
+    const picked = await KakaoNavi.showGuideViaOptions(
+      guideViaName(point, useGuideSession.getState().viaNames).trim().slice(0,200) || '경유지');
     sheetOpen = false;
     if (picked !== 0 || !current()) return;
     await openProposedPreview(request, current, snapshot => removeGuideVia(snapshot, point));

@@ -26,6 +26,9 @@ export interface GuideViaPlace {
   placeId: string;
 }
 
+/** 네이티브 안내는 경유지 좌표만 안다. 핀 시트와 경로 편집에 보일 이름을 따로 남긴다. */
+export type GuideViaName = { latitude: number; longitude: number; name: string };
+
 export type GuideShortcut = 'fuel' | 'search' | 'voice';
 
 export interface GuidePreviewContext {
@@ -43,7 +46,8 @@ interface GuideSessionStore {
   priority: RoutePriority;
   /** 이 라이딩의 경유지 중 등록 장소들 — 도착 시 장소별 라이딩 횟수에 함께 센다 */
   viaPlaces: GuideViaPlace[];
-  start: (goal: GuideGoal, priority: RoutePriority, viaPlaces?: GuideViaPlace[]) => void;
+  viaNames: GuideViaName[];
+  start: (goal: GuideGoal, priority: RoutePriority, viaPlaces?: GuideViaPlace[], vias?: (GuideViaName | null)[]) => void;
   /** 안내 중 목적지 변경(근처 장소) — 도착 판정·리뷰 연결이 새 목적지를 본다 */
   changeGoal: (goal: GuideGoal) => void;
   clear: () => void;
@@ -57,7 +61,9 @@ export const useGuideSession = create<GuideSessionStore>((set) => ({
   goal: null,
   priority: 0,
   viaPlaces: [],
-  start: (goal, priority, viaPlaces = []) => set({ goal: { ...goal, visitIdentity: goal.visitIdentity ?? {} }, priority, viaPlaces }),
+  viaNames: [],
+  start: (goal, priority, viaPlaces = [], vias = []) => set({ goal: { ...goal, visitIdentity: goal.visitIdentity ?? {} }, priority, viaPlaces,
+    viaNames: vias.flatMap((via) => via ? [{ latitude: via.latitude, longitude: via.longitude, name: via.name }] : []) }),
   changeGoal: (goal) => set({ goal: { ...goal, visitIdentity: {} } }),
-  clear: () => set({ goal: null, priority: 0, viaPlaces: [], preview: null }),
+  clear: () => set({ goal: null, priority: 0, viaPlaces: [], viaNames: [], preview: null }),
 }));
