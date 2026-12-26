@@ -14,6 +14,13 @@ const darkColors = { ...colors, text: '#FAFAFA', textSecondary: '#A1A1AA', tint:
 const nodes = (node: any): Element[] => Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
 
 function layout(os: string, unread: number, scheme = 'light', version = 27, hasNativeBars = true) {
+  // 상태와 effect를 렌더 사이에 이어 준다. 타이머는 advance로만 흐른다.
+  const states: unknown[] = [];
+  let cursor = 0;
+  let pathname = '/';
+  let effect: { deps: unknown[]; cleanup?: () => void } | undefined;
+  let timers: { at: number; run: () => void }[] = [];
+  let now = 0;
   const trigger = Object.assign(() => null, { Icon: 'NativeIcon', Label: 'NativeLabel', Badge: 'NativeBadge' });
   const NativeTabs = Object.assign(() => null, { Trigger: trigger });
   const insets = { top: 59, bottom: 34, left: 0, right: 0 };
@@ -23,7 +30,17 @@ function layout(os: string, unread: number, scheme = 'light', version = 27, hasN
     '@/lib/typography': { APP_FONT_FAMILY: 'Pretendard' },
     '@/lib/typographySizing': typographySizing,
     '@/components/ui/AppText': { useAppTypographyScale: () => os === 'android' ? typographySizing.getAndroidTypographyScale(360) : 1 },
-    react: { ...exported({}), useCallback: (callback: () => void) => callback },
+    react: { ...exported({}), useCallback: (callback: () => void) => callback,
+      useState: (initial: unknown) => {
+        const index = cursor++;
+        if (!(index in states)) states[index] = initial;
+        return [states[index], (value: unknown) => { states[index] = value; }];
+      },
+      useEffect: (run: () => (() => void) | void, deps: unknown[]) => {
+        if (effect && effect.deps.every((dep, index) => dep === deps[index])) return;
+        effect?.cleanup?.();
+        effect = { deps, cleanup: run() || undefined };
+      } },
     'react/jsx-runtime': { jsx, jsxs: jsx },
     expo: { requireOptionalNativeModule: (name: string) => hasNativeBars && name === 'MotoTabSystemBarsModule' ? {
       setTheme: async (dark: boolean | null) => { barThemes.push(dark); },
@@ -31,7 +48,7 @@ function layout(os: string, unread: number, scheme = 'light', version = 27, hasN
     'react-native': { Platform: { OS: os, Version: version }, Pressable: 'Button', View: 'View', useWindowDimensions: () => ({ fontScale: 1 }),
       StyleSheet: { create: (style: unknown) => style, hairlineWidth: 0.5 } },
     '@expo/vector-icons/Ionicons': exported('Icon'),
-    'expo-router': { Tabs: Object.assign(() => null, { Screen: 'LegacyScreen' }),
+    'expo-router': { Tabs: Object.assign(() => null, { Screen: 'LegacyScreen' }), usePathname: () => pathname,
       useFocusEffect: (focus: () => (() => void) | void) => { blur = focus(); } },
     'expo-router/unstable-native-tabs': { NativeTabs },
     'react-native-safe-area-context': { useSafeAreaInsets: () => insets },
@@ -55,9 +72,23 @@ function layout(os: string, unread: number, scheme = 'light', version = 27, hasN
       ANDROID_TAB_SIDE_INSET: 20,
       useJsTabOcclusion: () => insets.bottom + (os === 'android' ? 8 + 58 : 10 + 56),
     },
+  }, {
+    setTimeout: (run: () => void, delay: number) => { const timer = { at: now + delay, run }; timers.push(timer); return timer; },
+    clearTimeout: (timer: unknown) => { timers = timers.filter(item => item !== timer); },
   });
-  const entry = module.default();
-  return { tree: entry.type(entry.props), NativeTabs, trigger, insets, barThemes, blur: () => blur?.() };
+  const render = () => { cursor = 0; const entry = module.default(); return entry.type(entry.props); };
+  return { tree: render(), NativeTabs, trigger, insets, barThemes, blur: () => blur?.(),
+    update(next: { unread?: number; pathname?: string }) {
+      unread = next.unread ?? unread; pathname = next.pathname ?? pathname;
+      return render();
+    },
+    advance(ms: number) {
+      now += ms;
+      const due = timers.filter(timer => timer.at <= now);
+      timers = timers.filter(timer => timer.at > now);
+      due.forEach(timer => timer.run());
+      return render();
+    } };
 }
 
 test('iOS는 UIKit 탭 4개와 작은 미읽음 점을 표시하고 탭 높이나 가짜 블러를 지정하지 않는다', () => {
@@ -101,6 +132,30 @@ test('iOS는 UIKit 탭 4개와 작은 미읽음 점을 표시하고 탭 높이�
   const readIcon = nodes(readActivity).find(node => node.type === 'NativeIcon')!;
   assert.equal(readIcon.props.src, undefined);
   assert.deepEqual({ ...readIcon.props.sf }, { default: 'bell', selected: 'bell.fill' });
+});
+
+test('iOS 활동 탭 아이콘은 탭 이동이 멎은 뒤 한 번만 바뀌고 접근성 이름은 바로 바뀐다', () => {
+  const app = layout('ios', 2);
+  const activity = (tree: Element) => {
+    const tab = nodes(tree).find(node => node.type === app.trigger && node.props.name === 'courses')!;
+    return { dot: !!nodes(tab).find(node => node.type === 'NativeIcon')!.props.src, label: tab.props.accessibilityLabel };
+  };
+  // 활동 탭으로 들어가자마자 읽음 처리된다
+  app.update({ pathname: '/courses' });
+  assert.deepEqual(activity(app.update({ unread: 0 })), { dot: true, label: '활동' });
+  assert.equal(activity(app.advance(500)).dot, true, '유리 렌즈가 지나는 동안에는 아이콘을 바꾸지 않는다');
+  // 바뀌기 전에 다른 탭으로 옮기면 새 이동이 멎을 때까지 다시 기다린다
+  app.update({ pathname: '/' });
+  assert.equal(activity(app.advance(500)).dot, true);
+  assert.equal(activity(app.advance(200)).dot, false);
+  // 들어가면서 새로 받은 알림이 곧바로 읽음 처리되면 점을 띄우지 않는다
+  app.update({ unread: 1, pathname: '/courses' });
+  assert.equal(activity(app.advance(200)).dot, false);
+  app.update({ unread: 0 });
+  assert.equal(activity(app.advance(1000)).dot, false);
+  // 머무는 동안 온 알림의 점은 켜진다
+  app.update({ unread: 1 });
+  assert.equal(activity(app.advance(700)).dot, true);
 });
 
 test('Android·웹은 기존 JS 탭과 4개 경로를 유지하고 탭은 화면 높이를 차지하지 않는다', () => {

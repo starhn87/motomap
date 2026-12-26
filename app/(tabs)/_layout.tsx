@@ -1,10 +1,10 @@
 import { APP_FONT_FAMILY } from '@/lib/typography';
 import { fitTextToAndroidWidth } from '@/lib/typographySizing';
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { requireOptionalNativeModule } from 'expo';
 import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Tabs, useFocusEffect } from 'expo-router';
+import { Tabs, useFocusEffect, usePathname } from 'expo-router';
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
@@ -229,10 +229,26 @@ const activityUnreadIcons = {
   },
 };
 
+// 탭을 누르면 유리 렌즈가 약 0.5초 동안 아이콘 위를 지나간다. 활동 탭은 들어가자마자
+// 읽음 처리되므로 그 사이에 아이콘을 바꾸면 점이 깜빡인다. 이동이 멎은 뒤에 한 번만 바꾼다.
+const UNREAD_ICON_SETTLE_MS = 700;
+
+function useSettledUnread(hasUnread: boolean) {
+  const pathname = usePathname();
+  const [settled, setSettled] = useState(hasUnread);
+  useEffect(() => {
+    if (settled === hasUnread) return;
+    const timer = setTimeout(() => setSettled(hasUnread), UNREAD_ICON_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [hasUnread, settled, pathname]);
+  return settled;
+}
+
 function IosTabLayout() {
   const scheme = useColorScheme() ?? 'light';
   const colors = Colors[scheme];
   const hasUnread = useUnreadCount() > 0;
+  const showUnreadIcon = useSettledUnread(hasUnread);
   const deviceInsets = useSafeAreaInsets();
   // 탭별 UIKit override는 테마 prop 변경 때 갱신되지 않는다. host의 테마만 상속한다.
   return (
@@ -249,7 +265,7 @@ function IosTabLayout() {
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="courses" disableAutomaticContentInsets disableScrollToTop
           accessibilityLabel={hasUnread ? '활동, 읽지 않은 알림 있음' : '활동'}>
-          {hasUnread
+          {showUnreadIcon
             ? <NativeTabs.Trigger.Icon src={activityUnreadIcons[scheme]} renderingMode="original" />
             : <NativeTabs.Trigger.Icon sf={{ default: 'bell', selected: 'bell.fill' }} md="notifications" />}
           <NativeTabs.Trigger.Label>활동</NativeTabs.Trigger.Label>
