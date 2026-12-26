@@ -76,6 +76,7 @@ internal class GuidePoiSheet(
     // 올라오기 전에 제자리에 한 번 그려지면 깜빡여 보인다.
     visibility = INVISIBLE
   }
+  private val cancel = cancelButton()
   private var shownHeight = 0
 
   init {
@@ -87,7 +88,7 @@ internal class GuidePoiSheet(
       addView(options(choices), ViewGroup.LayoutParams(-1, -2))
       // 큰 글씨나 낮은 화면에서는 선택지만 줄어들어 스크롤된다. 취소는 늘 보인다.
     }, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(12) })
-    sheet.addView(cancelButton(), LinearLayout.LayoutParams(-1, -2))
+    sheet.addView(cancel, LinearLayout.LayoutParams(-1, -2))
     ViewCompat.setAccessibilityPaneTitle(sheet, title)
     ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
       val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -196,28 +197,41 @@ internal class GuidePoiSheet(
 
   private fun options(choices: List<GuidePoiOption>) = LinearLayout(context).apply {
     choices.forEachIndexed { index, choice ->
-      addView(option(choice.label, choice.icon, index),
+      addView(if (choice == GuidePoiOption.REMOVE_VIA) rowOption(choice.label, choice.icon, index) else option(choice.label, choice.icon, index),
         LinearLayout.LayoutParams(0, -1, 1f).apply { if (index > 0) marginStart = dp(8) })
     }
   }
 
-  private fun option(text: String, icon: Int, index: Int) = object : LinearLayout(context) {
-    override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
-  }.apply {
+  private fun option(text: String, icon: Int, index: Int) = optionBox(text, index).apply {
     orientation = LinearLayout.VERTICAL
-    gravity = Gravity.CENTER
     minimumHeight = dp(72)
     setPadding(dp(8), dp(12), dp(8), dp(12))
+    addView(optionIcon(icon), LinearLayout.LayoutParams(dp(25), dp(25)))
+    addView(label(text, 15, 400).apply { gravity = Gravity.CENTER },
+      LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(5) })
+  }
+
+  /** 하나뿐인 선택지는 아이콘과 글자를 한 줄에 놓고 아래 취소 버튼과 높이를 맞춘다. */
+  private fun rowOption(text: String, icon: Int, index: Int) = optionBox(text, index).apply {
+    minimumHeight = maxOf(cancel.minimumHeight, cancel.lineHeight + cancel.paddingTop + cancel.paddingBottom)
+    setPadding(dp(8), dp(8), dp(8), dp(8))
+    addView(optionIcon(icon), LinearLayout.LayoutParams(dp(20), dp(20)))
+    addView(label(text, 15, 400), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+  }
+
+  private fun optionBox(text: String, index: Int) = object : LinearLayout(context) {
+    override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
+  }.apply {
+    gravity = Gravity.CENTER
     background = pressable(tone.option, tone.stroke)
     isFocusable = true
     contentDescription = text
-    addView(ImageView(context).apply {
-      setImageResource(icon)
-      imageTintList = ColorStateList.valueOf(tone.ink)
-    }, LinearLayout.LayoutParams(dp(25), dp(25)))
-    addView(label(text, 15, 400).apply { gravity = Gravity.CENTER },
-      LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(5) })
     setOnClickListener { close(index) }
+  }
+
+  private fun optionIcon(icon: Int) = ImageView(context).apply {
+    setImageResource(icon)
+    imageTintList = ColorStateList.valueOf(tone.ink)
   }
 
   private fun cancelButton() = Button(context).apply {
