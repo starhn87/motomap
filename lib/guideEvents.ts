@@ -11,8 +11,9 @@ import KakaoNavi, {
   MOTOMAP_MENU_ID,
   friendlyRouteError,
   supportsKakaoNaviFeature,
+  type GuidePreviewSnapshot,
 } from '@/modules/kakao-navi';
-import { proposeGuidePoiPreview } from '@/lib/guidePreview';
+import { guideViaName, proposeGuidePoiPreview, removeGuideVia } from '@/lib/guidePreview';
 import { useGuideSession, type GuideShortcut } from '@/lib/guideSession';
 import { HAZARD_LIST } from '@/constants/hazards';
 import { submitHazard } from '@/lib/api/hazards';
@@ -343,7 +344,6 @@ async function openGuidePoi(point: { name: string; latitude: number; longitude: 
   const request = {}; openingPoi = request;
   const current = () => original === useGuideSession.getState().goal &&
     revision === useLocationPrivacyStore.getState().revision && locationUseAllowed();
-  let token: number | undefined;
   try {
     const tappedName = point.name.trim().slice(0,200);
     let name = tappedName || '선택한 장소';
@@ -364,12 +364,25 @@ async function openGuidePoi(point: { name: string; latitude: number; longitude: 
     const picked = await KakaoNavi.showGuidePoiOptions(name, !original.courseId);
     sheetOpen = false;
     if ((picked !== 0 && picked !== 1) || !current()) return;
+    await openProposedPreview(request, current, snapshot =>
+      proposeGuidePoiPreview(snapshot,{ ...point,name },picked === 1,!!original.courseId || snapshot.vias.length > 3));
+  } catch (error) {
+    if (current()) await KakaoNavi.showGuideToast(error instanceof Error && error.message === 'via_limit'
+      ? '경유지를 더 넣을 수 없어요. (최대 3개)'
+      : '경로 미리보기를 열지 못했어요.').catch(() => {});
+  } finally { if (openingPoi === request) openingPoi=null; }
+}
+
+// 안내를 보존한 채 바뀐 경로의 미리보기를 연다. 열지 못하면 안내로 되돌리고 오류를 넘긴다.
+async function openProposedPreview(request: object, current: () => boolean, propose: (snapshot: GuidePreviewSnapshot) => GuidePreviewSnapshot) {
+  let token: number | undefined;
+  try {
     await withLocationUse('navigation','kakao',async () => {
       if (!current()) return;
       const snapshot = await (KakaoNavi.prepareGuidePreview?.() ?? KakaoNavi.openGuidePreview());
       token = snapshot.token;
       if (!current()) { await KakaoNavi.returnToGuide(token); token = undefined; return; }
-      const proposed = proposeGuidePoiPreview(snapshot,{ ...point,name },picked === 1,!!original.courseId || snapshot.vias.length > 3);
+      const proposed = propose(snapshot);
       useGuideSession.getState().setPreview({ snapshot: proposed, edit: null, returnPending: false });
       router.push({ pathname:'/navi', params:{ resume:String(token) } }); token=undefined;
       // 확인자료 후처리와 다음 편집 진입을 분리한다.
@@ -380,8 +393,33 @@ async function openGuidePoi(point: { name: string; latitude: number; longitude: 
       useGuideSession.getState().setPreview(null);
       await KakaoNavi.returnToGuide(token).catch(() => false);
     }
-    if (current()) await KakaoNavi.showGuideToast(error instanceof Error && error.message === 'via_limit'
-      ? '경유지를 더 넣을 수 없어요. (최대 3개)'
+    throw error;
+  }
+}
+
+// 경유지 핀 — SDK 창 대신 장소 시트와 같은 모양으로 삭제만 묻는다(NAV-214).
+async function openGuideVia(point: { name: string; latitude: number; longitude: number }) {
+  const original = useGuideSession.getState().goal;
+  const revision = useLocationPrivacyStore.getState().revision;
+  // 코스의 경유지는 코스 모양을 잡는 점이라 하나만 뺄 수 없다.
+  if (!original || original.courseId || openingPoi || !locationUseAllowed() ||
+      !Number.isFinite(point.latitude) || !Number.isFinite(point.longitude)) return;
+  const request = {}; openingPoi = request;
+  const current = () => original === useGuideSession.getState().goal &&
+    revision === useLocationPrivacyStore.getState().revision && locationUseAllowed();
+  try {
+    let sheetOpen = true;
+    if (providerLocationAllowed('kakao')) void coordToAddress(point.latitude, point.longitude).then(async address => {
+      if (address && sheetOpen && openingPoi === request && current()) await KakaoNavi.updateGuidePoiOptions(null, address);
+    }).catch(() => {});
+    const picked = await KakaoNavi.showGuideViaOptions(
+      guideViaName(point, useGuideSession.getState().viaNames).trim().slice(0,200) || '경유지');
+    sheetOpen = false;
+    if (picked !== 0 || !current()) return;
+    await openProposedPreview(request, current, snapshot => removeGuideVia(snapshot, point));
+  } catch (error) {
+    if (current()) await KakaoNavi.showGuideToast((error as Error | undefined)?.message === 'via_passed'
+      ? '이미 지난 경유지예요.'
       : '경로 미리보기를 열지 못했어요.').catch(() => {});
   } finally { if (openingPoi === request) openingPoi=null; }
 }
@@ -406,6 +444,9 @@ export function registerGuideEvents(): () => void {
     }
     toast.error('길안내를 시작할 수 없습니다', friendlyRouteError(message, code));
   });
+  const viaTap = GUIDE_ROUTE_EDITING_ENABLED && supportsKakaoNaviFeature('guide_route_editing') && supportsKakaoNaviFeature('guide_via_tap')
+    ? KakaoNavi.addListener('onGuideViaTap', point => { void openGuideVia(point); })
+    : { remove: () => {} };
   // 안내 지도의 POI 탭 — 네이버 지도처럼 "그 장소가 뭔지"에 답하되, 주행
   // 맥락에서 의미 있는 행동(목적지 변경)으로 바로 잇는다. 안내 화면은 네이티브
   // 풀스크린이라 RN 장소 시트를 얹을 수 없다 — 액션시트가 이 화면의 관용구다.
@@ -477,6 +518,7 @@ export function registerGuideEvents(): () => void {
   return () => {
     arrival.remove();
     poiTap.remove();
+    viaTap.remove();
     end.remove();
     failed.remove();
     menu.remove();

@@ -1,4 +1,4 @@
-import type { GuideGoal, GuideViaPlace } from '@/lib/guideSession';
+import type { GuideGoal, GuideViaName, GuideViaPlace } from '@/lib/guideSession';
 import type { GuidePreviewSnapshot } from '@/modules/kakao-navi';
 import type { ParsedNaviParams } from '@/lib/naviParams';
 import type { NavTarget } from '@/lib/navigation';
@@ -9,11 +9,16 @@ function samePoint(a: { latitude: number; longitude: number }, b: { latitude: nu
   return haversine(a, b) < 5;
 }
 
-export function guidePreviewInitial(snapshot: GuidePreviewSnapshot, goal: GuideGoal, viaPlaces: GuideViaPlace[]): ParsedNaviParams {
+export function guideViaName(point: GuideViaName, names: GuideViaName[]): string {
+  return names.find((via) => samePoint(via, point))?.name ?? point.name;
+}
+
+export function guidePreviewInitial(snapshot: GuidePreviewSnapshot, goal: GuideGoal, viaPlaces: GuideViaPlace[], viaNames: GuideViaName[] = []): ParsedNaviParams {
   const vias = snapshot.vias.map((via, index): NavTarget => {
     const inserted = index === 0 && (snapshot.gasViaAdded || snapshot.unregisteredViaAdded);
     return {
       ...via,
+      name: inserted ? via.name : guideViaName(via, viaNames),
       placeId: inserted ? snapshot.addedViaPlace?.placeId : viaPlaces.find((place) => samePoint(place, via))?.placeId,
       ...(inserted && snapshot.addedViaPlace?.address ? { address: snapshot.addedViaPlace.address } : {}),
       ...(inserted && snapshot.addedViaPlace?.generalPlaceId ? { generalPlaceId: snapshot.addedViaPlace.generalPlaceId } : {}),
@@ -72,4 +77,11 @@ export function proposeGuidePoiPreview(snapshot: GuidePreviewSnapshot, point: Gu
     return { ...snapshot, vias: [selected, ...snapshot.vias], unregisteredViaAdded: true };
   }
   return { ...snapshot, goal: selected, goalReplaced: true, vias: courseMode ? [] : snapshot.vias };
+}
+
+// 누른 경유지만 뺀다. 시트를 띄운 사이 지나친 경유지는 이미 목록에 없다.
+export function removeGuideVia(snapshot: GuidePreviewSnapshot, point: { latitude: number; longitude: number }): GuidePreviewSnapshot {
+  const index = snapshot.vias.findIndex((via) => samePoint(via, point));
+  if (index < 0) throw new Error('via_passed');
+  return { ...snapshot, vias: snapshot.vias.filter((_, i) => i !== index) };
 }

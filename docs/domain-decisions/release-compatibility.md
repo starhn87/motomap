@@ -18,8 +18,15 @@
 - Android 앱 버전: **1.0.1**
 - Android 최소 실행 버전: **1.0.0**
 
-- 네이티브 브리지 계약: **134**
+- 네이티브 브리지 계약: **135**
 - 백엔드 API 계약: **1**
+
+## Android 길안내 지도의 장소 선택 — native135
+
+NAV-212의 장소 누르기를 Android 새 바이너리에 포함한다. Android 모듈에 이벤트 `onGuidePoiTap`, 함수 `showGuidePoiOptions`,
+`updateGuidePoiOptions`, `showGuideToast`와 기능 이름 `guide_poi_tap`, `guide_poi_sheet_update`를 더한다. 이름, 인자, 반환값은
+iOS와 같다. 기능 이름이 없는 native134 이하 Android에서는 JS가 이벤트를 듣지 않아 전과 같다. iOS는 계약 번호만 올린다.
+앱 버전, 런타임, 채널, API 계약은 유지한다.
 
 ## iOS 장소 시트의 깜빡임 — native134
 

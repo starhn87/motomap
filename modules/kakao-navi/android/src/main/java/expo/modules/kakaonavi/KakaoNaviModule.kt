@@ -26,11 +26,12 @@ class KakaoNaviModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("KakaoNavi")
-    Constant("bridgeVersion") { 134 }
+    Constant("bridgeVersion") { 135 }
     Constant("features") {
-      listOf("android_live_guidance", "location_privacy_stop", "guide_web_bottom", "guide_arrival_record", "guide_route_editing", "guide_lookup_overlay")
+      listOf("android_live_guidance", "location_privacy_stop", "guide_web_bottom", "guide_arrival_record", "guide_route_editing", "guide_lookup_overlay",
+        "guide_poi_tap", "guide_poi_sheet_update", "guide_via_tap")
     }
-    Events("onGuideStarted", "onGuideEnd", "onGuideFailed", "onGuideMenu", "onGuideArrival", "onAndroidGuidePanel")
+    Events("onGuideStarted", "onGuideEnd", "onGuideFailed", "onGuideMenu", "onGuideArrival", "onGuidePoiTap", "onGuideViaTap", "onAndroidGuidePanel")
 
     AsyncFunction("connectAndroidGuidePanel") { token: String ->
       if (locationAllowed) KakaoGuideActivity.session?.controller?.connectReactPanel(token) else null
@@ -73,6 +74,27 @@ class KakaoNaviModule : Module() {
       val guide = KakaoGuideActivity.session?.controller
       if (guide?.hasWindowFocus() == true) guide.showNotice(message)
       else appContext.currentActivity?.let { Toast.makeText(it, message, Toast.LENGTH_SHORT).show() }
+    }.runOnQueue(Queues.MAIN)
+
+    // 장소 선택과 메뉴의 실패 알림은 iOS와 같은 이름으로 부른다.
+    AsyncFunction("showGuideToast") { message: String ->
+      KakaoGuideActivity.session?.controller?.showNotice(message)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("showGuidePoiOptions") { title: String, canAddVia: Boolean, completion: Promise ->
+      val guide = KakaoGuideActivity.session?.controller?.takeIf { locationAllowed }
+      if (guide == null) completion.resolve(GUIDE_POI_CANCELLED)
+      else guide.showPoiOptions(title, canAddVia, completion::resolve)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("showGuideViaOptions") { title: String, completion: Promise ->
+      val guide = KakaoGuideActivity.session?.controller?.takeIf { locationAllowed }
+      if (guide == null) completion.resolve(GUIDE_POI_CANCELLED)
+      else guide.showViaOptions(title, completion::resolve)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("updateGuidePoiOptions") { title: String?, detail: String? ->
+      KakaoGuideActivity.session?.controller?.updatePoiOptions(title, detail)
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("openGuidePreview") { completion: Promise ->

@@ -64,6 +64,7 @@ export const KAKAO_NAVI_FEATURES = [
   'guide_gas_cache_expiry',
   'guide_poi_sheet_update',
   'guide_lookup_overlay',
+  'guide_via_tap',
 ] as const;
 
 export type KakaoNaviFeature = (typeof KAKAO_NAVI_FEATURES)[number];
@@ -109,6 +110,8 @@ type GuideEventPayload = {
   onGuideFailed: { code?: string | null; message: string; preserveActive?: boolean };
   onGuideMenu: { id: number };
   onGuidePoiTap: { name: string; latitude: number; longitude: number };
+  /** 아직 지나지 않은 경유지 핀. 좌표는 snapshot.vias의 값과 같다. */
+  onGuideViaTap: { name: string; latitude: number; longitude: number };
 };
 
 interface KakaoNaviModule {
@@ -164,6 +167,8 @@ interface KakaoNaviModule {
   ): { remove: () => void };
   /** 안내 화면 위 액션시트. 고른 인덱스, 취소면 -1 */
   showGuidePoiOptions(title: string, canAddVia: boolean): Promise<number>;
+  /** 경유지 핀 시트. 삭제를 고르면 0, 취소면 -1. 주소는 updateGuidePoiOptions로 채운다. */
+  showGuideViaOptions(title: string): Promise<number>;
   /** 열린 POI 선택 시트의 제목·설명 줄을 바꾼다. null 은 그대로 두고, 시트가 닫혔으면 무시된다. */
   updateGuidePoiOptions(title: string | null, detail: string | null): Promise<void>;
   showGuideOptions(title: string, labels: string[]): Promise<number>;
@@ -206,6 +211,7 @@ const unavailableModule = {
   resumeGuide: unavailable,
   addListener: () => ({ remove: () => {} }),
   showGuidePoiOptions: unavailable,
+  showGuideViaOptions: unavailable,
   updateGuidePoiOptions: unavailable,
   showGuideOptions: unavailable,
   showGuideHazardOptions: unavailable,

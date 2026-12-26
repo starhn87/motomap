@@ -11,24 +11,24 @@ const gasStationsMock = {
   fetchGasPricesAt: async (place: any) => { gasLookups.push(place); return gasDetail; },
   gasPriceSummary: (detail: any) => detail ? detail.prices.map((p: any) => `${p.prod === 'B027' ? '휘발유' : '고급휘발유'} ${p.price}원`).join(' · ') : null,
 };
-function setup(failOpen = false, enabled = true, routeEditing = enabled, capability = true, poiChoice = 0) {
+function setup(failOpen = false, enabled = true, routeEditing = enabled, capability = true, poiChoice = 0, viaCount = 0) {
   const callbacks: Record<string, (payload: any) => void> = {};
-  const snapshot = { token: 9, goal: { name: '목적지', latitude:37.5, longitude:127 }, vias: [], passedVias: [] };
+  const snapshot = { token: 9, goal: { name: '목적지', latitude:37.5, longitude:127 }, vias: [{ name: '경유지 1', latitude: 37.3, longitude: 127 }, { name: '경유지 2', latitude: 37.4, longitude: 127 }].slice(0, viaCount), passedVias: [] };
   let finishAudit!: () => void, clearCount = 0;
   const pushed: any[] = [], notices: string[] = [];
-  const store: any = { goal: snapshot.goal, preview: null, setPreview(value: any) { store.preview = value; }, clear() { clearCount++; store.goal = null; } };
+  const store: any = { viaNames: [], goal: snapshot.goal, preview: null, setPreview(value: any) { store.preview = value; }, clear() { clearCount++; store.goal = null; } };
   const module = loadModule<{ registerGuideEvents(): () => void }>('lib/guideEvents.ts', {
     '@/lib/guidePreview': guidePreview,
     '@/lib/guideMenuPolicy': { GUIDE_MENU_ACTIONS_ENABLED: enabled, GUIDE_ROUTE_EDITING_ENABLED: routeEditing, GUIDE_MENU_UNAVAILABLE_MESSAGE: '이번 버전에서는 안내 음량과 종료만 지원해요.' },
     '@/stores/useLocationPrivacyStore': { locationUseAllowed: () => true, useLocationPrivacyStore:{ getState:() => ({revision:1}) }, providerLocationAllowed: () => true, withLocationUse: async (_purpose: any, _provider: any, work: any) => { await work(); await new Promise<void>((resolve) => { finishAudit = resolve; }); } },
     '@react-native-async-storage/async-storage': { __esModule: true, default: { getItem: async () => null, removeItem: async () => {} } },
     'expo-router': { router: { push: (value: any) => pushed.push(value) } },
-    '@/modules/kakao-navi': { __esModule: true, default: { addListener: (event: string, fn: any) => { callbacks[event] = fn; return { remove() {} }; }, showGuidePoiOptions: async () => { await sheetGate; return poiChoice; }, updateGuidePoiOptions: async (title: string | null, detail: string | null) => { if (title) titleUpdates.push(title); if (detail) detailUpdates.push(detail); }, returnToGuide: async () => true, openGuidePreview: async () => { if (failOpen) throw Error('GPS unavailable'); return snapshot; }, showGuideToast: async (message: string) => { notices.push(message); }, showGuideNotice: async (message: string) => { notices.push(message); } },
+    '@/modules/kakao-navi': { __esModule: true, default: { addListener: (event: string, fn: any) => { callbacks[event] = fn; return { remove() {} }; }, showGuideViaOptions: async (title: string) => { titleUpdates.push(title); await sheetGate; return poiChoice; }, showGuidePoiOptions: async () => { await sheetGate; return poiChoice; }, updateGuidePoiOptions: async (title: string | null, detail: string | null) => { if (title) titleUpdates.push(title); if (detail) detailUpdates.push(detail); }, returnToGuide: async () => true, openGuidePreview: async () => { if (failOpen) throw Error('GPS unavailable'); return snapshot; }, showGuideToast: async (message: string) => { notices.push(message); }, showGuideNotice: async (message: string) => { notices.push(message); } },
       HAZARD_BUTTON_ID: 101, MOTOMAP_MENU_ID: 100, supportsKakaoNaviFeature: () => capability, friendlyRouteError: String },
     '@/lib/guideSession': { useGuideSession: { getState: () => store } },
     '@/lib/guideArrival': {},
     '@/lib/dialog': {}, 'expo-location': {}, '@/constants/hazards': {}, '@/lib/api/hazards': {}, '@/lib/api/places': {}, '@/lib/api/directions': {}, '@/lib/distance': {}, '@/lib/mapFocus': {}, '@/lib/api/rides': {},
-    '@/lib/toast': { toast: { error() {} } }, '@/lib/analytics': { track: {} }, '@/lib/api/courseLibrary': {}, '@/lib/api/kakaoLocal': { findKakaoGasStationAt: async () => kakaoStation }, '@/lib/api/gasStations': gasStationsMock, '@/stores/useMyPlacesStore': {}, '@/lib/ridePlaceStats': {},
+    '@/lib/toast': { toast: { error() {} } }, '@/lib/analytics': { track: {} }, '@/lib/api/courseLibrary': {}, '@/lib/api/kakaoLocal': { findKakaoGasStationAt: async () => kakaoStation, coordToAddress: async () => '대전 서구 둔산로 100' }, '@/lib/api/gasStations': gasStationsMock, '@/stores/useMyPlacesStore': {}, '@/lib/ridePlaceStats': {},
   });
   module.registerGuideEvents();
   return { callbacks, store, pushed, notices, get clears() { return clearCount; }, finishAudit: () => finishAudit?.(), flush: async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); } };
@@ -151,3 +151,27 @@ for (const enabled of [true, false]) {
     assert.deepEqual(f.notices, []); assert.equal(f.pushed.length, 0); assert.equal(f.store.preview, null);
   });
 }
+
+test('경유지 핀은 이름과 주소를 보이고, 삭제를 고르면 그 경유지만 뺀 미리보기를 연다', async () => {
+  const second = { name: '경유지 2', latitude: 37.4, longitude: 127 };
+  detailUpdates.length = 0; titleUpdates.length = 0;
+  let open!: () => void; sheetGate = new Promise<void>((resolve) => { open = resolve; });
+  const f = setup(false, false, true, true, 0, 2); const original = f.store.goal;
+  f.callbacks.onGuideViaTap(second); f.callbacks.onGuideViaTap(second); await f.flush();
+  assert.deepEqual(titleUpdates, ['경유지 2']); assert.deepEqual(detailUpdates, ['대전 서구 둔산로 100']);
+  open(); sheetGate = null; await f.flush();
+  assert.deepEqual(f.store.preview.snapshot.vias.map((via: any) => via.name), ['경유지 1']);
+  assert.equal(f.pushed.length, 1); assert.equal(f.store.goal, original); assert.equal(f.clears, 0); f.finishAudit();
+
+  const named = setup(false, false, true, true, -1, 2); titleUpdates.length = 0;
+  named.store.viaNames = [{ name: '모토 카페 둔산', latitude: 37.40001, longitude: 127 }];
+  named.callbacks.onGuideViaTap(second); await named.flush(); assert.deepEqual(titleUpdates, ['모토 카페 둔산']);
+
+  const cancelled = setup(false, false, true, true, -1, 2); cancelled.callbacks.onGuideViaTap(second); await cancelled.flush();
+  assert.equal(cancelled.pushed.length, 0); assert.equal(cancelled.store.preview, null);
+  const passed = setup(false, false, true, true, 0, 1); passed.callbacks.onGuideViaTap(second); await passed.flush(); passed.finishAudit(); await passed.flush();
+  assert.equal(passed.pushed.length, 0); assert.deepEqual(passed.notices, ['이미 지난 경유지예요.']);
+  const course = setup(false, false, true, true, 0, 2); course.store.goal.courseId = 'course'; titleUpdates.length = 0;
+  course.callbacks.onGuideViaTap(second); await course.flush(); assert.equal(titleUpdates.length, 0);
+  assert.equal(setup(false, false, true, false).callbacks.onGuideViaTap, undefined);
+});
