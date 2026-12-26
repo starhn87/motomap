@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
 
@@ -239,3 +240,9 @@ for (const platform of ['ios', 'android'] as const) {
     assert.ok(settled.every(row => row.props.open));
   });
 }
+
+// 펼쳐지는 항목은 높이 0에서 시작한다. hidden이면 Yoga가 내용을 부모 높이로 재서 끝까지 0이다.
+test('접히는 칸은 줄어든 높이와 상관없이 내용의 원래 높이를 잰다', () => {
+  const source = readFileSync('components/ui/Collapsible.tsx', 'utf8');
+  assert.match(source, /clip: \{ overflow: 'scroll' \}/);
+});

@@ -39,6 +39,7 @@ export default function Collapsible({ open, animateIn = false, onClosed, childre
 }
 
 const styles = StyleSheet.create({
-  clip: { overflow: 'hidden' },
+  // hidden이면 내용도 줄어든 높이로 재어져 새 항목이 펼쳐지지 못한다. scroll은 똑같이 잘라 내면서 원래 높이를 잰다.
+  clip: { overflow: 'scroll' },
   content: { flexShrink: 0 },
 });
