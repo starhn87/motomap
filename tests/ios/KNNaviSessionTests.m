@@ -477,6 +477,62 @@ static int RunRemainingViaTests(void) {
   return failures;
 }
 
+// 경유지 핀만 앱이 받고 SDK 처리기에는 넘기지 않는다. 나머지 마커와 콜백은 그대로 간다(NAV-214).
+@interface ViaMarkerProbe : NSObject
+@property(nonatomic) FloatPoint coordinate;
+@property(nonatomic) NSInteger priority;
+@end
+@implementation ViaMarkerProbe @end
+@interface SDKMarkerListenerProbe : NSObject
+@property(nonatomic, strong) NSMutableArray<NSString *> *calls;
+@end
+@implementation SDKMarkerListenerProbe
+- (void)mapView:(id)map onSingleTappedWithMarker:(id)marker { [self.calls addObject:@"single"]; }
+- (void)mapView:(id)map onDoubleTappedWithMarker:(id)marker { [self.calls addObject:@"double"]; }
+- (void)mapView:(id)map onLongPressedWithMarker:(id)marker { [self.calls addObject:@"long"]; }
+- (void)mapView:(id)map onMarkerAnimationEnded:(id)marker { [self.calls addObject:@"ended"]; }
+- (void)mapView:(id)map onCalloutBubbleSelected:(id)marker { [self.calls addObject:@"callout"]; }
+@end
+static int RunViaMarkerTests(void) {
+  __block int failures = 0;
+  void (^check)(BOOL, NSString *) = ^(BOOL ok, NSString *name) { if (!ok) { NSLog(@"FAIL via marker: %@", name); failures++; } };
+  KNPOI *(^via)(NSString *, SInt32) = ^(NSString *name, SInt32 x) { return [[KNPOI alloc] initWithName:name x:x y:400000]; };
+  PreviewTripProbe *trip = [PreviewTripProbe new]; trip.goal = via(@"목적지", 309000);
+  trip.passedVias = @[via(@"경유지", 301000)]; trip.vias = @[via(@"경유지", 302000), via(@"시험 카페", 303000), via(@"", 304000)];
+  PreviewGuidanceProbe *guidance = [PreviewGuidanceProbe new]; guidance.trip = trip;
+  SessionControllerProbe *controller = [SessionControllerProbe new];
+  [controller setValue:trip forKey:@"trip"]; [controller setValue:guidance forKey:@"guidance"];
+  SDKMarkerListenerProbe *sdk = [SDKMarkerListenerProbe new]; sdk.calls = [NSMutableArray new];
+  [controller setValue:sdk forKey:@"sdkMarkerListener"];
+  NSMutableArray<NSDictionary *> *taps = [NSMutableArray new];
+  [controller setValue:^(NSDictionary *point) { [taps addObject:point]; } forKey:@"onViaTap"];
+  void (^tap)(float, NSInteger) = ^(float x, NSInteger priority) {
+    ViaMarkerProbe *marker = [ViaMarkerProbe new]; marker.coordinate = FloatPointMake(x, 400000); marker.priority = priority;
+    [(id)controller mapView:(id)NSNull.null onSingleTappedWithMarker:(id)marker];
+  };
+  tap(302000, 504); tap(303000, 504); tap(304000, 503);
+  check([[taps valueForKey:@"name"] isEqual:@[@"경유지 1", @"시험 카페", @"경유지 3"]], @"남은 순서의 이름");
+  DoublePoint second = [[KNSDK sharedInstance] convertKATECToWGS84WithX:303000 y:400000];
+  check([taps[1][@"longitude"] doubleValue] == second.x && [taps[1][@"latitude"] doubleValue] == second.y, @"미리보기와 같은 좌표");
+  tap(301000, 504);
+  check(taps.count == 3 && sdk.calls.count == 0, @"지난 경유지는 앱도 SDK도 열지 않음");
+  controller.footerEnabled = NO; tap(302000, 504); controller.footerEnabled = YES;
+  [controller setValue:@YES forKey:@"changingDestination"]; tap(302000, 504); [controller setValue:@NO forKey:@"changingDestination"];
+  check(taps.count == 3 && sdk.calls.count == 0, @"장소 시트와 같은 조건에서 무시");
+  tap(302000, 700); // 경유지와 같은 자리의 다른 마커
+  ViaMarkerProbe *marker = [ViaMarkerProbe new]; marker.priority = 504;
+  [(id)controller mapView:(id)NSNull.null onDoubleTappedWithMarker:(id)marker];
+  [(id)controller mapView:(id)NSNull.null onLongPressedWithMarker:(id)marker];
+  [(id)controller mapView:(id)NSNull.null onMarkerAnimationEnded:(id)marker];
+  [(id)controller mapView:(id)NSNull.null onCalloutBubbleSelected:(id)marker];
+  check(taps.count == 3 && [sdk.calls isEqual:@[@"single", @"double", @"long", @"ended", @"callout"]], @"나머지는 원래 처리기로");
+  __block NSInteger answer = 99, answers = 0;
+  [KNNaviPresenter showViaOptionsWithTitle:@"시험" completion:^(NSInteger picked) { answer = picked; answers++; }];
+  check(answer == -1 && answers == 1, @"안내가 없으면 한 번 취소로 답함");
+  [controller setValue:@YES forKey:@"finished"];
+  return failures;
+}
+
 static int RunArrivalMapTests(PreviewTripProbe *trip, PreviewGuidanceProbe *guide) {
   __block int failures = 0;
   void (^check)(BOOL, NSString *) = ^(BOOL ok, NSString *name) {
@@ -880,7 +936,7 @@ int RunKNNaviSessionTests(void) {
   [KNSDKBridge setLocationUseAllowed:YES];
   KNPOI *goal = [[KNPOI alloc] initWithName:@"목적지" x:300000 y:400000];
   // SDK Trip 생성은 네트워크를 요구하므로 읽기 전용 속성만 제공하는 대역을 쓴다.
-  failures += RunRemainingViaTests();
+  failures += RunRemainingViaTests()+RunViaMarkerTests();
   PreviewTripProbe *previewTrip = [PreviewTripProbe new]; previewTrip.goal = goal;
   PreviewControllerProbe *stagedPreview = [PreviewControllerProbe new];
   stagedPreview.previewPresenter = [UIViewController new];

@@ -29,6 +29,8 @@ NS_ASSUME_NONNULL_BEGIN
              onStarted:(void (^_Nullable)(void))onStarted
                 onMenu:(void (^_Nullable)(NSInteger menuId))onMenu
               onPoiTap:(void (^_Nullable)(NSString *poiName, double lng, double lat))onPoiTap
+    // 남은 경유지 핀. name·longitude·latitude 는 미리보기 snapshot 의 vias 와 같은 좌표다.
+              onViaTap:(void (^_Nullable)(NSDictionary *via))onViaTap
              onArrival:(void (^_Nullable)(NSDictionary *event))onArrival
             onDismiss:(void (^)(void))onDismiss
               onError:(void (^)(NSString *_Nullable code, NSString *message))onError;
@@ -56,6 +58,9 @@ NS_ASSUME_NONNULL_BEGIN
 // 앱 소유 POI 경로 선택 시트. 목적지0/경유지1/취소-1.
 + (void)showPoiOptionsWithTitle:(NSString *)title canAddVia:(BOOL)canAddVia
                    completion:(void (^)(NSInteger pickedIndex))completion NS_SWIFT_NAME(showPoiOptions(title:canAddVia:completion:));
+// 경유지 핀 시트. 삭제0/취소-1.
++ (void)showViaOptionsWithTitle:(NSString *)title
+                     completion:(void (^)(NSInteger pickedIndex))completion NS_SWIFT_NAME(showViaOptions(title:completion:));
 + (void)updatePoiOptionsTitle:(nullable NSString *)title detail:(nullable NSString *)detail NS_SWIFT_NAME(updatePoiOptions(title:detail:));
 + (void)showToast:(NSString *)message;
 + (NSDictionary *_Nullable)guideGasContext;

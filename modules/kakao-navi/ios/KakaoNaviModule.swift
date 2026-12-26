@@ -32,6 +32,7 @@ public class KakaoNaviModule: Module {
         "guide_lookup_overlay",
         "guide_poi_tap",
         "guide_poi_sheet_update",
+        "guide_via_tap",
         "guide_arrival_record",
         "guide_arrival_confirmation",
         "native_ui_controls",
@@ -82,7 +83,7 @@ public class KakaoNaviModule: Module {
 
     // 길안내는 네이티브 전체화면으로 띄운다(이유는 KNNaviPresenter.h 참고).
     // 경로 탐색이 비동기라 결과는 이벤트로 알린다.
-    Events("onGuideStarted", "onGuideArrival", "onGuideEnd", "onGuideFailed", "onGuideMenu", "onGuidePoiTap", "onIOSGuidePanel")
+    Events("onGuideStarted", "onGuideArrival", "onGuideEnd", "onGuideFailed", "onGuideMenu", "onGuidePoiTap", "onGuideViaTap", "onIOSGuidePanel")
 
     AsyncFunction("connectIOSGuidePanel") { (token: String, menu: Bool, promise: Promise) in
       MainActor.assumeIsolated {
@@ -138,6 +139,11 @@ public class KakaoNaviModule: Module {
         },
         onPoiTap: { [weak self] name, lng, lat in
           self?.sendEvent("onGuidePoiTap", ["name": name, "longitude": lng, "latitude": lat])
+        },
+        onViaTap: { [weak self] via in
+          self?.sendEvent("onGuideViaTap", [
+            "name": via["name"], "longitude": via["longitude"], "latitude": via["latitude"],
+          ])
         },
         onArrival: { [weak self] event in
           self?.sendEvent("onGuideArrival", [
@@ -201,6 +207,10 @@ public class KakaoNaviModule: Module {
 
     AsyncFunction("showGuidePoiOptions") { (title: String, canAddVia: Bool, promise: Promise) in
       KNNaviPresenter.showPoiOptions(title: title, canAddVia: canAddVia) { picked in promise.resolve(picked) }
+    }.runOnQueue(.main)
+
+    AsyncFunction("showGuideViaOptions") { (title: String, promise: Promise) in
+      KNNaviPresenter.showViaOptions(title: title) { picked in promise.resolve(picked) }
     }.runOnQueue(.main)
 
     AsyncFunction("showGuideHazardOptions") { (options: [[String: String]], promise: Promise) in

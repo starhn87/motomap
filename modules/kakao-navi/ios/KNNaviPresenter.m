@@ -14,6 +14,7 @@
 #import <KNSDK/KNSDK.h>
 #import <KNSDK/KNNaviView.h>
 #import <KNSDK/KNMapView.h>
+#import <KNSDK/KNMapMarkerEventListener.h>
 #import <KNSDK/KNMapCameraUpdate.h>
 #import <KNSDK/KNMapUserLocation.h>
 #import <objc/runtime.h>
@@ -334,6 +335,19 @@ NSArray<KNPOI *> *KNNaviTripRemainingVias(KNTrip *trip) {
   return trip.vias ?: @[];
 }
 
+// SDK는 경유지 핀을 우선순위 503(하나)·504(번호)로 만든다. 문서에 없는 값이라 SDK를 올리면 다시 확인한다.
+// 값이 바뀌면 앱이 가로채지 못해 SDK 창이 다시 뜰 뿐이다.
+BOOL KNNaviIsViaMarker(KNMapMarker *marker) {
+  return marker.priority == 503 || marker.priority == 504;
+}
+
+// 핀과 경유지는 같은 KATEC 정수 좌표를 쓴다. 목록에 없으면 NSNotFound.
+NSUInteger KNNaviViaIndexAt(FloatPoint point, NSArray<KNPOI *> *vias) {
+  return [vias indexOfObjectPassingTest:^BOOL(KNPOI *via, NSUInteger index, BOOL *stop) {
+    return fabs(via.pos.x - point.x) < 1 && fabs(via.pos.y - point.y) < 1;
+  }];
+}
+
 // 안내 화면을 담는 뷰 컨트롤러. 델리게이트를 받아야 해서 별도 클래스로 둔다.
 // KNNaviView 는 KNGuidance 를 스스로 구독하지 않는다. 가이드 델리게이트를 여기서
 // 전부 받아 naviView 로 넘겨야 화면이 갱신된다. 게다가 델리게이트를 걸지 않으면
@@ -346,7 +360,8 @@ NSArray<KNPOI *> *KNNaviTripRemainingVias(KNTrip *trip) {
                                                     KNGuidance_SafetyGuideDelegate,
                                                     KNGuidance_VoiceGuideDelegate,
                                                     KNGuidance_CitsGuideDelegate,
-                                                    KNMapPOIEventListener>
+                                                    KNMapPOIEventListener,
+                                                    KNMapMarkerEventListener>
 @property(nonatomic, strong, nullable) KNNaviRouteView *naviView;
 @property(nonatomic, strong) KNNaviBottomPanel *bottomPanel;
 @property(nonatomic, strong) KNNaviHazardSheet *hazardSheet;
@@ -402,6 +417,7 @@ NSArray<KNPOI *> *KNNaviTripRemainingVias(KNTrip *trip) {
 @property(nonatomic, strong) NSTimer *footerPositionTimer;
 @property(nonatomic, strong) KNNaviManualPositionRequest *footerPositionRequest;
 @property(nonatomic, weak) KNMapView *poiListenerMap;
+@property(nonatomic, weak) id<KNMapMarkerEventListener> sdkMarkerListener; // 앱이 대신 받기 전의 SDK 처리기
 @property(nonatomic, strong) NSDate *footerPositionRequestAt;
 @property(nonatomic) NSUInteger footerPositionGeneration;
 @property(nonatomic) DoublePoint currentLocationPosition;
@@ -437,6 +453,7 @@ NSArray<KNPOI *> *KNNaviTripRemainingVias(KNTrip *trip) {
 @property(nonatomic, copy, nullable) void (^onDismiss)(void);
 @property(nonatomic, copy, nullable) void (^onMenu)(NSInteger);
 @property(nonatomic, copy, nullable) void (^onPoiTap)(NSString *, double, double);
+@property(nonatomic, copy, nullable) void (^onViaTap)(NSDictionary *);
 @property(nonatomic, copy, nullable) void (^onStarted)(void);
 @property(nonatomic, assign) BOOL carThemeApplied;
 @property(nonatomic, assign) BOOL applyingCarTheme;
@@ -534,6 +551,10 @@ static NSArray<KNSafety *> *SpeedLimitSigns(NSArray<__kindof KNSafety *> *safeti
 static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   @synchronized(KNNaviPresenter.class) { return generation == gLocationGeneration && [KNSDKBridge isLocationUseAllowed]; }
 }
+
+@interface KNNaviPresenter ()
++ (NSDictionary *)pointSnapshot:(KNPOI *)poi;
+@end
 
 @implementation KNNaviViewController
 
@@ -1662,7 +1683,38 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   inner.poiProperties.eventListener = self;
   // 안내 지도에는 앱 마커를 올리지 않는다. SDK 기본 POI 만 보이고 탭은 앱 시트로 받는다(NAV-059).
   self.poiListenerMap = inner;
+  // 마커는 SDK 지도 뷰가 이미 받고 있다. 경유지 핀만 앱이 처리하고 나머지는 그대로 넘긴다(NAV-214).
+  if (inner && inner.markerEventListener != self) {
+    self.sdkMarkerListener = inner.markerEventListener;
+    inner.markerEventListener = self;
+  }
   [self updateBottomPanel];
+}
+
+// SDK는 경유지 핀을 누르면 핀 옆에 창을 띄운다. 넘기지 않고 앱 시트를 연다.
+- (void)mapView:(KNMapView *)aMapView onSingleTappedWithMarker:(KNMapMarker *)aMarker {
+  if (!KNNaviIsViaMarker(aMarker)) { [self.sdkMarkerListener mapView:aMapView onSingleTappedWithMarker:aMarker]; return; }
+  if (!KNNaviRouteEditingEnabled || ![self canRefreshFooterPosition] || self.changingDestination ||
+      self.presentedViewController || !self.onViaTap) return;
+  NSArray<KNPOI *> *remaining = KNNaviTripRemainingVias(self.guidance.trip ?: self.trip);
+  NSUInteger index = KNNaviViaIndexAt(aMarker.coordinate, remaining);
+  if (index == NSNotFound) return; // 이미 지난 경유지
+  // 미리보기가 받는 좌표와 똑같아야 어느 경유지인지 찾을 수 있다.
+  NSMutableDictionary *point = [[KNNaviPresenter pointSnapshot:remaining[index]] mutableCopy];
+  if ([point[@"name"] length] == 0 || [point[@"name"] isEqual:@"경유지"]) point[@"name"] = [NSString stringWithFormat:@"경유지 %lu", (unsigned long)index + 1];
+  self.onViaTap(point);
+}
+- (void)mapView:(KNMapView *)aMapView onDoubleTappedWithMarker:(KNMapMarker *)aMarker {
+  [self.sdkMarkerListener mapView:aMapView onDoubleTappedWithMarker:aMarker];
+}
+- (void)mapView:(KNMapView *)aMapView onLongPressedWithMarker:(KNMapMarker *)aMarker {
+  [self.sdkMarkerListener mapView:aMapView onLongPressedWithMarker:aMarker];
+}
+- (void)mapView:(KNMapView *)aMapView onMarkerAnimationEnded:(KNMapMarker *)aMarker {
+  [self.sdkMarkerListener mapView:aMapView onMarkerAnimationEnded:aMarker];
+}
+- (void)mapView:(KNMapView *)aMapView onCalloutBubbleSelected:(KNMapMarker *)aMarker {
+  [self.sdkMarkerListener mapView:aMapView onCalloutBubbleSelected:aMarker];
 }
 
 // 지도 POI(상호·건물) 탭 — 이름·KATEC 좌표가 온다. WGS84 로 바꿔 JS 로 넘긴다.
@@ -2665,6 +2717,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
              onStarted:(void (^_Nullable)(void))onStarted
                 onMenu:(void (^_Nullable)(NSInteger))onMenu
               onPoiTap:(void (^_Nullable)(NSString *, double, double))onPoiTap
+              onViaTap:(void (^_Nullable)(NSDictionary *))onViaTap
              onArrival:(void (^_Nullable)(NSDictionary *))onArrival
              onDismiss:(void (^)(void))onDismiss
                onError:(void (^)(NSString *_Nullable, NSString *))onError {
@@ -2717,6 +2770,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
                                            onStarted:onStarted
                                               onMenu:onMenu
                                             onPoiTap:onPoiTap
+                                            onViaTap:onViaTap
                                            onArrival:onArrival
                                            onDismiss:onDismiss
                                              onError:onError];
@@ -2734,6 +2788,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
               onStarted:(void (^_Nullable)(void))onStarted
                  onMenu:(void (^_Nullable)(NSInteger))onMenu
                onPoiTap:(void (^_Nullable)(NSString *, double, double))onPoiTap
+               onViaTap:(void (^_Nullable)(NSDictionary *))onViaTap
               onArrival:(void (^_Nullable)(NSDictionary *))onArrival
              onDismiss:(void (^)(void))onDismiss
                 onError:(void (^)(NSString *_Nullable, NSString *))onError {
@@ -2759,6 +2814,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     vc.onStarted = onStarted;
     vc.onMenu = onMenu;
     vc.onPoiTap = onPoiTap;
+    vc.onViaTap = onViaTap;
     vc.onArrival = onArrival;
     vc.onDismiss = onDismiss;
     // FullScreen 은 밑 화면을 뷰 계층에서 떼어내 네비게이션 전환(지도로 미리
@@ -3027,7 +3083,21 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   KNTrip *trip = navi.guidance.trip ?: navi.trip;
   BOOL viaAvailable = canAddVia && KNNaviTripRemainingVias(trip).count < 3;
   if (viaAvailable) [options addObject:@{@"key":@"via", @"label":@"경유지로 추가", @"symbol":@"plus.circle"}];
-  NSString *name = title.length ? [title substringToIndex:MIN(title.length,200)] : @"선택한 장소";
+  [self showPointSheet:title.length ? title : @"선택한 장소" options:options completion:completion];
+}
+
+// 경유지 핀 시트. 삭제 0, 취소 -1. 주소 줄은 장소 시트와 같이 updatePoiOptions로 채운다(NAV-214).
++ (void)showViaOptionsWithTitle:(NSString *)title completion:(void (^)(NSInteger))completion {
+  KNNaviViewController *navi = gActiveNavi;
+  if (!KNNaviRouteEditingEnabled || ![navi canRefreshFooterPosition] || navi.changingDestination ||
+      navi.presentedViewController || navi.hazardSheet) { completion(-1); return; }
+  [self showPointSheet:title.length ? title : @"경유지"
+               options:@[@{@"key":@"remove-via", @"label":@"경유지 삭제", @"symbol":@"trash", @"layout":@"inline"}] completion:completion];
+}
+
++ (void)showPointSheet:(NSString *)title options:(NSArray<NSDictionary<NSString *, NSString *> *> *)options completion:(void (^)(NSInteger))completion {
+  KNNaviViewController *navi = gActiveNavi;
+  NSString *name = [title substringToIndex:MIN(title.length,200)];
   __weak KNNaviViewController *weakNavi = navi;
   KNNaviHazardSheet *sheet = [[KNNaviHazardSheet alloc] initWithTitle:name detail:@"" options:options completion:^(NSInteger picked) {
     weakNavi.hazardSheet = nil; completion(picked);

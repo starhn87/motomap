@@ -3,6 +3,8 @@
 #import <math.h>
 
 static const CGFloat KNNaviOptionIconSize=21;
+// 취소와 한 줄짜리 선택지가 함께 쓰는 글자. 아이콘도 이 스타일을 따라 커진다.
+#define KNNaviActionTextStyle UIFontTextStyleHeadline
 
 @interface KNNaviHazardSheet ()
 @property(nonatomic, copy) NSString *headingTitle;
@@ -141,10 +143,20 @@ static const CGFloat KNNaviOptionIconSize=21;
       CGFloat iconSize=[option[@"key"] isEqual:@"via"] && [option[@"symbol"] isEqual:@"plus.circle"] ? 19 : KNNaviOptionIconSize;
       config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:iconSize weight:UIImageSymbolWeightRegular];
       config.imagePlacement = NSDirectionalRectEdgeTop; config.imagePadding = 7;
-      config.contentInsets = NSDirectionalEdgeInsetsMake(12,8,12,8); button.configuration = config;
+      config.contentInsets = NSDirectionalEdgeInsetsMake(12,8,12,8);
+      // 하나뿐인 선택지는 아이콘을 글자 왼쪽에 두고 글자와 높이를 취소 버튼에 맞춘다.
+      BOOL inlineIcon = [option[@"layout"] isEqual:@"inline"];
+      if (inlineIcon) {
+        config.imagePlacement = NSDirectionalRectEdgeLeading; config.imagePadding = 8;
+        config.contentInsets = NSDirectionalEdgeInsetsMake(4,8,4,8);
+        config.cornerStyle = UIButtonConfigurationCornerStyleFixed; // 큰 글자에서도 취소와 같은 모서리
+        config.attributedTitle = [[NSAttributedString alloc] initWithString:option[@"label"] attributes:@{NSFontAttributeName:MMPreferredAppFont(KNNaviActionTextStyle)}];
+        config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithTextStyle:KNNaviActionTextStyle scale:UIImageSymbolScaleSmall];
+      }
+      button.configuration = config;
       button.titleLabel.adjustsFontForContentSizeCategory = YES; button.titleLabel.numberOfLines = 0;
       button.accessibilityIdentifier = [@"hazard-type-" stringByAppendingString:option[@"key"]];
-      [button.heightAnchor constraintGreaterThanOrEqualToConstant:72].active = YES;
+      [button.heightAnchor constraintGreaterThanOrEqualToConstant:inlineIcon ? 48 : 72].active = YES;
       [button addTarget:self action:@selector(typeTapped:) forControlEvents:UIControlEventTouchUpInside];
       [row addArrangedSubview:button];
     }
@@ -153,7 +165,7 @@ static const CGFloat KNNaviOptionIconSize=21;
   }
   UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem]; self.cancelButton = cancel;
   [cancel setTitle:@"취소" forState:UIControlStateNormal]; [cancel setTitleColor:ink forState:UIControlStateNormal];
-  cancel.titleLabel.font = MMPreferredAppFont(UIFontTextStyleHeadline);
+  cancel.titleLabel.font = MMPreferredAppFont(KNNaviActionTextStyle);
   cancel.titleLabel.adjustsFontForContentSizeCategory = YES; cancel.accessibilityIdentifier = @"hazard-cancel";
   cancel.backgroundColor = [self colorWithLight:0.96 dark:0.095]; cancel.layer.cornerRadius = 12;
   [cancel addTarget:self action:@selector(cancelTapped) forControlEvents:UIControlEventTouchUpInside];
