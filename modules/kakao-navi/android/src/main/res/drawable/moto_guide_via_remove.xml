@@ -1,0 +1,8 @@
+<!-- 앱의 다른 삭제와 같은 Ionicons trash-outline -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="25dp" android:height="25dp" android:viewportWidth="512" android:viewportHeight="512">
+  <path android:pathData="M112,112 l20,320 c0.95,18.49 14.4,32 32,32 h184 c17.67,0 30.87,-13.51 32,-32 l20,-320"
+    android:strokeColor="#FF000000" android:strokeWidth="36" android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <path android:pathData="M80,112 H432 M192,112 V72 a23.93,23.93 0 0,1 24,-24 h80 a23.93,23.93 0 0,1 24,24 v40 M256,176 V400 M184,176 l8,224 M328,176 l-8,224"
+    android:strokeColor="#FF000000" android:strokeWidth="36" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

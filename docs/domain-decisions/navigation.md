@@ -6526,8 +6526,9 @@ JS는 두 플랫폼이 같은 이벤트와 함수를 쓰도록 이미 되어 있
 ## NAV-214 — 길안내 지도의 경유지 핀은 앱 시트로 연다
 
 - 날짜: 2026-12-26
-- 상태: 활성 — 사용자 요청 / 네이티브 연결과 화면 확인은 새 바이너리(native135)에서
-- 관련: NAV-059, NAV-212, `lib/guideEvents.ts`의 `openGuideVia`, `lib/guidePreview.ts`의 `removeGuideVia`
+- 상태: 활성 — 사용자 요청 / Android는 연결하고 에뮬레이터로 확인, 새 바이너리(native135) 필요, 실기기 확인 전
+- 관련: NAV-059, NAV-212, `lib/guideEvents.ts`의 `openGuideVia`, `lib/guidePreview.ts`의 `removeGuideVia`,
+  `KakaoGuideActivity.kt`의 `takeViaTaps`, `GuidePoi.kt`의 `guideViaIndex`
 
 사용자 피드백: "경유지 핀 터치시 나오는 UI도 우리가 직접 이쁘게 커스텀할 수 있나? 지금은 검색이나 주유소 버튼이랑도 겹치고
 UI도 너무 별론데". 카카오 SDK의 창은 핀 옆에 떠서 앱 버튼과 겹친다. 핀 누름을 `onGuideViaTap`으로 넘기고 SDK 창은 띄우지
@@ -6537,3 +6538,7 @@ UI도 너무 별론데". 카카오 SDK의 창은 핀 옆에 떠서 앱 버튼과
 - 이름을 모르는 경유지는 `경유지 N`으로 두고 주소를 찾으면 설명 줄에 보인다.
 - 코스 안내의 경유지는 코스 모양을 잡는 점이라 시트를 열지 않는다. SDK 창도 띄우지 않는다.
 - 구버전 바이너리는 `guide_via_tap`을 알리지 않아 기존 SDK 창이 그대로 뜬다.
+- Android는 `KNNaviView`가 지도에 거는 처리기(`mapComponent.delegate`)를 감싸 `mapViewViaPointTouched`만 가로챈다. SDK의 이 처리는
+  경유지 창을 여는 일뿐이라 넘기지 않고, 나머지 콜백은 모두 원래 처리기로 간다. 마커 리스너(`KNMarkerEventListener`)를 바꾸지 않은
+  것은 경유지인지 가리려면 난독화된 마커 정보를 읽어야 하기 때문이다. SDK는 화면에 붙을 때마다 처리기를 다시 걸므로 그 뒤에 감싼다.
+- 핀의 좌표 대신 남은 경유지 목록의 좌표를 보내 미리보기가 받는 값과 똑같게 한다. 목록에 없으면 이미 지난 경유지라 무시한다.

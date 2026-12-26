@@ -92,6 +92,7 @@ import com.kakaomobility.knsdk.ui.view.KNNaviView
 import com.kakaomobility.knsdk.ui.view.KNMarqueeTextView
 import com.kakaomobility.knsdk.map.uicustomsupport.renewal.theme.base.KNMapRouteTheme
 import com.kakaomobility.knsdk.ui.component.KNComponentCurPositionView
+import com.kakaomobility.knsdk.ui.component.KNComponentMapViewDelegate
 import com.kakaomobility.knsdk.ui.component.KNComponentSignView
 import com.kakaomobility.knsdk.ui.component.MapViewCameraMode
 import com.kakaomobility.knsdk.ui.view.KNNaviView_GuideStateDelegate
@@ -2430,6 +2431,12 @@ internal class KakaoGuideController(
     val guideMap = naviView.mapComponent.mapView
     traffic?.followMapTheme(guideMap.getNight())
     guideMap.poiProperties?.eventListener = poiListener
+    // SDK는 화면에 붙을 때마다 자기 처리기를 다시 건다. 그 뒤에 감싸야 남는다.
+    naviView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+      override fun onViewAttachedToWindow(v: View) = takeViaTaps(naviView)
+      override fun onViewDetachedFromWindow(v: View) = Unit
+    })
+    if (naviView.isAttachedToWindow) takeViaTaps(naviView)
     guideMap.setOnTouchListener { _, event ->
       if (event.actionMasked == MotionEvent.ACTION_DOWN) {
         MotoGuideZoom.stopBeforeNewMotion(guideMap)?.let { zoom ->
@@ -3037,18 +3044,47 @@ internal class KakaoGuideController(
   private fun canChoosePoi() = started && !ended && !parked && previewToken == null && pendingEdit == null &&
     poiSheet == null && hasWindowFocus() && panel?.expanded != true && (panel as? MotoGuideRnPanel)?.lookupOpen != true
 
-  private fun emitPoiTap(tap: GuidePoiTap) {
+  private fun emitPoiTap(tap: GuidePoiTap) = emitTap("onGuidePoiTap", tap.name, tap.x, tap.y)
+
+  /** 경유지 핀만 앱 시트로 받는다. SDK의 이 처리는 자기 창을 여는 일뿐이라 넘기지 않고, 나머지는 모두 원래 처리기가 받는다. */
+  private fun takeViaTaps(naviView: KNNaviView) {
+    val map = naviView.mapComponent
+    val original = map.delegate?.takeIf { it !is ViaTapDelegate } ?: return
+    map.delegate = ViaTapDelegate(original) { via -> onMain { emitViaTap(via) } }
+  }
+
+  private class ViaTapDelegate(
+    original: KNComponentMapViewDelegate, private val onTap: (KNPOI) -> Unit,
+  ) : KNComponentMapViewDelegate by original {
+    override fun mapViewViaPointTouched(aPoi: KNPOI) = onTap(aPoi)
+  }
+
+  private fun emitViaTap(via: KNPOI) {
+    val remaining = remainingVias()
+    val index = guideViaIndex(via.pos.x, via.pos.y, remaining.map { it.pos })
+    // 미리보기가 받는 경유지와 같은 좌표를 보낸다. 이미 지난 경유지는 무시한다.
+    val target = remaining.getOrNull(index) ?: return
+    emitTap("onGuideViaTap", guideViaName(target.name, index), target.pos.x, target.pos.y)
+  }
+
+  private fun emitTap(event: String, name: String, x: Int, y: Int) {
     if (!canChoosePoi()) return
-    val wgs = KNSDK.convertKATECToWGS84(tap.x, tap.y)
+    val wgs = KNSDK.convertKATECToWGS84(x, y)
     if (!wgs.x.isFinite() || !wgs.y.isFinite() || abs(wgs.x) > 180 || abs(wgs.y) > 90) return
-    request?.emit?.invoke("onGuidePoiTap", Bundle().apply {
-      putString("name", tap.name)
+    request?.emit?.invoke(event, Bundle().apply {
+      putString("name", name)
       putDouble("longitude", wgs.x)
       putDouble("latitude", wgs.y)
     })
   }
 
-  fun showPoiOptions(title: String, canAddVia: Boolean, onChoice: (Int) -> Unit) {
+  fun showPoiOptions(title: String, canAddVia: Boolean, onChoice: (Int) -> Unit) =
+    showOptions(guidePoiText(title) ?: "선택한 장소", guidePoiOptions(canAddVia, remainingVias().size), onChoice)
+
+  fun showViaOptions(title: String, onChoice: (Int) -> Unit) =
+    showOptions(guidePoiText(title) ?: "경유지", listOf(GuidePoiOption.REMOVE_VIA), onChoice)
+
+  private fun showOptions(title: String, options: List<GuidePoiOption>, onChoice: (Int) -> Unit) {
     val screen = host
     val root = guideRoot
     if (screen == null || root == null || !canChoosePoi()) {
@@ -3058,7 +3094,7 @@ internal class KakaoGuideController(
     // 상태 표시줄까지 덮도록 안쪽 여백이 있는 안내 화면 대신 창의 내용 영역에 올린다.
     val window = screen.findViewById<ViewGroup>(android.R.id.content)
     root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-    val sheet = GuidePoiSheet(screen, guidePoiText(title) ?: "선택한 장소", guidePoiChoices(canAddVia, remainingVias().size),
+    val sheet = GuidePoiSheet(screen, title, options,
       night = view?.useDarkMode == true, onClosed = {
         poiSheet = null
         root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO

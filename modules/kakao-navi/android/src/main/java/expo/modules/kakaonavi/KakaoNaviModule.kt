@@ -29,9 +29,9 @@ class KakaoNaviModule : Module() {
     Constant("bridgeVersion") { 135 }
     Constant("features") {
       listOf("android_live_guidance", "location_privacy_stop", "guide_web_bottom", "guide_arrival_record", "guide_route_editing", "guide_lookup_overlay",
-        "guide_poi_tap", "guide_poi_sheet_update")
+        "guide_poi_tap", "guide_poi_sheet_update", "guide_via_tap")
     }
-    Events("onGuideStarted", "onGuideEnd", "onGuideFailed", "onGuideMenu", "onGuideArrival", "onGuidePoiTap", "onAndroidGuidePanel")
+    Events("onGuideStarted", "onGuideEnd", "onGuideFailed", "onGuideMenu", "onGuideArrival", "onGuidePoiTap", "onGuideViaTap", "onAndroidGuidePanel")
 
     AsyncFunction("connectAndroidGuidePanel") { token: String ->
       if (locationAllowed) KakaoGuideActivity.session?.controller?.connectReactPanel(token) else null
@@ -85,6 +85,12 @@ class KakaoNaviModule : Module() {
       val guide = KakaoGuideActivity.session?.controller?.takeIf { locationAllowed }
       if (guide == null) completion.resolve(GUIDE_POI_CANCELLED)
       else guide.showPoiOptions(title, canAddVia, completion::resolve)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("showGuideViaOptions") { title: String, completion: Promise ->
+      val guide = KakaoGuideActivity.session?.controller?.takeIf { locationAllowed }
+      if (guide == null) completion.resolve(GUIDE_POI_CANCELLED)
+      else guide.showViaOptions(title, completion::resolve)
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("updateGuidePoiOptions") { title: String?, detail: String? ->

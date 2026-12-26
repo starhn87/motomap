@@ -34,14 +34,14 @@ private enum class PoiSheetTone(val sheet: Int, val ink: Int, val muted: Int, va
 }
 
 /**
- * 안내 지도에서 누른 장소의 선택 시트. 크기와 움직임은 iOS와 같다.
+ * 안내 지도에서 누른 장소와 경유지 핀의 선택 시트. 크기와 움직임은 iOS와 같다.
  * 별도 창을 띄우면 안내 화면이 창 포커스를 잃어 이어지는 미리보기가 늦어지므로 안내 화면 안에 올린다.
  */
 @SuppressLint("ViewConstructor")
 internal class GuidePoiSheet(
   context: Context,
   title: String,
-  choices: List<Int>,
+  choices: List<GuidePoiOption>,
   night: Boolean,
   private val onClosed: () -> Unit,
   onChoice: (Int) -> Unit,
@@ -194,16 +194,14 @@ internal class GuidePoiSheet(
     }
   }
 
-  private fun options(choices: List<Int>) = LinearLayout(context).apply {
+  private fun options(choices: List<GuidePoiOption>) = LinearLayout(context).apply {
     choices.forEachIndexed { index, choice ->
-      val via = choice == GUIDE_POI_VIA
-      addView(option(if (via) "경유지로 추가" else "목적지로 설정",
-        if (via) R.drawable.moto_guide_poi_via else R.drawable.moto_guide_poi_goal, choice),
+      addView(option(choice.label, choice.icon, index),
         LinearLayout.LayoutParams(0, -1, 1f).apply { if (index > 0) marginStart = dp(8) })
     }
   }
 
-  private fun option(text: String, icon: Int, choice: Int) = object : LinearLayout(context) {
+  private fun option(text: String, icon: Int, index: Int) = object : LinearLayout(context) {
     override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
   }.apply {
     orientation = LinearLayout.VERTICAL
@@ -219,7 +217,7 @@ internal class GuidePoiSheet(
     }, LinearLayout.LayoutParams(dp(25), dp(25)))
     addView(label(text, 15, 400).apply { gravity = Gravity.CENTER },
       LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(5) })
-    setOnClickListener { close(choice) }
+    setOnClickListener { close(index) }
   }
 
   private fun cancelButton() = Button(context).apply {

@@ -18,10 +18,17 @@ test('길안내 지도의 장소 선택은 두 플랫폼이 같은 이벤트, �
   }
 });
 
+// SDK 창을 막은 채 시트를 열 수 없으면 경유지 핀이 무반응이 되므로 셋이 함께 있어야 한다(NAV-214).
+test('Android 경유지 핀은 이벤트, 함수, 기능 이름을 함께 제공한다', () => {
+  assert.match(android, /Events\([^)]*"onGuideViaTap"/);
+  assert.ok(android.includes('"guide_via_tap"'));
+  assert.ok(android.includes('AsyncFunction("showGuideViaOptions")'));
+});
+
 test('선택지 문구는 두 플랫폼이 같다', () => {
   const sheets = [
     readFileSync('modules/kakao-navi/ios/KNNaviPresenter.m', 'utf8'),
-    readFileSync('modules/kakao-navi/android/src/main/java/expo/modules/kakaonavi/GuidePoiSheet.kt', 'utf8'),
+    readFileSync('modules/kakao-navi/android/src/main/java/expo/modules/kakaonavi/GuidePoi.kt', 'utf8'),
   ];
   for (const source of sheets) for (const label of ['목적지로 설정', '경유지로 추가']) assert.ok(source.includes(`"${label}"`));
 });

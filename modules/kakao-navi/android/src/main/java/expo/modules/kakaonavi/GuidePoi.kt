@@ -1,12 +1,18 @@
 package expo.modules.kakaonavi
 
+import com.kakaomobility.knsdk.common.util.IntPoint
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-/** 선택 시트가 JS에 돌려주는 값. iOS와 같은 약속이다. */
+/** 선택 시트가 JS에 돌려주는 값은 고른 선택지의 순서다. iOS와 같은 약속이다. */
 internal const val GUIDE_POI_CANCELLED = -1
-internal const val GUIDE_POI_GOAL = 0
-internal const val GUIDE_POI_VIA = 1
+
+internal enum class GuidePoiOption(val label: String, val icon: Int) {
+  GOAL("목적지로 설정", R.drawable.moto_guide_poi_goal),
+  VIA("경유지로 추가", R.drawable.moto_guide_poi_via),
+  REMOVE_VIA("경유지 삭제", R.drawable.moto_guide_via_remove),
+}
 
 private const val GUIDE_MAX_VIAS = 3
 private const val GUIDE_POI_TEXT_LIMIT = 200
@@ -20,8 +26,19 @@ internal fun guidePoiTap(names: Array<out String?>?, x: Float, y: Float): GuideP
   return GuidePoiTap(names.orEmpty().filterNotNull().joinToString(" ").trim(), x.roundToInt(), y.roundToInt())
 }
 
-internal fun guidePoiChoices(canAddVia: Boolean, remainingVias: Int): List<Int> =
-  if (canAddVia && remainingVias < GUIDE_MAX_VIAS) listOf(GUIDE_POI_GOAL, GUIDE_POI_VIA) else listOf(GUIDE_POI_GOAL)
+internal fun guidePoiOptions(canAddVia: Boolean, remainingVias: Int): List<GuidePoiOption> =
+  if (canAddVia && remainingVias < GUIDE_MAX_VIAS) listOf(GuidePoiOption.GOAL, GuidePoiOption.VIA) else listOf(GuidePoiOption.GOAL)
+
+// 경로를 만들 때 이름을 모르면 붙이는 번호. 앞의 경유지를 지나면 남은 순서와 어긋난다.
+private val numberedVia = Regex("경유지( \\d+)?")
+
+/** 이름을 모르는 경유지는 남은 순서로 부른다. */
+internal fun guideViaName(name: String?, index: Int): String =
+  name?.trim()?.takeIf { it.isNotEmpty() && !numberedVia.matches(it) } ?: "경유지 ${index + 1}"
+
+/** 누른 핀이 가리키는 남은 경유지의 순서. 이미 지난 경유지면 -1이다. */
+internal fun guideViaIndex(x: Int, y: Int, remaining: List<IntPoint>): Int =
+  remaining.indexOfFirst { hypot(it.x.toDouble() - x, it.y.toDouble() - y) < 5.0 }
 
 internal fun guidePoiText(text: String?): String? = text?.takeIf { it.isNotBlank() }?.take(GUIDE_POI_TEXT_LIMIT)
 
