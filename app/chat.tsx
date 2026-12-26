@@ -331,7 +331,7 @@ export default function ChatScreen() {
         {messages.length === 0 ? (
           // 시작 화면 — 인사 + 예시 질문
           <View style={styles.welcome}>
-            <BikeIcon size={72} color={colors.tint} />
+            <BikeIcon size={108} color={colors.tint} />
             <Text style={[styles.welcomeTitle, { color: colors.text }]}>
               어디로 달려볼까요?
             </Text>
