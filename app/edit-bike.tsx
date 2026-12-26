@@ -139,7 +139,7 @@ function GarageCard({
             <Pressable
               disabled={busy}
               onPress={onActivate}
-              style={({ pressed }) => [styles.activateButton, { borderColor: colors.border }, pressed && { opacity: 0.6 }]}>
+              style={({ pressed }) => [styles.activateButton, { borderColor: colors.border }, pressed && { opacity: 0.7 }]}>
               {busy ? (
                 <ActivityIndicator size="small" color={colors.text} />
               ) : (
@@ -149,7 +149,7 @@ function GarageCard({
           )}
           <Pressable
             onPress={onEdit}
-            style={({ pressed }) => [styles.editButton, { opacity: pressed ? 0.5 : 1 }]}>
+            style={({ pressed }) => [styles.editButton, { opacity: pressed ? 0.7 : 1 }]}>
             <Text style={[styles.editText, { color: colors.textSecondary }]}>편집</Text>
           </Pressable>
         </View>
@@ -551,7 +551,7 @@ export default function EditBikeScreen() {
         {(bikes?.length ?? 0) > 0 && <Pressable
           accessibilityRole="button"
           onPress={openNew}
-          style={({ pressed }) => [styles.addButton, { backgroundColor: colors.tint }, pressed && { opacity: 0.75 }]}>
+          style={({ pressed }) => [styles.addButton, { backgroundColor: colors.tint }, pressed && { opacity: 0.7 }]}>
           <Ionicons name="add" size={18} color={colors.background} />
           <Text style={[styles.addText, { color: colors.background }]}>추가</Text>
         </Pressable>}
@@ -588,7 +588,7 @@ export default function EditBikeScreen() {
           style={({ pressed }) => [
             styles.passportCard,
             { backgroundColor: colors.surface, borderColor: colors.border },
-            pressed && { opacity: 0.75 },
+            pressed && { opacity: 0.7 },
           ]}>
           <View>
             <Text style={[styles.passportLabel, { color: colors.textSecondary }]}>나의 주행 기록</Text>

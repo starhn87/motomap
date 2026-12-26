@@ -59,7 +59,7 @@ export default function WarningDetailModal({
             onPress={onClose}
             style={({ pressed }) => [
               styles.closeButton,
-              { backgroundColor: colors.tint, opacity: pressed ? 0.85 : 1 },
+              { backgroundColor: colors.tint, opacity: pressed ? 0.7 : 1 },
             ]}>
             <Text style={[styles.closeText, { color: colors.background }]}>확인</Text>
           </Pressable>

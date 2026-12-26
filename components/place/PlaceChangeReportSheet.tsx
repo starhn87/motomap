@@ -209,7 +209,7 @@ export default function PlaceChangeReportSheet({
                     {
                       backgroundColor: selected ? colors.tint + '14' : colors.surface,
                       borderColor: selected ? colors.tint : colors.border,
-                      opacity: pressed ? 0.72 : 1,
+                      opacity: pressed ? 0.7 : 1,
                     },
                   ]}>
                   <MaterialIcons
@@ -263,7 +263,7 @@ export default function PlaceChangeReportSheet({
               disabled={submitting}
               style={({ pressed }) => [
                 styles.cancelButton,
-                { borderColor: colors.border, opacity: pressed || submitting ? 0.6 : 1 },
+                { borderColor: colors.border, opacity: submitting ? 0.6 : pressed ? 0.7 : 1 },
               ]}>
               <Text style={[styles.cancelText, { color: colors.text }]}>취소</Text>
             </Pressable>
@@ -275,7 +275,7 @@ export default function PlaceChangeReportSheet({
               disabled={submitting}
               style={({ pressed }) => [
                 styles.submitButton,
-                { backgroundColor: colors.tint, opacity: pressed || submitting ? 0.6 : 1 },
+                { backgroundColor: colors.tint, opacity: submitting ? 0.6 : pressed ? 0.7 : 1 },
               ]}>
               <Text style={[styles.submitText, { color: colors.background }]}>
                 {submitting ? '제보 중...' : '제보하기'}

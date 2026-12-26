@@ -434,7 +434,7 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
               styles.confirm,
               {
                 backgroundColor: colors.tint,
-                opacity: !marker || resolving ? 0.4 : pressed ? 0.8 : 1,
+                opacity: !marker || resolving ? 0.4 : pressed ? 0.7 : 1,
               },
             ]}>
             {resolving ? (

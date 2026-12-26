@@ -96,7 +96,7 @@ export default function ReportSheet({ visible, onClose, targetType, targetId }: 
                 {
                   backgroundColor: selected ? colors.tint : colors.surface,
                   borderColor: selected ? colors.tint : colors.border,
-                  opacity: pressed ? 0.8 : 1,
+                  opacity: pressed ? 0.7 : 1,
                 },
               ]}>
               <Text
@@ -148,7 +148,7 @@ export default function ReportSheet({ visible, onClose, targetType, targetId }: 
             isAndroid && styles.androidFooterButton,
             {
               backgroundColor: colors.tint,
-              opacity: submitting || pressed ? 0.6 : 1,
+              opacity: submitting ? 0.6 : pressed ? 0.7 : 1,
             },
           ]}>
           <Text style={[styles.submitText, { color: colors.background }]}>

@@ -345,7 +345,7 @@ export default function ReviewList({ target, reviewQuery, allowWriting, highligh
               <View style={styles.reviewUser}>
                 {review.avatarUrl ? (
                   <TouchableOpacity
-                    activeOpacity={0.85}
+                    activeOpacity={0.7}
                     onPress={() =>
                       setViewer({ kind: 'avatar', photos: [review.avatarUrl!], index: 0 })
                     }>
@@ -403,10 +403,10 @@ export default function ReviewList({ target, reviewQuery, allowWriting, highligh
                   loading={editPicking}
                 />
                 <View style={styles.editButtons}>
-                  <TouchableOpacity onPress={handleCancelEdit} style={styles.cancelButton}>
+                  <TouchableOpacity activeOpacity={0.7} onPress={handleCancelEdit} style={styles.cancelButton}>
                     <Text style={[styles.cancelText, { color: colors.textSecondary }]}>취소</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity
+                  <TouchableOpacity activeOpacity={0.7}
                     onPress={() => handleSaveEdit(review.id)}
                     disabled={savingEdit}
                     style={[
@@ -436,7 +436,7 @@ export default function ReviewList({ target, reviewQuery, allowWriting, highligh
                     {review.photos.map((url, i) => (
                       <TouchableOpacity
                         key={`${url}-${i}`}
-                        activeOpacity={0.85}
+                        activeOpacity={0.7}
                         onPress={() => {
                           const index = reviewPhotoItems.findIndex(
                             (item) =>
@@ -460,19 +460,19 @@ export default function ReviewList({ target, reviewQuery, allowWriting, highligh
                     </Text>
                     {showNativeMenu ? null : isOwner ? (
                       <View style={styles.actions}>
-                        <TouchableOpacity onPress={() => handleEdit(review)}>
+                        <TouchableOpacity activeOpacity={0.7} onPress={() => handleEdit(review)}>
                           <Text style={[styles.actionText, { color: colors.tint }]}>수정</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity onPress={() => handleDelete(review.id)}>
+                        <TouchableOpacity activeOpacity={0.7} onPress={() => handleDelete(review.id)}>
                           <Text style={[styles.actionText, { color: semantic.danger }]}>삭제</Text>
                         </TouchableOpacity>
                       </View>
                     ) : user ? (
                       <View style={styles.actions}>
-                        <TouchableOpacity onPress={() => setReportingId(review.id)}>
+                        <TouchableOpacity activeOpacity={0.7} onPress={() => setReportingId(review.id)}>
                           <Text style={[styles.actionText, { color: colors.textSecondary }]}>신고</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity onPress={() => handleBlock(review.userId, review.userName)}>
+                        <TouchableOpacity activeOpacity={0.7} onPress={() => handleBlock(review.userId, review.userName)}>
                           <Text style={[styles.actionText, { color: colors.textSecondary }]}>차단</Text>
                         </TouchableOpacity>
                       </View>
@@ -491,7 +491,7 @@ export default function ReviewList({ target, reviewQuery, allowWriting, highligh
                         </View>
                       )
                     ) : (
-                      <TouchableOpacity
+                      <TouchableOpacity activeOpacity={0.7}
                         onPress={() => handleLike(review)}
                         hitSlop={8}
                         style={styles.likeButton}>
@@ -528,7 +528,7 @@ export default function ReviewList({ target, reviewQuery, allowWriting, highligh
       })}
 
       {hasNextPage && (
-        <TouchableOpacity
+        <TouchableOpacity activeOpacity={0.7}
           onPress={() => void fetchNextPage()}
           disabled={isFetchingNextPage}
           style={[

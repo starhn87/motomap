@@ -250,7 +250,7 @@ export default function ChatScreen() {
                     {
                       backgroundColor: colors.surface,
                       borderColor: colors.border,
-                      opacity: pressed ? 0.8 : 1,
+                      opacity: pressed ? 0.7 : 1,
                     },
                   ]}>
                   {cat ? (
@@ -281,7 +281,7 @@ export default function ChatScreen() {
                   {
                     backgroundColor: colors.surface,
                     borderColor: colors.border,
-                    opacity: pressed ? 0.8 : 1,
+                    opacity: pressed ? 0.7 : 1,
                   },
                 ]}>
                 <Ionicons name="navigate-outline" size={20} color={colors.tint} />
@@ -345,7 +345,7 @@ export default function ChatScreen() {
                     {
                       backgroundColor: colors.surface,
                       borderColor: colors.border,
-                      opacity: pressed ? 0.8 : 1,
+                      opacity: pressed ? 0.7 : 1,
                     },
                   ]}>
                   <Text style={[styles.suggestionText, { color: colors.text }]}>{s}</Text>
@@ -412,7 +412,7 @@ export default function ChatScreen() {
               styles.sendButton,
               {
                 backgroundColor: sending || !input.trim() ? colors.surfaceMuted : colors.tint,
-                opacity: pressed ? 0.85 : 1,
+                opacity: pressed ? 0.7 : 1,
               },
             ]}>
             <Ionicons

@@ -152,7 +152,7 @@ export default function AddressSearchModal({ visible, onClose, onSelect }: Props
                 onPress={() => handleSelect(item)}
                 style={({ pressed }) => [
                   styles.resultRow,
-                  { borderBottomColor: colors.border, opacity: pressed ? 0.6 : 1 },
+                  { borderBottomColor: colors.border, opacity: pressed ? 0.7 : 1 },
                 ]}>
                 <Text style={[styles.resultName, { color: colors.text }]}>{item.placeName}</Text>
                 <Text style={[styles.resultAddr, { color: colors.textSecondary }]}>

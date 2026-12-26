@@ -66,7 +66,7 @@ export default function MyBikeHero() {
           onPress={() => router.push('/edit-bike')}
           style={({ pressed }) => [
             styles.primaryButton,
-            { backgroundColor: colors.tint, opacity: pressed ? 0.8 : 1 },
+            { backgroundColor: colors.tint, opacity: pressed ? 0.7 : 1 },
           ]}>
           <Text style={[styles.primaryButtonText, { color: colors.background }]}>내 바이크 등록</Text>
           <Ionicons name="arrow-forward" size={16} color={colors.background} />
@@ -108,7 +108,7 @@ export default function MyBikeHero() {
           accessibilityLabel="내 바이크 편집"
           hitSlop={10}
           onPress={() => router.push('/edit-bike')}
-          style={({ pressed }) => [styles.editButton, pressed && { opacity: 0.5 }]}>
+          style={({ pressed }) => [styles.editButton, pressed && { opacity: 0.7 }]}>
           <MaterialCommunityIcons name="pencil" size={20} color={colors.textSecondary} />
         </Pressable>
       </View>
@@ -128,7 +128,7 @@ export default function MyBikeHero() {
           track.bikeRideHistoryOpened({ source: 'bike_hero' });
           router.push('/my-rides');
         }}
-        style={({ pressed }) => [styles.passportRow, pressed && { opacity: 0.65 }]}>
+        style={({ pressed }) => [styles.passportRow, pressed && { opacity: 0.7 }]}>
         <View>
           <Text style={[styles.passportLabel, { color: colors.textSecondary }]}>나의 주행 기록</Text>
           {rides.rides > 0 ? (

@@ -105,7 +105,7 @@ function Control({ label, onPress, disabled, expanded, children }: {
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
     accessibilityState={{ disabled, expanded }} disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [styles.control, (disabled || pressed) && styles.dimmed]}>
+    style={({ pressed }) => [styles.control, pressed && styles.pressed, disabled && styles.dimmed]}>
     {children}
   </Pressable>;
 }
@@ -237,12 +237,12 @@ export default function IOSGuidePanel({ token, menu }: Props) {
       <ScrollView style={styles.sheetBody} bounces={false}>
         <Volume tone={tone} value={state.volume ?? 1} onChange={value => act('volume', value)} />
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: editDisabled }} disabled={editDisabled}
-          onPress={() => act('routeEdit')} style={({ pressed }) => [styles.action, { borderColor: tone.line }, (pressed || editDisabled) && styles.dimmed]}>
+          onPress={() => act('routeEdit')} style={({ pressed }) => [styles.action, { borderColor: tone.line }, pressed && styles.pressed, editDisabled && styles.dimmed]}>
           <Glyph name="goal" size={20} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>목적지 변경</Text>
         </Pressable>
       </ScrollView>
       <Pressable accessibilityRole="button" onPress={() => act('end')}
-        style={({ pressed }) => [styles.end, { backgroundColor: tone.action }, pressed && styles.dimmed]}>
+        style={({ pressed }) => [styles.end, { backgroundColor: tone.action }, pressed && styles.pressed]}>
         <Ionicons name="navigate-outline" size={18} color={tone.onAction} /><Text style={[styles.label, { color: tone.onAction }]}>길안내 종료</Text>
       </Pressable>
     </View> : <GuideLookupShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={landscape} dark={tone === DARK}
@@ -259,7 +259,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
       {browsing && <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로"
         onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
         style={({ pressed }) => [styles.recenter, wideFooter && styles.wideRecenter, dockFooter && { bottom: DOCKED_BAR_HEIGHT + 10 },
-          { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
+          { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.pressed]}>
         <Glyph name="position" size={20} color={tone.ink} />
         <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
       </Pressable>}
@@ -268,7 +268,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         dockFooter && styles.dockedBar,
         dockFooter && { bottom: -lookupBottomInset, height: DOCKED_BAR_HEIGHT + lookupBottomInset, paddingBottom: lookupBottomInset }]} testID="ios-guide-bar">
         {arrived ? <Pressable accessibilityRole="button" testID="guide-end" hitSlop={8} onPress={() => act('end')}
-          style={({ pressed }) => [styles.barEnd, wideFooter && styles.wideBarEnd, { backgroundColor: tone.action }, pressed && styles.dimmed]}>
+          style={({ pressed }) => [styles.barEnd, wideFooter && styles.wideBarEnd, { backgroundColor: tone.action }, pressed && styles.pressed]}>
           <Text numberOfLines={1} maxFontSizeMultiplier={1.15} adjustsFontSizeToFit style={[styles.label, styles.endLabel, { color: tone.onAction }]}>안내 종료</Text>
         </Pressable> : <Control label="현재 경로 새로고침" onPress={() => act('refresh')} disabled={state.busy}>
           <RefreshGlyph spinning={!!state.refreshing} color={tone.ink} />
@@ -305,6 +305,7 @@ const styles = StyleSheet.create({
   barEnd: { width: 104, height: 52, marginLeft: 4, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   wideBarEnd: { height: 40 },
   dimmed: { opacity: 0.45 },
+  pressed: { opacity: 0.7 },
   bar: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 68, borderRadius: 16, borderWidth: 1,
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
   compactBar: { right: 32, maxWidth: 328 },

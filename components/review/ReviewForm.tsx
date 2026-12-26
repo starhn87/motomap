@@ -132,7 +132,7 @@ export default function ReviewForm({ target, onInputFocus }: Props) {
       {!myBikeModel && (
         <Pressable
           onPress={() => router.push('/edit-bike')}
-          style={({ pressed }) => [styles.bikeNudge, { opacity: pressed ? 0.6 : 1 }]}>
+          style={({ pressed }) => [styles.bikeNudge, { opacity: pressed ? 0.7 : 1 }]}>
           <Text style={[styles.bikeNudgeText, { color: colors.textSecondary }]}>
             내 바이크를 등록하면 리뷰에 기종이 함께 표시돼요 →
           </Text>
@@ -142,7 +142,7 @@ export default function ReviewForm({ target, onInputFocus }: Props) {
       <TouchableOpacity
         onPress={handleSubmit}
         disabled={submitting}
-        activeOpacity={0.8}
+        activeOpacity={0.7}
         style={[
           styles.submitButton,
           { backgroundColor: colors.tint, opacity: submitting ? 0.6 : 1 },

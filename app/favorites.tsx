@@ -60,7 +60,7 @@ export default function FavoritesScreen() {
         {
           backgroundColor: colors.surfaceElevated,
           borderColor: colors.border,
-          opacity: pressed ? 0.8 : 1,
+          opacity: pressed ? 0.7 : 1,
         },
       ]}
       onPress={() =>
@@ -98,7 +98,7 @@ export default function FavoritesScreen() {
           {
             backgroundColor: colors.surfaceElevated,
             borderColor: colors.border,
-            opacity: pressed ? 0.8 : 1,
+            opacity: pressed ? 0.7 : 1,
           },
         ]}
         onPress={() => focusPlaceOnMap(item.id, { source: 'favorite' })}>

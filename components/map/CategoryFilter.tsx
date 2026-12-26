@@ -190,7 +190,7 @@ export default function CategoryFilter({ actions }: { actions?: ReactNode }) {
             style={({ pressed }) => [styles.chip, styles.subfilterChip, {
               backgroundColor: premiumGasOnly ? colors.tint : colors.background,
               borderColor: premiumGasOnly ? colors.tint : colors.border,
-              opacity: pressed ? 0.65 : 1,
+              opacity: pressed ? 0.7 : 1,
             }]}>
             <Ionicons
               name={premiumGasOnly ? 'checkbox' : 'square-outline'}

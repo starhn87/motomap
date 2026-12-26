@@ -99,7 +99,7 @@ const NotificationRow = memo(function NotificationRow({ item, colors, unread, pu
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
               },
-              destination && pressed && { opacity: 0.8 },
+              destination && pressed && { opacity: 0.7 },
             ]}>
             <View style={styles.itemIcon}>
               {item.type === 'notice' ? (

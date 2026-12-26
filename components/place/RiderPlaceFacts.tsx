@@ -66,7 +66,7 @@ export default function RiderPlaceFacts({ placeId, showRideSummary, onReportPlac
                 {
                   backgroundColor: selected ? colors.tint + '18' : colors.surfaceMuted,
                   borderColor: selected ? colors.tint : colors.border,
-                  opacity: pressed || toggle.isPending ? 0.72 : 1,
+                  opacity: toggle.isPending ? 0.72 : pressed ? 0.7 : 1,
                 },
               ]}>
               <Ionicons
@@ -117,7 +117,7 @@ export default function RiderPlaceFacts({ placeId, showRideSummary, onReportPlac
         onPress={onReportPlaceChange}
         style={({ pressed }) => [
           styles.changeReportButton,
-          { borderColor: colors.border, opacity: pressed ? 0.65 : 1 },
+          { borderColor: colors.border, opacity: pressed ? 0.7 : 1 },
         ]}>
         <MaterialIcons name="outlined-flag" size={19} color={colors.textSecondary} />
         <Text style={[styles.changeReportTitle, { color: colors.text }]}>폐업, 이전 등 장소 정보 제보</Text>

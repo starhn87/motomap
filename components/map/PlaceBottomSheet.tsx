@@ -358,7 +358,7 @@ function PlaceBottomSheet({
                 accessibilityLabel={pickAction.label}
                 accessibilityRole="button"
                 onPress={pickAction.onPress}
-                activeOpacity={0.8}
+                activeOpacity={0.7}
                 style={[styles.actionButton, { backgroundColor: colors.tint }]}>
                 <Text style={[styles.navButtonText, { color: colors.background }]}>{pickAction.label}</Text>
               </TouchableOpacity>
@@ -378,7 +378,7 @@ function PlaceBottomSheet({
                   },
                 })
               }
-              activeOpacity={0.8}
+              activeOpacity={0.7}
               style={[styles.actionButton, { backgroundColor: colors.surfaceMuted }]}>
               <Text style={[styles.departButtonText, { color: colors.text }]}>출발</Text>
             </TouchableOpacity>
@@ -396,7 +396,7 @@ function PlaceBottomSheet({
                   placeId: place.id,
                 })
               }
-              activeOpacity={0.8}
+              activeOpacity={0.7}
               style={[
                 styles.actionButton,
                 { backgroundColor: colors.tint, opacity: navLaunching ? 0.8 : 1 },
@@ -467,7 +467,7 @@ function PlaceBottomSheet({
                     styles.infoCard,
                     card.wide && styles.infoCardWide,
                     { backgroundColor: colors.surface, borderColor: colors.border },
-                    pressed && { opacity: 0.6 },
+                    pressed && { opacity: 0.7 },
                   ]}>
                   <View style={card.wide && styles.infoIconTop}>{card.icon}</View>
                   {card.loading ? (

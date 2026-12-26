@@ -292,7 +292,7 @@ export default function WeatherSheet({
                     {
                       backgroundColor:
                         (topWarning.level === '경보' ? semantic.danger : semantic.warning) + '1A',
-                      opacity: pressed ? 0.65 : 1,
+                      opacity: pressed ? 0.7 : 1,
                     },
                   ]}>
                   <Ionicons
@@ -321,7 +321,7 @@ export default function WeatherSheet({
                 disabled={refreshing}
                 hitSlop={16}
                 onPress={onRetry}
-                style={({ pressed }) => ({ alignSelf: 'flex-start', opacity: pressed || refreshing ? 0.65 : 1 })}>
+                style={({ pressed }) => ({ alignSelf: 'flex-start', opacity: refreshing ? 0.65 : pressed ? 0.7 : 1 })}>
                 <View>
                   <Text accessible={false} style={[styles.gradeComment, { color: colors.tint, opacity: refreshing ? 0 : 1 }]}>다시 시도</Text>
                   {refreshing && <ActivityIndicator size="small" color={colors.tint} style={StyleSheet.absoluteFill} />}

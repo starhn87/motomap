@@ -909,7 +909,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
           hitSlop={8}
           style={({ pressed }) => [
             styles.closeButton,
-            { top: insets.top + 8, backgroundColor: colors.background, opacity: pressed ? 0.65 : 1 },
+            { top: insets.top + 8, backgroundColor: colors.background, opacity: pressed ? 0.7 : 1 },
             closeSurface,
           ]}>
           <CloseIcon size={22} color={colors.text} />
@@ -999,7 +999,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
               <Pressable accessibilityRole="button" accessibilityLabel="경로 미리보기 닫기"
                 onPress={returnToMap}
                 hitSlop={8}
-                style={({ pressed }) => [styles.routeClose, closeSurface, { opacity: pressed ? 0.65 : 1 }]}>
+                style={({ pressed }) => [styles.routeClose, closeSurface, { opacity: pressed ? 0.7 : 1 }]}>
                 <CloseIcon size={20} color={colors.text} />
               </Pressable>
               {!continuation && <Pressable
@@ -1066,7 +1066,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => setEditing('start')}
-                  style={({ pressed }) => [styles.locationIssueButton, { borderColor: colors.border, opacity: pressed ? 0.65 : 1 }]}>
+                  style={({ pressed }) => [styles.locationIssueButton, { borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}>
                   <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.locationIssueLabel, { color: colors.text }]}>출발지 선택</Text>
                 </Pressable>
               )}
@@ -1076,7 +1076,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
                 onPress={locationIssue.onPress}
                 style={({ pressed }) => [
                   styles.locationIssueButton,
-                  { borderColor: colors.tint, backgroundColor: colors.tint, opacity: !locationBlocked && locationChecking ? 0.5 : pressed ? 0.85 : 1 },
+                  { borderColor: colors.tint, backgroundColor: colors.tint, opacity: !locationBlocked && locationChecking ? 0.5 : pressed ? 0.7 : 1 },
                 ]}>
                 <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.locationIssueLabel, { color: colors.background }]}>
                   {!locationBlocked && locationChecking ? '확인 중' : locationIssue.action}
@@ -1109,7 +1109,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
               styles.startButton,
               {
                 backgroundColor: colors.tint,
-                opacity: locationBlocked || !start || !route || starting || startQueued || courseOnly || waitingForStartLocation || distantStart ? 0.5 : pressed ? 0.85 : 1,
+                opacity: locationBlocked || !start || !route || starting || startQueued || courseOnly || waitingForStartLocation || distantStart ? 0.5 : pressed ? 0.7 : 1,
               },
             ]}>
             {starting || startQueued ? (

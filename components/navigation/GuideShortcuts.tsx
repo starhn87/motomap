@@ -106,7 +106,7 @@ export default function GuideShortcuts({ edgeInset, dark, disabled, horizontal =
           return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel}
             accessibilityState={{ disabled: blocked }} disabled={blocked}
             onAccessibilityTap={blocked ? undefined : () => onPress(action)} onPress={blocked ? undefined : () => onPress(action)}
-            style={({ pressed }) => [styles.content, { opacity: disabled ? 0.5 : pressed && !glass ? 0.76 : 1 }]}>
+            style={({ pressed }) => [styles.content, { opacity: disabled ? 0.5 : pressed && !glass ? 0.7 : 1 }]}>
             {action === 'fuel' ? <MaterialIcons name="local-gas-station" size={28} color={color} />
               : <Ionicons name="search" size={28} color={color} />}
           </Pressable>;

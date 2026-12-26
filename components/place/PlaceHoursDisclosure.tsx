@@ -39,7 +39,7 @@ export function PlaceHoursToggle({ hours, businessStatus, operationalStatus, exp
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={expanded ? '운영시간 접기' : '운영시간 펼치기'}
       accessibilityState={{ expanded }} onPress={onToggle}
-      style={({ pressed }) => [styles.toggle, { opacity: pressed ? 0.6 : 1 }]}>
+      style={({ pressed }) => [styles.toggle, { opacity: pressed ? 0.7 : 1 }]}>
       <Ionicons name="time-outline" size={18} color={colors.textSecondary} />
       <OpenBadge hours={hours} businessStatus={businessStatus} operationalStatus={operationalStatus}
         inline inlineStart showDot={false} fallbackText="운영시간" />

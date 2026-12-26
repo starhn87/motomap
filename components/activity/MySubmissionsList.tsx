@@ -131,7 +131,7 @@ export default function MySubmissionsList({ active = true, scrollRef }: Activity
           {
             backgroundColor: colors.surfaceElevated,
             borderColor: colors.border,
-            opacity: pressed ? 0.85 : 1,
+            opacity: pressed ? 0.7 : 1,
           },
         ]}>
         <View style={styles.cardHeader}>

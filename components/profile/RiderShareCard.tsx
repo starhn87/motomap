@@ -141,7 +141,7 @@ export default function RiderShareCard({
           accessibilityRole="button"
           disabled={sharing}
           onPress={() => void share()}
-          style={({ pressed }) => [styles.shareButton, { opacity: pressed ? 0.82 : 1 }]}>
+          style={({ pressed }) => [styles.shareButton, { opacity: pressed ? 0.7 : 1 }]}>
           {sharing ? (
             <ActivityIndicator size="small" color="#07140E" />
           ) : (

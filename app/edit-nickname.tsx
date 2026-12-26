@@ -161,12 +161,12 @@ export default function EditNicknameScreen() {
           }}
           maxLength={15}
         />
-        <TouchableOpacity
+        <TouchableOpacity activeOpacity={0.7}
           onPress={handleRandom}
           style={[styles.randomButton, { backgroundColor: colors.surfaceMuted }]}>
           <Text style={[styles.randomText, { color: colors.text }]}>랜덤</Text>
         </TouchableOpacity>
-        <TouchableOpacity
+        <TouchableOpacity activeOpacity={0.7}
           onPress={handleCheck}
           style={[
             styles.checkButton,
@@ -192,7 +192,7 @@ export default function EditNicknameScreen() {
       <TouchableOpacity
         onPress={handleSave}
         disabled={saving}
-        activeOpacity={0.8}
+        activeOpacity={0.7}
         style={[styles.saveButton, { backgroundColor: colors.tint, opacity: saving ? 0.6 : 1 }]}>
         {saving ? (
           <ActivityIndicator size="small" color={colors.background} />

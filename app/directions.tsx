@@ -330,8 +330,7 @@ export default function DirectionsScreen() {
             accessibilityState={{ disabled: busy }}
             disabled={busy}
             onPress={addEmptyVia}
-            android_ripple={{ color: colors.tint + '24' }}
-            style={styles.androidFieldAction}>
+            style={({ pressed }) => [styles.androidFieldAction, { opacity: pressed ? 0.7 : 1 }]}>
             <MaterialCommunityIcons name="plus-circle-outline" size={21} color={colors.textSecondary} />
           </Pressable>
         )}
@@ -343,10 +342,9 @@ export default function DirectionsScreen() {
             accessibilityState={{ disabled: !dest || busy }}
             onPress={swap}
             hitSlop={isAndroid ? undefined : 8}
-            android_ripple={isAndroid ? { color: colors.tint + '24' } : undefined}
-            style={[
+            style={({ pressed }) => [
               isAndroid ? styles.androidFieldAction : styles.swapButton,
-              { borderColor: colors.border, opacity: !dest || busy ? 0.4 : 1 },
+              { borderColor: colors.border, opacity: !dest || busy ? 0.4 : pressed && isAndroid ? 0.7 : 1 },
             ]}>
             <MaterialCommunityIcons name="swap-vertical" size={18} color={colors.textSecondary} />
           </Pressable>
@@ -361,7 +359,7 @@ export default function DirectionsScreen() {
         onPress={() => { void preview(origin, dest); }}
         style={({ pressed }) => [
           styles.previewButton,
-          { backgroundColor: dest ? colors.tint : colors.surface, opacity: pressed ? 0.8 : 1 },
+          { backgroundColor: dest ? colors.tint : colors.surface, opacity: pressed ? 0.7 : 1 },
         ]}>
         {busy && <ActivityIndicator size="small" color={colors.background} />}
         <Text style={[styles.previewButtonText, { color: dest ? colors.background : colors.textSecondary }]}>
@@ -511,7 +509,6 @@ function FieldRow({
   );
   if (Platform.OS === 'android') {
     const action = onRemove ?? onAdd;
-    const ripple = { color: colors.tint + '24' };
     return (
       <View style={styles.androidFieldRow}>
         <Pressable
@@ -521,8 +518,7 @@ function FieldRow({
           accessibilityState={{ disabled }}
           onPress={onPress}
           disabled={disabled}
-          android_ripple={ripple}
-          style={styles.androidFieldEdit}>
+          style={({ pressed }) => [styles.androidFieldEdit, { opacity: pressed ? 0.7 : 1 }]}>
           {content}
         </Pressable>
         {!!action && (
@@ -532,8 +528,7 @@ function FieldRow({
             accessibilityState={{ disabled }}
             onPress={action}
             disabled={disabled}
-            android_ripple={ripple}
-            style={styles.androidFieldAction}>
+            style={({ pressed }) => [styles.androidFieldAction, { opacity: pressed ? 0.7 : 1 }]}>
             <MaterialCommunityIcons name={onRemove ? 'minus-circle-outline' : 'plus-circle-outline'}
               size={21} color={colors.textSecondary} />
           </Pressable>

@@ -248,7 +248,7 @@ export default function SubmitRidingGuide() {
               {
                 borderColor: colors.border,
                 backgroundColor: colors.surface,
-                opacity: pressed ? 0.72 : 1,
+                opacity: pressed ? 0.7 : 1,
               },
             ]}>
             <Ionicons name="search" size={18} color={colors.tint} />
@@ -327,7 +327,7 @@ export default function SubmitRidingGuide() {
               {
                 borderColor: colors.border,
                 backgroundColor: colors.surface,
-                opacity: pressed ? 0.72 : 1,
+                opacity: pressed ? 0.7 : 1,
               },
             ]}>
             <Ionicons name="add" size={18} color={colors.tint} />
@@ -414,7 +414,7 @@ export default function SubmitRidingGuide() {
             styles.submitButton,
             {
               backgroundColor: colors.tint,
-              opacity: submitting ? 0.6 : pressed ? 0.78 : 1,
+              opacity: submitting ? 0.6 : pressed ? 0.7 : 1,
             },
           ]}>
           {submitting ? (

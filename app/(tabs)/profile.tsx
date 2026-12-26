@@ -221,7 +221,7 @@ function LoggedInContent() {
                 <Pressable
                   onPress={() => void handleApplyPending()}
                   disabled={uploading}
-                  style={({ pressed }) => [styles.viewerApplyButton, { opacity: pressed ? 0.8 : 1 }]}>
+                  style={({ pressed }) => [styles.viewerApplyButton, { opacity: pressed ? 0.7 : 1 }]}>
                   {uploading ? (
                     <ActivityIndicator size="small" color="#18181B" />
                   ) : (

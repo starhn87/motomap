@@ -97,7 +97,7 @@ export default function SocialLoginButtons({
                 borderColor: appleBackgroundColor,
                 opacity: loadingProvider !== null && loadingProvider !== 'apple'
                   ? 0.55
-                  : pressed ? 0.82 : 1,
+                  : pressed ? 0.7 : 1,
               },
             ]}>
             {loadingProvider === 'apple' ? (
@@ -139,7 +139,7 @@ export default function SocialLoginButtons({
                 {
                   backgroundColor,
                   borderColor: item.border ? colors.border : backgroundColor,
-                  opacity: disabled && !loading ? 0.55 : pressed ? 0.82 : 1,
+                  opacity: disabled && !loading ? 0.55 : pressed ? 0.7 : 1,
                 },
               ]}>
               {loading ? (

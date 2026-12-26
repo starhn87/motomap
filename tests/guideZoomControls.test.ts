@@ -77,7 +77,7 @@ test('길안내 확대·축소는 각각 원형 Glass와 기존 단색 폴백을
       assert.equal(bars[1]?.transform[0].rotate, index === 0 ? '90deg' : undefined);
     }
     assert.equal(glass.props.style({ pressed: true })[1], false);
-    assert.equal(fallback.props.style({ pressed: true })[1].opacity, 0.74);
+    assert.equal(fallback.props.style({ pressed: true })[1].opacity, 0.7);
     (index === 0 ? glass.props.onPress : fallback.props.onAccessibilityTap)();
   }
   assert.deepEqual(actions, ['zoomIn', 'zoomOut']);

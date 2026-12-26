@@ -370,12 +370,12 @@ export default function LoginPrompt({ message }: { message?: string }) {
                   }}
                   maxLength={15}
                 />
-                <TouchableOpacity
+                <TouchableOpacity activeOpacity={0.7}
                   onPress={handleRandomNickname}
                   style={[styles.randomButton, { backgroundColor: colors.surfaceMuted }]}>
                   <Text style={[styles.randomText, { color: colors.text }]}>랜덤</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity activeOpacity={0.7}
                   onPress={handleCheckNickname}
                   style={[
                     styles.checkButton,
@@ -478,7 +478,7 @@ export default function LoginPrompt({ message }: { message?: string }) {
               onPress={handleEmailAuth}
               style={({ pressed }) => [
                 styles.emailButton,
-                { backgroundColor: colors.tint, opacity: pressed ? 0.8 : 1 },
+                { backgroundColor: colors.tint, opacity: pressed ? 0.7 : 1 },
               ]}>
               <Text style={[styles.emailButtonText, { color: colors.background }]}>
                 {needsOnboarding ? '시작하기' : isSignUp ? '회원가입' : '이메일로 로그인'}
@@ -716,7 +716,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pressed: {
-    opacity: 0.65,
+    opacity: 0.7,
   },
   checkbox: {
     width: 20,

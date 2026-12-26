@@ -262,7 +262,7 @@ export default function SubmitHazard() {
           disabled={isPending}
           style={({ pressed }) => [
             styles.submit,
-            { backgroundColor: colors.tint, opacity: pressed || isPending ? 0.8 : 1 },
+            { backgroundColor: colors.tint, opacity: isPending ? 0.8 : pressed ? 0.7 : 1 },
           ]}>
           {isPending ? (
             <ActivityIndicator size="small" color={colors.background} />

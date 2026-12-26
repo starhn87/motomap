@@ -100,7 +100,7 @@ export default function MyReviewsList({ active = true, scrollRef }: ActivityList
         {
           backgroundColor: colors.surfaceElevated,
           borderColor: colors.border,
-          opacity: pressed ? 0.8 : 1,
+          opacity: pressed ? 0.7 : 1,
         },
       ]}>
       <View style={styles.cardHeader}>

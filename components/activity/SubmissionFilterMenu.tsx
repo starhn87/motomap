@@ -62,7 +62,7 @@ export default function SubmissionFilterMenu({ value, onChange, active }: {
     <Pressable ref={trigger} collapsable={false} hitSlop={6} onPress={open}
       accessibilityRole="button" accessibilityLabel="제보 종류"
       accessibilityValue={{ text: selectedLabel }} accessibilityState={{ expanded: !!anchor }}
-      style={({ pressed }) => [styles.trigger, { opacity: pressed ? 0.6 : 1 }]}>
+      style={({ pressed }) => [styles.trigger, { opacity: pressed ? 0.7 : 1 }]}>
       <Text style={[styles.label, { color: colors.text }]}>{selectedLabel}</Text>
       <Ionicons name="chevron-down" size={14} color={colors.textSecondary} />
     </Pressable>
@@ -77,7 +77,7 @@ export default function SubmissionFilterMenu({ value, onChange, active }: {
             accessibilityState={{ selected: value === filter.value }}
             onPress={() => { setAnchor(null); onChange(filter.value); }}
             style={({ pressed }) => [styles.option, { minHeight: rowHeight,
-              backgroundColor: pressed ? colors.surfaceMuted : 'transparent' }]}>
+              opacity: pressed ? 0.7 : 1 }]}>
             <Text style={[styles.label, { color: colors.text }]}>{filter.label}</Text>
             {value === filter.value && <Ionicons name="checkmark" size={18} color={colors.text} />}
           </Pressable>)}

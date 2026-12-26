@@ -772,7 +772,7 @@ export default function SearchScreen() {
             style={({ pressed }) => [
               styles.aiBanner,
               isAndroid && styles.androidAiBanner,
-              { backgroundColor: colors.surface, borderColor: colors.tint, opacity: pressed ? 0.85 : 1 },
+              { backgroundColor: colors.surface, borderColor: colors.tint, opacity: pressed ? 0.7 : 1 },
             ]}>
             <MaterialCommunityIcons name="robot-outline" size={isAndroid ? 22 : 26} color={colors.tint} />
             <View style={styles.rowInfo}>
@@ -853,7 +853,7 @@ export default function SearchScreen() {
                   accessibilityRole="button"
                   accessibilityState={{ expanded: recentExpanded }}
                   onPress={() => setRecentExpanded((value) => !value)}
-                  style={({ pressed }) => [styles.recentToggle, { opacity: pressed ? 0.6 : 1 }]}>
+                  style={({ pressed }) => [styles.recentToggle, { opacity: pressed ? 0.7 : 1 }]}>
                   <Text style={[styles.sectionAction, { color: colors.textSecondary }]}>
                     {recentExpanded ? '접기' : `펼치기 (${Math.max(1, keptRecent.length - RECENT_PREVIEW_COUNT)})`}
                   </Text>

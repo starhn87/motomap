@@ -27,7 +27,7 @@ export default function EmptyState({ icon, title, hint, actionLabel, onAction }:
           onPress={onAction}
           style={({ pressed }) => [
             styles.action,
-            { backgroundColor: colors.tint, opacity: pressed ? 0.85 : 1 },
+            { backgroundColor: colors.tint, opacity: pressed ? 0.7 : 1 },
           ]}>
           <Text style={[styles.actionText, { color: colors.background }]}>{actionLabel}</Text>
         </Pressable>

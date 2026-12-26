@@ -122,7 +122,7 @@ export default function HazardSheet({ hazard, onClose }: Props) {
               styles.action,
               {
                 backgroundColor: colors.tint,
-                opacity: pressed || isPending ? 0.8 : 1,
+                opacity: isPending ? 0.8 : pressed ? 0.7 : 1,
               },
             ]}>
             {isPending ? (

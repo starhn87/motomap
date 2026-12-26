@@ -39,8 +39,7 @@ export default function AndroidSubmissionFilterMenu({ value, options, selectedLa
               accessibilityState={{ expanded, disabled: !active }}
               disabled={!active}
               onPress={() => setOpen(true)}
-              android_ripple={{ color: scheme === 'light' ? '#18181B1F' : '#FFFFFF24' }}
-              style={styles.trigger}>
+              style={({ pressed }) => [styles.trigger, { opacity: pressed ? 0.7 : 1 }]}>
               <Text style={[styles.label, { color: colors.text }]}>{selectedLabel}</Text>
               <MaterialIcons name="arrow-drop-down" size={22} color={colors.textSecondary} />
             </Pressable>

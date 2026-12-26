@@ -154,7 +154,7 @@ test('가로와 세로의 검색·주유소는 유리 표면 안에서 탭을 �
       assert.equal(glassButton.props.children.props.color, '#18181B');
       assert.equal(glassButton.props.style({ pressed: true }).at(-1).opacity, 1);
       assert.equal(fallbackButton.props.children.props.color, '#FFFFFF');
-      assert.equal(fallbackButton.props.style({ pressed: true }).at(-1).opacity, 0.76);
+      assert.equal(fallbackButton.props.style({ pressed: true }).at(-1).opacity, 0.7);
       assert.equal(surface.props.fallbackStyle.backgroundColor, horizontal ? '#33333B' : '#3B3B43');
       (index === 0 ? glassButton.props.onPress : fallbackButton.props.onAccessibilityTap)();
     }

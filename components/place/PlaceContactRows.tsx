@@ -21,7 +21,7 @@ export function PlaceAddressRow({ address }: { address: string }) {
         numberOfLines={Platform.OS === 'android' ? undefined : 1}>{address}</Text>
       {canCopyAddress && !!address.trim() && (
         <Pressable accessibilityRole="button" accessibilityLabel="주소 복사" onPress={() => void copy()}
-          style={({ pressed }) => [styles.copy, { opacity: pressed ? 0.6 : 1 }]}>
+          style={({ pressed }) => [styles.copy, { opacity: pressed ? 0.7 : 1 }]}>
           <Ionicons name="copy-outline" size={17} color={colors.textSecondary} />
         </Pressable>
       )}
@@ -35,7 +35,7 @@ export function PlacePhoneRow({ phone }: { phone?: string | null }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`전화 ${phone}`}
       onPress={() => void Linking.openURL(`tel:${phone}`).catch(() => toast.info('전화를 걸 수 없어요.'))}
-      style={({ pressed }) => [styles.phoneRow, { opacity: pressed ? 0.6 : 1 }]}>
+      style={({ pressed }) => [styles.phoneRow, { opacity: pressed ? 0.7 : 1 }]}>
       <Ionicons name="call-outline" size={17} color={colors.textSecondary} />
       <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{phone}</Text>
     </Pressable>

@@ -1485,7 +1485,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   controlPressed: {
-    opacity: 0.68,
+    opacity: 0.7,
     transform: [{ scale: 0.94 }],
   },
   myLocationButton: {

@@ -114,7 +114,7 @@ test('재검색은 Reanimated·Pressable 스타일 처리 후에도 지도 위 �
 test('재검색의 눌림·스피너·재시도와 시트 열림 숨김을 유지한다', () => {
   const idle = fixture();
   const pressed = nativeNodes(idle.tree, true).find(node => node.props.accessibilityRole === 'button');
-  assert.equal(pressed.style.opacity, 0.68);
+  assert.equal(pressed.style.opacity, 0.7);
   pressed.props.onPress();
   assert.equal(idle.retries(), 1);
   const loading = nativeNodes(fixture({ gasFetching: true }).tree);

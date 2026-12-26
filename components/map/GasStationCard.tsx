@@ -178,7 +178,7 @@ export default function GasStationCard({ station, fuelCode = 'B027', onClose }: 
           <View style={[styles.skeleton, styles.metaSkeleton, { backgroundColor: colors.surfaceMuted }]} />
         ) : isError ? (
           <Pressable
-            style={({ pressed }) => [styles.providerRetry, { opacity: pressed || isFetching ? 0.65 : 1 }]}
+            style={({ pressed }) => [styles.providerRetry, { opacity: isFetching ? 0.65 : pressed ? 0.7 : 1 }]}
             accessibilityRole="button"
             accessibilityLabel="주유소 상세 유가 다시 확인"
             accessibilityState={{ disabled: isFetching, busy: isFetching }}
@@ -211,7 +211,7 @@ export default function GasStationCard({ station, fuelCode = 'B027', onClose }: 
           }
           style={({ pressed }) => [
             styles.navButton,
-            { backgroundColor: colors.tint, opacity: pressed ? 0.8 : 1 },
+            { backgroundColor: colors.tint, opacity: pressed ? 0.7 : 1 },
           ]}>
           <Text style={[styles.navText, { color: colors.background }]}>안내</Text>
         </Pressable>

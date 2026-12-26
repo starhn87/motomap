@@ -23,8 +23,7 @@ export default function AndroidReportReasonRow({ label, description, selected, d
       accessibilityLabel={description ? `${label}, ${description}` : label}
       disabled={disabled}
       onPress={onPress}
-      android_ripple={{ color: colors.tint + '24' }}
-      style={[styles.row, { backgroundColor: selected ? colors.tint + '24' : surface }]}>
+      style={({ pressed }) => [styles.row, { backgroundColor: selected ? colors.tint + '24' : surface, opacity: pressed ? 0.7 : 1 }]}>
       <MaterialIcons name={selected ? 'radio-button-checked' : 'radio-button-unchecked'}
         size={24} color={selected ? colors.tint : colors.textSecondary} />
       <View style={styles.copy}>

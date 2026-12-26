@@ -177,7 +177,7 @@ export default function RidingGuideDetailScreen() {
           hitSlop={8}
           style={({ pressed }) => [
             styles.shareButton,
-            { backgroundColor: colors.surfaceMuted, opacity: pressed ? 0.72 : 1 },
+            { backgroundColor: colors.surfaceMuted, opacity: pressed ? 0.7 : 1 },
           ]}>
           <Ionicons name="share-outline" size={20} color={colors.tint} />
         </Pressable>
@@ -253,7 +253,7 @@ export default function RidingGuideDetailScreen() {
                   {
                     backgroundColor: colors.surfaceElevated,
                     borderColor: colors.border,
-                    opacity: pressed ? 0.76 : 1,
+                    opacity: pressed ? 0.7 : 1,
                   },
                 ]}>
                 <View style={styles.placeHeader}>

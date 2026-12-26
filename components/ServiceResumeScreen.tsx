@@ -35,5 +35,5 @@ const styles = StyleSheet.create({
     backgroundColor: '#F5F5F2',
   },
   primaryButtonText: { color: '#0A0A0A', fontSize: 16, fontWeight: '800' },
-  pressed: { opacity: 0.72 },
+  pressed: { opacity: 0.7 },
 });

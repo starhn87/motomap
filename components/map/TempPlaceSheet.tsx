@@ -397,7 +397,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                 accessibilityLabel={pickAction.label}
                 accessibilityRole="button"
                 onPress={pickAction.onPress}
-                activeOpacity={0.8}
+                activeOpacity={0.7}
                 style={[styles.actionButton, { backgroundColor: colors.tint }]}>
                 <Text style={[styles.navButtonText, { color: colors.background }]}>{pickAction.label}</Text>
               </TouchableOpacity>
@@ -417,7 +417,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                   },
                 })
               }
-              activeOpacity={0.8}
+              activeOpacity={0.7}
               style={[styles.actionButton, { backgroundColor: colors.surfaceMuted }]}>
               <Text style={[styles.departButtonText, { color: colors.text }]}>출발</Text>
             </TouchableOpacity>
@@ -427,7 +427,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
               accessibilityState={{ disabled: navigating, busy: navigating }}
               disabled={navigating}
               onPress={handleNavigate}
-              activeOpacity={0.8}
+              activeOpacity={0.7}
               style={[
                 styles.actionButton,
                 { backgroundColor: colors.tint, opacity: navigating ? 0.8 : 1 },
@@ -520,7 +520,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                   disabled={gasFetching}
                   hitSlop={17}
                   onPress={() => { void refetchGas(); }}
-                  style={({ pressed }) => [styles.providerRetry, { opacity: pressed || gasFetching ? 0.65 : 1 }]}>
+                  style={({ pressed }) => [styles.providerRetry, { opacity: gasFetching ? 0.65 : pressed ? 0.7 : 1 }]}>
                   <Text style={[styles.tradeAt, styles.gasFailedText, { color: colors.textSecondary }]}>
                     {fuelPrices.length ? '이전 유가예요' : '유가를 불러오지 못했어요'}
                   </Text>
@@ -543,7 +543,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
                 {
                   backgroundColor: colors.surface,
                   borderColor: colors.border,
-                  opacity: pressed ? 0.76 : 1,
+                  opacity: pressed ? 0.7 : 1,
                 },
               ]}>
               <View style={styles.communityShareIcon}>
@@ -578,7 +578,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
               onPress={handleSubmit}
               style={({ pressed }) => [
                 styles.submitCard,
-                { borderColor: pressed ? colors.tint : colors.border, opacity: pressed ? 0.72 : 1 },
+                { borderColor: pressed ? colors.tint : colors.border, opacity: pressed ? 0.7 : 1 },
               ]}>
               <View style={styles.submitCopy}>
                 <Text textBreakStrategy="balanced" lineBreakStrategyIOS="hangul-word" style={[styles.submitTitle, { color: colors.text }]}>

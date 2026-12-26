@@ -98,7 +98,7 @@ function PlaceCard({
         }}
         style={({ pressed }) => [
           styles.navBtn,
-          { backgroundColor: colors.tint, opacity: pressed ? 0.8 : 1 },
+          { backgroundColor: colors.tint, opacity: pressed ? 0.7 : 1 },
         ]}>
         <Text style={[styles.navText, { color: colors.background }]}>여기로 가기</Text>
       </Pressable>

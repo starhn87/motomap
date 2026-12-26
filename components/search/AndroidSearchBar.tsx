@@ -21,8 +21,7 @@ function IconAction({ icon, label, onPress, selected }: SearchAction) {
       accessibilityLabel={label}
       accessibilityState={selected === undefined ? undefined : { selected }}
       onPress={onPress}
-      android_ripple={{ color: scheme === 'light' ? '#18181B1F' : '#FFFFFF24' }}
-      style={styles.action}>
+      style={({ pressed }) => [styles.action, { opacity: pressed ? 0.7 : 1 }]}>
       <MaterialIcons name={icon} size={24} color={selected ? colors.tint : colors.text} />
     </Pressable>
   );

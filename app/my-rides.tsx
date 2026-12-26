@@ -160,7 +160,7 @@ export default function MyRidesScreen() {
         style={({ pressed }) => [
           styles.row,
           { backgroundColor: colors.surface, borderColor: colors.border },
-          pressed && { opacity: 0.8 },
+          pressed && { opacity: 0.7 },
         ]}>
         {item.category && (
           <View style={[styles.categoryIcon, { backgroundColor: colors.background }]}>
@@ -209,7 +209,7 @@ export default function MyRidesScreen() {
                   style={({ pressed }) => [
                     styles.shareButton,
                     { backgroundColor: colors.background },
-                    pressed && { opacity: 0.6 },
+                    pressed && { opacity: 0.7 },
                   ]}>
                   <Ionicons name="share-outline" size={19} color={colors.text} />
                 </Pressable>

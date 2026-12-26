@@ -59,5 +59,5 @@ const styles = StyleSheet.create({
   content: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   bar: { position: 'absolute', width: SIGN_SIZE, height: SIGN_STROKE, borderRadius: SIGN_STROKE / 2 },
   upright: { transform: [{ rotate: '90deg' }] },
-  pressed: { opacity: 0.74 },
+  pressed: { opacity: 0.7 },
 });

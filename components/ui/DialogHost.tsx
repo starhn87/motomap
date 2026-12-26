@@ -88,7 +88,7 @@ export function DialogCard({ dialog, onPress, onDismiss, actionColor }: {
                     emphasis ? { backgroundColor: emphasis } : isPrimary
                       ? { backgroundColor: colors.tint }
                       : { borderWidth: 1, borderColor: colors.border },
-                    (b.disabled || pressed) && { opacity: b.disabled ? 0.45 : 0.75 },
+                    (b.disabled || pressed) && { opacity: b.disabled ? 0.45 : 0.7 },
                   ]}>
                   <Text
                     style={[

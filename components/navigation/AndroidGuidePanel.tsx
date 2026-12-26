@@ -118,7 +118,7 @@ function Control({ icon, label, onPress, busy, reducedMotion, expanded, color }:
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
     accessibilityState={{ disabled: busy, busy, expanded }} disabled={busy} onPress={onPress}
-    style={({ pressed }) => [styles.control, pressed && styles.dimmed]}>
+    style={({ pressed }) => [styles.control, pressed && styles.pressed]}>
     {icon === 'refresh'
       ? <RefreshIcon spinning={!!busy && !reducedMotion} color={color} />
       : <Ionicons name={icon} size={icon === 'menu' ? 30 : 22} color={color} />}
@@ -406,7 +406,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
         <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로"
           onAccessibilityTap={() => act('recenter')} onPress={() => act('recenter')}
           style={({ pressed }) => [styles.recenter,
-            { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.dimmed]}>
+            { backgroundColor: tone.floating, borderColor: tone.line }, pressed && styles.pressed]}>
           <Ionicons name="navigate" size={19} color={tone.ink} />
           <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.label, { color: tone.ink }]}>현재 위치로</Text>
         </Pressable>
@@ -419,7 +419,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
           expanded && !landscape && styles.hidden]} testID="android-guide-bar">
         {state.arrived
           ? <Pressable accessibilityRole="button" hitSlop={8} onPress={() => act('end')}
-            style={({ pressed }) => [styles.arrivedEnd, wideFooter && styles.wideArrivedEnd, pressed && styles.dimmed]}>
+            style={({ pressed }) => [styles.arrivedEnd, wideFooter && styles.wideArrivedEnd, pressed && styles.pressed]}>
             <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.arrivedEndLabel}>안내 종료</Text>
           </Pressable>
           : <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')}
@@ -452,10 +452,10 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
           <Volume tone={tone} value={state.volume ?? 1} onChange={value => bridge?.androidGuidePanelAction(token, 'volume', value)} />
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: !state.canRouteEdit || state.busy }}
             disabled={!state.canRouteEdit || state.busy}
-            onPress={() => act('routeEdit')} style={({ pressed }) => [styles.action, { borderColor: tone.line }, (!state.canRouteEdit || state.busy || pressed) && styles.dimmed]}>
+            onPress={() => act('routeEdit')} style={({ pressed }) => [styles.action, { borderColor: tone.line }, pressed && styles.pressed, (!state.canRouteEdit || state.busy) && styles.dimmed]}>
             <Ionicons name="location-outline" size={20} color={tone.ink} /><Text style={[styles.label, { color: tone.ink }]}>목적지 변경</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => act('end')} style={({ pressed }) => [styles.end, { backgroundColor: tone.action }, pressed && styles.dimmed]}>
+          <Pressable accessibilityRole="button" onPress={() => act('end')} style={({ pressed }) => [styles.end, { backgroundColor: tone.action }, pressed && styles.pressed]}>
             <Ionicons name="navigate-outline" size={18} color={tone.onAction} /><Text style={[styles.endLabel, { color: tone.onAction }]}>길안내 종료</Text>
           </Pressable>
         </Animated.View>
@@ -478,6 +478,7 @@ const styles = StyleSheet.create({
   wideArrivedEnd: { height: 40, borderRadius: 10 },
   arrivedEndLabel: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 18, fontWeight: '700', includeFontPadding: false },
   dimmed: { opacity: 0.45 },
+  pressed: { opacity: 0.7 },
   hidden: { opacity: 0 },
   bar: { position: 'absolute', bottom: BAR_INSET, left: 12, right: 12, height: BAR_HEIGHT,
     backgroundColor: INK, borderColor: DARK.line, borderRadius: 16, borderWidth: 1, elevation: 4,

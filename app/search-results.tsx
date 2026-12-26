@@ -681,7 +681,7 @@ export default function SearchResultsScreen() {
               backgroundColor: colors.background,
               borderColor: colors.border,
             },
-            pressed && { opacity: 0.75 },
+            pressed && { opacity: 0.7 },
           ]}>
           <Ionicons name="refresh" size={15} color={colors.text} />
           <Text style={[styles.searchAreaText, { color: colors.text }]}>이 지역에서 다시 검색</Text>
@@ -723,7 +723,7 @@ export default function SearchResultsScreen() {
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => { void resultsQuery.refetch(); void kakaoQuery.refetch(); }}
-                  style={({ pressed }) => [styles.countRetry, { opacity: pressed ? 0.65 : 1 }]}>
+                  style={({ pressed }) => [styles.countRetry, { opacity: pressed ? 0.7 : 1 }]}>
                   <Text style={[styles.countRetryText, { color: colors.tint }]}>다시 시도</Text>
                 </Pressable>
               )}
