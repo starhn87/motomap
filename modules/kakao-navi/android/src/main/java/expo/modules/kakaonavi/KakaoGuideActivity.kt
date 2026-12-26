@@ -82,6 +82,8 @@ import com.kakaomobility.knsdk.guidance.knguidance.routeguide.objects.KNMultiRou
 import com.kakaomobility.knsdk.guidance.knguidance.safetyguide.KNGuide_Safety
 import com.kakaomobility.knsdk.guidance.knguidance.safetyguide.objects.KNSafety
 import com.kakaomobility.knsdk.guidance.knguidance.voiceguide.KNGuide_Voice
+import com.kakaomobility.knsdk.map.knmapview.KNMapView
+import com.kakaomobility.knsdk.map.knmapview.idl.KNMapPOIEventListener
 import com.kakaomobility.knsdk.map.uicustomsupport.renewal.KNMapMarker
 import com.kakaomobility.knsdk.trip.knrouteconfiguration.KNRouteConfiguration
 import com.kakaomobility.knsdk.trip.kntrip.KNTrip
@@ -2148,6 +2150,7 @@ internal class KakaoGuideController(
   private val arrivalCard = GuideArrivalCard()
   private val driveRecord = GuideDriveRecord()
   private var arrivalCardView: GuideArrivalCardView? = null
+  private var poiSheet: GuidePoiSheet? = null
   private var goalPin: Drawable? = null
   private var arrivalPin: KNMapMarker? = null
   private var arrivalRecorded = false
@@ -2156,6 +2159,14 @@ internal class KakaoGuideController(
   private val recoveryTimeout = Runnable { recoveryFailed() }
   private var recoveryTrip: KNTrip? = null
   private var recoveryPassed = emptyList<KNPOI>()
+  private val poiListener = object : KNMapPOIEventListener {
+    override fun onSingleTapped(mapView: KNMapView?, poiId: Long, poiName: Array<String?>?, coordinate: FloatPoint) {
+      val tap = guidePoiTap(poiName, coordinate.x, coordinate.y) ?: return
+      onMain { emitPoiTap(tap) }
+    }
+    override fun onDoubleTapped(mapView: KNMapView?, poiId: Long, poiName: Array<String?>?, coordinate: FloatPoint) = Unit
+    override fun onLongPressed(mapView: KNMapView?, poiId: Long, poiName: Array<String?>?, coordinate: FloatPoint) = Unit
+  }
   private val arrivalGpsReceiver = object : KNGPSReceiver {
     override fun didReceiveGpsData(data: KNGPSData) {
       onMain { handleArrivalLocation(data) }
@@ -2228,6 +2239,10 @@ internal class KakaoGuideController(
   fun hasWindowFocus() = host?.hasWindowFocus() == true
 
   fun handleBack() {
+    poiSheet?.let {
+      it.close()
+      return
+    }
     if ((panel as? MotoGuideRnPanel)?.handleLookupBack() == true) return
     if (!started) cancelGuide()
     else if (panel?.expanded == true) panel?.setExpanded(false)
@@ -2414,6 +2429,7 @@ internal class KakaoGuideController(
     restoreTurnGuide()
     val guideMap = naviView.mapComponent.mapView
     traffic?.followMapTheme(guideMap.getNight())
+    guideMap.poiProperties?.eventListener = poiListener
     guideMap.setOnTouchListener { _, event ->
       if (event.actionMasked == MotionEvent.ACTION_DOWN) {
         MotoGuideZoom.stopBeforeNewMotion(guideMap)?.let { zoom ->
@@ -3017,6 +3033,44 @@ internal class KakaoGuideController(
     return result
   }
 
+  /** 시트를 새로 띄울 수 있는 상태. 편집 중이거나 다른 창, 메뉴, 검색 시트가 떠 있으면 무시한다. */
+  private fun canChoosePoi() = started && !ended && !parked && previewToken == null && pendingEdit == null &&
+    poiSheet == null && hasWindowFocus() && panel?.expanded != true && (panel as? MotoGuideRnPanel)?.lookupOpen != true
+
+  private fun emitPoiTap(tap: GuidePoiTap) {
+    if (!canChoosePoi()) return
+    val wgs = KNSDK.convertKATECToWGS84(tap.x, tap.y)
+    if (!wgs.x.isFinite() || !wgs.y.isFinite() || abs(wgs.x) > 180 || abs(wgs.y) > 90) return
+    request?.emit?.invoke("onGuidePoiTap", Bundle().apply {
+      putString("name", tap.name)
+      putDouble("longitude", wgs.x)
+      putDouble("latitude", wgs.y)
+    })
+  }
+
+  fun showPoiOptions(title: String, canAddVia: Boolean, onChoice: (Int) -> Unit) {
+    val screen = host
+    val root = guideRoot
+    if (screen == null || root == null || !canChoosePoi()) {
+      onChoice(GUIDE_POI_CANCELLED)
+      return
+    }
+    // 상태 표시줄까지 덮도록 안쪽 여백이 있는 안내 화면 대신 창의 내용 영역에 올린다.
+    val window = screen.findViewById<ViewGroup>(android.R.id.content)
+    root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    val sheet = GuidePoiSheet(screen, guidePoiText(title) ?: "선택한 장소", guidePoiChoices(canAddVia, remainingVias().size),
+      night = view?.useDarkMode == true, onClosed = {
+        poiSheet = null
+        root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+      }, onChoice = onChoice)
+    poiSheet = sheet
+    window.addView(sheet, ViewGroup.LayoutParams(-1, -1))
+  }
+
+  fun updatePoiOptions(title: String?, detail: String?) {
+    poiSheet?.update(guidePoiText(title), guidePoiText(detail))
+  }
+
   fun openPreviewWhenFocused(token: Int, awaitPresentation: Boolean, completion: Promise) {
     val screen = host
     val deadline = android.os.SystemClock.uptimeMillis() + 750L
@@ -3281,6 +3335,7 @@ internal class KakaoGuideController(
   private fun completeGuide(message: String?, code: String?) {
     if (ended) return
     ended = true
+    poiSheet?.dismissNow()
     updateTraffic()
     cancelRecenter()
     handler.removeCallbacksAndMessages(null)
@@ -3308,6 +3363,8 @@ internal class KakaoGuideController(
   }
 
   private fun destroyView() {
+    poiSheet?.dismissNow()
+    view?.mapComponent?.mapView?.poiProperties?.eventListener = null
     cancelRecenter()
     handler.removeCallbacks(finishTrafficReturn)
     returningTraffic = false

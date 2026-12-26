@@ -2517,6 +2517,7 @@ SDK 벡터 POI 레이어에 넣을 방법은 없고, 앱이 올릴 수 있는 �
 
 - 날짜: 2026-10-31
 - 상태: 활성(로컬 후보, native38, 실기기 검증 전)
+- 후속: Android는 [NAV-212](#nav-212--android-길안내-지도에서도-장소를-눌러-목적지와-경유지로-고른다)
 - 관련 구현: `modules/kakao-navi/ios/KNNaviPresenter.m`, `KNNaviHazardSheet.m`, `lib/guideEvents.ts`, `lib/api/gasStations.ts`, `navigation-bottom.html`
 
 ### 결정
@@ -6476,3 +6477,29 @@ SDK의 기본값 -1은 휴대폰에서 5를 뜻한다. 물리 픽셀이 아니�
 
 재검토 조건: 버튼의 시간표·크기·자리나 카드의 전환 시간을 바꾸면 `ShortcutProgress`와 `kShortcut*` 값, 화면 테스트의
 `ShortcutProgressForTest`를 함께 바꾼다.
+
+## NAV-212 — Android 길안내 지도에서도 장소를 눌러 목적지와 경유지로 고른다
+
+- 날짜: 2026-12-26
+- 상태: 소스 구현, Android 에뮬레이터 확인 / 새 바이너리(native135) 필요, 실기기 확인 전
+- 관련: NAV-059
+- 관련 구현: `GuidePoi.kt`, `GuidePoiSheet.kt`, `KakaoGuideActivity.kt`의 `poiListener`, `showPoiOptions`, `KakaoNaviModule.kt`,
+  `lib/guideEvents.ts`의 `openGuidePoi`
+
+사용자 요청: "안드로이드에서는 길안내 화면에서 POI 터치해도 아무 동작도 안하네? 아이폰처럼 동작해야지!!"
+
+JS는 두 플랫폼이 같은 이벤트와 함수를 쓰도록 이미 되어 있었고, Android 네이티브에만 연결이 없었다.
+
+- KNSDK 1.12.8의 `mapComponent.mapView.poiProperties.eventListener`로 장소 누르기를 받는다. SDK는 리스너가 없어도 장소를 누르면
+  그 터치를 써 버리므로 리스너를 걸어도 지도의 확대, 이동, 내 위치로 돌아가기는 바뀌지 않는다.
+- 이름은 없을 수 있다. 주유소는 이름 없는 상표 아이콘으로 그려져 빈 이름으로 넘기고, 이름과 가격은 iOS처럼 JS가 찾는다.
+- 시트의 문구, 크기, 색, 움직임은 iOS의 `KNNaviHazardSheet`에 맞춘다. Android에는 다시 쓸 네이티브 위험 제보 시트가 없었다.
+  주간과 야간은 도착 카드처럼 안내 지도를 따른다.
+- **별도 창이 아니라 안내 화면 안에 올린다.** 다이얼로그는 창 포커스를 가져가 이어지는 미리보기가 포커스를 기다려야 한다.
+- 시트가 떠 있거나, 목적지 변경 중, 미리보기, 종료된 안내, 다른 창, 메뉴, 검색 시트 위에서는 무시한다.
+- 답은 한 번만, 반드시 보낸다. 뒤로 가기, 바깥 누르기, 끌어 내리기, 화면이 사라지거나 안내가 끝날 때 모두 취소(-1)다. 화면을
+  돌리면 시트는 그대로 남는다.
+- 시트를 떼어 낼 때도 취소로 답하므로 고른 값은 **떼어 내기 전에** 보낸다. 처음에는 순서가 반대여서 무엇을 골라도 취소가 됐다.
+- 미리보기를 열지 못했을 때 JS가 부르는 `showGuideToast`가 Android에 없어 알림 대신 오류가 났다. 기존 안내 알림으로 잇는다.
+
+남은 점: 경유지 핀을 누르면 SDK가 원래 가진 창(경유지 삭제)이 뜬다. 이번 변경과 무관해 그대로 뒀다.
