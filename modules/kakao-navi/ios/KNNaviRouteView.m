@@ -1861,10 +1861,14 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
 
 - (void)didMoveToWindow {
   [super didMoveToWindow];
+  BOOL compact = self.directionMask && self.curDirView.layer.mask == self.directionMask;
   if (!self.window) {
     self.directionTransitionPending = NO;
     self.nextDirectionRevealAt = 0;
-    if (self.directionMask && self.curDirView.layer.mask == self.directionMask) HideNextDirectionCard(self);
+    if (compact) HideNextDirectionCard(self);
+  } else if (compact) {
+    // 미리보기에서 돌아와도 회전이 그대로면 카드가 다시 배치되지 않는다. 지금 지시로 다음 안내 줄을 다시 정한다.
+    [self.curDirView setNeedsLayout];
   }
 }
 
