@@ -4,7 +4,7 @@ import { loadModule } from './helpers/loadModule';
 import { findPlaceAtMapSymbol, findRegisteredPlace } from '../lib/searchMatching';
 
 // 실제 컴포넌트를 렌더해 지도 초기화·카드 실측 순서와 SDK 호출 계약을 검사한다.
-function previewHarness(os = 'ios') {
+function previewHarness(os = 'ios', data: { places?: any[]; detail?: any; detailLoading?: boolean; general?: any[] } = {}) {
   const slots: any[] = [];
   let cursor = 0;
   let effects: (() => void)[] = [];
@@ -64,10 +64,11 @@ function previewHarness(os = 'ios') {
       '@/lib/distance': { approxMeters: () => 100 },
       '@/lib/searchMatching': { findPlaceAtMapSymbol, findRegisteredPlace },
       '@/modules/kakao-navi': { latLngsFromFlat: (flat: number[]) => Array.from({ length: flat.length / 2 }, (_, i) => ({ longitude: flat[i * 2], latitude: flat[i * 2 + 1] })) },
-      '@/components/map/TempPlaceMarker': {},
-      '@/hooks/usePlaces': { usePlaces: () => ({}), isInMapRenderWindow: () => true },
-      '@/hooks/useFavorites': { useFavorites: () => ({}) },
-      '@/constants/markerImages': { MARKER_IMAGES: {}, VIA_MARKERS: [1] },
+      '@/components/map/TempPlaceMarker': { __esModule: true, default: 'general-pin' },
+      '@/hooks/usePlaces': { usePlaces: () => ({ data: data.places }), isInMapRenderWindow: () => true },
+      '@/hooks/usePlace': { usePlace: (id: string | null) => id ? { data: data.detail, isLoading: !!data.detailLoading } : {} },
+      '@/hooks/useFavorites': { useFavorites: () => ({ data: data.general && { placeIds: [], general: data.general } }) },
+      '@/constants/markerImages': { MARKER_IMAGES: { cafe: 'cafe-pin' }, MARKER_IMAGES_CIRCLE: { cafe: 'cafe-circle' }, GENERAL_MARKER_CIRCLE_FAV: 'general-circle', VIA_MARKERS: [1] },
       '@/constants/Colors': { __esModule: true, default: { light: { background: '#FFFFFF' } }, semantic: { success: '#22C55E', danger: '#EF4444' } },
       '@/components/useColorScheme': { useColorScheme: () => 'light' },
       '@/lib/analytics': { track: {} },
@@ -377,4 +378,27 @@ test('Android는 지도가 그려질 때까지 배경으로 덮고, iOS는 덮�
   timer.fn();
   android.commit(props);
   assert.equal(android.covered(), false);
+});
+
+test('도착지가 등록 장소면 어떤 경로로 골라도 등록 장소 핀만 보이고 일반 장소 핀은 없다', () => {
+  const near = (meters: number) => ({ latitude: 38 + meters / 111_320, longitude: 127 });
+  const place = { id: 'cafe-1', name: '라이더 카페', category: 'cafe', ...near(0) };
+  const other = { id: 'cafe-2', name: '옆집', category: 'cafe', ...near(400) };
+  const markers = (data: Parameters<typeof previewHarness>[1], goal: object) => {
+    const harness = previewHarness('ios', data);
+    const props = { start: null, viaMarkers: [], route: undefined, trafficParts: undefined, topCardH: 200, bottomCardH: 300, goal };
+    harness.render(props);
+    const children = [harness.render(props).children].flat(3).filter(Boolean);
+    return children.map((node: any) => node.type === 'general-pin' ? 'general-pin' : node.props.image)
+      .filter((image: unknown) => typeof image === 'string');
+  };
+  const byId = { name: '라이더 카페', placeId: 'cafe-1', ...near(0) };
+  assert.deepEqual(markers({ places: [place, other] }, byId), ['cafe-pin', 'cafe-circle'], '마커를 눌러 고름');
+  assert.deepEqual(markers({ detail: place }, byId), ['cafe-pin'], '주변 조회 실패');
+  assert.deepEqual(markers({ places: [other], detail: place }, byId), ['cafe-circle', 'cafe-pin'], '주변 목록에 없음');
+  assert.deepEqual(markers({ places: [other], detailLoading: true }, byId), ['cafe-circle'], '찾는 동안 일반 핀을 보이지 않음');
+  assert.deepEqual(markers({ places: [place] }, { name: '라이더카페', ...near(100) }), ['cafe-pin'], 'ID 없이 좌표가 다름');
+  assert.deepEqual(markers({ places: [place], general: [{ id: 'g', name: '라이더카페', ...near(60) }] }, byId), ['cafe-pin'], '일반 즐겨찾기와 겹침');
+  assert.deepEqual(markers({ places: [other], detail: null }, byId), ['cafe-circle', 'general-pin'], '공개 목록에서 빠짐');
+  assert.deepEqual(markers({ places: [other] }, { name: '일반 장소', ...near(0) }), ['cafe-circle', 'general-pin'], '등록 장소가 아님');
 });

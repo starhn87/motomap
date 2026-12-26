@@ -78,7 +78,7 @@ import HazardMarker from '@/components/map/HazardMarker';
 import HazardSheet from '@/components/map/HazardSheet';
 import { coordToAddress } from '@/lib/api/kakaoLocal';
 import { resolveSymbolPlace } from '@/lib/symbolPlace';
-import { findPlaceAtMapSymbol } from '@/lib/searchMatching';
+import { findPlaceAtMapSymbol, findRegisteredPlace } from '@/lib/searchMatching';
 import SearchEntry from '@/components/search/SearchEntry';
 import { ANDROID_TOP_CONTROL_GAP } from '@/components/navigation/headerSpacing';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
@@ -807,7 +807,9 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     }
     const symbol = { latitude, longitude, caption };
     const registered = (showFavorites && findPlaceAtMapSymbol(symbol, windowedFavoritePlaces))
-      || findPlaceAtMapSymbol(symbol, windowedPlaces);
+      || findPlaceAtMapSymbol(symbol, windowedPlaces)
+      // 경로 미리보기에서 연 지도는 고른 곳이 도착지가 되므로 등록 장소를 일반 장소로 넘기지 않는다.
+      || (overlay ? findRegisteredPlace({ ...symbol, name: caption }, windowedPlaces, 0) : undefined);
     if (registered) {
       handleMarkerPress(registered);
       return;

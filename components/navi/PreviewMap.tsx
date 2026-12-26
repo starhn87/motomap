@@ -18,6 +18,7 @@ import type { TrafficPart } from '@/lib/api/directions';
 import TempPlaceMarker from '@/components/map/TempPlaceMarker';
 import { useFirstFrameCover } from '@/components/map/useFirstFrameCover';
 import { isInMapRenderWindow, usePlaces, type MapCenter } from '@/hooks/usePlaces';
+import { usePlace } from '@/hooks/usePlace';
 import { useFavorites } from '@/hooks/useFavorites';
 import {
   VIA_MARKERS,
@@ -118,6 +119,9 @@ export default function PreviewMap({
   }));
   const { data: nearbyPlaces } = usePlaces(null, mapCenter, true);
   const { data: favorites } = useFavorites();
+  // 도착지가 등록 장소면 주변 조회가 늦거나 실패해도 그 장소를 따로 찾아 등록 마커로 그린다.
+  const goalNearby = !!goal.placeId && !!nearbyPlaces?.some((place) => place.id === goal.placeId);
+  const { data: goalDetail, isLoading: goalLoading } = usePlace(goal.placeId && !goalNearby ? goal.placeId : null);
 
   // 폴리라인은 수천 좌표라 리렌더마다 새로 만들면 네이티브 브리지로 통째로
   // 재전송된다 — 경로가 바뀔 때만 변환하고, 혼잡도 색 경로가 있으면 단색용
@@ -153,12 +157,13 @@ export default function PreviewMap({
     const places = (nearbyPlaces ?? []).filter((place) =>
       isInMapRenderWindow(place, mapCenter),
     );
+    if (goalDetail && !places.some((place) => place.id === goalDetail.id)) places.push(goalDetail);
     // 등록 장소로 이미 그린 곳에 일반 장소 즐겨찾기를 겹쳐 그리지 않는다.
     const favs = (favorites?.general ?? []).filter((favorite) =>
       isInMapRenderWindow(favorite, mapCenter) && !findRegisteredPlace(favorite, places),
     );
     return { places, favs };
-  }, [nearbyPlaces, favorites, mapCenter]);
+  }, [nearbyPlaces, favorites, mapCenter, goalDetail]);
   const favoriteIds = useMemo(() => new Set(favorites?.placeIds ?? []), [favorites]);
 
   // 도착지가 등록 장소면 어떤 길로 골랐든 등록 장소 마커를 선택 핀으로 키우고 슬레이트 핀은 접는다.
@@ -167,7 +172,8 @@ export default function PreviewMap({
   const goalPlaceId = useMemo(() => findRegisteredPlace(goal, visibleOnMap.places)?.id, [visibleOnMap, goal]);
   const goalFavoriteId = useMemo(() => goalPlaceId ? undefined
     : visibleOnMap.favs.find((favorite) => approxMeters(favorite, goal) < 10)?.id, [visibleOnMap, goal, goalPlaceId]);
-  const goalCovered = !!goalPlaceId || !!goalFavoriteId;
+  // 등록 장소를 찾는 동안에는 일반 장소 핀을 먼저 보였다가 바꾸지 않는다.
+  const goalCovered = !!goalPlaceId || !!goalFavoriteId || goalLoading;
 
   // 핀은 도로 위가 아니라 실제 지점에 찍히므로 경로선만 맞추면 도로에서 떨어진
   // 출발·도착지가 카드 밑으로 들어간다. 그려지는 지점을 모두 범위에 넣는다.
@@ -235,7 +241,8 @@ export default function PreviewMap({
     caption: string;
   }) => {
     const symbol = { latitude, longitude, caption };
-    const registered = findPlaceAtMapSymbol(symbol, visibleOnMap.places);
+    const registered = findPlaceAtMapSymbol(symbol, visibleOnMap.places)
+      ?? findRegisteredPlace({ ...symbol, name: caption }, visibleOnMap.places, 0);
     if (registered) { handlePlaceMarkerTap(registered); return; }
     const favorite = findPlaceAtMapSymbol(symbol, visibleOnMap.favs);
     if (favorite) { handleFavoriteMarkerTap(favorite); return; }

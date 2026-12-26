@@ -54,7 +54,10 @@ test('이름이 같아도 150m 밖이면 다른 장소로 본다', () => {
 test('경로 지점은 ID, 같은 자리, 가까운 같은 이름 순서와 상관없이 등록 장소로 찾고 옆 가게로 착각하지 않는다', () => {
   const at = (id: string, name: string, meters: number) => ({ id, name, latitude: 37 + meters / 111_320, longitude: 127 });
   const goal = { name: '라이더 카페 양평점', latitude: 37, longitude: 127 };
-  assert.equal(findRegisteredPlace(goal, [at('a', '라이더카페', 80)])?.id, 'a');
+  assert.equal(findRegisteredPlace(goal, [at('a', '라이더카페', 40)])?.id, 'a');
+  assert.equal(findRegisteredPlace(goal, [at('a', '라이더 카페양평점', 120)])?.id, 'a');
+  assert.equal(findRegisteredPlace({ ...goal, name: '양평휴게소 주유소' }, [at('a', '양평휴게소', 90)]), undefined);
+  assert.equal(findRegisteredPlace(goal, [at('a', '다른 이름', 5)], 0), undefined);
   assert.equal(findRegisteredPlace(goal, [at('a', '다른 이름', 5)])?.id, 'a');
   assert.equal(findRegisteredPlace(goal, [at('a', '옆 가게', 15)]), undefined);
   assert.equal(findRegisteredPlace(goal, [at('a', '라이더카페', 200)]), undefined);

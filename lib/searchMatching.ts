@@ -52,12 +52,15 @@ export function isSameExternalPlace(
 }
 
 /**
- * 경로 지점이 등록 장소와 같은 곳이면 그 장소. 지점은 검색이나 즐겨찾기로 골라 등록 장소 ID가 없거나
- * 좌표가 조금 다를 수 있다. '집'처럼 짧은 이름은 옆 가게 이름에 들어 있을 수 있어 완전히 같을 때만 본다.
+ * 경로 지점이나 지도 글자가 등록 장소와 같은 곳이면 그 장소. ID가 없고 좌표가 조금 다를 수 있어 이름을 함께 본다.
+ * 이름이 같으면 150m, 한쪽 이름이 다른 쪽에 들어 있으면 50m까지다. '집'처럼 짧은 이름은 옆 가게 이름에도 들어 있어
+ * 완전히 같을 때만 보고, 'OO휴게소 주유소'가 떨어진 'OO휴게소'로 바뀌지 않게 한다.
+ * sameSpotMeters 안이면 이름이 달라도 같은 곳이다. 같은 건물의 다른 가게를 가르려면 0을 준다.
  */
 export function findRegisteredPlace<T extends MapNamedPoint & { id: string }>(
   point: MapNamedPoint & { placeId?: string },
   places: readonly T[],
+  sameSpotMeters = 10,
 ): T | undefined {
   const byId = point.placeId && places.find((place) => place.id === point.placeId);
   if (byId) return byId;
@@ -66,11 +69,13 @@ export function findRegisteredPlace<T extends MapNamedPoint & { id: string }>(
   for (const place of places) {
     const distance = approxMeters(point, place);
     if (distance > 150 || distance >= nearestDistance) continue;
-    const name = normalizePlaceName(point.name.normalize('NFKC'));
-    const placeName = normalizePlaceName(place.name.normalize('NFKC'));
-    const sameName = name === placeName ||
-      (Math.min(name.length, placeName.length) >= 4 && (name.includes(placeName) || placeName.includes(name)));
-    if (distance >= 10 && !sameName) continue;
+    if (distance >= sameSpotMeters) {
+      const name = normalizePlaceName(point.name.normalize('NFKC'));
+      const placeName = normalizePlaceName(place.name.normalize('NFKC'));
+      const related = distance <= 50 && Math.min(name.length, placeName.length) >= 4 &&
+        (name.includes(placeName) || placeName.includes(name));
+      if (name !== placeName && !related) continue;
+    }
     nearest = place;
     nearestDistance = distance;
   }

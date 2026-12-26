@@ -469,9 +469,10 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
       setStart([t.longitude, t.latitude]);
     }
     if (last.kind !== 'goal') {
-      // 도착지가 다른 지점으로 바뀌므로 placeId(리뷰 연결)도 새 지점 기준이 된다
+      // 도착지가 다른 지점으로 바뀌므로 등록 장소 정보(마커, 리뷰 연결)도 새 지점 것을 쓴다
       const t = asTarget(last);
-      setGoal({ name: t.name, latitude: t.latitude, longitude: t.longitude, address: t.address });
+      setGoal({ name: t.name, latitude: t.latitude, longitude: t.longitude, address: t.address,
+        placeId: t.placeId, generalPlaceId: t.generalPlaceId });
     }
     setUserVias(rows.slice(1, -1).map((r) => (r.kind === 'via' ? r.via : asTarget(r))));
     resetRoutes();
