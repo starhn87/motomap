@@ -2400,11 +2400,24 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
         [routeView layoutIfNeeded];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 252 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
           BOOL retryFading = [next.layer animationForKey:@"motomapNextDirectionFade"] != nil;
+          UIView *host = routeView.superview;
           [routeView removeFromSuperview];
           dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 340 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-            complete(!routeView.window &&
+            BOOL torn = !routeView.window &&
                 ![next.layer animationForKey:@"motomapNextDirectionFade"] && next.alpha == 0 && backing.opacity == 0 &&
-                cancelled && fading == !reduced && retryFading == !reduced);
+                cancelled && fading == !reduced && retryFading == !reduced;
+            // 경로 미리보기에서 돌아올 때처럼 회전이 그대로인 채 다시 붙으면 다음 안내 줄도 바로 보인다.
+            [host addSubview:routeView]; [host layoutIfNeeded];
+            BOOL restored = next.alpha == 1 && backing.opacity == 1 && ![next.layer animationForKey:@"motomapNextDirectionFade"];
+            // 떨어져 있는 동안 다음 안내가 없어졌으면 빈 줄을 만들지 않는다.
+            [routeView removeFromSuperview];
+            [routeView setValue:@YES forKey:@"nextDirectionUnconfirmed"];
+            [host addSubview:routeView]; [host layoutIfNeeded];
+            BOOL empty = next.alpha == 0 && backing.opacity == 0;
+            [routeView removeFromSuperview];
+            [routeView setValue:@NO forKey:@"nextDirectionUnconfirmed"];
+            if (!restored || !empty) NSLog(@"FAIL next turn after reattach restored=%d empty=%d", restored, empty);
+            complete(torn && restored && empty);
           });
         });
       });
