@@ -27,6 +27,8 @@ const BRAND_PADDING = 16;
 const PRICE_PADDING = 18;
 const BORDERS = 3;
 const SLACK = 4;
+// Android는 큰 글자에서 화면 픽셀로 맞추며 아래 테두리가 1~2px 잘려, 그만큼 띄운다.
+const BOTTOM_ROOM = 1;
 
 export function gasMarkerSize(label: string | undefined, price: number, isCheapest: boolean, fontScale: number) {
   const priceText = price.toLocaleString();
@@ -34,7 +36,7 @@ export function gasMarkerSize(label: string | undefined, price: number, isCheape
   const text = (label ? LABEL_WIDTHS[label] ?? label.length * 11 : 0) + (isCheapest ? CHEAPEST_WIDTH : 0)
     + digits * DIGIT_WIDTH + (priceText.length - digits) * COMMA_WIDTH;
   const chrome = (label ? BRAND_PADDING : 0) + PRICE_PADDING + BORDERS + SLACK;
-  return { width: Math.ceil(text * fontScale + chrome), height: Math.ceil(LINE_HEIGHT * fontScale + 10 + BORDERS + 2) };
+  return { width: Math.ceil(text * fontScale + chrome), height: Math.ceil(LINE_HEIGHT * fontScale + 10 + BORDERS + 2 + BOTTOM_ROOM) };
 }
 
 const SCALE_STEPS = 6;
@@ -116,6 +118,7 @@ const styles = StyleSheet.create({
   wrap: {
     alignItems: 'center',
     justifyContent: 'flex-end',
+    paddingBottom: BOTTOM_ROOM,
   },
   capsule: {
     flexDirection: 'row',

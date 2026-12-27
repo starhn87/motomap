@@ -116,8 +116,8 @@ test('캔버스는 캡슐에 맞춰 이웃을 가리는 투명 여백이 작고,
   ] as const) {
     const { width, height } = gasMarkerSize(label, price, cheapest, 1);
     assert.ok(width >= actual + 2 && width <= actual + 14, `${label} ${width}`);
-    assert.equal(height, 32);
+    assert.equal(height, 33);
     const large = gasMarkerSize(label, price, cheapest, 2);
-    assert.ok(large.width > width && large.height >= 47);
+    assert.ok(large.width > width && large.height >= 48);
   }
 });
