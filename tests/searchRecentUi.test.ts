@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import * as headerSpacing from '../components/navigation/headerSpacing';
 import { loadModule } from './helpers/loadModule';
 
 const external = { type: 'kakao', name: '테스트 카페', address: '테스트 주소', latitude: 37, longitude: 127 };
@@ -11,6 +12,8 @@ type Element = { type: string | ((props: Record<string, any>) => Element); props
 type AlertButton = { text: string; onPress?: () => void };
 type TransitionListener = (event: { data: { closing: boolean } }) => void;
 type SearchStatus = 'pending' | 'debouncing' | 'refetching' | 'settled';
+
+const { IOS_SEARCH_BAR } = headerSpacing;
 
 function setup(platform: 'ios' | 'android', stored: unknown[] = [external], recommendedLoading = false) {
   const timers: (() => void)[] = [];
@@ -67,6 +70,7 @@ function setup(platform: 'ios' | 'android', stored: unknown[] = [external], reco
     },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0 }) },
     '@/components/search/AndroidSearchBar': { __esModule: true, default: 'AndroidSearchBar' },
+    '@/components/navigation/headerSpacing': headerSpacing,
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/constants/categories': {}, '@/constants/course': {},
@@ -243,6 +247,33 @@ for (const platform of ['ios', 'android'] as const) {
     assert.deepEqual(names(settled), ['장소 0', '장소 3', '장소 4', '장소 5', '장소 6']);
     assert.ok(settled.every(row => row.props.open));
   });
+
+  test(`${platform} 최근 검색은 한 묶음으로 펼쳐지고, 다 접힌 뒤에 화면에서 빠진다`, async () => {
+    const app = setup(platform, Array.from({ length: 8 }, (_, i) => ({ ...external, name: `장소 ${i}` })));
+    await Promise.resolve();
+    const names = () => app.render().map(node => node.props.children).filter(child => /^장소 \d$/.test(child));
+    const group = () => app.render().find(node => node.type === 'Collapsible' && node.props.onClosed && Array.isArray(node.props.children));
+    const toggle = () => app.render().find(node => node.props.accessibilityState && 'expanded' in node.props.accessibilityState)!.props.onPress();
+    const all = Array.from({ length: 8 }, (_, i) => `장소 ${i}`);
+
+    assert.equal(group(), undefined);
+    toggle();
+    assert.deepEqual(names(), all);
+    assert.equal(group()!.props.children.length, 3);
+    assert.equal(group()!.props.open, true);
+    assert.equal(group()!.props.animateIn, true);
+
+    toggle();
+    assert.equal(group()!.props.open, false);
+    assert.deepEqual(names(), all, '접히는 동안에는 남아 있다');
+    const closing = group()!;
+    toggle();
+    closing.props.onClosed();
+    assert.deepEqual(names(), all, '접히던 중 다시 펼치면 늦은 완료가 목록을 없애지 않는다');
+    toggle();
+    group()!.props.onClosed();
+    assert.deepEqual(names(), all.slice(0, 5));
+  });
 }
 
 // 펼쳐지는 항목은 높이 0에서 시작한다. hidden이면 Yoga가 내용을 부모 높이로 재서 끝까지 0이다.
@@ -259,4 +290,40 @@ test('추천 장소 응답이 끝내 오지 않아도 잠시 뒤 최근 검색�
   app.elapse();
   assert.ok(!skeleton());
   assert.ok(app.render().some(node => node.props.children === external.name));
+});
+
+test('iPhone 검색 화면의 검색 바는 지도 화면과 같은 자리와 폭을 쓴다', () => {
+  const flat = (style: any) => Object.assign({}, ...[style].flat(3).filter(Boolean));
+  const ios = setup('ios').render();
+  assert.equal(flat(ios[0].props.style).paddingTop, IOS_SEARCH_BAR.top);
+  const row = flat(ios.find(node => flat(node.props.style).paddingHorizontal === IOS_SEARCH_BAR.side)!.props.style);
+  assert.equal(row.paddingTop, 0);
+  assert.equal(row.gap, IOS_SEARCH_BAR.gap);
+  const close = flat(ios.find(node => node.props.accessibilityLabel === '검색 닫기')!.props.style);
+  assert.equal(close.width, headerSpacing.HEADER_CONTROL_SIZE);
+  assert.equal(close.height, headerSpacing.HEADER_CONTROL_SIZE);
+  const map = readFileSync('components/map/MapHome.tsx', 'utf8');
+  assert.match(map, /: IOS_SEARCH_BAR\.top;/);
+  assert.match(map, /directionsButton: \{\s+width: HEADER_CONTROL_SIZE,\s+height: HEADER_CONTROL_SIZE,/);
+  assert.match(map, /paddingHorizontal: SEARCH_BAR_SIDE/);
+});
+
+test('Android 검색 화면의 검색 바는 지도 화면과 높이와 자리가 같고, 지점 검색의 바와 전체 높이도 같다', () => {
+  assert.equal(setup('android').render().find(node => node.type === 'AndroidSearchBar')!.props.matchMap, true);
+  const jsx = (type: any, props: any) => ({ type, props });
+  const { default: Bar } = loadModule<{ default: (props: object) => Element }>('components/search/AndroidSearchBar.tsx', {
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+    'react-native': { I18nManager: {}, Pressable: 'Pressable', View: 'View', StyleSheet: { create: <T>(value: T) => value } },
+    '@expo/vector-icons/MaterialIcons': 'Icon',
+    '@/constants/Colors': { __esModule: true, default: { light: {}, dark: {} }, androidLightControl: {} },
+    '@/components/useColorScheme': { useColorScheme: () => 'light' },
+    '@/components/navigation/headerSpacing': headerSpacing,
+  });
+  const style = (matchMap: boolean) => Object.assign({}, ...(Bar({ matchMap }).props as any).style.filter(Boolean));
+  const map = style(true);
+  assert.equal(map.height, headerSpacing.HEADER_CONTROL_SIZE);
+  assert.equal(map.marginVertical, headerSpacing.ANDROID_TOP_CONTROL_GAP);
+  assert.equal(map.marginHorizontal, headerSpacing.SEARCH_BAR_SIDE);
+  const point = style(false);
+  assert.equal(map.height + map.marginVertical * 2, point.minHeight + point.marginVertical * 2);
 });

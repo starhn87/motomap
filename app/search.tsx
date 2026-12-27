@@ -47,6 +47,7 @@ import { useThemeStore } from '@/stores/useThemeStore';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
 import { createAnalyticsId, track } from '@/lib/analytics';
 import Collapsible from '@/components/ui/Collapsible';
+import { HEADER_CONTROL_SIZE, IOS_SEARCH_BAR } from '@/components/navigation/headerSpacing';
 import Skeleton from '@/components/ui/Skeleton';
 import {
   loadRecentSearches,
@@ -225,8 +226,16 @@ export default function SearchScreen() {
   const [removingRecent, setRemovingRecent] = useState<ReadonlySet<string>>(new Set());
   const keptRecent = recent.filter((entry) => !removingRecent.has(recentKey(entry)));
   const previewRecent = new Set(keptRecent.slice(0, RECENT_PREVIEW_COUNT));
-  const recentRows = recentExpanded ? recent
+  // 펼친 동안에는 지우는 항목이 다 접힌 뒤에야 아래 묶음에서 한 줄이 올라온다.
+  const recentHead = recentExpanded ? recent.slice(0, RECENT_PREVIEW_COUNT)
     : recent.filter((entry) => previewRecent.has(entry) || removingRecent.has(recentKey(entry)));
+  // 접을 때는 다 접힌 뒤에 나머지 항목을 화면에서 뺀다.
+  const [recentTailShown, setRecentTailShown] = useState(false);
+  const recentTail = recentExpanded || recentTailShown ? recent.filter((entry) => !recentHead.includes(entry)) : [];
+  const toggleRecent = () => {
+    setRecentTailShown(true);
+    setRecentExpanded((value) => !value);
+  };
   const removeRecent = (key: string) => {
     recentEdited.current = true;
     setRemovingRecent((current) => new Set(current).add(key));
@@ -267,6 +276,7 @@ export default function SearchScreen() {
       setRecent([]);
       setRemovingRecent(new Set());
       setRecentExpanded(false);
+      setRecentTailShown(false);
       void clearRecentSearches();
     };
     if (!isIOS) {
@@ -562,22 +572,75 @@ export default function SearchScreen() {
     />
   );
 
+  const recentRow = (entry: RecentSearch) => {
+    const key = recentKey(entry);
+    return (
+      // 앞의 항목이 접히는 만큼 다음 항목이 펼쳐져 아래 내용이 튀지 않는다.
+      <Collapsible key={key} open={!removingRecent.has(key)} animateIn={!recentExpanded && removingRecent.size > 0}
+        onClosed={() => dropRecent(key)}>
+      <Pressable
+        onPress={() => {
+          if (entry.type === 'place') goToPlace(entry.place);
+          else if (entry.type === 'riding') goToRidingGuide(entry.id, entry.name);
+          else
+            goToKakaoPlace(
+              entry.name,
+              entry.address,
+              entry.latitude,
+              entry.longitude,
+              entry.phone,
+              entry.providerId,
+              entry.placeUrl,
+              undefined,
+              entry.generalPlaceId,
+              entry.source,
+            );
+        }}
+        style={({ pressed }) => [
+          styles.row,
+          { borderBottomColor: colors.border, opacity: pressed ? 0.7 : 1 },
+        ]}>
+        <View style={styles.rowIconWrap}>
+          {entry.type === 'place' ? (
+            <SearchPlaceIcon point={entry.place} category={entry.place.category} favorite={isFavorite({ kind: 'place', place: entry.place })} />
+          ) : entry.type === 'riding' ? (
+            <MaterialCommunityIcons name="road-variant" size={20} color={colors.tint} />
+          ) : (
+            <SearchPlaceIcon point={entry} favorite={isFavoritePoint(entry, favorites)} />
+          )}
+        </View>
+        <View style={styles.rowInfo}>
+          <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
+            {entry.type === 'place' ? entry.place.name : entry.name}
+          </Text>
+        </View>
+        <Pressable
+          hitSlop={8}
+          onPress={() => removeRecent(key)}
+          style={styles.removeButton}>
+          <CloseIcon size={15} color={colors.textSecondary} />
+        </Pressable>
+      </Pressable>
+      </Collapsible>
+    );
+  };
+
   return (
-    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: isIOS ? IOS_SEARCH_BAR.top : insets.top }]}>
       {/* 검색 입력 바 */}
       {isAndroid ? (
-        <AndroidSearchBar onBack={() => router.back()} onVoice={toggleVoice} listening={listening}
+        <AndroidSearchBar matchMap onBack={() => router.back()} onVoice={toggleVoice} listening={listening}
           onClear={canClearQuery ? () => { openingRef.current = null; setQuery(''); inputRef.current?.focus(); } : undefined}>
           {input}
         </AndroidSearchBar>
-      ) : <View style={styles.searchBarRow}>
+      ) : <View style={[styles.searchBarRow, isIOS && styles.iosSearchBarRow]}>
         {!isIOS && (
           <GlassButton accessibilityRole="button" accessibilityLabel="뒤로 가기" onPress={() => router.back()} style={styles.backButton}>
             <BackIcon size={24} color={colors.text} />
           </GlassButton>
         )}
         <GlassSurface style={[styles.inputContainer, isIOS && styles.iosInputContainer]}>
-          {isIOS && <Ionicons name="search" size={17} color={colors.textSecondary} accessible={false} />}
+          {isIOS && <Ionicons name="search" size={16} color={colors.textSecondary} accessible={false} />}
           {input}
           {/* 인식 중에는 숨긴다 — 다음 중간 결과가 어차피 덮어써서 지운 게 무의미하다 */}
           {!isIOS && canClearQuery && (
@@ -598,7 +661,8 @@ export default function SearchScreen() {
             Keyboard.dismiss();
             router.back();
           }} style={styles.backButton}>
-            <CloseIcon size={22} color={colors.text} />
+            {/* 지도의 길찾기 화살표(16×18pt)와 눈에 보이는 크기를 맞춘다. */}
+            <CloseIcon size={24} color={colors.text} />
           </GlassButton>
         )}
       </View>}
@@ -802,64 +866,18 @@ export default function SearchScreen() {
                   </Text>
                 </Pressable>,
               )}</Collapsible>
-              {recentRows.map((entry) => {
-                const key = recentKey(entry);
-                return (
-                  // 앞의 항목이 접히는 만큼 다음 항목이 펼쳐져 아래 내용이 튀지 않는다.
-                  <Collapsible key={key} open={!removingRecent.has(key)} animateIn={!recentExpanded && removingRecent.size > 0}
-                    onClosed={() => dropRecent(key)}>
-                  <Pressable
-                    onPress={() => {
-                      if (entry.type === 'place') goToPlace(entry.place);
-                      else if (entry.type === 'riding') goToRidingGuide(entry.id, entry.name);
-                      else
-                        goToKakaoPlace(
-                          entry.name,
-                          entry.address,
-                          entry.latitude,
-                          entry.longitude,
-                          entry.phone,
-                          entry.providerId,
-                          entry.placeUrl,
-                          undefined,
-                          entry.generalPlaceId,
-                          entry.source,
-                        );
-                    }}
-                    style={({ pressed }) => [
-                      styles.row,
-                      { borderBottomColor: colors.border, opacity: pressed ? 0.7 : 1 },
-                    ]}>
-                    <View style={styles.rowIconWrap}>
-                      {entry.type === 'place' ? (
-                        <SearchPlaceIcon point={entry.place} category={entry.place.category} favorite={isFavorite({ kind: 'place', place: entry.place })} />
-                      ) : entry.type === 'riding' ? (
-                        <MaterialCommunityIcons name="road-variant" size={20} color={colors.tint} />
-                      ) : (
-                        <SearchPlaceIcon point={entry} favorite={isFavoritePoint(entry, favorites)} />
-                      )}
-                    </View>
-                    <View style={styles.rowInfo}>
-                      <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
-                        {entry.type === 'place' ? entry.place.name : entry.name}
-                      </Text>
-                    </View>
-                    <Pressable
-                      hitSlop={8}
-                      onPress={() => removeRecent(key)}
-                      style={styles.removeButton}>
-                      <CloseIcon size={15} color={colors.textSecondary} />
-                    </Pressable>
-                  </Pressable>
-                  </Collapsible>
-                );
-              })}
+              {recentHead.map(recentRow)}
+              {recentTail.length > 0 && (
+                <Collapsible open={recentExpanded} animateIn onClosed={() => setRecentTailShown(false)}>
+                  {recentTail.map(recentRow)}
+                </Collapsible>
+              )}
               {recent.length > RECENT_PREVIEW_COUNT && (
                 <Collapsible open={keptRecent.length > RECENT_PREVIEW_COUNT}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ expanded: recentExpanded }}
-                  onPress={() => setRecentExpanded((value) => !value)}
+                  onPress={toggleRecent}
                   style={({ pressed }) => [styles.recentToggle, { opacity: pressed ? 0.7 : 1 }]}>
                   <Text style={[styles.sectionAction, { color: colors.textSecondary }]}>
                     {recentExpanded ? '접기' : `펼치기 (${Math.max(1, keptRecent.length - RECENT_PREVIEW_COUNT)})`}
@@ -920,8 +938,10 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     gap: 8,
   },
+  // 지도 화면의 검색 바와 같은 위치와 폭(SEARCH-046)
+  iosSearchBarRow: { paddingTop: 0, paddingHorizontal: IOS_SEARCH_BAR.side, gap: IOS_SEARCH_BAR.gap },
   backButton: {
-    width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
+    width: HEADER_CONTROL_SIZE, height: HEADER_CONTROL_SIZE, borderRadius: HEADER_CONTROL_SIZE / 2, alignItems: 'center', justifyContent: 'center',
   },
   inputContainer: {
     flex: 1,
@@ -935,7 +955,7 @@ const styles = StyleSheet.create({
     paddingRight: 0,
     minHeight: 44,
     height: 'auto',
-    gap: 6,
+    gap: 8,
   },
   input: {
     flex: 1,
