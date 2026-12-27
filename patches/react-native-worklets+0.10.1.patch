@@ -1,0 +1,133 @@
+diff --git a/node_modules/react-native-worklets/src/memory/serializable.native.ts b/node_modules/react-native-worklets/src/memory/serializable.native.ts
+index 5417b6e..0ae9930 100644
+--- a/node_modules/react-native-worklets/src/memory/serializable.native.ts
++++ b/node_modules/react-native-worklets/src/memory/serializable.native.ts
+@@ -1,5 +1,7 @@
+ 'use strict';
+ 
++import { Platform } from 'react-native';
++
+ import { registerWorkletStackDetails } from '../debug/errors';
+ import { jsVersion } from '../debug/jsVersion';
+ import { logger } from '../debug/logger';
+@@ -23,6 +25,33 @@ import type {
+ 
+ const MAGIC_KEY = 'REANIMATED_MAGIC_KEY';
+ 
++// react-native-worklets 0.15의 수정을 옮긴 것. JS 함수를 담은 복제본을 강하게 캐시하면 네이티브가 그 함수를, 함수가 다시
++// 원본 값을 붙잡아 GC가 풀 수 없는 고리가 된다. 그런 복제본만 약하게 캐시한다. iOS는 아직 재지 않아 그대로 둔다.
++const RELEASES_FUNCTION_CLONES =
++  Platform.OS === 'android' && globalThis.WeakRef !== undefined;
++const functionBearingClones = new WeakSet<object>();
++// 지금까지 직렬화한 JS 함수의 수. 복제 전후로 달라지면 그 복제본은 함수를 담고 있다.
++let functionsSeen = 0;
++
++function cacheClone(
++  value: object,
++  clone: SerializableRef,
++  seenBefore: number,
++  shouldPersistRemote: boolean
++) {
++  const holdsFunction = functionsSeen !== seenBefore;
++  if (holdsFunction) {
++    functionBearingClones.add(clone);
++  }
++  serializableMappingCache.set(
++    value,
++    RELEASES_FUNCTION_CLONES && holdsFunction && !shouldPersistRemote
++      ? new WeakRef(clone)
++      : clone
++  );
++  serializableMappingCache.set(clone);
++}
++
+ function isHostObject(value: NonNullable<object>) {
+   'worklet';
+   // We could use JSI to determine whether an object is a host object, however
+@@ -131,9 +160,15 @@ export function createSerializable<TValue>(
+       // WeakRef is installed on runtimes only with Hermes microtaskQueue enabled.
+       const deref = cached.deref();
+       if (deref !== undefined) {
++        if (functionBearingClones.has(deref)) {
++          functionsSeen++;
++        }
+         return deref as SerializableRef<TValue>;
+       }
+     } else {
++      if (functionBearingClones.has(cached as object)) {
++        functionsSeen++;
++      }
+       return cached as SerializableRef<TValue>;
+     }
+   }
+@@ -151,6 +186,7 @@ export function createSerializable<TValue>(
+     }
+     if ((value as unknown as RemoteFunction).__remoteFunction) {
+       // Remote functions are already serialized.
++      functionsSeen++;
+       return value as unknown as SerializableRef<TValue>;
+     }
+     if (!isWorkletFunction(value)) {
+@@ -386,6 +422,7 @@ function cloneArray<T extends unknown[]>(
+   shouldPersistRemote: boolean,
+   depth: number
+ ): SerializableRef<T> {
++  const seenBefore = functionsSeen;
+   const clonedElements = value.map((element) =>
+     createSerializable(element, shouldPersistRemote, depth + 1)
+   );
+@@ -393,8 +430,7 @@ function cloneArray<T extends unknown[]>(
+     clonedElements,
+     shouldPersistRemote
+   ) as SerializableRef<T>;
+-  serializableMappingCache.set(value, clone);
+-  serializableMappingCache.set(clone);
++  cacheClone(value, clone, seenBefore, shouldPersistRemote);
+ 
+   freezeObjectInDev(value);
+   return clone;
+@@ -407,6 +443,8 @@ function cloneNonWorkletFunction<TArgs extends unknown[], TReturn>(
+     fun,
+     __DEV__ ? fun.name : undefined
+   ) as SerializableRef<(...args: TArgs) => TReturn>;
++  functionsSeen++;
++  functionBearingClones.add(clone);
+ 
+   if (globalThis.WeakRef) {
+     // WeakRef is installed on runtimes only with Hermes microtaskQueue enabled.
+@@ -455,6 +493,7 @@ function cloneWorklet<TValue extends WorkletFunction>(
+     // seems more elegant to handle it this way.
+     delete (value as WorkletFunction).__stackDetails;
+   }
++  const seenBefore = functionsSeen;
+   const clonedProps: Record<string, unknown> = cloneObjectProperties(
+     value,
+     shouldPersistRemote,
+@@ -477,8 +516,7 @@ function cloneWorklet<TValue extends WorkletFunction>(
+     // retain all worklets
+     true
+   ) as SerializableRef<TValue>;
+-  serializableMappingCache.set(value, clone);
+-  serializableMappingCache.set(clone);
++  cacheClone(value, clone, seenBefore, false);
+ 
+   freezeObjectInDev(value);
+   return clone;
+@@ -522,6 +560,7 @@ function clonePlainJSObject<TValue extends object>(
+   shouldPersistRemote: boolean,
+   depth: number
+ ): SerializableRef<TValue> {
++  const seenBefore = functionsSeen;
+   const clonedProps: Record<string, unknown> = cloneObjectProperties(
+     value,
+     shouldPersistRemote,
+@@ -532,8 +571,7 @@ function clonePlainJSObject<TValue extends object>(
+     shouldPersistRemote,
+     value
+   ) as SerializableRef<TValue>;
+-  serializableMappingCache.set(value, clone);
+-  serializableMappingCache.set(clone);
++  cacheClone(value, clone, seenBefore, shouldPersistRemote);
+ 
+   freezeObjectInDev(value);
+   return clone;

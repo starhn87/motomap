@@ -23,7 +23,7 @@
 
 ## Android 홈 지도 복귀 — native137
 
-PERF-014의 복귀 덮개를 Android 새 바이너리에 포함한다. 지도 패키지 패치에 속성 `returnCoverKeyAndroid`를 더한다. native136 이하는
+PERF-014의 복귀 덮개를 Android 새 바이너리에 포함한다. 덮개 그림은 걷는 즉시 비운다. 지도 패키지 패치에 속성 `returnCoverKeyAndroid`를 더한다. native136 이하는
 이 속성을 무시해 전과 같고, 이전 JS는 속성을 보내지 않아 새 바이너리에서도 전과 같다. iOS는 계약 번호와 쓰지 않는 속성 선언만
 더해진다. 앱 버전, 런타임, 채널, API 계약은 유지한다.
 

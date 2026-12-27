@@ -47,10 +47,10 @@ index 0000000..5540773
 +}
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapReturnCover.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapReturnCover.kt
 new file mode 100644
-index 0000000..bf13bcf
+index 0000000..239f983
 --- /dev/null
 +++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapReturnCover.kt
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,203 @@
 +package com.mjstudio.reactnativenavermap.mapview
 +
 +import android.graphics.Bitmap
@@ -124,7 +124,7 @@ index 0000000..bf13bcf
 +  fun capture(map: NaverMap) {
 +    val key = key ?: return
 +    if (view != null) return
-+    shot = null
++    clear()
 +    val surface = findSurface(parent) ?: return
 +    if (!map.isFullyRendered || surface.width <= 0 || surface.height <= 0 || !surface.holder.surface.isValid) return
 +    val bitmap =
@@ -153,7 +153,7 @@ index 0000000..bf13bcf
 +    val shot = shot ?: return
 +    if (view != null) removeView()
 +    if (shot.key != key || shot.bitmap.width != parent.width || shot.bitmap.height != parent.height) {
-+      this.shot = null
++      clear()
 +      return
 +    }
 +    val cover =
@@ -185,6 +185,8 @@ index 0000000..bf13bcf
 +
 +  fun clear() {
 +    hide()
++    // 화면 한 장이 약 10MB라 GC를 기다리지 않고 바로 비운다.
++    shot?.bitmap?.recycle()
 +    shot = null
 +  }
 +
