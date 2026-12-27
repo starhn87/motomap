@@ -68,6 +68,11 @@ function setup(platform: 'ios' | 'android', stored: unknown[] = [external], reco
         return () => { transitionListener = undefined; };
       } }),
     },
+    'react-native-reanimated': {
+      __esModule: true, default: { ScrollView: 'ScrollView' }, measure: () => null, scrollTo() {},
+      useAnimatedReaction() {}, useAnimatedRef: () => react.useRef(null),
+      useSharedValue: (value: unknown) => react.useState({ value })[0],
+    },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0 }) },
     '@/components/search/AndroidSearchBar': { __esModule: true, default: 'AndroidSearchBar' },
     '@/components/navigation/headerSpacing': headerSpacing,
@@ -261,7 +266,7 @@ for (const platform of ['ios', 'android'] as const) {
     assert.deepEqual(names(), all);
     assert.equal(group()!.props.children.length, 3);
     assert.equal(group()!.props.open, true);
-    assert.equal(group()!.props.animateIn, true);
+    assert.equal(group()!.props.progress.value, 0, '접힌 높이에서 펼쳐진다');
 
     toggle();
     assert.equal(group()!.props.open, false);
@@ -273,6 +278,38 @@ for (const platform of ['ios', 'android'] as const) {
     toggle();
     group()!.props.onClosed();
     assert.deepEqual(names(), all.slice(0, 5));
+  });
+
+  test(`${platform} 지우는 도중 접어도 줄이 묶음 사이를 옮겨 다니지 않는다`, async () => {
+    const app = setup(platform, Array.from({ length: 8 }, (_, i) => ({ ...external, name: `장소 ${i}` })));
+    await Promise.resolve();
+    const names = (nodes: Element[]) => nodes.map(node => node.props.children).filter(child => /^장소 \d$/.test(child));
+    const group = () => app.render().find(node => node.type === 'Collapsible' && node.props.progress);
+    const inGroup = () => names(app.nodes(group()!.props.children));
+    const row = (name: string) => app.render().find(node => node.type === 'Collapsible' && !node.props.progress
+      && node.props.onClosed && names(app.nodes(node.props.children)).includes(name))!;
+    const remove = (name: string) => app.nodes(row(name).props.children).filter(node => node.type === 'Pressable').at(-1)!.props.onPress();
+    const toggle = () => app.render().find(node => node.props.accessibilityState && 'expanded' in node.props.accessibilityState)!.props.onPress();
+
+    toggle();
+    remove('장소 1');
+    remove('장소 6');
+    toggle();
+    // 위에 남을 6번째 줄은 접기 시작할 때 한 번만 옮기고, 이미 보이던 줄이라 다시 펼치지 않는다.
+    assert.deepEqual(inGroup(), ['장소 6', '장소 7']);
+    assert.equal(row('장소 5').props.animateIn, false);
+    row('장소 1').props.onClosed();
+    assert.deepEqual(inGroup(), ['장소 6', '장소 7']);
+
+    // 접히는 도중에 앞쪽을 지우면 빈자리는 다 접힌 뒤에 채운다.
+    remove('장소 0');
+    row('장소 0').props.onClosed();
+    assert.deepEqual(inGroup(), ['장소 6', '장소 7']);
+    group()!.props.onClosed();
+    assert.equal(group(), undefined);
+    assert.equal(row('장소 7').props.animateIn, true);
+    row('장소 6').props.onClosed();
+    assert.deepEqual(names(app.render()), ['장소 2', '장소 3', '장소 4', '장소 5', '장소 7']);
   });
 }
 

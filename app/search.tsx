@@ -17,6 +17,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { router, useFocusEffect, useNavigation, type NativeStackNavigationProp } from 'expo-router';
 import type { ParamListBase } from 'expo-router/react-navigation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { measure, scrollTo, useAnimatedReaction, useAnimatedRef, useSharedValue } from 'react-native-reanimated';
 
 import Colors from '@/constants/Colors';
 import { CATEGORIES } from '@/constants/categories';
@@ -226,23 +227,56 @@ export default function SearchScreen() {
   const [removingRecent, setRemovingRecent] = useState<ReadonlySet<string>>(new Set());
   const keptRecent = recent.filter((entry) => !removingRecent.has(recentKey(entry)));
   const previewRecent = new Set(keptRecent.slice(0, RECENT_PREVIEW_COUNT));
+  // 접기 시작할 때 위에 남길 항목을 정해, 움직이는 동안 줄이 두 묶음 사이를 옮겨 다니지 않게 한다.
+  const [foldedHead, setFoldedHead] = useState<ReadonlySet<string> | null>(null);
   // 펼친 동안에는 지우는 항목이 다 접힌 뒤에야 아래 묶음에서 한 줄이 올라온다.
-  const recentHead = recentExpanded ? recent.slice(0, RECENT_PREVIEW_COUNT)
+  const recentHead = foldedHead ? recent.filter((entry) => foldedHead.has(recentKey(entry)))
+    : recentExpanded ? recent.slice(0, RECENT_PREVIEW_COUNT)
     : recent.filter((entry) => previewRecent.has(entry) || removingRecent.has(recentKey(entry)));
   // 접을 때는 다 접힌 뒤에 나머지 항목을 화면에서 뺀다.
   const [recentTailShown, setRecentTailShown] = useState(false);
   const recentTail = recentExpanded || recentTailShown ? recent.filter((entry) => !recentHead.includes(entry)) : [];
+  // 접힌 목록에 새로 들어오는 줄만 펼치며 나타낸다. 접히는 도중에 지웠다면 다 접힌 뒤에 들어온다.
+  const fillingRecent = useRef(false);
+  useEffect(() => {
+    if (removingRecent.size === 0 && !recentTailShown) fillingRecent.current = false;
+  }, [removingRecent, recentTailShown]);
+
+  // 긴 목록을 접으면 '최근 검색' 제목이 화면 위로 사라진 채 끝난다. 접히는 만큼 함께 올려 제목에서 멈춘다.
+  const landingScroll = useAnimatedRef<ScrollView>();
+  const recentTitle = useAnimatedRef<View>();
+  const tailProgress = useSharedValue(0);
+  const followFold = useSharedValue(false);
+  const foldStart = useSharedValue<{ title: number; hidden: number; progress: number } | null>(null);
+  useAnimatedReaction(() => tailProgress.value, (progress, previous) => {
+    if (!followFold.value || previous === null || progress === previous) return;
+    if (!foldStart.value) {
+      const screen = measure(landingScroll);
+      const title = measure(recentTitle);
+      if (!screen || !title) return;
+      foldStart.value = { title: title.y, hidden: screen.pageY - title.pageY, progress: previous };
+    }
+    const { title, hidden, progress: from } = foldStart.value;
+    if (hidden > 0) scrollTo(landingScroll, 0, title + hidden * progress / from, false);
+  });
   const toggleRecent = () => {
+    if (recentExpanded) {
+      setFoldedHead(new Set(recent.filter((entry, index) => previewRecent.has(entry) || index < RECENT_PREVIEW_COUNT).map(recentKey)));
+    }
+    foldStart.value = null;
+    followFold.value = recentExpanded;
     setRecentTailShown(true);
     setRecentExpanded((value) => !value);
   };
   const removeRecent = (key: string) => {
     recentEdited.current = true;
+    fillingRecent.current = true;
     setRemovingRecent((current) => new Set(current).add(key));
     void saveRecentSearches(keptRecent.filter((entry) => recentKey(entry) !== key));
   };
   const dropRecent = (key: string) => {
     setRecent((current) => current.filter((entry) => recentKey(entry) !== key));
+    if (recentExpanded) setFoldedHead(null);
     setRemovingRecent((current) => { const next = new Set(current); next.delete(key); return next; });
   };
 
@@ -277,6 +311,8 @@ export default function SearchScreen() {
       setRemovingRecent(new Set());
       setRecentExpanded(false);
       setRecentTailShown(false);
+      setFoldedHead(null);
+      tailProgress.value = 0;
       void clearRecentSearches();
     };
     if (!isIOS) {
@@ -576,7 +612,7 @@ export default function SearchScreen() {
     const key = recentKey(entry);
     return (
       // 앞의 항목이 접히는 만큼 다음 항목이 펼쳐져 아래 내용이 튀지 않는다.
-      <Collapsible key={key} open={!removingRecent.has(key)} animateIn={!recentExpanded && removingRecent.size > 0}
+      <Collapsible key={key} open={!removingRecent.has(key)} animateIn={!recentExpanded && !recentTailShown && fillingRecent.current}
         onClosed={() => dropRecent(key)}>
       <Pressable
         onPress={() => {
@@ -827,7 +863,9 @@ export default function SearchScreen() {
         <SearchLandingSkeleton />
       ) : (
         // 입력 전 — AI 추천 · 최근 검색 · 추천 목적지. 즐겨찾기는 위의 버튼으로 본다.
-        <ScrollView
+        <Animated.ScrollView
+          ref={landingScroll}
+          onScrollBeginDrag={() => { followFold.value = false; }}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets
@@ -856,6 +894,7 @@ export default function SearchScreen() {
 
           {recent.length > 0 && (
             <>
+              <View ref={recentTitle} collapsable={false}>
               <Collapsible open={keptRecent.length > 0}>{sectionTitle(
                 '최근 검색',
                 <Pressable
@@ -866,9 +905,10 @@ export default function SearchScreen() {
                   </Text>
                 </Pressable>,
               )}</Collapsible>
+              </View>
               {recentHead.map(recentRow)}
               {recentTail.length > 0 && (
-                <Collapsible open={recentExpanded} animateIn onClosed={() => setRecentTailShown(false)}>
+                <Collapsible open={recentExpanded} progress={tailProgress} onClosed={() => { setRecentTailShown(false); setFoldedHead(null); }}>
                   {recentTail.map(recentRow)}
                 </Collapsible>
               )}
@@ -906,7 +946,7 @@ export default function SearchScreen() {
               {recommended!.topRated.slice(0, 5).map((p) => placeRow(p, 'top'))}
             </>
           )}
-        </ScrollView>
+        </Animated.ScrollView>
       )}
 
 
