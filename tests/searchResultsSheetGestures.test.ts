@@ -12,71 +12,128 @@ const { code } = transformSync(
 const CONTENT = 3;
 const HANDLE = 2;
 const GESTURE = 2;
+const LOW = 786;
+const MIDDLE = 481;
+const HIGH = 168;
+const LIBRARY = 'library';
 
 type Pan = { translationX: number; translationY: number; velocityY: number };
-const upward: Pan = { translationX: 5, translationY: -95, velocityY: -315 };
+type Options = { from: number; source?: number; detents?: number[]; offset?: number; temporary?: boolean; x?: number; end?: number };
 
-function fixture(index = 1, temporary = false) {
-  const defaultCalls: string[] = [];
-  const animations: number[][] = [];
-  const animatedIndex = { value: index };
+/** 손가락이 path의 이동 거리를 차례로 지나 velocity로 놓였을 때 가는 높이. 라이브러리에 맡기면 LIBRARY, 그대로면 null. */
+function drag(path: number[], velocityY: number, options: Options) {
+  const { from, source = CONTENT, detents = [LOW, MIDDLE, HIGH], offset = 0, temporary = false, x = 0, end = path.at(-1)! } = options;
+  const animatedPosition = { value: from };
+  let settled: number | string | null = null;
   const dependencies: Record<string, unknown> = {
     react: { useCallback: (fn: unknown) => fn },
-    'react-native-reanimated': { useSharedValue: (value: boolean) => ({ value }) },
+    'react-native-reanimated': { useSharedValue: (value: unknown) => ({ value }) },
     '@gorhom/bottom-sheet': {
       ANIMATION_SOURCE: { GESTURE },
       GESTURE_SOURCE: { CONTENT, HANDLE },
       useBottomSheetInternal: () => ({
-        animatedIndex,
-        animatedDetentsState: { get: () => ({ highestDetentPosition: 138 }) },
+        animatedPosition,
+        animatedDetentsState: { get: () => ({ detents, highestDetentPosition: detents.at(-1) }) },
+        animatedScrollableState: { get: () => ({ contentOffsetY: offset }) },
         isInTemporaryPosition: { value: temporary },
-        animateToPosition: (...args: number[]) => animations.push(args),
+        animateToPosition: (position: number, animationSource: number, velocity: number) => {
+          assert.equal(animationSource, GESTURE);
+          assert.equal(velocity, velocityY / 2);
+          settled = position;
+        },
       }),
       useGestureEventsHandlersDefault: () => ({
-        handleOnStart: () => defaultCalls.push('start'),
-        handleOnEnd: () => defaultCalls.push('end'),
+        handleOnStart() {},
+        handleOnChange(_source: number, { translationY }: Pan) {
+          animatedPosition.value = Math.min(detents[0], Math.max(detents.at(-1)!, from + translationY));
+        },
+        handleOnEnd: () => { settled = LIBRARY; },
       }),
     },
   };
   type Handler = (source: number, payload: Pan) => void;
   const tested = { exports: {} as {
-    useIOSSearchResultsSheetGestures: () => { handleOnStart: Handler; handleOnEnd: Handler };
+    useSearchResultsSheetGestures: () => Record<'handleOnStart' | 'handleOnChange' | 'handleOnEnd', Handler>;
   } };
   new Script(code).runInNewContext({
     module: tested, exports: tested.exports,
     require: (name: string) => { assert.ok(name in dependencies, name); return dependencies[name]; },
   });
-
-  function drag(source: number, pan: Pan, draggedIndex = index) {
-    const { handleOnStart, handleOnEnd } = tested.exports.useIOSSearchResultsSheetGestures();
-    handleOnStart(source, pan);
-    animatedIndex.value = draggedIndex;
-    handleOnEnd(source, pan);
-  }
-  return { drag, animations, defaultCalls };
+  const { handleOnStart, handleOnChange, handleOnEnd } = tested.exports.useSearchResultsSheetGestures();
+  const event = (translationY: number): Pan => ({ translationX: x, translationY, velocityY });
+  handleOnStart(source, event(0));
+  for (const translationY of path) handleOnChange(source, event(translationY));
+  handleOnEnd(source, event(end));
+  return { settled, position: animatedPosition.value };
 }
 
-test('iOS 중간 시트 본문을 짧게 위로 밀면 최대 스냅으로 확장한다', () => {
-  const { drag, animations, defaultCalls } = fixture();
-  drag(CONTENT, upward, 1.25);
-  assert.deepEqual(animations, [[138, GESTURE, -157.5]]);
-  assert.deepEqual(defaultCalls, ['start']);
+// 70pt를 쓸었을 때 iOS 시뮬레이터에 실제로 전달된 거리와 속도다.
+const SWIPES = [[50, 190], [43, 410]] as const;
+
+for (const [name, source] of [['본문', CONTENT], ['손잡이', HANDLE]] as const) {
+  test(`${name}에서 짧게 쓸면 그 방향으로 한 단계 간다`, () => {
+    for (const [distance, speed] of SWIPES) {
+      assert.equal(drag([-distance], -speed, { from: LOW, source }).settled, MIDDLE);
+      assert.equal(drag([-distance], -speed, { from: MIDDLE, source }).settled, HIGH);
+      assert.equal(drag([distance], speed, { from: HIGH, source }).settled, MIDDLE);
+      assert.equal(drag([distance], speed, { from: MIDDLE, source }).settled, LOW);
+    }
+  });
+}
+
+test('화면이 버벅여 시트가 덜 따라온 채 놓아도 손가락이 옮긴 거리로 정한다', () => {
+  assert.equal(drag([-10], -501, { from: LOW, end: -58.6 }).settled, MIDDLE);
+  assert.equal(drag([], 501, { from: HIGH, end: 58.6 }).settled, MIDDLE);
+  assert.equal(drag([-120], 500, { from: MIDDLE, end: -10 }).settled, MIDDLE);
 });
 
-test('손잡이·다른 스냅·짧은 움직임·가로·아래 드래그에는 기본 동작을 쓴다', () => {
-  for (const [index, temporary, source, pan] of [
-    [1, false, HANDLE, upward],
-    [0, false, CONTENT, upward],
-    [2, false, CONTENT, upward],
-    [1, true, CONTENT, upward],
-    [1, false, CONTENT, { ...upward, translationY: -30 }],
-    [1, false, CONTENT, { ...upward, translationX: 100 }],
-    [1, false, CONTENT, { ...upward, translationY: 90 }],
-    [1, false, CONTENT, { ...upward, velocityY: 120 }],
-  ] as const) {
-    const { drag, animations, defaultCalls } = fixture(index, temporary);
-    drag(source, pan);
-    assert.deepEqual(animations, []);
-    assert.deepEqual(defaultCalls, ['start', 'end']);
-  }
+test('길거나 빠르게 끌면 지금처럼 두 단계를 간다', () => {
+  assert.equal(drag([-600], -900, { from: LOW }).settled, HIGH);
+  assert.equal(drag([600], 900, { from: HIGH }).settled, LOW);
+  assert.equal(drag([200], 2400, { from: HIGH }).settled, LOW);
+  assert.equal(drag([-200], -2400, { from: LOW }).settled, HIGH);
+  assert.equal(drag([-37], -750, { from: LOW }).settled, MIDDLE);
+});
+
+test('두 단계의 한가운데로 어림되어도 제자리로 돌아오지 않는다', () => {
+  const half = (LOW - MIDDLE) / 2;
+  for (const reach of [half - 0.5, half, half + 0.5]) assert.equal(drag([-52.5], -(reach - 52.5) * 5, { from: LOW }).settled, MIDDLE);
+});
+
+test('결과가 적어 단계 사이가 좁아도 한 단계씩 간다', () => {
+  const detents = [LOW, 694, HIGH];
+  assert.equal(drag([-50], -190, { from: 694, detents }).settled, HIGH);
+  assert.equal(drag([50], 190, { from: HIGH, detents }).settled, 694);
+  assert.equal(drag([50], 190, { from: 694, detents }).settled, LOW);
+});
+
+test('목록을 스크롤한 동작은 맨 위에 닿은 뒤에도 시트를 움직이지 않는다', () => {
+  assert.deepEqual(drag([100, 300], 700, { from: HIGH, offset: 120 }), { settled: null, position: HIGH });
+  // 맨 위에서 위로 스크롤했다가 그대로 아래로 끌어도 같다.
+  assert.deepEqual(drag([-60, -120, 180], 600, { from: HIGH }), { settled: null, position: HIGH });
+  // 스크롤한 채 낮춘 시트와 손잡이는 목록 위치와 상관없이 움직인다.
+  assert.equal(drag([50], 190, { from: MIDDLE, offset: 120 }).settled, LOW);
+  assert.equal(drag([50], 190, { from: HIGH, offset: 120, source: HANDLE }).settled, MIDDLE);
+});
+
+test('되돌린 끌기는 처음 단계에 두고, 놓는 속도로 반대쪽 단계까지 가지 않는다', () => {
+  assert.equal(drag([-120, -10], 500, { from: MIDDLE }).settled, MIDDLE);
+  assert.equal(drag([-120, -40], 1500, { from: MIDDLE }).settled, MIDDLE);
+  assert.equal(drag([120, 40], -1500, { from: MIDDLE }).settled, MIDDLE);
+  assert.equal(drag([-120, 60], 900, { from: MIDDLE }).settled, MIDDLE);
+  assert.equal(drag([120, 5], -500, { from: HIGH }).settled, HIGH);
+});
+
+test('다음 단계를 지나쳤다가 맞춘 끌기는 놓은 곳에서 가까운 단계에 둔다', () => {
+  assert.equal(drag([350, 310], -100, { from: HIGH }).settled, MIDDLE);
+});
+
+test('가로 움직임과 흔들린 탭은 시트를 제자리에 둔다', () => {
+  assert.equal(drag([-60], -400, { from: MIDDLE, x: 150 }).settled, MIDDLE);
+  assert.equal(drag([-12], -400, { from: MIDDLE }).settled, MIDDLE);
+  assert.equal(drag([20], 300, { from: 694, detents: [LOW, 694, HIGH] }).settled, 694);
+});
+
+test('키보드로 잠시 옮긴 높이에서는 라이브러리 동작을 쓴다', () => {
+  assert.equal(drag([-50], -190, { from: MIDDLE, temporary: true }).settled, LIBRARY);
 });

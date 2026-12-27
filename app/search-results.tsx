@@ -55,7 +55,7 @@ import { addRecentSearch } from '@/lib/recentSearches';
 import { createAnalyticsId, track, type SearchSource } from '@/lib/analytics';
 import { describeOpenState, getOpenState } from '@/lib/hours';
 import { approxMeters } from '@/lib/distance';
-import { SEARCH_RESULTS_MIDDLE_SNAP_INDEX, useIOSSearchResultsSheetGestures } from '@/lib/searchResultsSheetGestures';
+import { SEARCH_RESULTS_MIDDLE_SNAP_INDEX, useSearchResultsSheetGestures } from '@/lib/searchResultsSheetGestures';
 import type { Place, RidingGuideSearchResult } from '@/types';
 import Skeleton from '@/components/ui/Skeleton';
 import { friendlyProviderError, ProviderError } from '@/lib/providerErrors';
@@ -711,7 +711,7 @@ export default function SearchResultsScreen() {
         <BottomSheet
           index={SEARCH_RESULTS_MIDDLE_SNAP_INDEX}
           snapPoints={snapPoints}
-          gestureEventsHandlersHook={Platform.OS === 'ios' ? useIOSSearchResultsSheetGestures : undefined}
+          gestureEventsHandlersHook={useSearchResultsSheetGestures}
           animateOnMount={false}
           enableDynamicSizing={false}
           backgroundStyle={{ backgroundColor: colors.background }}
