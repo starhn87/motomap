@@ -11,7 +11,14 @@ if (Platform.OS === 'android') {
     };
   });
 } else if (Platform.OS === 'ios') {
-  AppRegistry.registerComponent('MotoMapGuidePanel', () => require('./components/navigation/IOSGuidePanel').default);
+  AppRegistry.registerComponent('MotoMapGuidePanel', () => {
+    const { createElement } = require('react');
+    const { AppTypographyProvider } = require('./components/ui/AppText');
+    const IOSGuidePanel = require('./components/navigation/IOSGuidePanel').default;
+    return function IOSGuideRoot(props) {
+      return createElement(AppTypographyProvider, null, createElement(IOSGuidePanel, props));
+    };
+  });
   const guide = requireOptionalNativeModule('KakaoNavi');
   void guide?.enableIOSGuidePanel?.().catch(() => {});
 }

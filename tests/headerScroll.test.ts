@@ -34,7 +34,7 @@ test('지도 검색 진입은 regular Glass이며 불투명 배경 없이 검색
     '@expo/vector-icons/Ionicons': exported('Icon'), 'expo-router': { router: { push: (path: string) => calls.push(path) } },
     '@/constants/Colors': exported({ light: { background: '#FFFFFF', border: '#EEE' } }),
     '@/components/useColorScheme': { useColorScheme: () => 'light' }, '@/hooks/useVoiceSearch': { useVoiceSearch: () => ({ listening: false, toggle: () => calls.push('voice') }) },
-    '@/lib/analytics': {},
+    '@/lib/analytics': {}, '@/lib/typographySizing': {},
     '@/components/ui/GlassSurface': exported('Glass'),
   });
   const tree = module.default(); assert.equal(tree.type, 'Glass');

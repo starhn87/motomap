@@ -15,6 +15,7 @@ import MyReviewsList, { ReviewSkeletonList } from './MyReviewsList';
 import NotificationsList, { NotificationSkeletonList } from './NotificationsList';
 import { nativeUI } from '@/lib/nativeUI';
 import NativeChoiceControl from '@/components/ui/NativeChoiceControl';
+import { useFontScaleKey } from '@/components/ui/AppText';
 
 type Section = 'submissions' | 'reviews' | 'notifications';
 type ActivityListHandle = { scrollToTop(): void };
@@ -36,7 +37,7 @@ function SectionLabel({ index, label, progress, color, activeColor }: {
   const animatedStyle = useAnimatedStyle(() => ({
     color: interpolateColor(1 - Math.min(1, Math.abs(progress.value - index)), [0, 1], [color, activeColor]),
   }));
-  return <Animated.Text style={[styles.label, animatedStyle]}>{label}</Animated.Text>;
+  return <Animated.Text key={useFontScaleKey()} style={[styles.label, animatedStyle]}>{label}</Animated.Text>;
 }
 
 function ActivityContent() {

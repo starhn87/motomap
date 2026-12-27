@@ -43,7 +43,7 @@ test('선택한 카테고리는 주간·야간 모두 색을 채우고 체크를
     const state = { activeFilter: active === 'shares' ? null : active, showRiderShares: active === 'shares', premiumGasOnly: true };
     const module = loadModule<any>('components/map/CategoryFilter.tsx', { ...base(scheme),
       '@/components/ui/CategoryIcon': 'CategoryIcon', '@/constants/categories': { CATEGORY_LIST: list },
-      '@/stores/useMapStore': { useMapStore: (select: (value: typeof state) => unknown) => select(state) }, '@/lib/analytics': { track: {} } });
+      '@/stores/useMapStore': { useMapStore: (select: (value: typeof state) => unknown) => select(state) }, '@/lib/analytics': { track: {} }, '@/lib/typographySizing': {} });
     const chips = nodes(module.default({})).filter(node => typeof node.type === 'function').map(node => node.type(node.props));
     assert.equal(chips.length, 10);
     for (const chip of chips) {

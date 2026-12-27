@@ -13,6 +13,7 @@ import { CATEGORY_LIST } from '@/constants/categories';
 import Colors from '@/constants/Colors';
 import { useMapStore } from '@/stores/useMapStore';
 import { track } from '@/lib/analytics';
+import { HOME_MAP_FONT_SCALE_LIMIT } from '@/lib/typographySizing';
 import type { PlaceCategory } from '@/types';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -84,6 +85,7 @@ function FilterChip({
           : <CategoryIcon category={categoryKey} size={15} color={color} />}
       </View>
       <Text
+        maxFontSizeMultiplier={HOME_MAP_FONT_SCALE_LIMIT}
         style={[
           styles.chipLabel,
           { color: isActive ? '#FFFFFF' : colors.text },
@@ -132,7 +134,7 @@ function RiderShareFilterChip({ isActive, onPress }: { isActive: boolean; onPres
         size={16}
         color={labelColor}
       />
-      <Text style={[styles.chipLabel, { color: labelColor }]}>
+      <Text maxFontSizeMultiplier={HOME_MAP_FONT_SCALE_LIMIT} style={[styles.chipLabel, { color: labelColor }]}>
         추천 장소
       </Text>
     </AnimatedPressable>
@@ -197,7 +199,7 @@ export default function CategoryFilter({ actions }: { actions?: ReactNode }) {
               size={16}
               color={premiumGasOnly ? colors.background : colors.text}
             />
-            <Text numberOfLines={1} style={[styles.chipLabel, { flexShrink: 1, color: premiumGasOnly ? colors.background : colors.text }]}>
+            <Text numberOfLines={1} maxFontSizeMultiplier={HOME_MAP_FONT_SCALE_LIMIT} style={[styles.chipLabel, { flexShrink: 1, color: premiumGasOnly ? colors.background : colors.text }]}>
               고급휘발유만
             </Text>
           </Pressable>}

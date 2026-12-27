@@ -7,6 +7,7 @@ import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
 import { createAnalyticsId, track } from '@/lib/analytics';
+import { HOME_MAP_FONT_SCALE_LIMIT } from '@/lib/typographySizing';
 import GlassSurface from '@/components/ui/GlassSurface';
 
 // 지도 위 검색바 모양의 진입 버튼 — 탭하면 검색 전용 화면(/search)으로 전환된다.
@@ -45,6 +46,7 @@ export default function SearchEntry() {
         style={({ pressed }) => [styles.entry, { opacity: pressed && !native ? 0.7 : 1 }]}>
         <Ionicons name="search" size={17} color={colors.text} style={styles.searchIcon} />
         <Text
+          maxFontSizeMultiplier={HOME_MAP_FONT_SCALE_LIMIT}
           style={[styles.placeholder, { color: listening ? colors.tint : colors.text }]}>
           {listening ? '듣고 있어요…' : '장소, 라이딩 검색'}
         </Text>

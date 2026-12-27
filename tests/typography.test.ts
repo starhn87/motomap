@@ -41,6 +41,42 @@ test('앱 Text/Input은 ref·접근성·편집 이벤트·기존 크기와 굵�
   }
 });
 
+test('iOS에서 글자 배율이 바뀌면 글자만 다시 마운트하고 입력창과 Android는 그대로 둔다', () => {
+  const render = (os: string, fontScale: number) => {
+    const values = new Map<object, unknown>();
+    const module = loadModule<any>('components/ui/AppText.tsx', {
+      react: {
+        createContext: (value: unknown) => { const context = { Provider: {} }; (context.Provider as any).context = context; values.set(context, value); return context; },
+        useContext: (context: object) => values.get(context), forwardRef: (component: any) => component,
+      },
+      'react/jsx-runtime': { jsx: (type: any, props: any, key: unknown) => {
+        if (type.context) values.set(type.context, props.value);
+        return { type, props, key };
+      } },
+      'react-native': { Platform: { OS: os }, Text: 'Text', TextInput: 'Input', StyleSheet: { flatten: (style: unknown) => style },
+        useWindowDimensions: () => ({ width: 393, fontScale }) },
+      '@/lib/typography': { APP_FONT_STYLE: {} },
+      '@/lib/typographySizing': sizing,
+    });
+    const outside = module.Text({}, null).key;
+    module.AppTypographyProvider({ children: null });
+    return { outside, text: module.Text({}, null).key, input: module.TextInput({}, null).key };
+  };
+  const normal = render('ios', 1), large = render('ios', 1.353);
+  assert.equal(normal.outside, undefined);
+  assert.notEqual(normal.text, large.text);
+  assert.equal(normal.input, large.input);
+  assert.equal(render('android', 1).text, render('android', 1.3).text);
+});
+
+test('지도 위 검색창과 필터 글자는 일반 설정의 가장 큰 글자까지 커지고 그 위에서 멈춘다', () => {
+  assert.ok(sizing.HOME_MAP_FONT_SCALE_LIMIT > 1.353);
+  for (const file of ['components/search/SearchEntry.tsx', 'components/map/CategoryFilter.tsx']) {
+    const source = readFileSync(file, 'utf8');
+    assert.equal(source.match(/<Text\b/g)?.length, source.match(/maxFontSizeMultiplier=\{HOME_MAP_FONT_SCALE_LIMIT\}/g)?.length, file);
+  }
+});
+
 test('Android는 iPhone 기준에 맞춰 글자를 보정하고 좁은 화면의 축소 폭을 제한한다', () => {
   const phone = sizing.getAndroidTypographyScale(360);
   const referencePhone = sizing.getAndroidTypographyScale(393);
@@ -53,6 +89,10 @@ test('Android는 iPhone 기준에 맞춰 글자를 보정하고 좁은 화면의
   assert.equal(sizing.fitTextToAndroidWidth(22, undefined, sizing.getAndroidTypographyScale(448))?.fontSize, 22 * 0.98);
   assert.equal(sizing.fitTextToAndroidWidth(undefined, 14, referencePhone), undefined);
   assert.equal(sizing.getAndroidTypographyScale(0), 1);
+});
+
+test('따로 뜨는 길안내 화면도 두 플랫폼 모두 글자 배율을 받는다', () => {
+  assert.equal(readFileSync('index.js', 'utf8').match(/createElement\(AppTypographyProvider/g)?.length, 2);
 });
 
 test('번들 서체는 공식 배포의 원본9굵기와 전체 OFL 고지를 보존한다', () => {
