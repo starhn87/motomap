@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -40,6 +41,7 @@ import { placeMarkerImage } from '@/constants/markerImages';
 import PlaceMarkerTransition from '@/components/map/PlaceMarkerTransition';
 import { SEARCH_RADIUS_M } from '@/lib/api/search';
 import { IOS_NIGHT_COVER_MS, useFirstFrameCover } from '@/components/map/useFirstFrameCover';
+import { HOME_MAP_FONT_SCALE_LIMIT } from '@/lib/typographySizing';
 import { useSearchAnchor } from '@/hooks/useSearchAnchor';
 import {
   compactPlaceName, exactKakaoRows, exactPlaceTargets, isCompleteKakaoPage, nearbyExternalRows, openExactPlace,
@@ -104,6 +106,9 @@ function sheetLatOffset(zoom: number, screenHeightDp: number, lat: number): numb
     (screenHeightDp / (256 * Math.pow(2, zoom))) * 360 * Math.cos((lat * Math.PI) / 180);
   return latSpan * 0.05;
 }
+
+// 지도 화면의 검색창처럼 iPhone에서만 멈춘다(TYPE-003).
+const FONT_SCALE_LIMIT = Platform.OS === 'ios' ? HOME_MAP_FONT_SCALE_LIMIT : undefined;
 
 // 검색 결과 지도 화면 — 검색에서 엔터로 진입한다. 유일한 정확 일치는 지도 상세로
 // 바로 보내고, 그 외 등록 장소·일반 장소는 지도 마커 + 바텀시트 목록으로 비교한다.
@@ -500,7 +505,7 @@ export default function SearchResultsScreen() {
       <GlassButton accessibilityRole="button" accessibilityLabel="뒤로 가기" onPress={() => router.back()} hitSlop={8} style={styles.statusBackButton}>
         <BackIcon size={22} color={colors.text} />
       </GlassButton>
-      <Text style={[styles.statusQuery, { color: colors.text }]} numberOfLines={1}>
+      <Text maxFontSizeMultiplier={FONT_SCALE_LIMIT} style={[styles.statusQuery, { color: colors.text }]} numberOfLines={1}>
         {query}
       </Text>
       <View style={styles.statusTrailing}>
@@ -513,18 +518,20 @@ export default function SearchResultsScreen() {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         {statusHeader}
-        <EmptyState
-          icon={<Ionicons name="location-outline" size={44} color={colors.textSecondary} />}
-          title={hasQuery ? '검색할 위치가 필요해요' : '검색어를 입력해 주세요'}
-          hint={hasQuery
-            ? locationAllowed ? '지도에서 지역을 고른 뒤 다시 검색해 주세요.' : '위치 이용에 동의하면 주변 20km를 찾아요.'
-            : undefined}
-          actionLabel={hasQuery && !locationAllowed ? '위치정보 설정' : '검색으로 돌아가기'}
-          onAction={() => {
-            if (hasQuery && !locationAllowed) router.push('/location-privacy');
-            else router.back();
-          }}
-        />
+        <ScrollView alwaysBounceVertical={false} contentContainerStyle={styles.statusContent}>
+          <EmptyState
+            icon={<Ionicons name="location-outline" size={44} color={colors.textSecondary} />}
+            title={hasQuery ? '검색할 위치가 필요해요' : '검색어를 입력해 주세요'}
+            hint={hasQuery
+              ? locationAllowed ? '지도에서 지역을 고른 뒤 다시 검색해 주세요.' : '위치 이용에 동의하면 주변 20km를 찾아요.'
+              : undefined}
+            actionLabel={hasQuery && !locationAllowed ? '위치정보 설정' : '검색으로 돌아가기'}
+            onAction={() => {
+              if (hasQuery && !locationAllowed) router.push('/location-privacy');
+              else router.back();
+            }}
+          />
+        </ScrollView>
       </View>
     );
   }
@@ -533,18 +540,20 @@ export default function SearchResultsScreen() {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         {statusHeader}
-        <EmptyState
-          icon={<Ionicons name="cloud-offline-outline" size={44} color={colors.textSecondary} />}
-          title="검색 결과를 불러오지 못했어요"
-          hint={searchError instanceof ProviderError && (configurationFailure || searchError.kind === 'rate_limited')
-            ? friendlyProviderError(searchError) : undefined}
-          actionLabel={configurationFailure ? '검색으로 돌아가기' : '다시 시도'}
-          onAction={() => {
-            if (configurationFailure) { router.back(); return; }
-            void resultsQuery.refetch();
-            void kakaoQuery.refetch();
-          }}
-        />
+        <ScrollView alwaysBounceVertical={false} contentContainerStyle={styles.statusContent}>
+          <EmptyState
+            icon={<Ionicons name="cloud-offline-outline" size={44} color={colors.textSecondary} />}
+            title="검색 결과를 불러오지 못했어요"
+            hint={searchError instanceof ProviderError && (configurationFailure || searchError.kind === 'rate_limited')
+              ? friendlyProviderError(searchError) : undefined}
+            actionLabel={configurationFailure ? '검색으로 돌아가기' : '다시 시도'}
+            onAction={() => {
+              if (configurationFailure) { router.back(); return; }
+              void resultsQuery.refetch();
+              void kakaoQuery.refetch();
+            }}
+          />
+        </ScrollView>
       </View>
     );
   }
@@ -553,23 +562,25 @@ export default function SearchResultsScreen() {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         {statusHeader}
-        <EmptyState
-          icon={<Ionicons name="location-outline" size={44} color={colors.textSecondary} />}
-          title="이 지역에 검색 결과가 없어요"
-          hint="알고 있는 장소라면 제보해 주세요."
-          actionLabel="새로운 장소 제보"
-          onAction={() => {
-            track.placeSubmissionOpened({ source: 'search_empty' });
-            router.navigate({
-              pathname: '/submit',
-              params: {
-                submitType: 'place',
-                submitTs: String(Date.now()),
-                prefillSource: 'search_empty',
-              },
-            });
-          }}
-        />
+        <ScrollView alwaysBounceVertical={false} contentContainerStyle={styles.statusContent}>
+          <EmptyState
+            icon={<Ionicons name="location-outline" size={44} color={colors.textSecondary} />}
+            title="이 지역에 검색 결과가 없어요"
+            hint="알고 있는 장소라면 제보해 주세요."
+            actionLabel="새로운 장소 제보"
+            onAction={() => {
+              track.placeSubmissionOpened({ source: 'search_empty' });
+              router.navigate({
+                pathname: '/submit',
+                params: {
+                  submitType: 'place',
+                  submitTs: String(Date.now()),
+                  prefillSource: 'search_empty',
+                },
+              });
+            }}
+          />
+        </ScrollView>
       </View>
     );
   }
@@ -658,7 +669,7 @@ export default function SearchResultsScreen() {
         style={({ pressed }) => ({ flex: 1, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12,
           opacity: pressed && !native ? 0.7 : 1 })}>
         <BackIcon size={20} color={colors.text} />
-        <Text style={[styles.queryText, { color: colors.text }]} numberOfLines={1}>
+        <Text maxFontSizeMultiplier={FONT_SCALE_LIMIT} style={[styles.queryText, { color: colors.text }]} numberOfLines={1}>
           {query}
         </Text>
         <Ionicons name="search" size={16} color={colors.textSecondary} />
@@ -859,6 +870,8 @@ export default function SearchResultsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   hiddenResults: { opacity: 0 },
+  // 큰 글자에서 안내가 화면보다 길면 상단과 겹치지 않고 스크롤된다.
+  statusContent: { flexGrow: 1 },
   statusHeader: {
     flexDirection: 'row',
     alignItems: 'center',

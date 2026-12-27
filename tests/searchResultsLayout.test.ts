@@ -35,6 +35,10 @@ test('결과 지도의 검색 바는 지도와 검색 화면의 바와 같은 �
   assert.equal(SEARCH_AREA_BUTTON_OFFSET, HEADER_CONTROL_SIZE + 8);
   const source = readFileSync('app/search-results.tsx', 'utf8');
   assert.match(source, /top: queryBarTop,/);
+  // 큰 글자에서도 바 안의 검색어가 잘리지 않고 결과 없는 화면의 상단이 밀리지 않는다.
+  for (const style of ['queryText', 'statusQuery']) assert.match(source, new RegExp(`<Text maxFontSizeMultiplier=\\{FONT_SCALE_LIMIT\\} style=\\{\\[styles\\.${style},`));
+  // 안내가 화면보다 길어지면 상단과 겹치지 않고 스크롤된다.
+  assert.equal(source.match(/<ScrollView alwaysBounceVertical=\{false\} contentContainerStyle=\{styles\.statusContent\}>\s*<EmptyState/g)?.length, 3);
   // 결과가 없거나 실패한 화면의 상단도 바와 같은 자리에 있다.
   assert.match(source, /paddingTop: queryBarTop,/);
   assert.match(source, /statusHeader: \{[^}]*paddingHorizontal: SEARCH_BAR_SIDE,/);
