@@ -47,7 +47,7 @@ import { useThemeStore } from '@/stores/useThemeStore';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
 import { createAnalyticsId, track } from '@/lib/analytics';
 import Collapsible from '@/components/ui/Collapsible';
-import { IOS_SEARCH_BAR } from '@/components/navigation/headerSpacing';
+import { HEADER_CONTROL_SIZE, IOS_SEARCH_BAR } from '@/components/navigation/headerSpacing';
 import Skeleton from '@/components/ui/Skeleton';
 import {
   loadRecentSearches,
@@ -661,7 +661,8 @@ export default function SearchScreen() {
             Keyboard.dismiss();
             router.back();
           }} style={styles.backButton}>
-            <CloseIcon size={22} color={colors.text} />
+            {/* 지도의 길찾기 화살표(16×18pt)와 눈에 보이는 크기를 맞춘다. */}
+            <CloseIcon size={24} color={colors.text} />
           </GlassButton>
         )}
       </View>}
@@ -940,7 +941,7 @@ const styles = StyleSheet.create({
   // 지도 화면의 검색 바와 같은 위치와 폭(SEARCH-046)
   iosSearchBarRow: { paddingTop: 0, paddingHorizontal: IOS_SEARCH_BAR.side, gap: IOS_SEARCH_BAR.gap },
   backButton: {
-    width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
+    width: HEADER_CONTROL_SIZE, height: HEADER_CONTROL_SIZE, borderRadius: HEADER_CONTROL_SIZE / 2, alignItems: 'center', justifyContent: 'center',
   },
   inputContainer: {
     flex: 1,

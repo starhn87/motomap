@@ -70,7 +70,7 @@ function setup(platform: 'ios' | 'android', stored: unknown[] = [external], reco
     },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0 }) },
     '@/components/search/AndroidSearchBar': { __esModule: true, default: 'AndroidSearchBar' },
-    '@/components/navigation/headerSpacing': { IOS_SEARCH_BAR },
+    '@/components/navigation/headerSpacing': headerSpacing,
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/constants/categories': {}, '@/constants/course': {},
@@ -299,8 +299,12 @@ test('iPhone 검색 화면의 검색 바는 지도 화면과 같은 자리와 �
   const row = flat(ios.find(node => flat(node.props.style).paddingHorizontal === IOS_SEARCH_BAR.side)!.props.style);
   assert.equal(row.paddingTop, 0);
   assert.equal(row.gap, IOS_SEARCH_BAR.gap);
+  const close = flat(ios.find(node => node.props.accessibilityLabel === '검색 닫기')!.props.style);
+  assert.equal(close.width, headerSpacing.HEADER_CONTROL_SIZE);
+  assert.equal(close.height, headerSpacing.HEADER_CONTROL_SIZE);
   const map = readFileSync('components/map/MapHome.tsx', 'utf8');
   assert.match(map, /: IOS_SEARCH_BAR\.top;/);
+  assert.match(map, /directionsButton: \{\s+width: HEADER_CONTROL_SIZE,\s+height: HEADER_CONTROL_SIZE,/);
   assert.match(map, /paddingHorizontal: SEARCH_BAR_SIDE/);
 });
 
