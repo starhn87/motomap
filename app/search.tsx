@@ -684,7 +684,7 @@ export default function SearchScreen() {
               <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
             </Pressable>
           )}
-          <Pressable accessibilityRole="button" accessibilityLabel={listening ? '음성 검색 중지' : '음성 검색'} onPress={toggleVoice} style={styles.inputAction}>
+          <Pressable accessibilityRole="button" accessibilityLabel={listening ? '음성 검색 중지' : '음성 검색'} onPress={toggleVoice} style={[styles.inputAction, isIOS && styles.iosInputAction]}>
             <Ionicons
               name={listening ? 'mic' : 'mic-outline'}
               size={20}
@@ -1001,10 +1001,12 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
   },
+  // 44pt로 고정하면 테두리 두께가 더해져 지도 화면의 바보다 높아진다. 바의 높이를 그대로 채운다.
   iosInput: {
-    minHeight: 44,
+    alignSelf: 'stretch',
     paddingVertical: 8,
   },
+  iosInputAction: { height: 'auto', alignSelf: 'stretch' },
   inputAction: {
     width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
   },

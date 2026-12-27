@@ -341,6 +341,10 @@ test('iPhone 검색 화면의 검색 바는 지도 화면과 같은 자리와 �
   assert.equal(close.height, headerSpacing.HEADER_CONTROL_SIZE);
   const map = readFileSync('components/map/MapHome.tsx', 'utf8');
   assert.match(map, /: IOS_SEARCH_BAR\.top;/);
+  // 안쪽을 44pt로 고정하면 유리 테두리 두께만큼 바가 지도보다 높아져 X 버튼과 글자가 내려간다.
+  const search = readFileSync(new URL('../app/search.tsx', import.meta.url), 'utf8');
+  assert.match(search, /iosInput: \{\s*alignSelf: 'stretch',\s*paddingVertical: 8,\s*\}/);
+  assert.match(search, /iosInputAction: \{ height: 'auto', alignSelf: 'stretch' \}/);
   assert.match(map, /directionsButton: \{\s+width: HEADER_CONTROL_SIZE,\s+height: HEADER_CONTROL_SIZE,/);
   assert.match(map, /paddingHorizontal: SEARCH_BAR_SIDE/);
 });
