@@ -629,7 +629,7 @@ export default function SearchScreen() {
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: isIOS ? IOS_SEARCH_BAR.top : insets.top }]}>
       {/* 검색 입력 바 */}
       {isAndroid ? (
-        <AndroidSearchBar onBack={() => router.back()} onVoice={toggleVoice} listening={listening}
+        <AndroidSearchBar matchMap onBack={() => router.back()} onVoice={toggleVoice} listening={listening}
           onClear={canClearQuery ? () => { openingRef.current = null; setQuery(''); inputRef.current?.focus(); } : undefined}>
           {input}
         </AndroidSearchBar>

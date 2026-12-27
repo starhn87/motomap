@@ -80,7 +80,7 @@ import { coordToAddress } from '@/lib/api/kakaoLocal';
 import { resolveSymbolPlace } from '@/lib/symbolPlace';
 import { findPlaceAtMapSymbol, findRegisteredPlace } from '@/lib/searchMatching';
 import SearchEntry from '@/components/search/SearchEntry';
-import { ANDROID_TOP_CONTROL_GAP, IOS_SEARCH_BAR } from '@/components/navigation/headerSpacing';
+import { ANDROID_TOP_CONTROL_GAP, IOS_SEARCH_BAR, SEARCH_BAR_SIDE } from '@/components/navigation/headerSpacing';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import type { Href } from 'expo-router';
@@ -1404,7 +1404,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: IOS_SEARCH_BAR.gap,
-    paddingHorizontal: IOS_SEARCH_BAR.side,
+    paddingHorizontal: SEARCH_BAR_SIDE,
   },
   backButton: {
     width: 46,
