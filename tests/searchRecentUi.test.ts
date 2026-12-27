@@ -243,6 +243,33 @@ for (const platform of ['ios', 'android'] as const) {
     assert.deepEqual(names(settled), ['장소 0', '장소 3', '장소 4', '장소 5', '장소 6']);
     assert.ok(settled.every(row => row.props.open));
   });
+
+  test(`${platform} 최근 검색은 한 묶음으로 펼쳐지고, 다 접힌 뒤에 화면에서 빠진다`, async () => {
+    const app = setup(platform, Array.from({ length: 8 }, (_, i) => ({ ...external, name: `장소 ${i}` })));
+    await Promise.resolve();
+    const names = () => app.render().map(node => node.props.children).filter(child => /^장소 \d$/.test(child));
+    const group = () => app.render().find(node => node.type === 'Collapsible' && node.props.onClosed && Array.isArray(node.props.children));
+    const toggle = () => app.render().find(node => node.props.accessibilityState && 'expanded' in node.props.accessibilityState)!.props.onPress();
+    const all = Array.from({ length: 8 }, (_, i) => `장소 ${i}`);
+
+    assert.equal(group(), undefined);
+    toggle();
+    assert.deepEqual(names(), all);
+    assert.equal(group()!.props.children.length, 3);
+    assert.equal(group()!.props.open, true);
+    assert.equal(group()!.props.animateIn, true);
+
+    toggle();
+    assert.equal(group()!.props.open, false);
+    assert.deepEqual(names(), all, '접히는 동안에는 남아 있다');
+    const closing = group()!;
+    toggle();
+    closing.props.onClosed();
+    assert.deepEqual(names(), all, '접히던 중 다시 펼치면 늦은 완료가 목록을 없애지 않는다');
+    toggle();
+    group()!.props.onClosed();
+    assert.deepEqual(names(), all.slice(0, 5));
+  });
 }
 
 // 펼쳐지는 항목은 높이 0에서 시작한다. hidden이면 Yoga가 내용을 부모 높이로 재서 끝까지 0이다.
