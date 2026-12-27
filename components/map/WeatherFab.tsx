@@ -36,7 +36,7 @@ export default function WeatherFab({ weather, failed = false, refreshing = false
 
   return (
     <Animated.View pointerEvents="box-none" style={[styles.position, { top }, animatedStyle]}>
-      <GlassSurface homeMap circleDiameter={SIZE} fallbackStyle={[styles.opaque, { backgroundColor: colors.background }]}>
+      <GlassSurface homeMap style={styles.surface} fallbackStyle={{ backgroundColor: colors.background }}>
         {glass => <Pressable
           accessibilityLabel={blocked ? '날씨 위치정보 설정' : weather
             ? `라이딩 날씨 ${weather.current.temp}도, ${failed ? '이전 예보, ' : ''}상세 ${open ? '닫기' : '보기'}`
@@ -72,7 +72,11 @@ const styles = StyleSheet.create({
     left: 16,
     zIndex: 5,
   },
-  opaque: {
+  // 즐겨찾기 버튼과 같은 유리와 그림자. 원으로 잘라내면 그림자도 함께 잘린다.
+  surface: {
+    width: SIZE,
+    height: SIZE,
+    borderRadius: SIZE / 2,
     borderWidth: 0,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },

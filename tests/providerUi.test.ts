@@ -74,11 +74,14 @@ test('날씨 버튼은 유리 위에서도 등급 테두리를 유지하고, 유
   const props = { weather: { current: { temp: 20, emoji: '☀️' }, gradeColor: 'green' }, open: false };
   for (const glass of [false, true]) assert.equal(render(props, glass).props.style[1].borderColor, 'green');
   assert.equal(render({ ...props, failed: true }, true).props.style[1].borderColor, 'transparent');
-  const { circleDiameter, fallbackStyle, homeMap } = surface(props).props;
-  assert.equal(circleDiameter, 52);
+  const { circleDiameter, style, fallbackStyle, homeMap } = surface(props).props;
+  // 원으로 잘라내면 유리와 버튼의 그림자가 함께 사라진다.
+  assert.equal(circleDiameter, undefined);
+  assert.equal(style.width, 52);
+  assert.equal(style.shadowOpacity, 0.15);
   assert.equal(homeMap, true);
-  assert.equal(fallbackStyle[0].borderWidth, 0);
-  assert.equal(fallbackStyle[1].backgroundColor, 'black');
+  assert.equal(style.borderWidth, 0);
+  assert.equal(fallbackStyle.backgroundColor, 'black');
 });
 
 test('날씨 위치 동의가 빠졌을 때 재시도 대신 위치 설정을 연다', () => {
