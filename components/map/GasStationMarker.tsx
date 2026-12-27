@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -16,15 +16,35 @@ interface Props {
   onTap: (station: GasStation) => void;
 }
 
-// 캡슐 자연 폭이 얼마든 잘리지 않도록 마커 캔버스를 넉넉히 잡는다 (여백은 투명으로 캡처됨)
-const HEIGHT = 40;
+// 지도는 투명한 여백까지 겹침으로 본다. iOS는 처음 한 번만 캡처하므로 폭을 미리 계산해 캡슐에 맞춘다.
+// 글자 폭은 Pretendard에서 잰 값이고, 숫자는 가장 넓은 0을 기준으로 한다.
+const LABEL_WIDTHS: Record<string, number> = { SK: 15, GS: 16, HD: 16, 'S-OIL': 30, 알뜰: 20, 무폴: 20 };
+const DIGIT_WIDTH = 8.6;
+const COMMA_WIDTH = 3.8;
+const CHEAPEST_WIDTH = 26;
+const LINE_HEIGHT = 17;
+const BRAND_PADDING = 16;
+const PRICE_PADDING = 18;
+const BORDERS = 3;
+const SLACK = 4;
+
+export function gasMarkerSize(label: string | undefined, price: number, isCheapest: boolean, fontScale: number) {
+  const priceText = price.toLocaleString();
+  const digits = priceText.replace(/\D/g, '').length;
+  const text = (label ? LABEL_WIDTHS[label] ?? label.length * 11 : 0) + (isCheapest ? CHEAPEST_WIDTH : 0)
+    + digits * DIGIT_WIDTH + (priceText.length - digits) * COMMA_WIDTH;
+  const chrome = (label ? BRAND_PADDING : 0) + PRICE_PADDING + BORDERS + SLACK;
+  return { width: Math.ceil(text * fontScale + chrome), height: Math.ceil(LINE_HEIGHT * fontScale + 10 + BORDERS + 2) };
+}
+
 const SCALE_STEPS = 6;
 const SCALE_INCREMENT = 0.12 / SCALE_STEPS;
 
 // 가격 뷰는 정해진 크기로 한 번 캡처하고, 지도에는 최대 여섯 단계의 확대 크기만 전달한다.
 export default function GasStationMarker({ station, isCheapest, isSelected, rank, onTap }: Props) {
   const badge = BRAND_BADGES[station.brand];
-  const width = isCheapest ? 150 : 120;
+  const { fontScale } = useWindowDimensions();
+  const { width, height } = gasMarkerSize(badge?.label, station.price, isCheapest, fontScale);
   const targetStep = isSelected ? SCALE_STEPS : 0;
   const reduceMotion = useReducedMotion();
   const currentStep = useRef(0);
@@ -61,16 +81,17 @@ export default function GasStationMarker({ station, isCheapest, isSelected, rank
   const scale = 1 + scaleStep * SCALE_INCREMENT;
   return (
     <NaverMapMarkerOverlay
+      key={fontScale}
       latitude={station.latitude}
       longitude={station.longitude}
       anchor={{ x: 0.5, y: 1 }}
       width={width * scale}
-      height={HEIGHT * scale}
+      height={height * scale}
       zIndex={isSelected ? 2000 : 1000 - rank}
       isHideCollidedMarkers
       isForceShowIcon={isCheapest || isSelected}
       onTap={() => onTap(station)}>
-      <View collapsable={false} style={[styles.wrap, { width }]}>
+      <View collapsable={false} style={[styles.wrap, { width, height }]}>
         <View style={styles.capsule}>
           {badge && (
             <View style={[styles.brandChip, { backgroundColor: badge.color }]}>
@@ -95,7 +116,6 @@ const styles = StyleSheet.create({
   wrap: {
     alignItems: 'center',
     justifyContent: 'flex-end',
-    height: HEIGHT,
   },
   capsule: {
     flexDirection: 'row',

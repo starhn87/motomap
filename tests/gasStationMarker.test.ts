@@ -29,7 +29,7 @@ function fixture(reduceMotion = false) {
         cleanup = effect();
       },
     },
-    'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: (style: unknown) => style } },
+    'react-native': { useWindowDimensions: () => ({ fontScale: 1 }), View: 'View', Text: 'Text', StyleSheet: { create: (style: unknown) => style } },
     'react-native-reanimated': { useReducedMotion: () => reduceMotion },
     '@mj-studio/react-native-naver-map': { NaverMapMarkerOverlay: 'Marker' },
     '@/lib/api/gasStations': { BRAND_BADGES: { SK에너지: { label: 'SK', color: 'red' } } },
@@ -100,4 +100,24 @@ test('동작 줄이기는 한 번에 확대하고 최저가의 우선순위를 �
   assert.equal(selected.height, idle.height * 1.12);
   assert.deepEqual(selected.children, idle.children);
   assert.equal(frames.size, 0);
+});
+
+test('캔버스는 캡슐에 맞춰 이웃을 가리는 투명 여백이 작고, 글자가 커지면 함께 커진다', () => {
+  const { gasMarkerSize } = loadModule<{ gasMarkerSize: (label: string | undefined, price: number, cheapest: boolean, fontScale: number) =>
+    { width: number; height: number } }>('components/map/GasStationMarker.tsx', {
+    react: {}, 'react/jsx-runtime': {}, 'react-native-reanimated': {}, '@mj-studio/react-native-naver-map': {},
+    'react-native': { StyleSheet: { create: (style: unknown) => style } },
+    '@/lib/api/gasStations': { BRAND_BADGES: {} }, './MarkerMotion': { MARKER_TRANSITION_MS: DURATION },
+    '@/components/ui/AppText': {},
+  });
+  // Pretendard에서 잰 캡슐의 실제 폭: 브랜드 글자 + 가격 글자 + 안쪽 여백 34 + 테두리 3.
+  for (const [label, price, cheapest, actual] of [
+    ['GS', 1659, false, 84], ['S-OIL', 1712, false, 98], ['알뜰', 2000, false, 94], ['SK', 1650, true, 110], [undefined, 1712, false, 53],
+  ] as const) {
+    const { width, height } = gasMarkerSize(label, price, cheapest, 1);
+    assert.ok(width >= actual + 2 && width <= actual + 14, `${label} ${width}`);
+    assert.equal(height, 32);
+    const large = gasMarkerSize(label, price, cheapest, 2);
+    assert.ok(large.width > width && large.height >= 47);
+  }
 });
