@@ -1,4 +1,5 @@
-export const SEARCH_AREA_BUTTON_TOP = 62;
+// 검색 바(44)와 재검색 버튼 사이에 8을 둔다.
+export const SEARCH_AREA_BUTTON_OFFSET = 52;
 
 export function getSearchResultsSheetSnapPoints(
   height: number,

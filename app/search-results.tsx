@@ -2,6 +2,7 @@ import { MarkerMotionContext, MarkerMotionHost, useMapMarkerMotion } from '@/com
 import Ionicons from '@expo/vector-icons/Ionicons';
 import GlassButton from '@/components/ui/GlassButton';
 import GlassSurface from '@/components/ui/GlassSurface';
+import { HEADER_CONTROL_SIZE, SEARCH_BAR_SIDE, searchBarTop } from '@/components/navigation/headerSpacing';
 import BackIcon from '@/components/ui/BackIcon';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -56,7 +57,7 @@ import { SEARCH_RESULTS_MIDDLE_SNAP_INDEX, useIOSSearchResultsSheetGestures } fr
 import type { Place, RidingGuideSearchResult } from '@/types';
 import Skeleton from '@/components/ui/Skeleton';
 import { friendlyProviderError, ProviderError } from '@/lib/providerErrors';
-import { getSearchResultsSheetSnapPoints, SEARCH_AREA_BUTTON_TOP } from '@/lib/searchResultsLayout';
+import { getSearchResultsSheetSnapPoints, SEARCH_AREA_BUTTON_OFFSET } from '@/lib/searchResultsLayout';
 
 // 지도에 뿌리는 결과 상한 — 등록 장소가 광범위한 검색어(예: "카페")일 때
 // 마커 폭주를 막는다. 목록도 같은 상한을 쓴다.
@@ -328,7 +329,8 @@ export default function SearchResultsScreen() {
   const [resultsHeight, setResultsHeight] = useState<number | null>(null);
   const [searchAreaButtonHeight, setSearchAreaButtonHeight] = useState(44);
   const screenH = resultsHeight ?? windowH;
-  const searchAreaTop = insets.top + SEARCH_AREA_BUTTON_TOP;
+  const queryBarTop = searchBarTop(Platform.OS, insets.top);
+  const searchAreaTop = queryBarTop + SEARCH_AREA_BUTTON_OFFSET;
   const snapPoints = getSearchResultsSheetSnapPoints(
     screenH, items.length, searchAreaTop + searchAreaButtonHeight,
   );
@@ -642,7 +644,7 @@ export default function SearchResultsScreen() {
       <MarkerMotionHost name={markerMotion.controller.hostName} onLayout={markerMotion.layoutChanged} />
 
       {/* 상단 검색어 바 — 상세 시트가 열려 있으면 결과 목록으로, 아니면 검색 화면으로 */}
-      <GlassSurface interactive style={[styles.queryBar, { top: insets.top + 8, paddingHorizontal: 0, borderRadius: 23 }]}>
+      <GlassSurface interactive style={[styles.queryBar, { top: queryBarTop, paddingHorizontal: 0 }]}>
       {native => <Pressable accessibilityRole="button"
         accessibilityLabel={detailOpen ? '검색 결과 목록으로 돌아가기' : '검색 화면으로 돌아가기'}
         onPress={() => {
@@ -885,13 +887,13 @@ const styles = StyleSheet.create({
   },
   queryBar: {
     position: 'absolute',
-    left: 16,
-    right: 16,
+    left: SEARCH_BAR_SIDE,
+    right: SEARCH_BAR_SIDE,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    height: 46,
-    borderRadius: 14,
+    height: HEADER_CONTROL_SIZE,
+    borderRadius: HEADER_CONTROL_SIZE / 2,
     borderWidth: 1,
     paddingHorizontal: 12,
     shadowColor: '#000',
