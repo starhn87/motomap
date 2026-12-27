@@ -35,5 +35,9 @@ test('결과 지도의 검색 바는 지도와 검색 화면의 바와 같은 �
   assert.equal(SEARCH_AREA_BUTTON_OFFSET, HEADER_CONTROL_SIZE + 8);
   const source = readFileSync('app/search-results.tsx', 'utf8');
   assert.match(source, /top: queryBarTop,/);
+  // 결과가 없거나 실패한 화면의 상단도 바와 같은 자리에 있다.
+  assert.match(source, /paddingTop: queryBarTop,/);
+  assert.match(source, /statusHeader: \{[^}]*paddingHorizontal: SEARCH_BAR_SIDE,/);
+  assert.match(source, /statusBackButton: \{\s+width: HEADER_CONTROL_SIZE,\s+height: HEADER_CONTROL_SIZE,/);
   assert.match(source, /queryBar: \{[^}]*height: HEADER_CONTROL_SIZE,\s+borderRadius: HEADER_CONTROL_SIZE \/ 2,/);
 });

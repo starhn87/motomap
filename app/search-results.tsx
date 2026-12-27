@@ -493,7 +493,7 @@ export default function SearchResultsScreen() {
       style={[
         styles.statusHeader,
         {
-          paddingTop: insets.top + 8,
+          paddingTop: queryBarTop,
           borderBottomColor: colors.border,
         },
       ]}>
@@ -863,14 +863,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: SEARCH_BAR_SIDE,
     paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   statusBackButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: HEADER_CONTROL_SIZE,
+    height: HEADER_CONTROL_SIZE,
+    borderRadius: HEADER_CONTROL_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
