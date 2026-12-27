@@ -64,3 +64,65 @@ test('다 펼친 채 목록을 스크롤하면 시트는 그대로이고, 목록
   assert.equal(drag(HIGH, 200, 0).settled, MIDDLE);
   assert.equal(drag(HIGH, 200, 520, HANDLE).settled, MIDDLE);
 });
+
+type ScrollHandlers = Record<'handleOnScroll' | 'handleOnBeginDrag' | 'handleOnEndDrag' | 'handleOnMomentumEnd',
+  (event: { contentOffset: { y: number } }, context: object) => void>;
+
+/** iOS 스크롤 뷰처럼 최대 위치는 float32로 자르고, 실제 위치는 1/3pt로 반올림하며, scrollTo 안에서 이벤트를 바로 다시 보낸다. */
+function lockedScrollable(contentHeight: number, viewportHeight: number) {
+  const max = Math.fround(contentHeight) - viewportHeight;
+  const pixel = (y: number) => Math.round(y * 3) / 3;
+  const view = { y: pixel(max), scrolls: 0 };
+  const context = {};
+  const contentOffset = { value: 0 };
+  const event = () => ({ contentOffset: { y: view.y } });
+  const { useScrollEventsHandlersDefault } = loadModule<{
+    useScrollEventsHandlersDefault: (ref: object, offset: object) => ScrollHandlers;
+  }>('node_modules/@gorhom/bottom-sheet/src/hooks/useScrollEventsHandlersDefault.ts', {
+    react: { useCallback: (fn: unknown) => fn },
+    'react-native-gesture-handler': { State: { ACTIVE: 4 } },
+    'react-native-reanimated': {
+      scrollTo: (_ref: object, _x: number, y: number) => {
+        const target = Math.min(y, max);
+        if (view.y === target) return;
+        view.scrolls++;
+        view.y = pixel(target);
+        handlers.handleOnScroll(event(), context);
+        handlers.handleOnMomentumEnd(event(), context);
+      },
+    },
+    '../constants': {
+      ANIMATION_STATUS: { RUNNING: 1 }, SCROLLABLE_STATUS: { LOCKED: 0, UNLOCKED: 1 }, SHEET_STATE: { OPENED: 1, EXTENDED: 2, FILL_PARENT: 4 },
+    },
+    './useBottomSheetInternal': {
+      useBottomSheetInternal: () => ({
+        animatedSheetState: { value: 1 }, animatedScrollableStatus: { value: 0 }, animatedHandleGestureState: { value: 0 },
+        animatedScrollableState: { set() {} }, animatedAnimationState: { get: () => ({ status: 0 }) },
+      }),
+    },
+  });
+  const handlers = useScrollEventsHandlersDefault({}, contentOffset);
+  return { handlers, view, context, contentOffset, event };
+}
+
+// 1196⅔는 float32에서 작아져 반올림한 위치가 최대 위치를 넘고, 1196⅓은 커져서 넘지 않는다.
+for (const contentHeight of [1196 + 2 / 3, 1196 + 1 / 3]) {
+  test(`목록 끝까지 내린 뒤 중간 높이에서 끌어도 위치 되돌리기가 스스로를 다시 부르지 않는다 (${contentHeight.toFixed(2)})`, () => {
+    for (const release of ['handleOnEndDrag', 'handleOnMomentumEnd'] as const) {
+      const { handlers, view, context, contentOffset, event } = lockedScrollable(contentHeight, 846);
+      const end = view.y;
+      handlers.handleOnBeginDrag(event(), context);
+      for (const dragged of [end - 12, end + 5, end - 40]) {
+        view.y = dragged;
+        view.scrolls = 0;
+        handlers.handleOnScroll(event(), context);
+        assert.equal(view.y, end);
+        assert.equal(view.scrolls, 1);
+        assert.ok(Math.abs(contentOffset.value - end) < 0.01);
+      }
+      view.y = end - 12;
+      handlers[release](event(), context);
+      assert.equal(view.y, end);
+    }
+  });
+}

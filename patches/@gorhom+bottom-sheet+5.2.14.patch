@@ -16,3 +16,62 @@ index acf3890..4c2c14c 100644
  
          let rawDestinationPosition =
            translationY + context.value.initialPosition;
+diff --git a/node_modules/@gorhom/bottom-sheet/src/hooks/useScrollEventsHandlersDefault.ts b/node_modules/@gorhom/bottom-sheet/src/hooks/useScrollEventsHandlersDefault.ts
+index 7b84480..348c91c 100644
+--- a/node_modules/@gorhom/bottom-sheet/src/hooks/useScrollEventsHandlersDefault.ts
++++ b/node_modules/@gorhom/bottom-sheet/src/hooks/useScrollEventsHandlersDefault.ts
+@@ -11,6 +11,24 @@ import { useBottomSheetInternal } from './useBottomSheetInternal';
+ export type ScrollEventContextType = {
+   initialContentOffsetY: number;
+   shouldLockInitialPosition: boolean;
++  isLocking?: boolean;
++};
++
++// iOS는 scrollTo 안에서 스크롤 이벤트를 바로 다시 보낸다. 목록 끝에서는 되돌릴 위치와 반올림된 실제 위치가 끝내 같지 않을 수
++// 있어, 되돌리는 중에 온 이벤트가 또 되돌리면 스택이 넘쳐 앱이 종료된다.
++const lockScrollable = (
++  scrollableRef: Parameters<ScrollEventsHandlersHookType>[0],
++  lockPosition: number,
++  context: ScrollEventContextType
++) => {
++  'worklet';
++  if (context.isLocking) {
++    return;
++  }
++  context.isLocking = true;
++  // @ts-expect-error
++  scrollTo(scrollableRef, 0, lockPosition, false);
++  context.isLocking = false;
+ };
+ 
+ export const useScrollEventsHandlersDefault: ScrollEventsHandlersHookType = (
+@@ -55,8 +73,7 @@ export const useScrollEventsHandlersDefault: ScrollEventsHandlersHookType = (
+           const lockPosition = context.shouldLockInitialPosition
+             ? (context.initialContentOffsetY ?? 0)
+             : 0;
+-          // @ts-expect-error
+-          scrollTo(scrollableRef, 0, lockPosition, false);
++          lockScrollable(scrollableRef, lockPosition, context);
+           scrollableContentOffsetY.value = lockPosition;
+           return;
+         }
+@@ -104,8 +121,7 @@ export const useScrollEventsHandlersDefault: ScrollEventsHandlersHookType = (
+           const lockPosition = context.shouldLockInitialPosition
+             ? (context.initialContentOffsetY ?? 0)
+             : 0;
+-          // @ts-expect-error
+-          scrollTo(scrollableRef, 0, lockPosition, false);
++          lockScrollable(scrollableRef, lockPosition, context);
+           scrollableContentOffsetY.value = lockPosition;
+           return;
+         }
+@@ -134,8 +150,7 @@ export const useScrollEventsHandlersDefault: ScrollEventsHandlersHookType = (
+           const lockPosition = context.shouldLockInitialPosition
+             ? (context.initialContentOffsetY ?? 0)
+             : 0;
+-          // @ts-expect-error
+-          scrollTo(scrollableRef, 0, lockPosition, false);
++          lockScrollable(scrollableRef, lockPosition, context);
+           scrollableContentOffsetY.value = 0;
+           return;
+         }
