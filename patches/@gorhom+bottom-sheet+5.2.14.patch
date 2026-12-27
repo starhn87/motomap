@@ -1,0 +1,18 @@
+diff --git a/node_modules/@gorhom/bottom-sheet/src/hooks/useGestureEventsHandlersDefault.tsx b/node_modules/@gorhom/bottom-sheet/src/hooks/useGestureEventsHandlersDefault.tsx
+index acf3890..4c2c14c 100644
+--- a/node_modules/@gorhom/bottom-sheet/src/hooks/useGestureEventsHandlersDefault.tsx
++++ b/node_modules/@gorhom/bottom-sheet/src/hooks/useGestureEventsHandlersDefault.tsx
+@@ -375,8 +375,12 @@ export const useGestureEventsHandlersDefault: GestureEventsHandlersHookType =
+           snapPoints.unshift(closedDetentPosition);
+         }
+ 
++        // handleOnChange 는 스크롤이 잠긴 채 시작한 끌기에서 목록 위치를 빼지 않는다. 놓을 때도 같게 본다.
+         const wasGestureHandledByScrollView =
+-          source === GESTURE_SOURCE.CONTENT && scrollableContentOffsetY > 0;
++          source === GESTURE_SOURCE.CONTENT &&
++          scrollableContentOffsetY > 0 &&
++          (context.value.initialPosition === highestSnapPoint ||
++            !context.value.isScrollablePositionLocked);
+ 
+         let rawDestinationPosition =
+           translationY + context.value.initialPosition;
