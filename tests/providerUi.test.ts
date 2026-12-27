@@ -16,7 +16,7 @@ function weatherButton() {
   const module = { exports: {} as { default: (props: Record<string, unknown>) => Element } };
   const scales: { value: number }[] = [];
   const reanimated = {
-    default: { createAnimatedComponent: (value: unknown) => value },
+    default: { View: 'AnimatedView' },
     __esModule: true,
     useSharedValue: (value: number) => { const scale = { value }; scales.push(scale); return scale; },
     useAnimatedStyle: (fn: () => unknown) => fn(),
@@ -37,13 +37,17 @@ function weatherButton() {
     '@/constants/Colors': { light: colors },
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/components/weather/WeatherEmoji': 'WeatherEmoji',
+    '@/components/ui/GlassSurface': 'GlassSurface',
   };
   new Script(code).runInNewContext({ module, exports: module.exports, require: (name: string) => {
     if (name === '@/components/ui/AppText') return dependencies['react-native'];
     if (!(name in dependencies)) throw new Error(`미지정 날씨 버튼 의존성: ${name}`);
     return dependencies[name];
   } });
-  return { render: module.exports.default, scales };
+  const surface = (props: Record<string, unknown>): Element => module.exports.default(props).props.children;
+  // 유리와 불투명 바탕 모두 같은 버튼을 담는다.
+  const render = (props: Record<string, unknown>, glass = false): Element => surface(props).props.children(glass);
+  return { render, surface, scales };
 }
 
 test('날씨 최초 실패·조회 중에도 동일한 버튼 공간과 재시도 상태를 유지한다', () => {
@@ -63,6 +67,18 @@ test('날씨 최초 실패·조회 중에도 동일한 버튼 공간과 재시�
   assert.equal(loading.props.children[1], false);
   assert.equal(loading.props.style[0].width, 52);
   assert.equal(loading.props.style[0].height, 52);
+});
+
+test('날씨 버튼은 유리 위에서도 등급 테두리를 유지하고, 유리가 없으면 이전의 불투명 바탕을 쓴다', () => {
+  const { render, surface } = weatherButton();
+  const props = { weather: { current: { temp: 20, emoji: '☀️' }, gradeColor: 'green' }, open: false };
+  for (const glass of [false, true]) assert.equal(render(props, glass).props.style[1].borderColor, 'green');
+  assert.equal(render({ ...props, failed: true }, true).props.style[1].borderColor, 'transparent');
+  const { circleDiameter, fallbackStyle, homeMap } = surface(props).props;
+  assert.equal(circleDiameter, 52);
+  assert.equal(homeMap, true);
+  assert.equal(fallbackStyle[0].borderWidth, 0);
+  assert.equal(fallbackStyle[1].backgroundColor, 'black');
 });
 
 test('날씨 위치 동의가 빠졌을 때 재시도 대신 위치 설정을 연다', () => {
@@ -95,7 +111,7 @@ test('이전 날씨는 명시적으로 표시하고 상세 토글과 공통 지�
   assert.equal(scales[0].value, 1);
   const cached = render({ weather, failed: true, open: true, onPress: () => opens++ });
   assert.equal(cached.props.children[1].props.children, '이전 예보');
-  assert.equal(cached.props.style[2].borderColor, 'gray');
+  assert.equal(cached.props.style[1].borderColor, 'gray');
   assert.match(cached.props.accessibilityLabel, /이전 예보.*닫기/);
   cached.props.onPress();
   assert.equal(opens, 1);
