@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadModule } from './helpers/loadModule';
 
-function setup({ reduceMotion = false, project = true, platform = 'android', hideSymbols = true } = {}) {
+function setup({ reduceMotion = false, project = true, platform = 'android', hideSymbols = true, bridgeVersion = 135,
+  frameUri = (image: number) => `drawable_${image}` } = {}) {
   const jsx = (type: string, props: Record<string, unknown>) => ({ type, props });
   const changes: (() => void)[] = [];
   const values: unknown[] = [];
@@ -62,7 +63,8 @@ function setup({ reduceMotion = false, project = true, platform = 'android', hid
         });
       },
     },
-    'react-native': { Platform: { OS: platform }, Image: { resolveAssetSource: () => ({ uri: 'bundled_frame' }) } },
+    'react-native': { Platform: { OS: platform }, Image: { resolveAssetSource: (image: number) => ({ uri: frameUri(image) }) } },
+    '@/modules/kakao-navi': { getKakaoNaviCapabilities: () => ({ bridgeVersion }) },
     '@mj-studio/react-native-naver-map': { NaverMapMarkerOverlay: 'Marker' },
     '@/assets/images/markers/blank.png': 3,
     'react-native-reanimated': { useReducedMotion: () => reduceMotion },
@@ -88,7 +90,7 @@ function setup({ reduceMotion = false, project = true, platform = 'android', hid
     onTap() {},
     caption: { text: '장소', textSize: 12, minZoom: 8, offset: 3 } };
   const pin = { ...point, image: 2, width: 38, height: 44, isHideCollidedSymbols: hideSymbols,
-    caption: { text: '장소', textSize: 13 } };
+    zIndex: 100, caption: { text: '장소', textSize: 13 } };
   function renderInstance(element: any) {
     for (let i = 0; i < 8; i++) {
       cursor = 0;
@@ -111,6 +113,11 @@ function setup({ reduceMotion = false, project = true, platform = 'android', hid
   return {
     render: (selected: boolean, animateSelection = true, morphOnMap = false) =>
       renderInstance(render({ circle, pin, selected, animateSelection, morphOnMap })),
+    morph(selected: boolean) {
+      cursor = 0;
+      const element = render({ circle, pin, selected, morphOnMap: true });
+      return element.type(element.props).props;
+    },
     poi: (selected: boolean) => renderInstance({ type: SelectedPoiMarker,
       props: { marker: selected ? { ...pin, source: pin.image, caption: undefined } : null } }),
     settle() { Array.from(timer.values()).at(-1)?.(); },
@@ -193,6 +200,34 @@ test('안드로이드 등록 장소의 원형과 핀이 지도에서 동시에 �
   }
   assert.equal(old.render(true, false, true).marker.props.image, 2);
   assert.equal(next.render(false, false, true).marker.props.image, 1);
+});
+
+test('native136 안드로이드는 목표 모양만 한 번 보내고 지도 마커의 기본 크기와 충돌 영역은 그대로 둔다', () => {
+  const f = setup({ bridgeVersion: 136 });
+  const circle = f.morph(false);
+  const pin = f.morph(true);
+  const { morph, onTap, ...base } = circle;
+  const { morph: selected, onTap: _, ...selectedBase } = pin;
+
+  assert.deepEqual(selectedBase, base, '선택해도 원형의 크기와 이미지를 다시 보내지 않는다');
+  assert.deepEqual([base.width, base.height, base.image, base.isHideCollidedSymbols], [30, 30, 1, true]);
+  assert.deepEqual({ ...morph, images: [...morph.images] }, {
+    images: ['drawable_1', 'drawable_4', 'drawable_5', 'drawable_6', 'drawable_2'],
+    selected: false, duration: 140, width: 38, height: 44, anchorY: 1 - 15 / 44, zIndex: 100,
+  });
+  assert.deepEqual({ ...selected, images: [...selected.images] }, { ...morph, images: [...morph.images], selected: true });
+});
+
+test('native136에서도 동작 줄이기와 포커스 없는 지도는 전환 없이 최종 모양을 보낸다', () => {
+  assert.equal(setup({ bridgeVersion: 136, reduceMotion: true }).morph(true).morph.duration, 0);
+  assert.equal(setup({ bridgeVersion: 136, project: false }).morph(true).morph.duration, 0);
+});
+
+test('native135 이하, 내려받은 그림, iOS에는 네이티브 전환을 보내지 않는다', () => {
+  for (const options of [{ bridgeVersion: 135 }, { bridgeVersion: 136, frameUri: () => 'file:///frame.png' },
+    { bridgeVersion: 136, platform: 'ios' }]) {
+    assert.equal(setup(options).render(true, true, true).marker.props.morph, undefined);
+  }
 });
 
 test('iOS는 같은 모션에서 선택을 되돌리고 늦게 끝난 이전 방향은 반영하지 않는다', async () => {

@@ -3,6 +3,7 @@ import { Image, Platform } from 'react-native';
 import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 import { useReducedMotion } from 'react-native-reanimated';
 import { MARKER_MORPH_IMAGES } from '@/constants/markerMorphImages';
+import { getKakaoNaviCapabilities } from '@/modules/kakao-navi';
 
 import { markerGlyph, MARKER_TRANSITION_MS, MarkerMotionContext, MarkerMotionSprite, PoiMarkerSprite, type Marker, type MarkerGlyph, type MarkerMotion, type MarkerScreenPoint } from './MarkerMotion';
 
@@ -10,6 +11,9 @@ const PIN_ANCHOR = { x: 0.5, y: 1 };
 const CIRCLE_ANCHOR = { x: 0.5, y: 0.5 };
 const BLANK_ICON = require('@/assets/images/markers/blank.png');
 const NATIVE_ICON_SETTLE_MS = Platform.OS === 'android' ? 144 : 64;
+
+// 지도 마커가 중간 그림을 직접 재생하는 빌드. 이전 빌드에서는 JS가 그림을 바꾼다.
+const NATIVE_MORPH = Platform.OS === 'android' && getKakaoNaviCapabilities().bridgeVersion >= 136;
 
 function useMarkerSelection(key: string, marker: Marker, animateSelection: boolean) {
   const controller = useContext(MarkerMotionContext);
@@ -167,6 +171,27 @@ function OnMapMarkerSelection({ circle, pin, selected, frames }: {
   );
 }
 
+// 선택이 바뀐 렌더에서 목표만 보낸다. 크기, 이미지, 심벌 충돌 영역은 지도 마커가 그림에 맞춰 바꾼다.
+function NativeMorphMarkerSelection({ circle, pin, selected, images }: {
+  circle: Marker; pin: Marker & { width: number; height: number }; selected: boolean; images: string[];
+}) {
+  const controller = useContext(MarkerMotionContext);
+  const reduceMotion = useReducedMotion();
+  return (
+    <NaverMapMarkerOverlay {...circle}
+      onTap={selected ? pin.onTap : circle.onTap}
+      morph={{
+        images,
+        selected,
+        duration: controller && !reduceMotion ? MARKER_TRANSITION_MS : 0,
+        width: pin.width,
+        height: pin.height,
+        anchorY: pin.anchor?.y ?? 1,
+        zIndex: pin.zIndex ?? 0,
+      }} />
+  );
+}
+
 function IosMarkerSelection({ circle, pin, selected }: { circle: Marker; pin: Marker; selected: boolean }) {
   const controller = useContext(MarkerMotionContext);
   const reduceMotion = useReducedMotion();
@@ -257,7 +282,7 @@ function IosMarkerSelection({ circle, pin, selected }: { circle: Marker; pin: Ma
 
 export default function PlaceMarkerTransition({ circle, pin, selected, animateSelection = true, morphOnMap }: {
   circle: Marker & { height: number };
-  pin: Marker & { height: number };
+  pin: Marker & { width: number; height: number };
   selected: boolean;
   animateSelection?: boolean;
   morphOnMap?: boolean;
@@ -279,6 +304,10 @@ export default function PlaceMarkerTransition({ circle, pin, selected, animateSe
     // 다운로드된 이미지는 SDK가 비동기로 읽으므로 내장 drawable일 때만 지도에서 모프한다.
     const uri = frames && Image.resolveAssetSource(frames[0])?.uri;
     if (frames && uri && !uri.includes(':')) {
+      if (NATIVE_MORPH) {
+        const images = [circle.image, ...frames, pin.image].map(image => Image.resolveAssetSource(image).uri);
+        return <NativeMorphMarkerSelection circle={circleMarker} pin={pinMarker} selected={selected} images={images} />;
+      }
       return <OnMapMarkerSelection circle={circleMarker} pin={pinMarker} selected={selected} frames={frames} />;
     }
   }
