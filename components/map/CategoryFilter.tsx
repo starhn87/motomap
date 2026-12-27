@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import CategoryIcon from '@/components/ui/CategoryIcon';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import Animated, {
   useAnimatedStyle,
@@ -16,6 +16,9 @@ import { track } from '@/lib/analytics';
 import { HOME_MAP_FONT_SCALE_LIMIT } from '@/lib/typographySizing';
 import type { PlaceCategory } from '@/types';
 import Ionicons from '@expo/vector-icons/Ionicons';
+
+// Android는 가장 큰 2배에서도 다 들어가므로 줄이지 않는다.
+const FONT_SCALE_LIMIT = Platform.OS === 'ios' ? HOME_MAP_FONT_SCALE_LIMIT : undefined;
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -85,7 +88,7 @@ function FilterChip({
           : <CategoryIcon category={categoryKey} size={15} color={color} />}
       </View>
       <Text
-        maxFontSizeMultiplier={HOME_MAP_FONT_SCALE_LIMIT}
+        maxFontSizeMultiplier={FONT_SCALE_LIMIT}
         style={[
           styles.chipLabel,
           { color: isActive ? '#FFFFFF' : colors.text },
@@ -134,7 +137,7 @@ function RiderShareFilterChip({ isActive, onPress }: { isActive: boolean; onPres
         size={16}
         color={labelColor}
       />
-      <Text maxFontSizeMultiplier={HOME_MAP_FONT_SCALE_LIMIT} style={[styles.chipLabel, { color: labelColor }]}>
+      <Text maxFontSizeMultiplier={FONT_SCALE_LIMIT} style={[styles.chipLabel, { color: labelColor }]}>
         추천 장소
       </Text>
     </AnimatedPressable>
@@ -199,7 +202,7 @@ export default function CategoryFilter({ actions }: { actions?: ReactNode }) {
               size={16}
               color={premiumGasOnly ? colors.background : colors.text}
             />
-            <Text numberOfLines={1} maxFontSizeMultiplier={HOME_MAP_FONT_SCALE_LIMIT} style={[styles.chipLabel, { flexShrink: 1, color: premiumGasOnly ? colors.background : colors.text }]}>
+            <Text numberOfLines={1} maxFontSizeMultiplier={FONT_SCALE_LIMIT} style={[styles.chipLabel, { flexShrink: 1, color: premiumGasOnly ? colors.background : colors.text }]}>
               고급휘발유만
             </Text>
           </Pressable>}

@@ -73,7 +73,8 @@ test('지도 위 검색창과 필터 글자는 일반 설정의 가장 큰 글�
   assert.ok(sizing.HOME_MAP_FONT_SCALE_LIMIT > 1.353);
   for (const file of ['components/search/SearchEntry.tsx', 'components/map/CategoryFilter.tsx']) {
     const source = readFileSync(file, 'utf8');
-    assert.equal(source.match(/<Text\b/g)?.length, source.match(/maxFontSizeMultiplier=\{HOME_MAP_FONT_SCALE_LIMIT\}/g)?.length, file);
+    assert.equal(source.match(/<Text\b/g)?.length, source.match(/maxFontSizeMultiplier=\{FONT_SCALE_LIMIT\}/g)?.length, file);
+    assert.match(source, /FONT_SCALE_LIMIT = Platform\.OS === 'ios' \? HOME_MAP_FONT_SCALE_LIMIT : undefined/);
   }
 });
 

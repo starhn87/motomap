@@ -30,7 +30,7 @@ test('지도 검색 진입은 regular Glass이며 불투명 배경 없이 검색
   const calls: string[] = [];
   const module = loadModule<any>('components/search/SearchEntry.tsx', {
     'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react-native': { View: 'View', Text: 'Text', Pressable: 'Button', StyleSheet: { create: (s: any) => s, hairlineWidth: 0.5 } },
+    'react-native': { Platform: { OS: 'ios' }, View: 'View', Text: 'Text', Pressable: 'Button', StyleSheet: { create: (s: any) => s, hairlineWidth: 0.5 } },
     '@expo/vector-icons/Ionicons': exported('Icon'), 'expo-router': { router: { push: (path: string) => calls.push(path) } },
     '@/constants/Colors': exported({ light: { background: '#FFFFFF', border: '#EEE' } }),
     '@/components/useColorScheme': { useColorScheme: () => 'light' }, '@/hooks/useVoiceSearch': { useVoiceSearch: () => ({ listening: false, toggle: () => calls.push('voice') }) },

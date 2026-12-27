@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable, StyleSheet } from 'react-native';
+import { Platform, Pressable, StyleSheet } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { router } from 'expo-router';
 
@@ -9,6 +9,9 @@ import { useVoiceSearch } from '@/hooks/useVoiceSearch';
 import { createAnalyticsId, track } from '@/lib/analytics';
 import { HOME_MAP_FONT_SCALE_LIMIT } from '@/lib/typographySizing';
 import GlassSurface from '@/components/ui/GlassSurface';
+
+// Android는 가장 큰 2배에서도 다 들어가므로 줄이지 않는다.
+const FONT_SCALE_LIMIT = Platform.OS === 'ios' ? HOME_MAP_FONT_SCALE_LIMIT : undefined;
 
 // 지도 위 검색바 모양의 진입 버튼 — 탭하면 검색 전용 화면(/search)으로 전환된다.
 // 오른쪽 끝 마이크는 검색 화면을 거치지 않고 여기서 바로 말하기 위한 것.
@@ -46,7 +49,7 @@ export default function SearchEntry() {
         style={({ pressed }) => [styles.entry, { opacity: pressed && !native ? 0.7 : 1 }]}>
         <Ionicons name="search" size={17} color={colors.text} style={styles.searchIcon} />
         <Text
-          maxFontSizeMultiplier={HOME_MAP_FONT_SCALE_LIMIT}
+          maxFontSizeMultiplier={FONT_SCALE_LIMIT}
           style={[styles.placeholder, { color: listening ? colors.tint : colors.text }]}>
           {listening ? '듣고 있어요…' : '장소, 라이딩 검색'}
         </Text>

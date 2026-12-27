@@ -25,7 +25,7 @@ function base(scheme: 'light' | 'dark') {
   return {
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
     react: { useEffect: (run: () => void) => run() },
-    'react-native': { View: 'View', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text',
+    'react-native': { Platform: { OS: 'ios' }, View: 'View', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text',
       StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 0.5 } },
     'react-native-reanimated': { ...exported({ createAnimatedComponent: (value: unknown) => value, View: 'AnimatedView' }),
       useAnimatedStyle: (style: () => unknown) => style(),
