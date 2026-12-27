@@ -26,7 +26,7 @@ class KakaoNaviModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("KakaoNavi")
-    Constant("bridgeVersion") { 136 }
+    Constant("bridgeVersion") { 137 }
     Constant("features") {
       listOf("android_live_guidance", "location_privacy_stop", "guide_web_bottom", "guide_arrival_record", "guide_route_editing", "guide_lookup_overlay",
         "guide_poi_tap", "guide_poi_sheet_update", "guide_via_tap")
