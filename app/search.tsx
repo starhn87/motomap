@@ -47,6 +47,7 @@ import { useThemeStore } from '@/stores/useThemeStore';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
 import { createAnalyticsId, track } from '@/lib/analytics';
 import Collapsible from '@/components/ui/Collapsible';
+import { IOS_SEARCH_BAR } from '@/components/navigation/headerSpacing';
 import Skeleton from '@/components/ui/Skeleton';
 import {
   loadRecentSearches,
@@ -625,21 +626,21 @@ export default function SearchScreen() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: isIOS ? IOS_SEARCH_BAR.top : insets.top }]}>
       {/* 검색 입력 바 */}
       {isAndroid ? (
         <AndroidSearchBar onBack={() => router.back()} onVoice={toggleVoice} listening={listening}
           onClear={canClearQuery ? () => { openingRef.current = null; setQuery(''); inputRef.current?.focus(); } : undefined}>
           {input}
         </AndroidSearchBar>
-      ) : <View style={styles.searchBarRow}>
+      ) : <View style={[styles.searchBarRow, isIOS && styles.iosSearchBarRow]}>
         {!isIOS && (
           <GlassButton accessibilityRole="button" accessibilityLabel="뒤로 가기" onPress={() => router.back()} style={styles.backButton}>
             <BackIcon size={24} color={colors.text} />
           </GlassButton>
         )}
         <GlassSurface style={[styles.inputContainer, isIOS && styles.iosInputContainer]}>
-          {isIOS && <Ionicons name="search" size={17} color={colors.textSecondary} accessible={false} />}
+          {isIOS && <Ionicons name="search" size={16} color={colors.textSecondary} accessible={false} />}
           {input}
           {/* 인식 중에는 숨긴다 — 다음 중간 결과가 어차피 덮어써서 지운 게 무의미하다 */}
           {!isIOS && canClearQuery && (
@@ -936,6 +937,8 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     gap: 8,
   },
+  // 지도 화면의 검색 바와 같은 위치와 폭(SEARCH-046)
+  iosSearchBarRow: { paddingTop: 0, paddingHorizontal: IOS_SEARCH_BAR.side, gap: IOS_SEARCH_BAR.gap },
   backButton: {
     width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
   },
@@ -951,7 +954,7 @@ const styles = StyleSheet.create({
     paddingRight: 0,
     minHeight: 44,
     height: 'auto',
-    gap: 6,
+    gap: 8,
   },
   input: {
     flex: 1,

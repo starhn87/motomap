@@ -5,6 +5,7 @@ import test from 'node:test';
 import { Script } from 'node:vm';
 import { transformSync } from 'esbuild';
 import ts from 'typescript';
+import { IOS_SEARCH_BAR } from '../components/navigation/headerSpacing';
 import { loadModule } from './helpers/loadModule';
 
 const require = createRequire(import.meta.url);
@@ -64,7 +65,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
   const jsx = (type: string, props: unknown, key?: string) => ({ type, props, key });
   new Script(code).runInNewContext({
     module, exports: module.exports, require: () => ({ jsx, jsxs: jsx }),
-    StyleSheet: { create: (style: unknown) => style },
+    StyleSheet: { create: (style: unknown) => style }, IOS_SEARCH_BAR,
     Animated: { View: 'AnimatedView' }, AnimatedPressable: 'AnimatedPressable', Pressable: 'Pressable',
     View: 'View', Text: 'Text', ActivityIndicator: 'Spinner', Ionicons: 'Icon', GasStationMarker: 'GasStationMarker',
     FadeIn: { duration: () => ({}) }, useAnimatedStyle: (fn: () => unknown) => fn(),

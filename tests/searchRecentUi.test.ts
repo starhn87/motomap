@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { IOS_SEARCH_BAR } from '../components/navigation/headerSpacing';
 import { loadModule } from './helpers/loadModule';
 
 const external = { type: 'kakao', name: '테스트 카페', address: '테스트 주소', latitude: 37, longitude: 127 };
@@ -67,6 +68,7 @@ function setup(platform: 'ios' | 'android', stored: unknown[] = [external], reco
     },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0 }) },
     '@/components/search/AndroidSearchBar': { __esModule: true, default: 'AndroidSearchBar' },
+    '@/components/navigation/headerSpacing': { IOS_SEARCH_BAR },
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/constants/categories': {}, '@/constants/course': {},
@@ -286,4 +288,17 @@ test('추천 장소 응답이 끝내 오지 않아도 잠시 뒤 최근 검색�
   app.elapse();
   assert.ok(!skeleton());
   assert.ok(app.render().some(node => node.props.children === external.name));
+});
+
+test('iPhone 검색 화면의 검색 바는 지도 화면과 같은 자리와 폭을 쓰고, Android는 상태바 아래에 둔다', () => {
+  const flat = (style: any) => Object.assign({}, ...[style].flat(3).filter(Boolean));
+  const ios = setup('ios').render();
+  assert.equal(flat(ios[0].props.style).paddingTop, IOS_SEARCH_BAR.top);
+  const row = flat(ios.find(node => flat(node.props.style).paddingHorizontal === IOS_SEARCH_BAR.side)!.props.style);
+  assert.equal(row.paddingTop, 0);
+  assert.equal(row.gap, IOS_SEARCH_BAR.gap);
+  assert.equal(flat(setup('android').render()[0].props.style).paddingTop, 0);
+  const map = readFileSync('components/map/MapHome.tsx', 'utf8');
+  assert.match(map, /: IOS_SEARCH_BAR\.top;/);
+  assert.match(map, /paddingHorizontal: IOS_SEARCH_BAR\.side/);
 });
