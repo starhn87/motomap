@@ -296,13 +296,13 @@ test('홈 지도 복귀 덮개는 보이는 선택, 필터, 테마, 이동 요�
     ts.isVariableDeclaration(node) && node.name.getText() === 'returnCoverKey' ? node.initializer : undefined);
   const base = {
     android: true, overlay: false, colorScheme: 'light', activeFilter: null, premiumGasOnly: false, showRiderShares: false,
-    showFavorites: true, selectedPlaceId: null, tempPlace: null, overlayParams: {},
+    showFavorites: true, selectedPlaceId: null, selectedStation: null, tempPlace: null, overlayParams: {},
   };
   const key = (change: object) => evaluate<string | undefined>(source, { ...base, ...change })();
   assert.equal(key({}), key({}));
   for (const change of [
     { colorScheme: 'dark' }, { activeFilter: 'gas_station' }, { premiumGasOnly: true }, { showRiderShares: true },
-    { showFavorites: false }, { selectedPlaceId: 'place-1' }, { tempPlace: { latitude: 37, longitude: 127 } },
+    { showFavorites: false }, { selectedPlaceId: 'place-1' }, { selectedStation: { id: 'gas-1' } }, { tempPlace: { latitude: 37, longitude: 127 } },
     { overlayParams: { focusTs: '1' } },
   ]) assert.notEqual(key(change), key({}), JSON.stringify(change));
   assert.equal(key({ android: false }), undefined, 'iOS는 쓰지 않는다');

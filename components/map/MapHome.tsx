@@ -967,7 +967,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   // 검색이나 상세에서 돌아올 때 지도가 다시 그려지는 동안 떠나기 전 그림을 덮는다(Android).
   // 지도에 보이는 선택, 필터, 테마가 달라졌거나 다른 곳으로 이동해 돌아오면 덮지 않는다.
   const returnCoverKey = !android || overlay ? undefined : [
-    colorScheme, activeFilter, premiumGasOnly, showRiderShares, showFavorites, selectedPlaceId,
+    colorScheme, activeFilter, premiumGasOnly, showRiderShares, showFavorites, selectedPlaceId, selectedStation?.id,
     tempPlace && `${tempPlace.latitude},${tempPlace.longitude}`, overlayParams.focusTs,
   ].join('|');
 
