@@ -291,6 +291,24 @@ test('홈 지도 복귀 가림은 네이티브 렌더 완료로 닫히고 지원
   assert.equal(timer, undefined);
 });
 
+test('홈 지도 복귀 덮개는 보이는 선택, 필터, 테마, 이동 요청이 달라지면 옛 그림을 쓰지 않는다', () => {
+  const source = findSource('components/map/MapHome.tsx', node =>
+    ts.isVariableDeclaration(node) && node.name.getText() === 'returnCoverKey' ? node.initializer : undefined);
+  const base = {
+    android: true, overlay: false, colorScheme: 'light', activeFilter: null, premiumGasOnly: false, showRiderShares: false,
+    showFavorites: true, selectedPlaceId: null, tempPlace: null, overlayParams: {},
+  };
+  const key = (change: object) => evaluate<string | undefined>(source, { ...base, ...change })();
+  assert.equal(key({}), key({}));
+  for (const change of [
+    { colorScheme: 'dark' }, { activeFilter: 'gas_station' }, { premiumGasOnly: true }, { showRiderShares: true },
+    { showFavorites: false }, { selectedPlaceId: 'place-1' }, { tempPlace: { latitude: 37, longitude: 127 } },
+    { overlayParams: { focusTs: '1' } },
+  ]) assert.notEqual(key(change), key({}), JSON.stringify(change));
+  assert.equal(key({ android: false }), undefined, 'iOS는 쓰지 않는다');
+  assert.equal(key({ overlay: true }), undefined, '미리보기 위 지도는 쓰지 않는다');
+});
+
 test('Android 홈은 나타남 이벤트가 오지 않아도 대기를 끝내고 이벤트가 먼저 오면 다시 열지 않는다', () => {
   const source = findSource('components/map/MapHome.tsx', node =>
     ts.isArrowFunction(node) && ts.isBlock(node.body) &&

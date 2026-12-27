@@ -45,6 +45,213 @@ index 0000000..5540773
 +    const val EVENT_NAME = "topTapSymbol"
 +  }
 +}
+diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapReturnCover.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapReturnCover.kt
+new file mode 100644
+index 0000000..bf13bcf
+--- /dev/null
++++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapReturnCover.kt
+@@ -0,0 +1,201 @@
++package com.mjstudio.reactnativenavermap.mapview
++
++import android.graphics.Bitmap
++import android.os.Handler
++import android.os.HandlerThread
++import android.view.Choreographer
++import android.view.PixelCopy
++import android.view.SurfaceView
++import android.view.View
++import android.view.ViewGroup
++import android.widget.FrameLayout
++import android.widget.ImageView
++import com.naver.maps.geometry.LatLng
++import com.naver.maps.map.CameraPosition
++import com.naver.maps.map.NaverMap
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
++import kotlin.math.abs
++
++/**
++ * 다른 화면이 덮이면 지도 뷰가 창에서 떨어지며 SDK가 그림 자료를 모두 버려, 돌아올 때 타일을 다 그릴 때까지 바탕이 빈다.
++ * 떠나기 직전의 지도 한 장만 들고 있다가, 돌아온 지도가 다 그려질 때까지 지도 자리에만 덮고 바로 버린다.
++ */
++internal class RNCNaverMapReturnCover(
++  private val parent: FrameLayout,
++) {
++  private class Shot(
++    val bitmap: Bitmap,
++    val key: String,
++    val camera: CameraPosition,
++  )
++
++  /**
++   * 지도에 보이는 선택, 필터, 테마를 묶은 값. 비어 있으면 쓰지 않는다. 떠난 사이 바뀌면 옛 그림을 버리고,
++   * 돌아온 뒤 마커를 누르는 등으로 바뀌면 바탕이 준비되는 대로 걷는다.
++   */
++  var key: String? = null
++    set(value) {
++      if (field == value) return
++      field = value
++      if (view == null || tilesReady) clear() else hurried = true
++    }
++
++  private var shot: Shot? = null
++  private var view: ImageView? = null
++  private var map: NaverMap? = null
++
++  private var tilesReady = false
++  private var labelsFading = false
++  private var hurried = false
++
++  // SDK는 타일을 다 그린 뒤 지명을 서서히 띄우며, 그동안 stable을 false로 알린다. 지명까지 나온 뒤 걷어야 글자가 깜빡이지 않는다.
++  private val onRendered =
++    NaverMap.OnMapRenderedListener { fully, stable ->
++      if (fully) tilesReady = true
++      if (tilesReady) {
++        parent.removeCallbacks(onSettled)
++        when {
++          hurried -> afterFrames(2)
++          !stable -> labelsFading = true
++          labelsFading -> afterFrames(2)
++          else -> parent.postDelayed(onSettled, SETTLE_MS)
++        }
++      }
++    }
++  private val onSettled = Runnable { clear() }
++  private val onCamera = NaverMap.OnCameraChangeListener { _, _ -> follow() }
++  private val onTimeout = Runnable { clear() }
++
++  /** 지도를 멈추기 전에 부른다. 덮개가 아직 있으면 지도가 덜 그려진 것이라 들고 있던 그림을 그대로 쓴다. */
++  fun capture(map: NaverMap) {
++    val key = key ?: return
++    if (view != null) return
++    shot = null
++    val surface = findSurface(parent) ?: return
++    if (!map.isFullyRendered || surface.width <= 0 || surface.height <= 0 || !surface.holder.surface.isValid) return
++    val bitmap =
++      try {
++        Bitmap.createBitmap(surface.width, surface.height, Bitmap.Config.ARGB_8888)
++      } catch (_: OutOfMemoryError) {
++        return
++      }
++    val copied = CountDownLatch(1)
++    var result = PixelCopy.ERROR_UNKNOWN
++    try {
++      PixelCopy.request(surface, bitmap, {
++        result = it
++        copied.countDown()
++      }, COPY_HANDLER)
++      // 이 함수가 끝나면 지도의 그림 버퍼가 사라지므로 잠깐 기다린다.
++      if (!copied.await(COPY_WAIT_MS, TimeUnit.MILLISECONDS) || result != PixelCopy.SUCCESS) return
++    } catch (_: IllegalArgumentException) {
++      return
++    }
++    shot = Shot(bitmap, key, map.cameraPosition)
++  }
++
++  /** 지도가 다시 붙을 때 부른다. */
++  fun show(map: NaverMap) {
++    val shot = shot ?: return
++    if (view != null) removeView()
++    if (shot.key != key || shot.bitmap.width != parent.width || shot.bitmap.height != parent.height) {
++      this.shot = null
++      return
++    }
++    val cover =
++      ImageView(parent.context).apply {
++        setImageBitmap(shot.bitmap)
++        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
++      }
++    parent.addView(cover)
++    cover.measure(
++      View.MeasureSpec.makeMeasureSpec(parent.width, View.MeasureSpec.EXACTLY),
++      View.MeasureSpec.makeMeasureSpec(parent.height, View.MeasureSpec.EXACTLY),
++    )
++    cover.layout(0, 0, parent.width, parent.height)
++    view = cover
++    tilesReady = false
++    labelsFading = false
++    hurried = false
++    this.map = map
++    map.addOnMapRenderedListener(onRendered)
++    map.addOnCameraChangeListener(onCamera)
++    parent.postDelayed(onTimeout, TIMEOUT_MS)
++    follow()
++  }
++
++  /** 떨어질 때 부른다. 덮개만 치우고 그림은 돌아올 때까지 둔다. */
++  fun hide() {
++    if (view != null) removeView()
++  }
++
++  fun clear() {
++    hide()
++    shot = null
++  }
++
++  // 렌더 알림은 화면에 올리기 직전에 온다. 두 프레임 뒤에 걷어 덜 그려진 지도가 비치지 않게 한다.
++  private fun afterFrames(count: Int) {
++    val target = view ?: return
++    Choreographer.getInstance().postFrameCallback {
++      if (view !== target) return@postFrameCallback
++      if (count > 1) afterFrames(count - 1) else clear()
++    }
++  }
++
++  // 돌아오자마자 내 위치를 따라가거나 끌면 그림도 지도와 같이 옮긴다. 확대나 회전, 먼 이동은 옛 그림을 걷는다.
++  private fun follow() {
++    val shot = shot ?: return
++    val cover = view ?: return
++    val map = map ?: return
++    val now = map.cameraPosition
++    val before = shot.camera
++    if (abs(now.zoom - before.zoom) > 0.001 || abs(now.tilt - before.tilt) > 0.01 || abs(now.bearing - before.bearing) > 0.01) {
++      clear()
++      return
++    }
++    val moved = map.projection.toScreenLocation(LatLng(before.target.latitude, before.target.longitude))
++    val center = map.projection.toScreenLocation(LatLng(now.target.latitude, now.target.longitude))
++    val x = moved.x - center.x
++    val y = moved.y - center.y
++    if (abs(x) > parent.width / 2f || abs(y) > parent.height / 2f) {
++      clear()
++      return
++    }
++    cover.translationX = x
++    cover.translationY = y
++  }
++
++  private fun removeView() {
++    parent.removeCallbacks(onTimeout)
++    parent.removeCallbacks(onSettled)
++    map?.removeOnMapRenderedListener(onRendered)
++    map?.removeOnCameraChangeListener(onCamera)
++    map = null
++    view?.also {
++      it.setImageDrawable(null)
++      parent.removeView(it)
++    }
++    view = null
++  }
++
++  private fun findSurface(group: ViewGroup): SurfaceView? {
++    for (i in 0 until group.childCount) {
++      when (val child = group.getChildAt(i)) {
++        is SurfaceView -> return child
++        is ViewGroup -> findSurface(child)?.also { return it }
++      }
++    }
++    return null
++  }
++
++  private companion object {
++    const val COPY_WAIT_MS = 100L
++    const val TIMEOUT_MS = 3_000L
++
++    // 지명이 없는 곳에서는 지명 단계가 오지 않는다.
++    const val SETTLE_MS = 200L
++    val COPY_HANDLER by lazy { Handler(HandlerThread("RNCNaverMapReturnCover").apply { start() }.looper) }
++  }
++}
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapView.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapView.kt
 index 40f7571..b7be5d0 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapView.kt
@@ -84,7 +291,7 @@ index 40f7571..b7be5d0 100644
  
      // Set up a parent view for triggering visibility in subviews that depend on it.
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt
-index c92093f..6bb3dfd 100644
+index c92093f..19d51be 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt
 +++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt
 @@ -6,6 +6,7 @@ import android.view.View
@@ -146,7 +353,22 @@ index c92093f..6bb3dfd 100644
    }
  
    @ReactProp(name = "isLiteModeEnabled")
-@@ -737,8 +751,8 @@ class RNCNaverMapViewManager(
+@@ -516,6 +530,14 @@ class RNCNaverMapViewManager(
+     value: Boolean,
+   ) = view.withMap { it.uiSettings.isStopGesturesEnabled = value }
+ 
++  @ReactProp(name = "returnCoverKeyAndroid")
++  override fun setReturnCoverKeyAndroid(
++    view: RNCNaverMapViewWrapper?,
++    value: String?,
++  ) {
++    view?.setReturnCoverKey(value)
++  }
++
+   @ReactProp(name = "isUseTextureViewAndroid")
+   override fun setIsUseTextureViewAndroid(
+     view: RNCNaverMapViewWrapper?,
+@@ -737,8 +759,8 @@ class RNCNaverMapViewManager(
            surfaceId,
            reactTag,
            isValid,
@@ -158,7 +380,7 @@ index c92093f..6bb3dfd 100644
        }
      }
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt
-index 2a49dc5..7baca62 100644
+index 2a49dc5..2780b39 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt
 +++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt
 @@ -8,7 +8,9 @@ import android.view.MotionEvent
@@ -171,18 +393,33 @@ index 2a49dc5..7baca62 100644
  import com.facebook.react.uimanager.ThemedReactContext
  import com.mjstudio.reactnativenavermap.util.debugE
  import com.naver.maps.map.MapView
-@@ -27,7 +29,6 @@ class RNCNaverMapViewWrapper(
+@@ -27,8 +29,8 @@ class RNCNaverMapViewWrapper(
  
    private var isResumed = false
    private var destroyed = false
 -  private var lifecycleObserverAttached = false
    private var currentLifecycleOwner: LifecycleOwner? = null
++  private val returnCover = RNCNaverMapReturnCover(this)
  
    init {
-@@ -53,6 +54,12 @@ class RNCNaverMapViewWrapper(
+     mapView = RNCNaverMapView(reactContext, mapOptions)
+@@ -47,12 +49,25 @@ class RNCNaverMapViewWrapper(
+   override fun onPause(owner: LifecycleOwner) {
+     synchronized(this@RNCNaverMapViewWrapper) {
+       if (isResumed && !destroyed) {
++        mapView?.withExistingMap(returnCover::capture)
+         mapView?.onPause()
+         isResumed = false
+       }
      }
    }
  
++  // 앱을 뒤에 둘 때는 뷰가 붙은 채여서 돌아와도 지도가 바로 보인다. 그림을 들고 있지 않는다.
++  // 다른 화면이 덮일 때도 멈춘 다음에 떨어지므로 잠시 뒤에 확인한다.
++  override fun onStop(owner: LifecycleOwner) {
++    postDelayed({ if (isAttachedToWindow && !isResumed) returnCover.clear() }, 1_000)
++  }
++
 +  override fun onDestroy(owner: LifecycleOwner) {
 +    if (currentLifecycleOwner === owner) {
 +      detachLifecycleObserver()
@@ -192,7 +429,21 @@ index 2a49dc5..7baca62 100644
    override fun onAttachedToWindow() {
      super.onAttachedToWindow()
      debugE("attachedToWindow start isCreated=$isCreated destroyed=$destroyed hasState=${savedState != null}")
-@@ -101,17 +108,16 @@ class RNCNaverMapViewWrapper(
+@@ -77,6 +92,7 @@ class RNCNaverMapViewWrapper(
+       }
+     }
+ 
++    if (!destroyed) mapView?.withExistingMap(returnCover::show)
+     attachLifecycleObserver()
+     setupLayoutHack()
+   }
+@@ -96,25 +112,29 @@ class RNCNaverMapViewWrapper(
+       )
+     }
+ 
++    returnCover.hide()
+     super.onDetachedFromWindow()
+     detachLifecycleObserver()
    }
  
    private fun attachLifecycleObserver() {
@@ -216,6 +467,21 @@ index 2a49dc5..7baca62 100644
      currentLifecycleOwner = null
    }
  
++  fun setReturnCoverKey(key: String?) {
++    returnCover.key = key?.ifEmpty { null }
++  }
++
+   @Synchronized
+   fun doDestroy() {
+     debugE("doDestroy called destroyed=$destroyed")
+@@ -122,6 +142,7 @@ class RNCNaverMapViewWrapper(
+       return
+     }
+     destroyed = true
++    returnCover.clear()
+ 
+     mapView?.run {
+       if (isResumed) {
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt
 index 509e1ec..54e6ce0 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt
@@ -886,10 +1152,23 @@ index 3e3ee2b..4d974f9 100644
  export interface NaverMapMarkerOverlayRef {
      showInfoWindow: (infoWindowId: string, alignType?: Align) => void;
 diff --git a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapView.d.ts b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapView.d.ts
-index 83f4106..70805cf 100644
+index 83f4106..e4c4a43 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapView.d.ts
 +++ b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapView.d.ts
-@@ -476,6 +476,7 @@ export interface NaverMapViewProps extends ViewProps {
+@@ -297,6 +297,12 @@ export interface NaverMapViewProps extends ViewProps {
+      * 컴포넌트가 mount되고 변경해도 동작하지 않습니다.
+      */
+     isUseTextureViewAndroid?: boolean;
++
++    /**
++     * 안드로이드에서 다른 화면에 가려졌다 돌아올 때, 지도가 다시 그려질 때까지 떠나기 직전의 지도를 덮습니다.
++     * 지도에 보이는 선택과 필터가 바뀌면 함께 바뀌는 값을 넘깁니다. 값이 달라지면 옛 그림을 보이지 않습니다.
++     */
++    returnCoverKeyAndroid?: string;
+     /**
+      * 지도의 언어를 지정합니다.
+      *
+@@ -476,6 +482,7 @@ export interface NaverMapViewProps extends ViewProps {
       * @group Events
       */
      onInitialized?: () => void;
@@ -897,7 +1176,7 @@ index 83f4106..70805cf 100644
      /**
       * 지도 유형, 디스플레이 옵션 등 지도와 관련된 옵션이 변경되면 이벤트가 발생합니다.
       * 지도의 옵션이 변경되면 콜백 메서드가 호출됩니다.
-@@ -531,6 +532,15 @@ export interface NaverMapViewProps extends ViewProps {
+@@ -531,6 +538,15 @@ export interface NaverMapViewProps extends ViewProps {
          x: number;
          y: number;
      }) => void;
@@ -939,10 +1218,23 @@ index 3e3ee2b..4d974f9 100644
  export interface NaverMapMarkerOverlayRef {
      showInfoWindow: (infoWindowId: string, alignType?: Align) => void;
 diff --git a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapView.d.ts b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapView.d.ts
-index 83f4106..70805cf 100644
+index 83f4106..e4c4a43 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapView.d.ts
 +++ b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapView.d.ts
-@@ -476,6 +476,7 @@ export interface NaverMapViewProps extends ViewProps {
+@@ -297,6 +297,12 @@ export interface NaverMapViewProps extends ViewProps {
+      * 컴포넌트가 mount되고 변경해도 동작하지 않습니다.
+      */
+     isUseTextureViewAndroid?: boolean;
++
++    /**
++     * 안드로이드에서 다른 화면에 가려졌다 돌아올 때, 지도가 다시 그려질 때까지 떠나기 직전의 지도를 덮습니다.
++     * 지도에 보이는 선택과 필터가 바뀌면 함께 바뀌는 값을 넘깁니다. 값이 달라지면 옛 그림을 보이지 않습니다.
++     */
++    returnCoverKeyAndroid?: string;
+     /**
+      * 지도의 언어를 지정합니다.
+      *
+@@ -476,6 +482,7 @@ export interface NaverMapViewProps extends ViewProps {
       * @group Events
       */
      onInitialized?: () => void;
@@ -950,7 +1242,7 @@ index 83f4106..70805cf 100644
      /**
       * 지도 유형, 디스플레이 옵션 등 지도와 관련된 옵션이 변경되면 이벤트가 발생합니다.
       * 지도의 옵션이 변경되면 콜백 메서드가 호출됩니다.
-@@ -531,6 +532,15 @@ export interface NaverMapViewProps extends ViewProps {
+@@ -531,6 +538,15 @@ export interface NaverMapViewProps extends ViewProps {
          x: number;
          y: number;
      }) => void;
@@ -1018,10 +1310,23 @@ index 00f6f14..1c64e1d 100644
        />
      );
 diff --git a/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapView.tsx b/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapView.tsx
-index df51f20..2be1de9 100644
+index df51f20..6675baa 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapView.tsx
 +++ b/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapView.tsx
-@@ -518,6 +518,8 @@ export interface NaverMapViewProps extends ViewProps {
+@@ -340,6 +340,12 @@ export interface NaverMapViewProps extends ViewProps {
+    */
+   isUseTextureViewAndroid?: boolean;
+ 
++  /**
++   * 안드로이드에서 다른 화면에 가려졌다 돌아올 때, 지도가 다시 그려질 때까지 떠나기 직전의 지도를 덮습니다.
++   * 지도에 보이는 선택과 필터가 바뀌면 함께 바뀌는 값을 넘깁니다. 값이 달라지면 옛 그림을 보이지 않습니다.
++   */
++  returnCoverKeyAndroid?: string;
++
+   /**
+    * 지도의 언어를 지정합니다.
+    *
+@@ -518,6 +524,8 @@ export interface NaverMapViewProps extends ViewProps {
     * @group Events
     */
    onInitialized?: () => void;
@@ -1030,7 +1335,7 @@ index df51f20..2be1de9 100644
    /**
     * 지도 유형, 디스플레이 옵션 등 지도와 관련된 옵션이 변경되면 이벤트가 발생합니다.
     * 지도의 옵션이 변경되면 콜백 메서드가 호출됩니다.
-@@ -573,6 +575,14 @@ export interface NaverMapViewProps extends ViewProps {
+@@ -573,6 +581,14 @@ export interface NaverMapViewProps extends ViewProps {
     */
    onTapMap?: (params: Coord & { x: number; y: number }) => void;
  
@@ -1045,7 +1350,7 @@ index df51f20..2be1de9 100644
    /**
     * 클러스터 Leaf 마커를 클릭했을 때 발생하는 이벤트입니다.
     *
-@@ -732,7 +742,9 @@ export const NaverMapView = forwardRef(
+@@ -732,7 +748,9 @@ export const NaverMapView = forwardRef(
        onCameraChanged: onCameraChangedProp,
        onCameraIdle: onCameraIdleProp,
        onTapMap: onTapMapProp,
@@ -1055,7 +1360,15 @@ index df51f20..2be1de9 100644
        onOptionChanged: onOptionChangedProp,
        customStyleId,
        onCustomStyleLoaded: onCustomStyleLoadedProp,
-@@ -932,6 +944,18 @@ export const NaverMapView = forwardRef(
+@@ -743,6 +761,7 @@ export const NaverMapView = forwardRef(
+       isRotateGesturesEnabled,
+       isStopGesturesEnabled,
+       isUseTextureViewAndroid,
++      returnCoverKeyAndroid,
+       locale,
+       clusters,
+       fpsLimit = 0,
+@@ -932,6 +951,18 @@ export const NaverMapView = forwardRef(
        }
      );
  
@@ -1074,7 +1387,7 @@ index df51f20..2be1de9 100644
      const screenToCoordinatePromise = useRef<{
        resolve: (params: {
          isValid: boolean;
-@@ -1192,9 +1216,11 @@ export const NaverMapView = forwardRef(
+@@ -1192,9 +1223,11 @@ export const NaverMapView = forwardRef(
          symbolScale={clamp(symbolScale, 0, 2)}
          symbolPerspectiveRatio={clamp(symbolPerspectiveRatio, 0, 1)}
          onInitialized={onInitialized}
@@ -1086,6 +1399,14 @@ index df51f20..2be1de9 100644
          onOptionChanged={
            onOptionChangedProp
              ? ({ nativeEvent: { locationTrackingMode } }) =>
+@@ -1227,6 +1260,7 @@ export const NaverMapView = forwardRef(
+         isRotateGesturesEnabled={isRotateGesturesEnabled}
+         isStopGesturesEnabled={isStopGesturesEnabled}
+         isUseTextureViewAndroid={isUseTextureViewAndroid}
++        returnCoverKeyAndroid={returnCoverKeyAndroid}
+         locale={locale}
+         clusters={_clusters}
+         onScreenToCoordinate={onScreenToCoordinate}
 diff --git a/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapMarkerNativeComponent.ts b/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapMarkerNativeComponent.ts
 index 8b7af92..2887f8a 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapMarkerNativeComponent.ts
@@ -1118,10 +1439,18 @@ index 8b7af92..2887f8a 100644
  
  type ComponentType = HostComponent<Props>;
 diff --git a/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapViewNativeComponent.ts b/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapViewNativeComponent.ts
-index 74c0ab9..3f1596e 100644
+index 74c0ab9..c970de1 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapViewNativeComponent.ts
 +++ b/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapViewNativeComponent.ts
-@@ -153,6 +153,7 @@ interface Props extends ViewProps {
+@@ -142,6 +142,7 @@ interface Props extends ViewProps {
+   isTiltGesturesEnabled?: WithDefault<boolean, true>;
+   isRotateGesturesEnabled?: WithDefault<boolean, true>;
+   isUseTextureViewAndroid?: WithDefault<boolean, false>;
++  returnCoverKeyAndroid?: string;
+   isStopGesturesEnabled?: WithDefault<boolean, true>;
+ 
+   locale?: string;
+@@ -153,6 +154,7 @@ interface Props extends ViewProps {
    customStyleId?: string;
  
    onInitialized?: DirectEventHandler<Readonly<{}>>;
@@ -1129,7 +1458,7 @@ index 74c0ab9..3f1596e 100644
    onOptionChanged?: DirectEventHandler<
      Readonly<{
        locationTrackingMode: string;
-@@ -193,6 +194,13 @@ interface Props extends ViewProps {
+@@ -193,6 +195,13 @@ interface Props extends ViewProps {
        y: Double;
      }>
    >;
