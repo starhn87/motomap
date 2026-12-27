@@ -80,7 +80,7 @@ import { coordToAddress } from '@/lib/api/kakaoLocal';
 import { resolveSymbolPlace } from '@/lib/symbolPlace';
 import { findPlaceAtMapSymbol, findRegisteredPlace } from '@/lib/searchMatching';
 import SearchEntry from '@/components/search/SearchEntry';
-import { ANDROID_TOP_CONTROL_GAP } from '@/components/navigation/headerSpacing';
+import { ANDROID_TOP_CONTROL_GAP, HEADER_CONTROL_SIZE, IOS_SEARCH_BAR, SEARCH_BAR_SIDE } from '@/components/navigation/headerSpacing';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import type { Href } from 'expo-router';
@@ -877,7 +877,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   const tabOcclusion = useTabOcclusion(!overlay);
   const insets = useSafeAreaInsets();
   const android = Platform.OS === 'android';
-  const topControls = android ? insets.top + ANDROID_TOP_CONTROL_GAP : 60;
+  const topControls = android ? insets.top + ANDROID_TOP_CONTROL_GAP : IOS_SEARCH_BAR.top;
   const tabOcclusionSv = useSharedValue(tabOcclusion);
   useEffect(() => { tabOcclusionSv.value = tabOcclusion; }, [tabOcclusion, tabOcclusionSv]);
 
@@ -1403,8 +1403,8 @@ const styles = StyleSheet.create({
   searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 16,
+    gap: IOS_SEARCH_BAR.gap,
+    paddingHorizontal: SEARCH_BAR_SIDE,
   },
   backButton: {
     width: 46,
@@ -1421,9 +1421,9 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
   directionsButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: HEADER_CONTROL_SIZE,
+    height: HEADER_CONTROL_SIZE,
+    borderRadius: HEADER_CONTROL_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
