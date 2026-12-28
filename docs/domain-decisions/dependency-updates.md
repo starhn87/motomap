@@ -165,3 +165,26 @@ react-native-web 0.21.2 → 0.21.4(SDK 매핑 안), sharp 0.35.6, tsx 4.23.16, @
     expo-router 58.1에서 풀린다.
   - minimatch 10(expo → @expo/fingerprint, 3건): 빌드 도구에만 있고 앱에는 들어가지 않는다.
 
+### 확인 결과 (2026-12-28)
+
+깨끗한 `npm ci`와 patch 11개, `npm test` 937개, `tsc`, `check:release`, `expo install --check`, `expo-doctor` 21개를 통과했다.
+릴리스 구성으로 iOS 시뮬레이터와 Android(arm64) 빌드가 성공했다. iOS 27.0 시뮬레이터와 Android 15 에뮬레이터에서 앱 시작, 지도,
+검색, 장소 상세, 경로 미리보기, 안내 시작이 동작했다. 화면은 같은 바이너리에 서버 쓰기를 막은 시험용 JS를 넣어 확인했다.
+실기기, 로그인, 푸시, OTA 수신, 백그라운드 위치는 확인하지 않았다.
+
+네이티브 계약 번호는 그대로다. 다만 새 JS는 새 네이티브 모듈과 함께 확인했으므로, 이 변경이 든 JS를 이미 제출한 1.3.9 바이너리에
+OTA로 보내지 않는다.
+
+### SDK 58로 갈 때 (지금은 보류)
+
+SDK 58은 React Native 0.88.2, React 19.3이다. 최소 iOS 16.4는 그대로고, Android는 compileSdk만 36에서 37로 오른다.
+
+- **함께 오르는 것:** gesture-handler 3.3, reanimated 4.7.1, worklets 0.13.3, screens 4.31, Sentry 8.28, view-shot 6.1.
+- **우리 코드:** `initialRouteName`과 `beforeRemove`가 없어지고 `freezeOnBlur`가 효과를 잃는다. `navigation.dispatch`가 늦게 처리되고,
+  직접 만든 화면 이동(경로 미리보기의 목적지 변경, 안내 시작 중 뒤로 가기 차단)을 다시 확인해야 한다. iOS scene 처리도 바뀐다.
+- **patch:** expo-location, gesture-handler, screens, worklets는 그대로 붙지 않아 다시 써야 한다. worklets의 메모리 수정은 0.15에 있어
+  SDK 58의 0.13.3에도 patch가 필요하다. expo-location 58.0.24에도 위치 확인용 대기열이 없다. SDK가 버전을 바꾸지 않는
+  bottom-sheet, segmented-control, 네이버 지도, 카카오, PostHog patch는 유지할 수 있다.
+
+재검토 조건: SDK 57에서 고쳐지지 않는 문제가 생기거나, 이번 버전이 실기기에서 안정된 뒤 별도 작업으로 시작한다.
+
