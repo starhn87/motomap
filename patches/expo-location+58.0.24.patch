@@ -1,8 +1,8 @@
 diff --git a/node_modules/expo-location/ios/LocationModule.swift b/node_modules/expo-location/ios/LocationModule.swift
-index 6d41d09..b846b8b 100644
+index c733522..646e209 100644
 --- a/node_modules/expo-location/ios/LocationModule.swift
 +++ b/node_modules/expo-location/ios/LocationModule.swift
-@@ -45,10 +45,11 @@ public final class LocationModule: Module {
+@@ -49,10 +49,11 @@ public final class LocationModule: Module {
          "locationServicesEnabled": CLLocationManager.locationServicesEnabled(),
          "backgroundModeEnabled": true
        ]
@@ -16,7 +16,7 @@ index 6d41d09..b846b8b 100644
  
        let requester = await LocationRequester(options: options)
        let location = try await requester.requestLocation()
-@@ -57,7 +58,8 @@ public final class LocationModule: Module {
+@@ -61,7 +62,8 @@ public final class LocationModule: Module {
      }
  
      AsyncFunction("watchPositionImplAsync") { (watchId: Int, options: LocationOptions) in
@@ -26,7 +26,7 @@ index 6d41d09..b846b8b 100644
  
        let streamer = await LocationsStreamer(options: options)
  
-@@ -66,7 +68,7 @@ public final class LocationModule: Module {
+@@ -70,7 +72,7 @@ public final class LocationModule: Module {
        // Start streaming in another task, so the returned promise is not waiting for the stream to end.
        Task {
          do {
@@ -35,7 +35,7 @@ index 6d41d09..b846b8b 100644
              guard let location = locations.last else {
                continue
              }
-@@ -90,10 +92,11 @@ public final class LocationModule: Module {
+@@ -94,10 +96,11 @@ public final class LocationModule: Module {
          return exportLocation(location)
        }
        return nil
@@ -49,16 +49,16 @@ index 6d41d09..b846b8b 100644
  
        let options = LocationOptions(accuracy: .bestForNavigation, distanceInterval: 0)
        let streamer = await DeviceHeadingStreamer(options: options)
-@@ -176,7 +179,7 @@ public final class LocationModule: Module {
-         streamer.stopStreaming()
+@@ -186,7 +189,7 @@ public final class LocationModule: Module {
        }
        motionActivityStreamers[watchId] = nil
+       #endif
 -    }
 +    }.runOnQueue(locationQueue)
  
      AsyncFunction("geocodeAsync") { (address: String) in
        return try await Geocoder.geocode(address: address)
-@@ -196,31 +199,31 @@ public final class LocationModule: Module {
+@@ -224,31 +227,31 @@ public final class LocationModule: Module {
  
      AsyncFunction("getPermissionsAsync") { (promise: Promise) in
        try getPermissionUsingRequester(EXLocationPermissionRequester.self, appContext: appContext, promise: promise)
@@ -97,7 +97,7 @@ index 6d41d09..b846b8b 100644
  
      // Background location
  
-@@ -241,7 +244,7 @@ public final class LocationModule: Module {
+@@ -269,7 +272,7 @@ public final class LocationModule: Module {
        }
  
        try taskManager.registerTask(withName: taskName, consumer: EXLocationTaskConsumer.self, options: options)
@@ -106,7 +106,7 @@ index 6d41d09..b846b8b 100644
  
      AsyncFunction("stopLocationUpdatesAsync") { (taskName: String) in
        let taskManager = try taskManager
-@@ -268,7 +271,7 @@ public final class LocationModule: Module {
+@@ -293,7 +296,7 @@ public final class LocationModule: Module {
        }
  
        try taskManager.registerTask(withName: taskName, consumer: EXGeofencingTaskConsumer.self, options: options)
@@ -116,10 +116,10 @@ index 6d41d09..b846b8b 100644
      AsyncFunction("stopGeofencingAsync") { (taskName: String) in
        let taskManager = try taskManager
 diff --git a/node_modules/expo-location/ios/LocationUtils.swift b/node_modules/expo-location/ios/LocationUtils.swift
-index 752762e..18aebd5 100644
+index 5a3e90e..4e8e9f7 100644
 --- a/node_modules/expo-location/ios/LocationUtils.swift
 +++ b/node_modules/expo-location/ios/LocationUtils.swift
-@@ -51,6 +51,23 @@ internal func ensureLocationServicesEnabled() throws {
+@@ -53,6 +53,23 @@ internal func ensureLocationServicesEnabled() throws {
    }
  }
  

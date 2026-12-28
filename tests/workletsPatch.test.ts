@@ -11,7 +11,7 @@ function setup() {
   class FakeWeakRef { constructor(readonly target: object) {} deref() { return this.target; } }
   const { createSerializable } = loadModule<{ createSerializable: (value: unknown, persist?: boolean) => Clone }>(
     'node_modules/react-native-worklets/src/memory/serializable.native.ts', {
-      '../debug/errors': {}, '../debug/jsVersion': {}, '../debug/logger': {},
+      '../debug/bundleMode': { isBundleModeEnabled: () => false }, '../debug/errors': {}, '../debug/jsVersion': {}, '../debug/logger': {},
       '../runtimeKind': { getRuntimeKind: () => 1, RuntimeKind: { ReactNative: 1 } },
       '../workletFunction': { isWorkletFunction: (value: { __workletHash?: number }) => !!value?.__workletHash },
       '../WorkletsModule/NativeWorklets': { WorkletsModule: {
