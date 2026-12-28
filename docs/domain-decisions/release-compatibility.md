@@ -28,6 +28,8 @@
 `production / ios / 1.3.9`에 남은 OTA는 2026-12-19에 발행해 새 바이너리보다 오래됐으므로 적용되지 않는다. 두 앱이 스토어에
 공개될 때까지 미출시 후보 표시를 유지한다.
 
+Android 스토어용은 앱 꺼짐 수정(PERF-016)을 더해 다시 빌드한다. Android 네이티브만 바뀌어 iOS 176은 그대로 쓴다.
+
 ## Android 홈 지도 복귀 — native137
 
 PERF-014의 복귀 덮개를 Android 새 바이너리에 포함한다. 덮개 그림은 걷는 즉시 비운다. 지도 패키지 패치에 속성 `returnCoverKeyAndroid`를 더한다. native136 이하는

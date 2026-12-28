@@ -30,3 +30,10 @@ test('Android 지도 첫 프레임은 마운트 시점의 야간 모드와 바�
   assert.match(options, /backgroundColor\(NaverMap.DEFAULT_BACKGROUND_COLOR_DARK\)/);
   assert.match(options, /backgroundResource\(NaverMap.DEFAULT_BACKGROUND_DRWABLE_DARK\)/);
 });
+
+test('Android 지도 로고는 위치가 바뀔 때만 옮기고 닫히는 화면에서 앱을 끄지 않는다', () => {
+  const manager = read(`${android}mapview/RNCNaverMapViewManager.kt`);
+  const align = manager.slice(manager.indexOf('override fun setLogoAlign'), manager.indexOf('override fun setLogoMargin'));
+  assert.match(align, /getAbsoluteGravity\(it\.uiSettings\.logoGravity, direction\) == gravity\) return@withMap/);
+  assert.match(align, /try \{\s*it\.uiSettings\.logoGravity = gravity\s*\} catch \(_: IllegalStateException\)/);
+});

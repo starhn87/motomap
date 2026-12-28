@@ -293,7 +293,7 @@ index 40f7571..b7be5d0 100644
  
      // Set up a parent view for triggering visibility in subviews that depend on it.
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt
-index c92093f..19d51be 100644
+index c92093f..dc7204a 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt
 +++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt
 @@ -6,6 +6,7 @@ import android.view.View
@@ -355,7 +355,30 @@ index c92093f..19d51be 100644
    }
  
    @ReactProp(name = "isLiteModeEnabled")
-@@ -516,6 +530,14 @@ class RNCNaverMapViewManager(
+@@ -455,13 +469,21 @@ class RNCNaverMapViewManager(
+     view: RNCNaverMapViewWrapper?,
+     value: String?,
+   ) = view.withMap {
+-    it.uiSettings.logoGravity =
++    val gravity =
+       when (value) {
+         "TopLeft" -> Gravity.TOP or Gravity.LEFT
+         "TopRight" -> Gravity.TOP or Gravity.RIGHT
+         "BottomRight" -> Gravity.BOTTOM or Gravity.RIGHT
+         else -> Gravity.BOTTOM or Gravity.LEFT
+       }
++    val direction = view?.layoutDirection ?: View.LAYOUT_DIRECTION_LTR
++    if (Gravity.getAbsoluteGravity(it.uiSettings.logoGravity, direction) == gravity) return@withMap
++    try {
++      it.uiSettings.logoGravity = gravity
++    } catch (_: IllegalStateException) {
++      // SDK는 로고 글자를 뗐다 다시 붙인다. 화면이 닫히는 전환 중에는 뗀 뷰의 부모가 남아
++      // 다시 붙일 때 예외가 난다. 곧 사라질 지도라 로고 위치는 그대로 둔다.
++    }
+   }
+ 
+   @ReactProp(name = "logoMargin")
+@@ -516,6 +538,14 @@ class RNCNaverMapViewManager(
      value: Boolean,
    ) = view.withMap { it.uiSettings.isStopGesturesEnabled = value }
  
@@ -370,7 +393,7 @@ index c92093f..19d51be 100644
    @ReactProp(name = "isUseTextureViewAndroid")
    override fun setIsUseTextureViewAndroid(
      view: RNCNaverMapViewWrapper?,
-@@ -737,8 +759,8 @@ class RNCNaverMapViewManager(
+@@ -737,8 +767,8 @@ class RNCNaverMapViewManager(
            surfaceId,
            reactTag,
            isValid,
