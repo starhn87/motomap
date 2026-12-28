@@ -3,8 +3,14 @@ import { Platform } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { UserLocationMarker } from '@/components/map/UserLocationMarker';
 import { useUserLocation, type HomeStartup } from '@/hooks/useUserLocation';
-import { markerHeadingMotion, markerPositionMotion, type TrackingStatus } from '@/lib/userLocationTracking';
+import { supportsKakaoNaviFeature } from '@/modules/kakao-navi';
+import { MARKER_GLIDE_LIMIT_M, markerHeadingMotion, markerPositionMotion, type TrackingStatus } from '@/lib/userLocationTracking';
 import { useMapStore } from '@/stores/useMapStore';
+
+const POSITION_MS = 320;
+const HEADING_MS = 240;
+// 지도 마커가 목표만 받아 스스로 움직이는 빌드. 이전 빌드에서는 JS가 프레임마다 좌표와 각도를 보낸다.
+const NATIVE_GLIDE = Platform.OS === 'android' && supportsKakaoNaviFeature('map_marker_motion');
 
 function useMarkerTransition<T>(
   target: T | null,
@@ -57,9 +63,10 @@ export function TrackedUserLocationMarker({ isHome }: { isHome: boolean }) {
   const userLocation = useMapStore((state) => state.userLocation);
   const { heading, tracking } = useContext(MapLocationContext);
   const reduceMotion = useReducedMotion();
-  const animate = Platform.OS === 'android' && isHome && tracking && !reduceMotion;
-  const position = useMarkerTransition(userLocation, animate, 320, markerPositionMotion);
-  const direction = useMarkerTransition(heading, animate, 240, markerHeadingMotion);
+  const moving = Platform.OS === 'android' && isHome && tracking && !reduceMotion;
+  const animate = moving && !NATIVE_GLIDE;
+  const position = useMarkerTransition(userLocation, animate, POSITION_MS, markerPositionMotion);
+  const direction = useMarkerTransition(heading, animate, HEADING_MS, markerHeadingMotion);
 
   if (!userLocation || !position) return null;
 
@@ -68,6 +75,11 @@ export function TrackedUserLocationMarker({ isHome }: { isHome: boolean }) {
       latitude={position.latitude}
       longitude={position.longitude}
       heading={direction ?? heading}
+      glide={NATIVE_GLIDE ? {
+        positionDuration: moving ? POSITION_MS : 0,
+        angleDuration: moving ? HEADING_MS : 0,
+        maxDistance: MARKER_GLIDE_LIMIT_M,
+      } : undefined}
     />
   );
 }

@@ -78,10 +78,12 @@ export function markerHeadingMotion(from: number, to: number) {
   return (progress: number) => (from + delta * progress + 360) % 360;
 }
 
+// 오래된 캐시에서 최신 위치로 크게 바뀌면 중간 좌표를 그리지 않는다.
+export const MARKER_GLIDE_LIMIT_M = 100;
+
 export function markerPositionMotion(from: Position['coords'], to: Position['coords']) {
   const distance = haversine(from, to);
-  // 오래된 캐시에서 최신 위치로 크게 바뀌면 중간 좌표를 그리지 않는다.
-  if (!(distance > 0 && distance <= 100)) return null;
+  if (!(distance > 0 && distance <= MARKER_GLIDE_LIMIT_M)) return null;
   return (progress: number) => ({
     latitude: from.latitude + (to.latitude - from.latitude) * progress,
     longitude: (from.longitude + headingDelta(from.longitude, to.longitude) * progress + 540) % 360 - 180,

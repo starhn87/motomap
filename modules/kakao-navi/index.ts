@@ -65,6 +65,7 @@ export const KAKAO_NAVI_FEATURES = [
   'guide_poi_sheet_update',
   'guide_lookup_overlay',
   'guide_via_tap',
+  'map_marker_motion',
 ] as const;
 
 export type KakaoNaviFeature = (typeof KAKAO_NAVI_FEATURES)[number];

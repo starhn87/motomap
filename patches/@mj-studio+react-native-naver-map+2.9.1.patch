@@ -528,7 +528,7 @@ index 2a49dc5..b9a3c29 100644
      savedState = null
      isCreated = false
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt
-index 509e1ec..54e6ce0 100644
+index 509e1ec..f335e0d 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt
 +++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt
 @@ -4,10 +4,11 @@ import android.annotation.SuppressLint
@@ -544,16 +544,17 @@ index 509e1ec..54e6ce0 100644
  import com.facebook.react.bridge.ReadableMap
  import com.facebook.react.uimanager.ThemedReactContext
  import com.mjstudio.reactnativenavermap.event.NaverMapOverlayTapEvent
-@@ -17,8 +18,6 @@ import com.mjstudio.reactnativenavermap.util.getDoubleOrNull
+@@ -17,8 +18,7 @@ import com.mjstudio.reactnativenavermap.util.getDoubleOrNull
  import com.mjstudio.reactnativenavermap.util.getIntOrNull
  import com.mjstudio.reactnativenavermap.util.image.RNCNaverMapImageRenderableOverlay
  import com.mjstudio.reactnativenavermap.util.px
 -import com.mjstudio.reactnativenavermap.util.view.TrackableView
 -import com.mjstudio.reactnativenavermap.util.view.ViewChangesTracker
++import com.naver.maps.geometry.LatLng
  import com.naver.maps.map.NaverMap
  import com.naver.maps.map.overlay.Marker
  import com.naver.maps.map.overlay.OverlayImage
-@@ -27,12 +26,28 @@ import kotlin.math.max
+@@ -27,12 +27,29 @@ import kotlin.math.max
  @SuppressLint("ViewConstructor")
  class RNCNaverMapMarker(
    val reactContext: ThemedReactContext,
@@ -581,10 +582,11 @@ index 509e1ec..54e6ce0 100644
 +    }
 +
 +  private var morph: RNCNaverMapMarkerMorph? = null
++  private var glide: RNCNaverMapMarkerGlide? = null
  
    private var lastCaptionKey = DEFAULT_CAPTION_KEY
    private var lastSubCaptionKey = DEFAULT_CAPTION_KEY
-@@ -53,18 +68,35 @@ class RNCNaverMapMarker(
+@@ -53,18 +70,55 @@ class RNCNaverMapMarker(
  
    override fun addToMap(map: NaverMap) {
      overlay.map = map
@@ -593,12 +595,14 @@ index 509e1ec..54e6ce0 100644
  
    override fun removeFromMap(map: NaverMap) {
 +    morph?.detach()
++    glide?.stop()
      overlay.map = null
    }
  
    override fun onDropViewInstance() {
      overlay.map = null
 +    morph?.dispose()
++    glide?.stop()
      overlay.onClickListener = null
 +    clearCustomView()
      super.onDropViewInstance()
@@ -613,14 +617,32 @@ index 509e1ec..54e6ce0 100644
 +    (morph ?: RNCNaverMapMarkerMorph(context, overlay).also { morph = it }).update(value)
 +  }
 +
-+  fun commitMorph() {
++  fun setGlide(value: ReadableMap?) {
++    if (value == null) {
++      glide?.stop()
++      glide = null
++      return
++    }
++    (glide ?: RNCNaverMapMarkerGlide(overlay).also { glide = it }).update(value)
++  }
++
++  fun setPosition(position: LatLng) {
++    glide?.moveTo(position) ?: run { overlay.position = position }
++  }
++
++  fun setAngle(angle: Float) {
++    glide?.turnTo(angle) ?: run { overlay.angle = angle }
++  }
++
++  fun commitMotion() {
 +    morph?.commit()
++    glide?.commit()
 +  }
 +
    fun setCustomView(
      view: View,
      index: Int,
-@@ -79,27 +111,31 @@ class RNCNaverMapMarker(
+@@ -79,27 +133,31 @@ class RNCNaverMapMarker(
          ),
        )
      }
@@ -664,7 +686,7 @@ index 509e1ec..54e6ce0 100644
    }
  
    private fun updateCustomView() {
-@@ -123,10 +159,14 @@ class RNCNaverMapMarker(
+@@ -123,10 +181,14 @@ class RNCNaverMapMarker(
  
    override fun skipTryRender(): Boolean = isImageSetFromSubview
  
@@ -682,7 +704,7 @@ index 509e1ec..54e6ce0 100644
    }
  
    override fun setOverlayAlpha(alpha: Float) {
-@@ -173,6 +213,7 @@ class RNCNaverMapMarker(
+@@ -173,6 +235,7 @@ class RNCNaverMapMarker(
    }
  
    companion object {
@@ -690,11 +712,165 @@ index 509e1ec..54e6ce0 100644
      const val DEFAULT_CAPTION_KEY = "DEFAULT"
    }
  }
+diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerGlide.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerGlide.kt
+new file mode 100644
+index 0000000..dd8fd9e
+--- /dev/null
++++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerGlide.kt
+@@ -0,0 +1,124 @@
++package com.mjstudio.reactnativenavermap.overlay.marker
++
++import android.view.Choreographer
++import com.facebook.react.bridge.ReadableMap
++import com.naver.maps.geometry.LatLng
++import com.naver.maps.map.overlay.Marker
++
++/**
++ * 좌표와 각도를 화면 주기에 맞춰 새 목표까지 옮긴다. JS는 목표가 바뀔 때만 보낸다.
++ * 도중에 목표가 바뀌면 지금 보이는 자세에서 이어 간다.
++ */
++internal class RNCNaverMapMarkerGlide(
++  private val marker: Marker,
++) : Choreographer.FrameCallback {
++  private class Move(
++    val startedAt: Long,
++    val duration: Double,
++    val finish: () -> Unit,
++    val show: (Double) -> Unit,
++  )
++
++  private var positionDuration = 0.0
++  private var angleDuration = 0.0
++  private var maxDistance = 0.0
++  private var nextPosition: LatLng? = null
++  private var nextAngle: Float? = null
++  private var positionMove: Move? = null
++  private var angleMove: Move? = null
++  private var placed = false
++  private var running = false
++
++  fun update(value: ReadableMap) {
++    positionDuration = value.getDouble("positionDuration")
++    angleDuration = value.getDouble("angleDuration")
++    maxDistance = value.getDouble("maxDistance")
++  }
++
++  fun moveTo(position: LatLng) {
++    nextPosition = position
++  }
++
++  fun turnTo(angle: Float) {
++    nextAngle = angle
++  }
++
++  /** 같은 렌더의 속성이 모두 도착한 뒤에 부른다. 처음 놓는 자리는 움직이지 않는다. */
++  fun commit() {
++    val now = System.nanoTime()
++    if (positionDuration <= 0) positionMove = positionMove.settle()
++    if (angleDuration <= 0) angleMove = angleMove.settle()
++    nextPosition?.let { to ->
++      val from = marker.position
++      val near = placed && positionDuration > 0 && from.distanceTo(to).let { it > 0 && it <= maxDistance }
++      positionMove =
++        if (near) {
++          val turn = shortestTurn(from.longitude, to.longitude)
++          Move(now, positionDuration, { marker.position = to }) { progress ->
++            marker.position =
++              LatLng(
++                from.latitude + (to.latitude - from.latitude) * progress,
++                (from.longitude + turn * progress + 540) % 360 - 180,
++              )
++          }
++        } else {
++          marker.position = to
++          null
++        }
++    }
++    nextAngle?.let { to ->
++      val from = marker.angle
++      val turn = shortestTurn(from.toDouble(), to.toDouble())
++      angleMove =
++        if (placed && angleDuration > 0 && turn != 0.0) {
++          Move(now, angleDuration, { marker.angle = to }) { progress ->
++            marker.angle = ((from + turn * progress + 360) % 360).toFloat()
++          }
++        } else {
++          marker.angle = to
++          null
++        }
++    }
++    nextPosition = null
++    nextAngle = null
++    placed = true
++    if (!running && (positionMove != null || angleMove != null)) {
++      running = true
++      Choreographer.getInstance().postFrameCallback(this)
++    }
++  }
++
++  override fun doFrame(now: Long) {
++    if (!running) return
++    positionMove = positionMove?.advance(now)
++    angleMove = angleMove?.advance(now)
++    running = positionMove != null || angleMove != null
++    if (running) Choreographer.getInstance().postFrameCallback(this)
++  }
++
++  /** 지도에서 떼거나 화면이 닫힐 때 부른다. 남은 움직임은 목표로 끝내고 콜백을 지운다. */
++  fun stop() {
++    running = false
++    Choreographer.getInstance().removeFrameCallback(this)
++    positionMove = positionMove.settle()
++    angleMove = angleMove.settle()
++  }
++
++  private fun Move.advance(now: Long): Move? {
++    val progress = ((now - startedAt) / 1e6 / duration).coerceAtLeast(0.0)
++    if (progress >= 1) return settle()
++    show(1 - (1 - progress) * (1 - progress))
++    return this
++  }
++
++  private fun Move?.settle(): Move? {
++    this?.finish?.invoke()
++    return null
++  }
++}
++
++/** 0도와 360도, 날짜변경선을 지날 때도 가까운 쪽으로 돈다. */
++internal fun shortestTurn(
++  from: Double,
++  to: Double,
++): Double = (to - from + 540) % 360 - 180
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerManager.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerManager.kt
-index 9bf68dd..6d47b08 100644
+index 9bf68dd..910b5d3 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerManager.kt
 +++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerManager.kt
-@@ -175,8 +175,8 @@ class RNCNaverMapMarkerManager(
+@@ -57,10 +57,8 @@ class RNCNaverMapMarkerManager(
+   override fun setCoord(
+     view: RNCNaverMapMarker?,
+     value: ReadableMap?,
+-  ) = view.withOverlay {
+-    value.getLatLng()?.run {
+-      it.position = this
+-    }
++  ) {
++    value.getLatLng()?.let { view?.setPosition(it) }
+   }
+ 
+   @ReactProp(name = "zIndexValue")
+@@ -151,8 +149,8 @@ class RNCNaverMapMarkerManager(
+   override fun setAngle(
+     view: RNCNaverMapMarker?,
+     value: Double,
+-  ) = view.withOverlay {
+-    it.angle = value.toFloat()
++  ) {
++    view?.setAngle(value.toFloat())
+   }
+ 
+   @ReactProp(name = "isFlatEnabled")
+@@ -175,8 +173,8 @@ class RNCNaverMapMarkerManager(
    override fun setAlpha(
      view: RNCNaverMapMarker?,
      value: Double,
@@ -705,7 +881,7 @@ index 9bf68dd..6d47b08 100644
    }
  
    @ReactProp(name = "isHideCollidedSymbols")
-@@ -243,6 +243,19 @@ class RNCNaverMapMarkerManager(
+@@ -243,6 +241,27 @@ class RNCNaverMapMarkerManager(
      view?.updateSubCaption(value)
    }
  
@@ -717,9 +893,17 @@ index 9bf68dd..6d47b08 100644
 +    view?.setMorph(value)
 +  }
 +
++  @ReactProp(name = "glide")
++  override fun setGlide(
++    view: RNCNaverMapMarker?,
++    value: ReadableMap?,
++  ) {
++    view?.setGlide(value)
++  }
++
 +  override fun onAfterUpdateTransaction(view: RNCNaverMapMarker) {
 +    super.onAfterUpdateTransaction(view)
-+    view.commitMorph()
++    view.commitMotion()
 +  }
 +
    override fun showInfoWindow(
@@ -1172,10 +1356,10 @@ index d2ceb98..b1b726a 100644
  
    if (assetName.size()) {
 diff --git a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapMarkerOverlay.d.ts b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapMarkerOverlay.d.ts
-index 3e3ee2b..4d974f9 100644
+index 3e3ee2b..0935c82 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapMarkerOverlay.d.ts
 +++ b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapMarkerOverlay.d.ts
-@@ -274,6 +274,20 @@ export interface NaverMapMarkerOverlayProps extends BaseOverlayProps, Coord, Pro
+@@ -274,6 +274,30 @@ export interface NaverMapMarkerOverlayProps extends BaseOverlayProps, Coord, Pro
       * @see {@link SubCaptionType}
       */
      subCaption?: SubCaptionType;
@@ -1192,6 +1376,16 @@ index 3e3ee2b..4d974f9 100644
 +        height: number;
 +        anchorY: number;
 +        zIndex: number;
++    }>;
++    /**
++     * Android 전용. 좌표와 각도가 바뀌면 지금 보이는 자세에서 새 자세로 네이티브가 움직입니다.
++     */
++    glide?: Readonly<{
++        /** 0이면 움직이지 않고 목표를 바로 표시한다. */
++        positionDuration: number;
++        angleDuration: number;
++        /** 이보다 먼 좌표(m)로는 지나가는 모습 없이 바로 옮긴다. */
++        maxDistance: number;
 +    }>;
  }
  export interface NaverMapMarkerOverlayRef {
@@ -1238,10 +1432,10 @@ index 83f4106..e4c4a43 100644
       * 클러스터 Leaf 마커를 클릭했을 때 발생하는 이벤트입니다.
       *
 diff --git a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapMarkerOverlay.d.ts b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapMarkerOverlay.d.ts
-index 3e3ee2b..4d974f9 100644
+index 3e3ee2b..0935c82 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapMarkerOverlay.d.ts
 +++ b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapMarkerOverlay.d.ts
-@@ -274,6 +274,20 @@ export interface NaverMapMarkerOverlayProps extends BaseOverlayProps, Coord, Pro
+@@ -274,6 +274,30 @@ export interface NaverMapMarkerOverlayProps extends BaseOverlayProps, Coord, Pro
       * @see {@link SubCaptionType}
       */
      subCaption?: SubCaptionType;
@@ -1258,6 +1452,16 @@ index 3e3ee2b..4d974f9 100644
 +        height: number;
 +        anchorY: number;
 +        zIndex: number;
++    }>;
++    /**
++     * Android 전용. 좌표와 각도가 바뀌면 지금 보이는 자세에서 새 자세로 네이티브가 움직입니다.
++     */
++    glide?: Readonly<{
++        /** 0이면 움직이지 않고 목표를 바로 표시한다. */
++        positionDuration: number;
++        angleDuration: number;
++        /** 이보다 먼 좌표(m)로는 지나가는 모습 없이 바로 옮긴다. */
++        maxDistance: number;
 +    }>;
  }
  export interface NaverMapMarkerOverlayRef {
@@ -1315,18 +1519,19 @@ index 0825392..ab2b428 100644
 +  s.dependency "NMapsMap", "3.24.0"
  end
 diff --git a/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapMarkerOverlay.tsx b/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapMarkerOverlay.tsx
-index 00f6f14..1c64e1d 100644
+index 00f6f14..0481bde 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapMarkerOverlay.tsx
 +++ b/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapMarkerOverlay.tsx
-@@ -18,6 +18,7 @@ import { Const } from '../internal/util/Const';
+@@ -18,6 +18,8 @@ import { Const } from '../internal/util/Const';
  import {
    Commands,
    type NativeCaptionProp,
++  type NativeGlideProp,
 +  type NativeMorphProp,
    default as NativeNaverMapMarker,
    type NativeSubCaptionProp,
  } from '../spec/RNCNaverMapMarkerNativeComponent';
-@@ -319,6 +320,11 @@ export interface NaverMapMarkerOverlayProps
+@@ -319,6 +321,15 @@ export interface NaverMapMarkerOverlayProps
     * @see {@link SubCaptionType}
     */
    subCaption?: SubCaptionType;
@@ -1335,22 +1540,28 @@ index 00f6f14..1c64e1d 100644
 +   * 마커의 크기, 앵커, 이미지, zIndex는 기본 모양의 값으로 유지합니다.
 +   */
 +  morph?: NativeMorphProp;
++  /**
++   * Android 전용. 좌표와 각도가 바뀌면 지금 보이는 자세에서 새 자세로 네이티브가 움직입니다.
++   */
++  glide?: NativeGlideProp;
  }
  
  export interface NaverMapMarkerOverlayRef {
-@@ -359,6 +365,7 @@ export const NaverMapMarkerOverlay = forwardRef<
+@@ -359,6 +370,8 @@ export const NaverMapMarkerOverlay = forwardRef<
        onTap,
        caption,
        subCaption,
 +      morph,
++      glide,
        children,
      }: NaverMapMarkerOverlayProps,
      ref: ForwardedRef<NaverMapMarkerOverlayRef>
-@@ -445,6 +452,7 @@ export const NaverMapMarkerOverlay = forwardRef<
+@@ -445,6 +458,8 @@ export const NaverMapMarkerOverlay = forwardRef<
          onTapOverlay={onTap}
          caption={_caption}
          subCaption={_subCaption}
 +        morph={morph}
++        glide={glide}
          children={children}
        />
      );
@@ -1453,10 +1664,10 @@ index df51f20..6675baa 100644
          clusters={_clusters}
          onScreenToCoordinate={onScreenToCoordinate}
 diff --git a/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapMarkerNativeComponent.ts b/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapMarkerNativeComponent.ts
-index 8b7af92..2887f8a 100644
+index 8b7af92..fd18442 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapMarkerNativeComponent.ts
 +++ b/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapMarkerNativeComponent.ts
-@@ -57,6 +57,18 @@ export type NativeImageProp = Readonly<{
+@@ -57,6 +57,27 @@ export type NativeImageProp = Readonly<{
    reuseIdentifier?: string;
  }>;
  
@@ -1472,14 +1683,24 @@ index 8b7af92..2887f8a 100644
 +  zIndex: Int32;
 +}>;
 +
++/** Android 전용. 좌표와 각도의 목표를 받으면 지금 보이는 자세에서 이어서 움직인다. */
++export type NativeGlideProp = Readonly<{
++  /** 0이면 움직이지 않고 목표를 바로 표시한다. */
++  positionDuration: Double;
++  angleDuration: Double;
++  /** 이보다 먼 좌표(m)로는 지나가는 모습 없이 바로 옮긴다. */
++  maxDistance: Double;
++}>;
++
  ////////////////////
  
  interface Props extends BaseOverlay, ViewProps {
-@@ -80,6 +92,7 @@ interface Props extends BaseOverlay, ViewProps {
+@@ -80,6 +101,8 @@ interface Props extends BaseOverlay, ViewProps {
    image?: Readonly<NativeImageProp>;
    caption?: Readonly<NativeCaptionProp>;
    subCaption?: Readonly<NativeSubCaptionProp>;
 +  morph?: Readonly<NativeMorphProp>;
++  glide?: Readonly<NativeGlideProp>;
  }
  
  type ComponentType = HostComponent<Props>;
