@@ -14,17 +14,18 @@ const nativeFlattenSource = readFileSync(new URL('../node_modules/react-native/L
 const flattenedModule = { exports: {} as { default: (style: unknown) => any } };
 new Script(babel.transformSync(nativeFlattenSource, {
   configFile: false, babelrc: false,
-  plugins: ['babel-plugin-syntax-hermes-parser', '@babel/plugin-transform-flow-strip-types', '@babel/plugin-transform-modules-commonjs'],
+  plugins: ['flow-parser/babel-plugin', '@babel/plugin-transform-flow-strip-types', '@babel/plugin-transform-modules-commonjs'],
 }).code).runInNewContext({ module: flattenedModule, exports: flattenedModule.exports });
 const flattenStyle = flattenedModule.exports.default;
 const utils = loadModule<any>('node_modules/react-native-reanimated/src/createAnimatedComponent/utils.ts', {});
 const { PropsFilter } = loadModule<any>('node_modules/react-native-reanimated/src/createAnimatedComponent/PropsFilter.tsx', {
   '../animation': { initialUpdaterRun: (fn: () => unknown) => fn() },
-  '../css/utils': { isCSSConfigProp: () => false },
+  '../css/utils': { isCSSConfigProp: () => false, isPseudoSelectorValue: () => false },
   '../isSharedValue': { isSharedValue: () => false },
   '../WorkletEventHandler': { WorkletEventHandler: class {} },
-  './InlinePropManager': { hasInlineStyles: () => false },
+  './InlinePropManager': { getInlineStyle: () => ({}), hasInlineStyles: () => false },
   './utils': utils,
+  './platform': { svgHitTestResponder: undefined },
 });
 
 // 실제 MapHome의 가스 재검색 JSX와 위치 계산을 AST 경계로 실행한다.

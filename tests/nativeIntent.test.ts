@@ -84,7 +84,7 @@ test('설치된 Router의 실제 warm 구독은 카카오 콜백에서 화면 �
     } },
     'react-native': { Platform: { OS: 'ios' } },
     '../fork/extractPathFromURL': {}, '../fork/getPathFromState': {}, '../fork/getStateFromPath': {},
-    '../fork/useLinking': {}, '../getRoutesRedirects': { applyRedirects: (url: string) => url },
+    '../fork/getInitialURLWithTimeout': {}, '../getRoutesRedirects': { applyRedirects: (url: string) => url },
   });
   const cleanup = linking.subscribe({ redirectSystemPath: fixture(nativeKey) }, [])((url) => navigations.push(url));
   await receive({ url: `kakao${nativeKey}://oauth?code=test-code` });
@@ -103,12 +103,13 @@ test('설치된 Router의 실제 cold 초기 URL은 SDK 콜백만 null로 시작
       const configModule = loadModule<{ getLinkingConfig: (routes: unknown, context: unknown,
         getRouteInfo: unknown, options: unknown) => { getInitialURL: () => string | null | Promise<string | null> } }>(
         'node_modules/expo-router/build/getLinkingConfig.js', {
-          'expo-modules-core': { Platform: { OS: 'ios' } },
-          './constants': { INTERNAL_SLOT_NAME: '__root', SITEMAP_ROUTE_NAME: '_sitemap', NOT_FOUND_ROUTE_NAME: '+not-found' },
-          './getReactNavigationConfig': { getReactNavigationConfig: () => ({}) },
-          './getRoutesRedirects': { applyRedirects: (url: string) => url },
+          expo: { Platform: { OS: 'ios' } }, 'expo-linking': {},
+          './constants': { INTERNAL_SLOT_NAME: '__root', SITEMAP_ROUTE_NAME: '_sitemap', NOT_FOUND_ROUTE_NAME: '+not-found',
+            NATIVE_INTENT_FILE_REGEX: /\+native-intent/ },
+          './getReactNavigationConfig': { getReactNavigationConfig: () => ({ screens: {} }) },
+          './getRoutesRedirects': { resolveIncomingRedirect: (url: string) => url },
           './link/linking': { getInitialURL: () => asyncUrl ? Promise.resolve(path) : path, subscribe: () => {} },
-          './react-navigation/native': {},
+          './react-navigation/native': {}, './react-navigation/routers': {},
         });
       const context = Object.assign(() => ({ redirectSystemPath: fixture(nativeKey) }), {
         keys: () => ['./+native-intent.tsx'],
