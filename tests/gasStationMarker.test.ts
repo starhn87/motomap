@@ -7,7 +7,7 @@ const DURATION = 140;
 const station = { id: 'station', name: '주유소', brand: 'SK에너지', price: 1599, distance: 1,
   latitude: 37.5, longitude: 127, isSelf: false };
 
-function fixture(reduceMotion = false) {
+function fixture(reduceMotion = false, native = false) {
   const anchor = { current: 0 };
   const frames = new Map<number, FrameRequestCallback>();
   let frameId = 0;
@@ -17,7 +17,7 @@ function fixture(reduceMotion = false) {
   const jsx = (type: string, props: Record<string, unknown>) => ({ type, props });
   const { default: render } = loadModule<{ default: (props: Parameters<typeof GasStationMarker>[0]) => {
     props: { width: number; height: number; anchor: { x: number; y: number };
-      zIndex: number; isForceShowIcon: boolean; children: object };
+      zIndex: number; isForceShowIcon: boolean; children: object; swell?: { scale: number; duration: number } };
   } }>('components/map/GasStationMarker.tsx', {
     react: {
       useRef(value: number) { if (step === undefined) anchor.current = value; return anchor; },
@@ -33,6 +33,7 @@ function fixture(reduceMotion = false) {
     'react-native-reanimated': { useReducedMotion: () => reduceMotion },
     '@mj-studio/react-native-naver-map': { NaverMapMarkerOverlay: 'Marker' },
     '@/lib/api/gasStations': { BRAND_BADGES: { SK에너지: { label: 'SK', color: 'red' } } },
+    '@/modules/kakao-navi': { supportsKakaoNaviFeature: (name: string) => native && name === 'map_marker_motion' },
     './MarkerMotion': { MARKER_TRANSITION_MS: DURATION },
     'react/jsx-runtime': { jsx, jsxs: jsx },
   }, {
@@ -89,6 +90,18 @@ test('가격 캡슐 캡처와 기준점을 유지하면서 최대 여섯 단계�
   assert.equal(frames.size, 0);
 });
 
+test('새 Android 바이너리에는 목표 크기만 보내고 JS는 단계를 그리지 않는다', () => {
+  const { draw, frames } = fixture(false, true);
+  const idle = draw(false);
+  const selected = draw(true);
+  assert.deepEqual([selected.width, selected.height], [idle.width, idle.height], '캡처 크기는 그대로다');
+  assert.deepEqual({ ...idle.swell }, { scale: 1, duration: DURATION });
+  assert.deepEqual({ ...selected.swell }, { scale: 1.12, duration: DURATION });
+  assert.equal(frames.size, 0);
+  assert.equal(fixture(true, true).draw(true).swell?.duration, 0);
+  assert.equal(fixture().draw(true).swell, undefined);
+});
+
 test('동작 줄이기는 한 번에 확대하고 최저가의 우선순위를 유지한다', () => {
   const { draw, tick, frames } = fixture(true);
   const idle = draw(false, true);
@@ -108,7 +121,7 @@ test('캔버스는 캡슐에 맞춰 이웃을 가리는 투명 여백이 작고,
     react: {}, 'react/jsx-runtime': {}, 'react-native-reanimated': {}, '@mj-studio/react-native-naver-map': {},
     'react-native': { StyleSheet: { create: (style: unknown) => style } },
     '@/lib/api/gasStations': { BRAND_BADGES: {} }, './MarkerMotion': { MARKER_TRANSITION_MS: DURATION },
-    '@/components/ui/AppText': {},
+    '@/components/ui/AppText': {}, '@/modules/kakao-navi': { supportsKakaoNaviFeature: () => false },
   });
   // Pretendard에서 잰 캡슐의 실제 폭: 브랜드 글자 + 가격 글자 + 안쪽 여백 34 + 테두리 3.
   for (const [label, price, cheapest, actual] of [

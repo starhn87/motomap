@@ -3,6 +3,7 @@ import { View, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
 import { useReducedMotion } from 'react-native-reanimated';
+import { supportsKakaoNaviFeature } from '@/modules/kakao-navi';
 
 import { BRAND_BADGES, type GasStation } from '@/lib/api/gasStations';
 import { MARKER_TRANSITION_MS } from './MarkerMotion';
@@ -39,15 +40,18 @@ export function gasMarkerSize(label: string | undefined, price: number, isCheape
   return { width: Math.ceil(text * fontScale + chrome), height: Math.ceil(LINE_HEIGHT * fontScale + 10 + BORDERS + 2 + BOTTOM_ROOM) };
 }
 
+const SELECTED_GROWTH = 0.12;
 const SCALE_STEPS = 6;
-const SCALE_INCREMENT = 0.12 / SCALE_STEPS;
+const SCALE_INCREMENT = SELECTED_GROWTH / SCALE_STEPS;
+// 지도 마커가 목표 크기만 받아 스스로 커지는 Android 빌드. 단계 수와 시간은 JS와 같다.
+const NATIVE_SWELL = supportsKakaoNaviFeature('map_marker_motion');
 
 // 가격 뷰는 정해진 크기로 한 번 캡처하고, 지도에는 최대 여섯 단계의 확대 크기만 전달한다.
 export default function GasStationMarker({ station, isCheapest, isSelected, rank, onTap }: Props) {
   const badge = BRAND_BADGES[station.brand];
   const { fontScale } = useWindowDimensions();
   const { width, height } = gasMarkerSize(badge?.label, station.price, isCheapest, fontScale);
-  const targetStep = isSelected ? SCALE_STEPS : 0;
+  const targetStep = !NATIVE_SWELL && isSelected ? SCALE_STEPS : 0;
   const reduceMotion = useReducedMotion();
   const currentStep = useRef(0);
   const [scaleStep, setScaleStep] = useState(0);
@@ -89,6 +93,7 @@ export default function GasStationMarker({ station, isCheapest, isSelected, rank
       anchor={{ x: 0.5, y: 1 }}
       width={width * scale}
       height={height * scale}
+      swell={NATIVE_SWELL ? { scale: isSelected ? 1 + SELECTED_GROWTH : 1, duration: reduceMotion ? 0 : MARKER_TRANSITION_MS } : undefined}
       zIndex={isSelected ? 2000 : 1000 - rank}
       isHideCollidedMarkers
       isForceShowIcon={isCheapest || isSelected}
