@@ -151,3 +151,17 @@ react-native-web 0.21.2 → 0.21.4(SDK 매핑 안), sharp 0.35.6, tsx 4.23.16, @
 - **zustand:** 바뀐 곳은 우리가 쓰지 않는 `persist`와 `devtools`다.
 - **toast-message:** 누르고 있던 토스트를 놓으면 자동 숨김이 다시 시작된다.
 
+### 보안 점검
+
+`npm audit` 17건 → 6건. SDK 정렬이 5건, 허용 범위 안의 간접 의존성 갱신이 6건을 풀었다. 직접 의존성 버전은 바꾸지 않았다.
+
+- **갱신:** cross-spawn 7.1.2, node-forge 1.5.0, ws 7.5.16, terser 5.51.4, semver 6.3.2와 7.8.6, 카카오 core 안의 query-string 9.5.1과
+  decode-uri-component 0.5.1. 쓰는 곳이 없던 zod는 빠졌다(`@anthropic-ai/sdk`의 선택 의존성).
+- **`npm audit fix`를 쓰지 않는다.** `--force` 없이도 `expo` 아래에 SDK 58의 expo-router, expo-linking, @expo/ui와
+  react-native-screens 4.31을 겹쳐 설치했다. 네이티브 모듈이 두 벌 들어간다. 고칠 패키지의 잠금 항목만 지우고 다시 설치한다.
+- **남은 6건은 두 원인이다.**
+  - decode-uri-component 0.2.2(expo-router → query-string 7, 3건): 앱에 들어간다. 취약한 곳은 주소를 해석하는 `parse`인데 expo-router는
+    외부 링크를 `URLSearchParams`로 해석하고 query-string은 주소를 만드는 `stringify`에만 쓴다. 외부 링크로는 닿지 않는다고 본다(코드 확인).
+    expo-router 58.1에서 풀린다.
+  - minimatch 10(expo → @expo/fingerprint, 3건): 빌드 도구에만 있고 앱에는 들어가지 않는다.
+
