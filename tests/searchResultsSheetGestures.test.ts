@@ -88,12 +88,16 @@ test('화면이 버벅여 시트가 덜 따라온 채 놓아도 손가락이 옮
   assert.equal(drag([-120], 500, { from: MIDDLE, end: -10 }).settled, MIDDLE);
 });
 
-test('길거나 빠르게 끌면 지금처럼 두 단계를 간다', () => {
-  assert.equal(drag([-600], -900, { from: LOW }).settled, HIGH);
-  assert.equal(drag([600], 900, { from: HIGH }).settled, LOW);
-  assert.equal(drag([200], 2400, { from: HIGH }).settled, LOW);
-  assert.equal(drag([-200], -2400, { from: LOW }).settled, HIGH);
-  assert.equal(drag([-37], -750, { from: LOW }).settled, MIDDLE);
+test('아무리 길거나 세게 쓸어도 한 단계만 간다', () => {
+  for (const source of [CONTENT, HANDLE]) {
+    for (const [distance, speed] of [[600, 900], [600, 0], [200, 2400], [37, 750], [300, 8000]]) {
+      assert.equal(drag([-distance], -speed, { from: LOW, source }).settled, MIDDLE);
+      assert.equal(drag([distance], speed, { from: HIGH, source }).settled, MIDDLE);
+    }
+  }
+  // 끝 단계에서 더 끌면 그 단계에 남는다.
+  assert.equal(drag([-200], -2400, { from: HIGH, source: HANDLE }).settled ?? HIGH, HIGH);
+  assert.equal(drag([100], 2400, { from: LOW, source: HANDLE }).settled ?? LOW, LOW);
 });
 
 test('두 단계의 한가운데로 어림되어도 제자리로 돌아오지 않는다', () => {
@@ -135,6 +139,9 @@ test('손을 떼며 살짝 밀려도 쓴 방향으로 간다', () => {
 
 test('다음 단계를 지나쳤다가 맞춘 끌기는 놓은 곳에서 가까운 단계에 둔다', () => {
   assert.equal(drag([350, 310], -100, { from: HIGH }).settled, MIDDLE);
+  // 두 단계 떨어진 곳에서 되돌려 놓아도 한 단계만 간다.
+  assert.equal(drag([590, 560], -50, { from: HIGH }).settled, MIDDLE);
+  assert.equal(drag([-590, -560], 50, { from: LOW }).settled, MIDDLE);
 });
 
 test('가로 움직임과 흔들린 탭은 시트를 제자리에 둔다', () => {

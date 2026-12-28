@@ -26,7 +26,7 @@ function nearest(position: number, detents: readonly number[]) {
   return detents.reduce((best, detent) => (Math.abs(detent - position) < Math.abs(best - position) ? detent : best));
 }
 
-/** 짧게 쓸어도 한 단계씩 움직인다. 길거나 빠르게 끌면 라이브러리와 같은 식으로 더 멀리 간다. */
+/** 짧게 쓸든 길거나 세게 쓸든 한 번에 한 단계만 움직인다. */
 export function useSearchResultsSheetGestures() {
   const handlers = useGestureEventsHandlersDefault();
   const { handleOnStart, handleOnChange, handleOnEnd } = handlers;
@@ -78,6 +78,7 @@ export function useSearchResultsSheetGestures() {
     const position = Math.min(Math.max(startPosition.value + translationY, detents[detents.length - 1]), detents[0]);
     const moved = position - startPosition.value;
     const origin = nearest(startPosition.value, detents);
+    const step = detents.indexOf(origin);
     const settle = (destination: number) => {
       'worklet';
       if (destination !== animatedPosition.value) animateToPosition(destination, ANIMATION_SOURCE.GESTURE, velocityY / 2);
@@ -91,24 +92,21 @@ export function useSearchResultsSheetGestures() {
       return;
     }
 
-    const projected = position + VELOCITY_REACH * velocityY;
     const returnedFromUp = (highestReach.value <= -RETURN_DISTANCE && translationY - highestReach.value >= RETURN_DISTANCE)
       || (moved < 0 && velocityY >= FLICK_SPEED);
     const returnedFromDown = (lowestReach.value >= RETURN_DISTANCE && lowestReach.value - translationY >= RETURN_DISTANCE)
       || (moved > 0 && velocityY <= -FLICK_SPEED);
     if (returnedFromUp || returnedFromDown) {
       // 되돌린 끌기는 놓은 곳에서 가까운 단계에 두되, 되돌린 속도로 처음 단계를 지나치지 않는다.
-      let destination = projected;
+      let destination = position + VELOCITY_REACH * velocityY;
       if (returnedFromUp) destination = Math.min(destination, origin);
       if (returnedFromDown) destination = Math.max(destination, origin);
-      settle(nearest(destination, detents));
+      settle(nearest(destination, detents.slice(Math.max(step - 1, 0), step + 2)));
       return;
     }
 
-    // 라이브러리처럼 놓는 속도까지 더한 곳에서 가까운 단계로 가되, 처음 단계에는 머물지 않는다.
-    const direction = Math.sign(moved || velocityY);
-    const further = detents.filter((detent) => (detent - origin) * direction > 0);
-    settle(nearest(projected, further.length > 0 ? further : detents));
+    // detents는 낮은 단계부터다. 얼마나 멀리, 세게 쓸었든 바로 다음 단계로만 간다.
+    settle(detents[step + ((moved || velocityY) < 0 ? 1 : -1)] ?? origin);
   }, [
     animateToPosition, animatedDetentsState, animatedPosition, handleOnEnd, highestReach, isInTemporaryPosition,
     lowestReach, scrollsList, startPosition, track,
