@@ -37,3 +37,11 @@ test('Android 지도 로고는 위치가 바뀔 때만 옮기고 닫히는 화�
   assert.match(align, /getAbsoluteGravity\(it\.uiSettings\.logoGravity, direction\) == gravity\) return@withMap/);
   assert.match(align, /try \{\s*it\.uiSettings\.logoGravity = gravity\s*\} catch \(_: IllegalStateException\)/);
 });
+
+test('Android 지도는 닫히는 전환 중에도 부모 연결을 지키도록 하위 뷰를 하나씩 뗀다', () => {
+  for (const file of ['RNCNaverMapView.kt', 'RNCNaverMapViewWrapper.kt']) {
+    const source = read(`${android}mapview/${file}`);
+    assert.match(source, /while \(childCount > 0\) removeViewAt\(childCount - 1\)/);
+    assert.doesNotMatch(source, /^\s*removeAllViews\(\)/m);
+  }
+});

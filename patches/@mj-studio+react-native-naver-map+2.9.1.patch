@@ -255,7 +255,7 @@ index 0000000..239f983
 +  }
 +}
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapView.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapView.kt
-index 40f7571..b7be5d0 100644
+index 40f7571..b2a552b 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapView.kt
 +++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapView.kt
 @@ -10,6 +10,7 @@ import com.mjstudio.reactnativenavermap.event.NaverMapCameraChangeEvent
@@ -292,6 +292,17 @@ index 40f7571..b7be5d0 100644
      }
  
      // Set up a parent view for triggering visibility in subviews that depend on it.
+@@ -186,7 +206,9 @@ class RNCNaverMapView(
+   }
+ 
+   override fun onDestroy() {
+-    removeAllViews()
++    // removeAllViews는 닫히는 전환 중인 뷰를 창에 남긴 채 부모만 끊는다. 그때 지도 표면의 첫 그리기가
++    // 끝나면 SurfaceView가 없는 부모를 불러 앱이 꺼진다. 하나씩 떼면 전환이 끝날 때까지 부모가 남는다.
++    while (childCount > 0) removeViewAt(childCount - 1)
+     overlays.forEach {
+       if (map != null) {
+         it.removeFromMap(map!!)
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt
 index c92093f..dc7204a 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewManager.kt
@@ -405,7 +416,7 @@ index c92093f..dc7204a 100644
        }
      }
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt
-index 2a49dc5..2780b39 100644
+index 2a49dc5..b9a3c29 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt
 +++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/mapview/RNCNaverMapViewWrapper.kt
 @@ -8,7 +8,9 @@ import android.view.MotionEvent
@@ -507,6 +518,15 @@ index 2a49dc5..2780b39 100644
  
      mapView?.run {
        if (isResumed) {
+@@ -136,7 +157,7 @@ class RNCNaverMapViewWrapper(
+       debugE("mapView onDestroy @destroy")
+     }
+ 
+-    removeAllViews()
++    while (childCount > 0) removeViewAt(childCount - 1)
+     savedState?.clear()
+     savedState = null
+     isCreated = false
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt
 index 509e1ec..54e6ce0 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt
