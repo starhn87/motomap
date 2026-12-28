@@ -149,8 +149,6 @@ private const val LANE_FOOTER_GAP_DP = 12
 private const val TURN_SEARCHING_TEXT = "경로 재탐색 중"
 private const val TURN_OFF_ROUTE_TEXT = "경로 이탈"
 private const val TURN_UNNAMED_TEXT = "다음 지점"
-/** 안내 중인 경로선 굵기. SDK 기본값 5에 1을 더한 값이며, SDK가 화면 밀도에 맞춰 키운다. */
-private const val ROUTE_LINE_WIDTH = 6f
 
 private class TurnCardBackground {
   private val shape = PaintDrawable()
@@ -2402,13 +2400,12 @@ internal class KakaoGuideController(
       root.addView(it, FrameLayout.LayoutParams(0, -2, Gravity.TOP or Gravity.START))
     }
     screen.setContentView(root)
-    // 주 경로와 회색 대안 경로는 각각 외곽선 두께를 설정한다.
+    // 주 경로와 회색 대안 경로는 각각 외곽선 두께를 설정한다. 경로선 굵기는 SDK 기본값을 쓴다.
     val trafficDay = KNMapRouteTheme.trafficDay()
     val trafficNight = KNMapRouteTheme.trafficNight()
     val driveDay = KNMapRouteTheme.driveDay().apply { lineColors = trafficDay.lineColors }
     val driveNight = KNMapRouteTheme.driveNight().apply { lineColors = trafficNight.lineColors }
     listOf(driveDay, driveNight, trafficDay, trafficNight).forEach { theme ->
-      theme.lineWidth = ROUTE_LINE_WIDTH
       theme.strokeWidth = 0f
       theme.alterRouteInfo.strokeWidth = 0f
     }
