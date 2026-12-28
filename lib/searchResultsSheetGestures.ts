@@ -10,13 +10,12 @@ import { useSharedValue } from 'react-native-reanimated';
 
 export const SEARCH_RESULTS_MIDDLE_SNAP_INDEX = 1;
 /**
- * 옮긴 거리에 놓는 속도로 더 갈 거리를 합쳐 이만큼이면 그 방향으로 한 단계 간다. 빠르게 쓸수록 제스처가 늦게 잡혀
- * 70pt를 쓸어도 17~36pt만 전달되므로 거리만 보면 놓친다.
+ * 이만큼 옮기면 그 방향으로 한 단계 간다. 제스처가 잡히기 전 10~19pt는 전달되지 않아 손가락으로는 40pt(약 7mm) 안팎이다.
+ * 손을 멈추며 놓으면 속도가 거의 없으므로 거리만으로도 넘을 수 있어야 한다.
  */
-const STEP_DISTANCE = 48;
-/** 이보다 적게, 튕기는 속도보다 느리게 움직인 것은 흔들린 탭으로 본다. */
-const TAP_SLOP = 24;
-const FLICK_SPEED = 600;
+const SWIPE_DISTANCE = 20;
+/** 이 속도로 튕기면 전달된 거리가 짧아도 한 단계 간다. 빠른 쓸기는 40pt를 옮겨도 0~10pt만 전달된다. */
+const FLICK_SPEED = 400;
 /** 가던 방향에서 이만큼 되돌아오면 취소로 본다. */
 const RETURN_DISTANCE = 16;
 /** 라이브러리가 놓는 속도로 도착점을 어림할 때 쓰는 값이다. */
@@ -73,7 +72,7 @@ export function useSearchResultsSheetGestures() {
       handleOnEnd(source, event);
       return;
     }
-    const { translationX, translationY, velocityY } = event;
+    const { translationX, translationY, velocityX, velocityY } = event;
     if (track(source, translationY)) scrollsList.value = true;
     // 화면이 버벅이면 마지막 이동이 합쳐져 시트가 덜 따라온 채 놓인다. 그래서 시트 위치가 아니라 손가락이 옮긴 거리로 본다.
     const position = Math.min(Math.max(startPosition.value + translationY, detents[detents.length - 1]), detents[0]);
@@ -84,15 +83,19 @@ export function useSearchResultsSheetGestures() {
       if (destination !== animatedPosition.value) animateToPosition(destination, ANIMATION_SOURCE.GESTURE, velocityY / 2);
     };
 
-    const shaken = Math.abs(moved) < TAP_SLOP && Math.abs(velocityY) < FLICK_SPEED;
-    if (scrollsList.value || shaken || Math.abs(translationX) > Math.abs(translationY)) {
+    const short = Math.abs(moved) < SWIPE_DISTANCE;
+    const flicked = Math.abs(velocityY) >= FLICK_SPEED;
+    const sideways = Math.abs(translationX) > Math.abs(translationY) || (short && Math.abs(velocityX) > Math.abs(velocityY));
+    if (scrollsList.value || (short && !flicked) || sideways) {
       settle(origin);
       return;
     }
 
     const projected = position + VELOCITY_REACH * velocityY;
-    const returnedFromUp = highestReach.value <= -RETURN_DISTANCE && translationY - highestReach.value >= RETURN_DISTANCE;
-    const returnedFromDown = lowestReach.value >= RETURN_DISTANCE && lowestReach.value - translationY >= RETURN_DISTANCE;
+    const returnedFromUp = (highestReach.value <= -RETURN_DISTANCE && translationY - highestReach.value >= RETURN_DISTANCE)
+      || (moved < 0 && velocityY >= FLICK_SPEED);
+    const returnedFromDown = (lowestReach.value >= RETURN_DISTANCE && lowestReach.value - translationY >= RETURN_DISTANCE)
+      || (moved > 0 && velocityY <= -FLICK_SPEED);
     if (returnedFromUp || returnedFromDown) {
       // 되돌린 끌기는 놓은 곳에서 가까운 단계에 두되, 되돌린 속도로 처음 단계를 지나치지 않는다.
       let destination = projected;
@@ -102,11 +105,10 @@ export function useSearchResultsSheetGestures() {
       return;
     }
 
-    // 라이브러리처럼 놓는 속도까지 더한 곳에서 가까운 단계로 가되, 충분히 쓸었으면 처음 단계에 머물지 않는다.
-    const direction = Math.sign(moved);
+    // 라이브러리처럼 놓는 속도까지 더한 곳에서 가까운 단계로 가되, 처음 단계에는 머물지 않는다.
+    const direction = Math.sign(moved || velocityY);
     const further = detents.filter((detent) => (detent - origin) * direction > 0);
-    const stepped = (projected - startPosition.value) * direction >= STEP_DISTANCE && further.length > 0;
-    settle(nearest(projected, stepped ? further : detents));
+    settle(nearest(projected, further.length > 0 ? further : detents));
   }, [
     animateToPosition, animatedDetentsState, animatedPosition, handleOnEnd, highestReach, isInTemporaryPosition,
     lowestReach, scrollsList, startPosition, track,

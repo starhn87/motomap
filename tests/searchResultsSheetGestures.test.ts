@@ -17,12 +17,12 @@ const MIDDLE = 481;
 const HIGH = 168;
 const LIBRARY = 'library';
 
-type Pan = { translationX: number; translationY: number; velocityY: number };
-type Options = { from: number; source?: number; detents?: number[]; offset?: number; temporary?: boolean; x?: number; end?: number };
+type Pan = { translationX: number; translationY: number; velocityX: number; velocityY: number };
+type Options = { from: number; source?: number; detents?: number[]; offset?: number; temporary?: boolean; x?: number; vx?: number; end?: number };
 
 /** 손가락이 path의 이동 거리를 차례로 지나 velocity로 놓였을 때 가는 높이. 라이브러리에 맡기면 LIBRARY, 그대로면 null. */
 function drag(path: number[], velocityY: number, options: Options) {
-  const { from, source = CONTENT, detents = [LOW, MIDDLE, HIGH], offset = 0, temporary = false, x = 0, end = path.at(-1)! } = options;
+  const { from, source = CONTENT, detents = [LOW, MIDDLE, HIGH], offset = 0, temporary = false, x = 0, vx = 0, end = path.at(-1)! } = options;
   const animatedPosition = { value: from };
   let settled: number | string | null = null;
   const dependencies: Record<string, unknown> = {
@@ -60,15 +60,16 @@ function drag(path: number[], velocityY: number, options: Options) {
     require: (name: string) => { assert.ok(name in dependencies, name); return dependencies[name]; },
   });
   const { handleOnStart, handleOnChange, handleOnEnd } = tested.exports.useSearchResultsSheetGestures();
-  const event = (translationY: number): Pan => ({ translationX: x, translationY, velocityY });
+  const event = (translationY: number): Pan => ({ translationX: x, translationY, velocityX: vx, velocityY });
   handleOnStart(source, event(0));
   for (const translationY of path) handleOnChange(source, event(translationY));
   handleOnEnd(source, event(end));
   return { settled, position: animatedPosition.value };
 }
 
-// 70pt를 쓸었을 때 iOS 시뮬레이터에 실제로 전달된 거리와 속도다.
-const SWIPES = [[50, 190], [43, 410]] as const;
+// iOS 시뮬레이터에 실제로 전달된 거리와 속도다. 앞의 둘은 70pt, 나머지는 40pt를 쓴 것이다
+// (감속하며 놓기, 일정하게 250pt/s, 빠르게 1000pt/s, Android 100dp/s).
+const SWIPES = [[50, 190], [43, 410], [25, 56], [21, 192], [0, 579], [29, 100]] as const;
 
 for (const [name, source] of [['본문', CONTENT], ['손잡이', HANDLE]] as const) {
   test(`${name}에서 짧게 쓸면 그 방향으로 한 단계 간다`, () => {
@@ -122,6 +123,14 @@ test('되돌린 끌기는 처음 단계에 두고, 놓는 속도로 반대쪽 �
   assert.equal(drag([120, 40], -1500, { from: MIDDLE }).settled, MIDDLE);
   assert.equal(drag([-120, 60], 900, { from: MIDDLE }).settled, MIDDLE);
   assert.equal(drag([120, 5], -500, { from: HIGH }).settled, HIGH);
+  // 조금 갔다가 반대로 튕겨도 반대쪽 단계로 가지 않는다.
+  assert.equal(drag([-10], 1500, { from: MIDDLE }).settled, MIDDLE);
+  assert.equal(drag([10], -1500, { from: MIDDLE }).settled, MIDDLE);
+});
+
+test('손을 떼며 살짝 밀려도 쓴 방향으로 간다', () => {
+  assert.equal(drag([-32, -26], 60, { from: MIDDLE }).settled, HIGH);
+  assert.equal(drag([32, 26], -60, { from: MIDDLE }).settled, LOW);
 });
 
 test('다음 단계를 지나쳤다가 맞춘 끌기는 놓은 곳에서 가까운 단계에 둔다', () => {
@@ -130,8 +139,11 @@ test('다음 단계를 지나쳤다가 맞춘 끌기는 놓은 곳에서 가까�
 
 test('가로 움직임과 흔들린 탭은 시트를 제자리에 둔다', () => {
   assert.equal(drag([-60], -400, { from: MIDDLE, x: 150 }).settled, MIDDLE);
-  assert.equal(drag([-12], -400, { from: MIDDLE }).settled, MIDDLE);
-  assert.equal(drag([20], 300, { from: 694, detents: [LOW, 694, HIGH] }).settled, 694);
+  assert.equal(drag([-5], -390, { from: MIDDLE, x: 150 }).settled, MIDDLE);
+  // 빠른 가로 쓸기는 거리가 0으로 전달될 수 있어 속도의 방향으로 안다.
+  assert.equal(drag([], -450, { from: MIDDLE, end: 0, vx: 1200 }).settled, null);
+  assert.equal(drag([-16], -250, { from: MIDDLE }).settled, MIDDLE);
+  assert.equal(drag([19], 300, { from: 694, detents: [LOW, 694, HIGH] }).settled, 694);
 });
 
 test('키보드로 잠시 옮긴 높이에서는 라이브러리 동작을 쓴다', () => {
