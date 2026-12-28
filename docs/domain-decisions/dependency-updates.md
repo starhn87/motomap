@@ -1,7 +1,7 @@
 # 의존성 업데이트
 
 앱·웹·GitHub Actions의 버전 업데이트를 사람이 검토할 수 있는 수로 유지하기 위한 기록이다.
-의존성 버전을 이 결정에서 올리지 않는다.
+DEP-001은 봇 설정만 다루고, 실제 버전 갱신과 보류한 이유는 DEP-002부터 적는다.
 
 관련 구현:
 
@@ -113,3 +113,27 @@ Deno를 넣을 조건은 다음이 모두 충족될 때다.
 Sentry 조직 설정, 회사 리소스, OTA, 스토어 배포는 이 결정의 범위가 아니다.
 `@sentry/react-native` 패키지 버전은 다른 npm 의존성과 같이 비메이저 그룹 또는 개별 메이저 PR의
 대상이며, 조직 연결을 바꾸지 않는다.
+
+## DEP-002 — SDK 57 안에서 올리고, 매핑 밖과 메이저는 SDK 전환 때 함께 올린다
+
+- 날짜: 2026-12-28
+- 상태: 활성 — 새 네이티브 빌드 필요, 실기기 확인 전
+- 관련 구현: `package.json`, `package-lock.json`, `patches/`, [MAP-095](map-place-details.md), PERF-002
+
+### 결정
+
+1. Expo와 Expo 모듈은 `expo install --check`가 요구하는 SDK 57의 최신으로 맞춘다. 네이티브 모듈이라 OTA로 내보내지 않고
+   새 빌드에만 넣는다.
+2. SDK와 무관한 패키지는 비메이저만 올리고, 변경 기록이 우리 사용처에 닿는지 확인한다.
+3. 네이버 지도, 카카오, gesture-handler, reanimated, worklets, screens, Sentry, PostHog, AsyncStorage, TypeScript처럼
+   메이저이거나 SDK 57 매핑 밖인 것은 SDK 전환 때 patch와 함께 다시 본다. Dependabot 묶음 PR은 React Native까지 SDK 밖으로
+   올리므로 그대로 머지하지 않는다.
+
+### SDK 57 정렬
+
+expo 57.0.27 → 57.0.34, router .25 → .32, updates .25 → .29, notifications .22 → .26, location .20 → .24 등 13개를 맞췄다.
+우리에게 닿는 수정은 Android OTA 파일이 잘려 앱이 시작하지 못하던 문제(updates 57.0.27)와, Xcode 27로 빌드한 미리 컴파일된
+Expo 모듈의 시작 종료(core 57.0.24)다.
+
+expo-location의 iOS 소스는 57.0.20과 57.0.24가 같다. 위치 확인을 전용 대기열로 옮긴 patch는 새 버전에서 다시 만들었고
+내용은 그대로다. 57.0.24도 공용 대기열을 쓰므로 patch와 소스 빌드를 유지한다.
