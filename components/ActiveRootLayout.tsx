@@ -129,6 +129,8 @@ function ActiveRootLayoutNav({ onReady }: { onReady?: () => void }) {
           <Stack
             screenOptions={{
               headerShadowVisible: false,
+              // SDK 58부터 iOS 기본값이 투명이라 본문이 헤더 밑으로 들어간다.
+              headerTransparent: false,
               header: ({ options, route }) => (
                 <AppHeader
                   title={typeof options.title === 'string' ? options.title : ''}
@@ -138,7 +140,7 @@ function ActiveRootLayoutNav({ onReady }: { onReady?: () => void }) {
               ),
             }}>
             {/* 검색 위에서 돌아올 때도 지도가 포커스 요청을 받아야 한다. */}
-            <Stack.Screen name="(tabs)" options={{ headerShown: false, freezeOnBlur: false }} />
+            <Stack.Screen name="(tabs)" activityEnabled={false} options={{ headerShown: false }} />
             <Stack.Screen name="search" options={{ headerShown: false, animation: 'none' }} />
             <Stack.Screen name="search-results" options={{ headerShown: false }} />
             <Stack.Screen name="directions" options={{ title: '길찾기' }} />
