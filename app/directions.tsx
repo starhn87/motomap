@@ -14,6 +14,8 @@ import {
 import { Text } from '@/components/ui/AppText';
 import * as Location from 'expo-location';
 
+import PlaceShortcuts from '@/components/search/PlaceShortcuts';
+import Collapsible from '@/components/ui/Collapsible';
 import SearchPlaceIcon, { RoutePointIcon } from '@/components/search/SearchPlaceIcon';
 import { isFavoritePoint } from '@/lib/favoriteMatching';
 import { useFavoritePlaces } from '@/hooks/useFavorites';
@@ -25,14 +27,9 @@ import { withLocationAnswerLimit } from '@/lib/userLocationTracking';
 import PointSearchModal, { type Point } from '@/components/search/PointSearchModal';
 import { useMapStore } from '@/stores/useMapStore';
 import { useMyPlacesStore, type MyPlaceSlot } from '@/stores/useMyPlacesStore';
-import {
-  addRecentSearch,
-  loadRecentSearches,
-  recentKey,
-  recentTargets,
-  saveRecentSearches,
-  type RecentSearch,
-} from '@/lib/recentSearches';
+import { addRecentSearch, recentTargetKey } from '@/lib/recentSearches';
+import { useRecentTargets } from '@/hooks/useRecentTargets';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { toast } from '@/lib/toast';
 
 // 출발지·도착지를 자유롭게 정하는 길찾기 페이지.
@@ -51,7 +48,18 @@ const SEARCH_CLOSE_MS = 500;
 export default function DirectionsScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
+  const user = useAuthStore((s) => s.user);
   const { data: favorites } = useFavoritePlaces();
+  const [favoritesSelected, setFavoritesSelected] = useState(false);
+  const showFavorites = !!user && favoritesSelected;
+  const favoriteTargets: NavTarget[] = [
+    ...(favorites?.places ?? []).map((place) => ({
+      name: place.name, address: place.address, latitude: place.latitude, longitude: place.longitude, placeId: place.id,
+    })),
+    ...(favorites?.general ?? []).map((place) => ({
+      name: place.name, address: place.address, latitude: place.latitude, longitude: place.longitude, generalPlaceId: place.generalPlaceId,
+    })),
+  ];
   const navLaunching = useNavLaunching((s) => s.launching);
   const myPlaces = useMyPlacesStore((s) => s.places);
   const myPlacesEnabled = useMyPlacesStore((s) => s.enabled);
@@ -106,7 +114,7 @@ export default function DirectionsScreen() {
     const timer = setTimeout(() => setBlanked(false), SEARCH_CLOSE_MS);
     return () => clearTimeout(timer);
   }, [blanked, editing]);
-  const [recents, setRecents] = useState<RecentSearch[]>([]);
+  const { recents, removal, show: showRecents, reload: reloadRecents } = useRecentTargets();
 
   useEffect(() => {
     void loadMyPlaces();
@@ -115,8 +123,8 @@ export default function DirectionsScreen() {
   // 최근 검색은 검색 화면에서도 바뀌므로 포커스마다 다시 읽는다
   useFocusEffect(
     useCallback(() => {
-      void loadRecentSearches().then(setRecents);
-    }, []),
+      void reloadRecents();
+    }, [reloadRecents]),
   );
 
   const previewBlocked = () => previewPending.current || resolving || navLaunching;
@@ -154,7 +162,7 @@ export default function DirectionsScreen() {
           latitude: resolvedDest.latitude,
           longitude: resolvedDest.longitude,
         });
-        setRecents(next);
+        showRecents(next);
       }
     } catch {
       setBlanked(false);
@@ -261,7 +269,6 @@ export default function DirectionsScreen() {
 
   const busy = resolving || navLaunching;
   const isAndroid = Platform.OS === 'android';
-  const recentRows = recentTargets(recents);
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -368,66 +375,48 @@ export default function DirectionsScreen() {
         </Text>
       </Pressable>
 
-      {/* 바로가기 — 집·회사 (검색 화면과 같은 저장소) */}
-      {myPlacesEnabled && <View style={styles.shortcutRow}>
-        <ShortcutChip
-          icon="home"
-          text={myPlaces.home ? '집' : '집 설정'}
-          set={!!myPlaces.home}
-          onPress={() => shortcut('home')}
-        />
-        <ShortcutChip
-          icon="business"
-          text={myPlaces.work ? '회사' : '회사 설정'}
-          set={!!myPlaces.work}
-          onPress={() => shortcut('work')}
-        />
-      </View>}
+      {/* 검색 화면과 같은 바로가기 줄 */}
+      <PlaceShortcuts places={myPlacesEnabled} favorites={!!user} favoritesSelected={showFavorites}
+        onPlace={shortcut} onFavorites={() => setFavoritesSelected((value) => !value)} />
 
-      {/* 최근 검색 — 좌표 있는 항목만 (검색 화면과 같은 목록) */}
-      {recentRows.length > 0 && (
-        <View style={styles.recentSection}>
-          <Text style={[styles.recentTitle, { color: colors.textSecondary }]}>
-            최근 검색
-          </Text>
-          <ScrollView keyboardShouldPersistTaps="handled">
-            {recentRows.map(({ entry, target }) => (
+      {showFavorites ? (
+        <ScrollView style={styles.list}>
+          {favoriteTargets.map((target) => (
+            <Pressable key={target.placeId ?? target.generalPlaceId ?? recentTargetKey(target)} accessibilityRole="button"
+              onPress={() => pickDest(target, target.address)} disabled={busy}
+              style={[styles.recentRow, { borderBottomColor: colors.border }]}>
+              <SearchPlaceIcon point={target} favorite size={16} />
+              <TargetTexts target={target} />
+            </Pressable>
+          ))}
+          {!!favorites && favoriteTargets.length === 0 && (
+            <Text style={[styles.emptyFavorites, { color: colors.textSecondary }]}>저장한 즐겨찾기가 없어요.</Text>
+          )}
+        </ScrollView>
+      ) : recents.length > 0 && (
+        // 최근 검색 — 좌표 있는 항목만 (검색 화면과 같은 목록)
+        <ScrollView keyboardShouldPersistTaps="handled" style={styles.list}>
+          {recents.map((target) => (
+            <Collapsible key={recentTargetKey(target)} open={!removal.isRemoving(target)} onClosed={() => removal.drop(target)}>
               <Pressable
-                key={recentKey(entry)}
                 onPress={() => pickDest(target, target.address)}
                 disabled={busy}
                 style={[styles.recentRow, { borderBottomColor: colors.border }]}>
                 <SearchPlaceIcon point={target} favorite={isFavoritePoint(target, favorites)} size={16}
                   fallback={<Ionicons name="time-outline" size={16} color={colors.textSecondary} />} />
-                <View style={styles.recentTexts}>
-                  <Text
-                    style={[styles.recentName, { color: colors.text }]}
-                    numberOfLines={1}>
-                    {target.name}
-                  </Text>
-                  {!!target.address && (
-                    <Text
-                      style={[styles.recentAddress, { color: colors.textSecondary }]}
-                      numberOfLines={1}>
-                      {target.address}
-                    </Text>
-                  )}
-                </View>
+                <TargetTexts target={target} />
                 <Pressable
-                  onPress={() => {
-                    const key = recentKey(entry);
-                    const next = recents.filter((recent) => recentKey(recent) !== key);
-                    setRecents(next);
-                    void saveRecentSearches(next);
-                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${target.name} 삭제`}
+                  onPress={() => removal.remove(target)}
                   hitSlop={10}
                   style={styles.recentRemove}>
                   <CloseIcon size={15} color={colors.textSecondary} />
                 </Pressable>
               </Pressable>
-            ))}
-          </ScrollView>
-        </View>
+            </Collapsible>
+          ))}
+        </ScrollView>
       )}
 
       {isAndroid && <Stack.Screen options={{ headerShown: !blanked }} />}
@@ -441,7 +430,8 @@ export default function DirectionsScreen() {
         confirmSlot={editing === 'home' || editing === 'work' ? editing : null}
         allowCurrent={editing === 'origin' || editing === 'dest'}
         allowSaved={editing !== 'home' && editing !== 'work'}
-        recents={recentRows.map((r) => r.target)}
+        recents={recents}
+        recentRemoval={removal}
         title={
           editing === 'home'
             ? '집 설정'
@@ -564,40 +554,15 @@ function FieldRow({
   );
 }
 
-function ShortcutChip({
-  icon,
-  text,
-  set,
-  onPress,
-}: {
-  icon: 'home' | 'business';
-  text: string;
-  set: boolean;
-  onPress: () => void;
-}) {
-  const colorScheme = useColorScheme();
-  const colors = Colors[colorScheme ?? 'light'];
+function TargetTexts({ target }: { target: NavTarget }) {
+  const colors = Colors[useColorScheme() ?? 'light'];
   return (
-    <Pressable
-      onPress={onPress}
-      style={[
-        styles.shortcutChip,
-        { backgroundColor: colors.surface, borderColor: colors.border },
-      ]}>
-      <Ionicons
-        name={icon}
-        size={15}
-        color={set ? colors.tint : colors.textSecondary}
-      />
-      <Text
-        style={[
-          styles.shortcutText,
-          { color: set ? colors.text : colors.textSecondary },
-        ]}
-        numberOfLines={1}>
-        {text}
-      </Text>
-    </Pressable>
+    <View style={styles.recentTexts}>
+      <Text style={[styles.recentName, { color: colors.text }]} numberOfLines={1}>{target.name}</Text>
+      {!!target.address && (
+        <Text style={[styles.recentAddress, { color: colors.textSecondary }]} numberOfLines={1}>{target.address}</Text>
+      )}
+    </View>
   );
 }
 
@@ -709,36 +674,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  shortcutRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  shortcutChip: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    height: 42,
-  },
-  shortcutText: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  recentSection: {
-    flex: 1,
-    gap: 4,
-  },
-  recentTitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 4,
-  },
+  list: { flex: 1 },
+  emptyFavorites: { paddingVertical: 12 },
   recentRow: {
     flexDirection: 'row',
     alignItems: 'center',

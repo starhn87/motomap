@@ -23,7 +23,7 @@ import KakaoNavi, {
 import { MODAL_CLOSE_MS, type NavTarget } from '@/lib/navigation';
 import { hasMapOverlayInStack } from '@/lib/mapFocus';
 import PointSearchModal, { type Point } from '@/components/search/PointSearchModal';
-import { loadRecentSearches, recentTargets } from '@/lib/recentSearches';
+import { useRecentTargets } from '@/hooks/useRecentTargets';
 
 import { useMapStore } from '@/stores/useMapStore';
 import { haversine } from '@/lib/distance';
@@ -56,7 +56,7 @@ import {
 
 // 길찾기 경유지 상한 — 직접 고르는 지점이라 코스 샘플링(20개)과 별개다
 const MAX_USER_VIAS = 3;
-const BOTTOM_CARD_PADDING = 20;
+const BOTTOM_AREA_PADDING = 12;
 /** 핀과 경로를 알아볼 수 있는 최소 지도 높이 — 이보다 좁으면 하단 카드를 줄인다 */
 const MIN_MAP_H = 160;
 /** 화면이 나타났다는 신호를 기다리는 최대 시간 */
@@ -169,7 +169,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
   const viaCountRef = useRef(userVias.length);
   viaCountRef.current = userVias.length;
   // 지점 검색 모달의 최근 검색 제안 — 검색·길찾기 화면과 같은 저장소를 공유한다
-  const [recents, setRecents] = useState<NavTarget[]>([]);
+  const { recents, removal: recentRemoval, reload: reloadRecents } = useRecentTargets();
   // 드래그 중인 행(논리 인덱스: 출발 0, 경유지 1.., 도착 마지막)과 이동량
   const dragIndex = useSharedValue(-1);
   const dragY = useSharedValue(0);
@@ -341,10 +341,8 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
 
   useEffect(() => {
     if (isCourseMode) return; // 편집 카드가 없으니 모달도 안 뜬다
-    void loadRecentSearches().then((entries) =>
-      setRecents(recentTargets(entries).map((r) => r.target)),
-    );
-  }, [isCourseMode]);
+    void reloadRecents();
+  }, [isCourseMode, reloadRecents]);
   const handleFieldSelect = (point: Point) => {
     if (startingRef.current) return;
     const field = editing;
@@ -816,8 +814,10 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
   // 오류 상자도 하단 카드를 키우므로 함께 센다(NAV-193).
   const locationProblem = locationBlocked || (!!locationError && !start);
   const showsErrorBox = locationProblem || (!!routeError && !loading);
+  // 옵션 카드의 글자는 1.5배까지만 커진다(RouteAlternatives).
+  const cardFontScale = Math.min(fontScale, 1.5);
   const fullBottomCardH =
-    128 + 75 * fontScale + (effVias.length > 0 ? 12 + 34 * fontScale : 0)
+    115 + 88 * cardFontScale + (effVias.length > 0 ? 2 + 18 * cardFontScale : 0)
     + (showsErrorBox ? 26 + 62 * fontScale : 0) + insets.bottom;
   const compactCard = topCardH !== null && windowH - topCardH - fullBottomCardH < MIN_MAP_H;
   // 접어도 모자란 오류 화면은 누를 수 없는 시작 버튼을 뺀다. 경로 비교는 갈아탈 경로가 없을 때만 뺀다(NAV-199).
@@ -838,6 +838,8 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
           // iOS는 위치 서비스 화면을 바로 열 수 없어 이때만 경로를 한 줄 더 알린다.
           : { title: '휴대폰 위치를 켜 주세요', message: '설정 > 개인정보 보호 및 보안', action: '다시 확인', onPress: recheckLocation }
         : { title: '현재 위치를 찾지 못했어요', action: '다시 확인', onPress: recheckLocation };
+
+  const noticeSurface = { backgroundColor: colors.background, borderColor: colors.border };
 
   // 지도에 표시할 경유지 — 실제로 요청에 쓰인 것만 그린다. 20412(도로와 안 이어짐)
   // 폴백으로 줄어든 경우 빠진 지점은 들르지 않으므로 마커도 없어야 한다.
@@ -1022,38 +1024,26 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
         )
       )}
 
-      {/* 하단: 목적지 + 옵션 + 경로 정보 + 시작 */}
+      {/* 하단: 옵션 카드, 안내, 시작 버튼을 한 판으로 묶지 않고 지도 위에 따로 띄운다(NAV-217) */}
       <View
+        pointerEvents="box-none"
         onLayout={(e) => {
           setBottomCardH(e.nativeEvent.layout.height);
         }}
-        style={[
-          styles.card,
-          {
-            paddingBottom: insets.bottom + 12,
-            backgroundColor: colors.background,
-            borderColor: colors.border,
-          },
-        ]}>
+        style={[styles.bottomArea, { paddingBottom: insets.bottom + 12 }]}>
         {courseOnly && (
-          <Text
-            style={[styles.startName, { color: colors.textSecondary }]}
-            numberOfLines={2}>
-            코스 출발지 기준 미리보기: 현재 위치에서 이어지는 도로가 없어요
-          </Text>
+          <View style={[styles.notice, noticeSurface]}>
+            <Text style={[styles.startName, { color: colors.textSecondary }]} numberOfLines={2}>
+              코스 출발지 기준 미리보기: 현재 위치에서 이어지는 도로가 없어요
+            </Text>
+          </View>
         )}
-        {((!compactCard && !locationProblem) || isCourseMode) && (
-          <Text style={[styles.goalName, { color: colors.text }]} numberOfLines={1}>
-            {goal.name}
-          </Text>
-        )}
-
         {!hidesAlternatives && (
           <RouteAlternatives
             options={alternatives}
             priority={priority}
             requestedViaCount={pairsFromFlat(effVias).length}
-            horizontalInset={BOTTOM_CARD_PADDING}
+            horizontalInset={BOTTOM_AREA_PADDING}
             compact={compactCard}
             disabled={starting || locationBlocked}
             onSelect={setPriority}
@@ -1061,7 +1051,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
         )}
 
         {locationProblem ? (
-          <View style={styles.locationIssue}>
+          <View style={[styles.notice, noticeSurface, styles.locationIssue]}>
             <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.locationIssueTitle, { color: colors.text }]}>{locationIssue.title}</Text>
             {locationIssue.message && (
               <Text style={[styles.locationIssueMessage, { color: colors.textSecondary }]}>{locationIssue.message}</Text>
@@ -1091,7 +1081,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
           </View>
         ) : routeError && !loading ? (
           // 이유 한 줄과 다시 시도만 남긴다. 지도로 돌아가기는 상단 닫기와 같다(NAV-202).
-          <View style={styles.routeError}>
+          <View style={[styles.notice, noticeSurface, styles.routeError]}>
             <Text style={[styles.routeErrorMessage, { color: colors.text }]}>{routeError}</Text>
             {canRetryRoute && (
               <Pressable onPress={retryRoute} accessibilityRole="button" hitSlop={12}>
@@ -1102,35 +1092,40 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
         ) : null}
 
         {previewOnly ? (
-          <Text style={[styles.previewOnly, { color: colors.textSecondary }]}>
-            앱 내 주행 안내를 지원하는 새 버전이 필요해요.
-          </Text>
+          <View style={[styles.notice, noticeSurface]}>
+            <Text style={[styles.previewOnly, { color: colors.textSecondary }]}>
+              앱 내 주행 안내를 지원하는 새 버전이 필요해요.
+            </Text>
+          </View>
         ) : hidesStart ? null : (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => startGuide()}
-            disabled={locationBlocked || !start || !route || starting || startQueued || courseOnly || waitingForStartLocation || distantStart}
-            style={({ pressed }) => [
-              styles.startButton,
-              {
-                backgroundColor: colors.tint,
-                opacity: locationBlocked || !start || !route || starting || startQueued || courseOnly || waitingForStartLocation || distantStart ? 0.5 : pressed ? 0.7 : 1,
-              },
-            ]}>
-            {starting || startQueued ? (
-              <ActivityIndicator size="small" color={colors.background} />
-            ) : (
-              <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.startLabel, { color: colors.background }]}>
-                {courseOnly
-                  ? '코스 근처에서 시작할 수 있어요'
-                  : waitingForStartLocation
-                    ? locationError || trackingFailed ? '위치를 확인해야 시작할 수 있어요' : '현재 위치 확인 중'
-                    : distantStart
-                      ? '출발지 근처에서 시작할 수 있어요'
-                      : '안내 시작'}
-              </Text>
-            )}
-          </Pressable>
+          // 흐려진 버튼에 지도가 비치지 않도록 불투명한 받침을 둔다.
+          <View style={[styles.startSurface, { backgroundColor: colors.background }]}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => startGuide()}
+              disabled={locationBlocked || !start || !route || starting || startQueued || courseOnly || waitingForStartLocation || distantStart}
+              style={({ pressed }) => [
+                styles.startButton,
+                {
+                  backgroundColor: colors.tint,
+                  opacity: locationBlocked || !start || !route || starting || startQueued || courseOnly || waitingForStartLocation || distantStart ? 0.5 : pressed ? 0.7 : 1,
+                },
+              ]}>
+              {starting || startQueued ? (
+                <ActivityIndicator size="small" color={colors.background} />
+              ) : (
+                <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.startLabel, { color: colors.background }]}>
+                  {courseOnly
+                    ? '코스 근처에서 시작할 수 있어요'
+                    : waitingForStartLocation
+                      ? locationError || trackingFailed ? '위치를 확인해야 시작할 수 있어요' : '현재 위치 확인 중'
+                      : distantStart
+                        ? '출발지 근처에서 시작할 수 있어요'
+                        : '안내 시작'}
+                </Text>
+              )}
+            </Pressable>
+          </View>
         )}
       </View>
 
@@ -1144,6 +1139,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
         allowCurrent={editing === 'start'}
         allowSaved
         recents={recents}
+        recentRemoval={recentRemoval}
         title={
           shortcut === 'fuel'
             ? canStopForFuel ? '경유할 주유소 선택' : '주유소를 목적지로 선택'
@@ -1252,25 +1248,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  card: {
+  bottomArea: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    paddingHorizontal: BOTTOM_AREA_PADDING,
+    gap: 10,
+  },
+  notice: {
+    borderRadius: 14,
     borderWidth: 1,
-    paddingHorizontal: BOTTOM_CARD_PADDING,
-    paddingTop: 16,
-    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
   },
   startName: {
     fontSize: 13,
-    marginBottom: -6,
-  },
-  goalName: {
-    fontSize: 17,
-    fontWeight: '700',
   },
   infoRow: {
     flexDirection: 'row',
@@ -1281,7 +1279,7 @@ const styles = StyleSheet.create({
   infoRowCentered: {
     justifyContent: 'center',
   },
-  routeError: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 16, rowGap: 8, paddingVertical: 6 },
+  routeError: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 16, rowGap: 8 },
   routeErrorMessage: { flexShrink: 1, fontSize: 14, lineHeight: 20, fontWeight: '600' },
   routeErrorAction: { fontSize: 14, lineHeight: 20, fontWeight: '700', textDecorationLine: 'underline' },
   locationIssue: { gap: 4 },
@@ -1290,7 +1288,15 @@ const styles = StyleSheet.create({
   locationIssueActions: { flexDirection: 'row', gap: 8, marginTop: 6 },
   locationIssueButton: { flex: 1, minHeight: 46, borderWidth: 1, borderRadius: 14, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center' },
   locationIssueLabel: { fontSize: 15, fontWeight: '700' },
-  previewOnly: { textAlign: 'center', paddingVertical: 8, fontSize: 13 },
+  previewOnly: { textAlign: 'center', fontSize: 13 },
+  startSurface: {
+    borderRadius: 14,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
   startButton: {
     height: 50,
     paddingHorizontal: 12,

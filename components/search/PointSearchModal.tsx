@@ -20,6 +20,8 @@ import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import AndroidSearchBar, { androidSearchInputStyle } from '@/components/search/AndroidSearchBar';
 import SearchPlaceIcon from '@/components/search/SearchPlaceIcon';
+import Collapsible from '@/components/ui/Collapsible';
+import type { RecentRemoval } from '@/hooks/useRecentTargets';
 import MapPickerModal from '@/components/map/MapPickerModal';
 import GuideLookupSheet, { GUIDE_LOOKUP_ORIENTATIONS } from '@/components/navigation/GuideLookupSheet';
 import { favoriteMatcher, favoritesFirst, mergeFavoriteCandidates, isFavoritePoint } from '@/lib/favoriteMatching';
@@ -81,7 +83,7 @@ export default function PointSearchModal({
   guideLandscape,
   guideInline,
   onDismiss,
-  onRemoveRecent,
+  recentRemoval,
 }: {
   visible: boolean;
   allowCurrent: boolean;
@@ -102,7 +104,7 @@ export default function PointSearchModal({
   guideLandscape?: boolean;
   guideInline?: boolean;
   onDismiss?: () => void;
-  onRemoveRecent?: (point: NavTarget) => void;
+  recentRemoval?: RecentRemoval;
 }) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
@@ -636,15 +638,14 @@ export default function PointSearchModal({
                     </Pressable>
                   )}
                 </View>}
-                {overlay && !showFavList && recents.length > 0 && (
-                  <Text style={[styles.searchIssue, { color: colors.textSecondary }]}>최근 검색</Text>
-                )}
                 {allowSaved &&
                   !showFavList &&
                   recents.map((r) => (
-                    <View key={`${r.name}-${r.longitude}-${r.latitude}`} style={[styles.recentRow, { borderBottomColor: colors.border }]}>
+                    <Collapsible key={`${r.name}-${r.longitude}-${r.latitude}`} open={!recentRemoval?.isRemoving(r)}
+                      onClosed={() => recentRemoval?.drop(r)}>
+                    <View style={[styles.recentRow, { borderBottomColor: colors.border }]}>
                     <Pressable accessibilityRole="button" onPress={() => selectPoint(r, r.address)}
-                      style={[styles.resultRow, styles.recentTarget]}>
+                      style={[styles.resultRow, styles.recentTarget, !!recentRemoval && styles.recentTargetRemovable]}>
                       <SearchPlaceIcon point={r} favorite={isFavoritePoint(r, favorites)} size={16}
                         fallback={<Ionicons name="time-outline" size={16} color={colors.textSecondary} />} />
                       <View style={styles.resultTexts}>
@@ -662,11 +663,12 @@ export default function PointSearchModal({
                         )}
                       </View>
                     </Pressable>
-                    {onRemoveRecent && <Pressable accessibilityRole="button" accessibilityLabel={`${r.name} 최근 검색 삭제`}
-                      style={styles.iconButton} onPress={() => onRemoveRecent(r)}>
-                      <Ionicons name="close" size={18} color={colors.textSecondary} />
+                    {recentRemoval && <Pressable accessibilityRole="button" accessibilityLabel={`${r.name} 삭제`}
+                      style={({ pressed }) => [styles.recentRemove, { opacity: pressed ? 0.7 : 1 }]} onPress={() => recentRemoval.remove(r)}>
+                      <CloseIcon size={15} color={colors.textSecondary} />
                     </Pressable>}
                     </View>
+                    </Collapsible>
                   ))}
               </>
             )
@@ -796,6 +798,8 @@ const styles = StyleSheet.create({
   searchRetry: { alignSelf: 'flex-start', minHeight: 48, justifyContent: 'center' },
   recentRow: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth },
   recentTarget: { flex: 1, borderBottomWidth: 0 },
+  recentTargetRemovable: { paddingRight: 0 },
+  recentRemove: { alignSelf: 'stretch', justifyContent: 'center', paddingHorizontal: 16 },
   searchBox: {
     flex: 1,
     flexDirection: 'row',

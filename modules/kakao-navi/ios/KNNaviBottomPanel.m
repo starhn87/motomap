@@ -254,7 +254,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   [self.fallbackEnd setTitle:@"안내 종료" forState:UIControlStateNormal];
   self.fallbackEnd.accessibilityIdentifier = @"guide-end";
   self.fallbackEnd.layer.cornerRadius = 12;
-  [self.fallbackEnd.widthAnchor constraintEqualToConstant:104].active = YES;
+  [self.fallbackEnd.widthAnchor constraintEqualToConstant:88].active = YES;
   [self.fallbackEnd.heightAnchor constraintEqualToConstant:52].active = YES;
   [self.fallbackEnd addTarget:self action:@selector(endFromFallback) forControlEvents:UIControlEventTouchUpInside];
   UIButton *menu = [self fallbackButton:@"line.3.horizontal" label:@"길안내 메뉴 열기"];
@@ -264,6 +264,7 @@ static void AppendMetric(NSMutableAttributedString *text, NSString *value, NSStr
   row.translatesAutoresizingMaskIntoConstraints = NO;
   row.alignment = UIStackViewAlignmentCenter;
   row.spacing = 2;
+  [row setCustomSpacing:12 afterView:self.fallbackEnd];
   [bar addSubview:row];
   [self addSubview:bar];
   [NSLayoutConstraint activateConstraints:@[

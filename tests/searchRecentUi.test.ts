@@ -46,7 +46,7 @@ function setup(platform: 'ios' | 'android', stored: unknown[] = [external], reco
   const jsx = (type: string, props: Element['props']): Element => ({ type, props });
   const module = loadModule<{ default: () => Element }>('app/search.tsx', {
     ...Object.fromEntries([
-      '@/components/search/PointSearchModal', '@/components/search/SearchPlaceIcon',
+      '@/components/search/PointSearchModal', '@/components/search/SearchPlaceIcon', '@/components/search/PlaceShortcuts',
       '@/components/ui/CloseIcon', '@/components/ui/Collapsible', '@/components/ui/Skeleton', '@/components/ui/GlassSurface',
       '@/components/ui/GlassButton', '@/components/ui/BackIcon',
       '@expo/vector-icons/MaterialCommunityIcons', '@expo/vector-icons/Ionicons',
@@ -208,7 +208,8 @@ for (const platform of ['ios', 'android'] as const) {
     await Promise.resolve();
     const before = app.render();
     const input = before.find(node => node.type === 'TextInput')!;
-    const clear = before.find(node => node.type === 'Pressable' && node.props.children?.props?.children === '지우기')!;
+    const clear = before.find(node => node.type === 'Pressable' && node.props.children?.props?.children === '전체 지우기')!;
+    assert.ok(!before.some(node => node.props.children === '최근 검색'), '목록 위에 제목을 두지 않는다');
     assert.equal(input.props.clearButtonMode, platform === 'ios' ? 'while-editing' : 'never');
     assert.equal(before.some(node => node.type === 'AndroidSearchBar'), platform === 'android');
     clear.props.onPress();

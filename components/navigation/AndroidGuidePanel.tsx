@@ -425,7 +425,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
           : <Control color={PAPER} icon="refresh" label="현재 경로 새로고침" onPress={() => act('refresh')}
             busy={state.busy} reducedMotion={reducedMotion} />}
         <View style={[styles.summary, wideFooter && styles.wideSummary]} {...sheetDrag.panHandlers}>
-          <View style={[styles.inline, styles.placeRow, wideFooter && styles.wideColumn]}>
+          <View style={[styles.inline, styles.placeRow, destination && styles.destinationRow, wideFooter && styles.wideColumn]}>
             <Ionicons name={destination ? 'location-outline' : 'navigate'} size={21} color={PAPER} />
             <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={label}
               style={styles.place}>{place}</Text>
@@ -473,7 +473,7 @@ const styles = StyleSheet.create({
   inline: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   metrics: { alignItems: 'baseline', gap: 6 },
   control: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  arrivedEnd: { height: 52, marginLeft: 8, marginRight: 4, paddingHorizontal: 16, borderRadius: 12, backgroundColor: PAPER,
+  arrivedEnd: { height: 52, marginLeft: 8, marginRight: 12, paddingHorizontal: 12, borderRadius: 12, backgroundColor: PAPER,
     alignItems: 'center', justifyContent: 'center' },
   wideArrivedEnd: { height: 40, borderRadius: 10 },
   arrivedEndLabel: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 18, fontWeight: '700', includeFontPadding: false },
@@ -489,6 +489,8 @@ const styles = StyleSheet.create({
   summary: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
   wideSummary: { flexDirection: 'row-reverse', gap: 16 },
   placeRow: { gap: 6 },
+  // 핀 그림은 좌우가 비어 있어 다른 아이콘보다 글자에 붙인다.
+  destinationRow: { gap: 2 },
   wideColumn: { flex: 1, minWidth: 0, justifyContent: 'center' },
   place: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontWeight: '600', fontSize: 16, lineHeight: 23, includeFontPadding: false, flexShrink: 1 },
   label: { color: INK, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600', flexShrink: 1 },

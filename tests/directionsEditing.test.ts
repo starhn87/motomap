@@ -8,7 +8,9 @@ const goal = { name: '목적지', latitude: 37.4, longitude: 127.1 };
 const via = { name: '경유지', latitude: 37.3, longitude: 127.2 };
 
 // 실제 입력 화면의 선택·삭제·검색 닫기를 실행한다. 라우터/저장소/GPS만 대역이다.
-function setup(platform = 'ios', currentLocation?: { latitude: number; longitude: number }) {
+function setup(platform = 'ios', currentLocation?: { latitude: number; longitude: number },
+  { recents = [], favorites, user = null }: { recents?: any[]; favorites?: any; user?: any } = {}) {
+  const removed: any[] = [];
   const values: any[] = [], effects: { deps: unknown[]; cleanup?: () => void }[] = [];
   const scheduled: (() => void)[] = [];
   const launches: any[][] = [];
@@ -50,6 +52,11 @@ function setup(platform = 'ios', currentLocation?: { latitude: number; longitude
     '@expo/vector-icons/MaterialCommunityIcons': { __esModule: true, default: 'Icon' },
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/components/ui/CloseIcon': { __esModule: true, default: 'CloseIcon' },
+    '@/components/ui/Collapsible': { __esModule: true, default: 'Collapsible' },
+    '@/components/search/PlaceShortcuts': { __esModule: true, default: 'PlaceShortcuts' },
+    '@/stores/useAuthStore': { useAuthStore: (select: any) => select({ user }) },
+    '@/hooks/useRecentTargets': { useRecentTargets: () => ({ recents, show() {}, reload: async () => {},
+      removal: { isRemoving: (row: any) => removed.includes(row), remove: (row: any) => removed.push(row), drop() {} } }) },
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/components/search/PointSearchModal': { __esModule: true, default: 'PointSearchModal' },
     '@/stores/useLocationPrivacyStore': { withLocationUse(_purpose: string, _recipient: string, work: () => unknown) {
@@ -57,14 +64,14 @@ function setup(platform = 'ios', currentLocation?: { latitude: number; longitude
       return work();
     } },
     '@/lib/favoriteMatching': { isFavoritePoint: () => false },
-    '@/hooks/useFavorites': { useFavoritePlaces: () => ({}) },
+    '@/hooks/useFavorites': { useFavoritePlaces: () => ({ data: favorites }) },
     '@/stores/useMapStore': { useMapStore: { getState: () => ({ userLocation: null }) } },
     '@/stores/useMyPlacesStore': { useMyPlacesStore: (select: any) => select({ places: {}, load() {}, save() {} }) },
     '@/lib/navigation': {
       useNavLaunching: (select: any) => select({ launching: false }),
       openNavigation: (...args: any[]) => { launches.push(args); return launch(); },
     },
-    '@/lib/recentSearches': { recentTargets: () => [], loadRecentSearches: async () => [], addRecentSearch: async () => [], saveRecentSearches() {}, recentKey() {} },
+    '@/lib/recentSearches': { addRecentSearch: async () => [], recentTargetKey: (row: any) => row.name },
     '@/lib/toast': { toast: { info() {}, error() {} } },
   });
   let tree: Element;
@@ -250,4 +257,29 @@ test('검색에서 고르면 미리보기가 나타날 때까지 검색 창을 �
   await empty.select(0, via);
   assert.equal(empty.launches.length, 0);
   assert.equal(empty.modal().props.visible, false);
+});
+
+test('길찾기에서 즐겨찾기를 켜면 최근 목록 자리에 저장한 장소가 나오고, 고르면 바로 도착지가 된다', async () => {
+  const cafe = { id: 'place-1', name: '저장한 카페', address: '주소', latitude: 37.2, longitude: 127.3 };
+  const recent = { name: '최근 장소', latitude: 37.1, longitude: 127 };
+  const f = setup('ios', undefined, { recents: [recent], favorites: { places: [cafe], general: [] }, user: { id: 'me' } });
+  const shortcuts = () => f.nodes().find((node) => node.type === 'PlaceShortcuts')!.props;
+  const rows = () => f.nodes().filter((node) => node.type?.name === 'TargetTexts').map((node) => node.props.target.name);
+  assert.equal(shortcuts().favorites, true);
+  assert.deepEqual(rows(), ['최근 장소']);
+  shortcuts().onFavorites(); f.render();
+  assert.equal(shortcuts().favoritesSelected, true);
+  assert.deepEqual(rows(), ['저장한 카페']);
+  const row = f.nodes().find((node) => node.type === 'Pressable' && [node.props.children].flat().some((child) => child?.type?.name === 'TargetTexts'))!;
+  row.props.onPress(); await f.flush();
+  assert.equal(f.launches.at(-1)![0].placeId, 'place-1');
+  assert.equal(setup().nodes().find((node) => node.type === 'PlaceShortcuts')!.props.favorites, false, '로그인 전에는 즐겨찾기를 보이지 않는다');
+});
+
+test('길찾기 목록의 X는 줄을 바로 빼지 않고 접으며 지운다', () => {
+  const recents = [{ name: '가', latitude: 37, longitude: 127 }, { name: '나', latitude: 37.1, longitude: 127 }];
+  const f = setup('ios', undefined, { recents });
+  f.nodes().find((node) => node.props.accessibilityLabel === '가 삭제')!.props.onPress(); f.render();
+  assert.deepEqual(f.nodes().filter((node) => node.type === 'Collapsible').map((node) => node.props.open), [false, true]);
+  assert.equal(f.launches.length, 0, '삭제가 장소 선택으로 이어지지 않는다');
 });

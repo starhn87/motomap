@@ -29,6 +29,7 @@ import {
 } from '@/lib/api/search';
 import { useSearchAnchor } from '@/hooks/useSearchAnchor';
 import SearchPlaceIcon from '@/components/search/SearchPlaceIcon';
+import PlaceShortcuts from '@/components/search/PlaceShortcuts';
 import { useFavoritePlaces } from '@/hooks/useFavorites';
 import { favoriteMatcher, favoritesFirst, mergeFavoriteCandidates, isFavoritePoint } from '@/lib/favoriteMatching';
 import { useRecommendedPlaces } from '@/hooks/usePlaces';
@@ -114,7 +115,7 @@ function SearchLandingSkeleton() {
         <Skeleton width="48%" height={58} radius={12} />
       </View>
       <Skeleton width="100%" height={70} radius={14} />
-      <Skeleton width={90} height={16} style={{ marginTop: 18 }} />
+      <View style={styles.recentTop} />
       {Array.from({ length: 5 }).map((_, index) => (
         <View key={index} style={styles.landingRowSkeleton}>
           <Skeleton width={24} height={24} radius={12} />
@@ -242,22 +243,22 @@ export default function SearchScreen() {
     if (removingRecent.size === 0 && !recentTailShown) fillingRecent.current = false;
   }, [removingRecent, recentTailShown]);
 
-  // 긴 목록을 접으면 '최근 검색' 제목이 화면 위로 사라진 채 끝난다. 접히는 만큼 함께 올려 제목에서 멈춘다.
+  // 긴 목록을 접으면 목록이 화면 위로 사라진 채 끝난다. 접히는 만큼 함께 올려 목록의 첫 줄에서 멈춘다.
   const landingScroll = useAnimatedRef<ScrollView>();
-  const recentTitle = useAnimatedRef<View>();
+  const recentTop = useAnimatedRef<View>();
   const tailProgress = useSharedValue(0);
   const followFold = useSharedValue(false);
-  const foldStart = useSharedValue<{ title: number; hidden: number; progress: number } | null>(null);
+  const foldStart = useSharedValue<{ top: number; hidden: number; progress: number } | null>(null);
   useAnimatedReaction(() => tailProgress.value, (progress, previous) => {
     if (!followFold.value || previous === null || progress === previous) return;
     if (!foldStart.value) {
       const screen = measure(landingScroll);
-      const title = measure(recentTitle);
-      if (!screen || !title) return;
-      foldStart.value = { title: title.y, hidden: screen.pageY - title.pageY, progress: previous };
+      const top = measure(recentTop);
+      if (!screen || !top) return;
+      foldStart.value = { top: top.y, hidden: screen.pageY - top.pageY, progress: previous };
     }
-    const { title, hidden, progress: from } = foldStart.value;
-    if (hidden > 0) scrollTo(landingScroll, 0, title + hidden * progress / from, false);
+    const { top, hidden, progress: from } = foldStart.value;
+    if (hidden > 0) scrollTo(landingScroll, 0, top + hidden * progress / from, false);
   });
   const toggleRecent = () => {
     if (recentExpanded) {
@@ -320,7 +321,7 @@ export default function SearchScreen() {
       return;
     }
     const { mode } = useThemeStore.getState();
-    Alert.alert('최근 검색 기록을 지울까요?', '이 기기의 최근 검색 목록이 비워져요.', [
+    Alert.alert('검색 기록을 모두 지울까요?', undefined, [
       { text: '취소', style: 'cancel' },
       { text: '지우기', style: 'destructive', onPress: clear },
     ], { userInterfaceStyle: mode === 'system' ? 'unspecified' : mode });
@@ -703,22 +704,9 @@ export default function SearchScreen() {
         )}
       </View>}
 
-      {(myPlacesEnabled || !!user) && <View style={[styles.myPlacesRow, isIOS && styles.iosMyPlacesRow]}>
-        {myPlacesEnabled && (['home', 'work'] as const).map(slot => (
-          <Pressable key={slot} accessibilityRole="button" onPress={() => handleMyPlace(slot)}
-            style={({ pressed }) => [styles.myPlaceCard, isIOS && styles.iosMyPlaceCard, { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}>
-            <Ionicons name={slot === 'home' ? 'home' : 'business'} size={20} color={colors.tint} />
-            <Text style={{ color: colors.text }}>{slot === 'home' ? '집' : '회사'}</Text>
-          </Pressable>
-        ))}
-        {!!user && <Pressable accessibilityRole="button" accessibilityState={{ selected: showFavorites }}
-          onPress={() => { Keyboard.dismiss(); setShowFavorites(value => !value); }}
-          style={({ pressed }) => [styles.myPlaceCard, isIOS && styles.iosMyPlaceCard, { backgroundColor: showFavorites ? colors.tint : colors.surface, borderColor: showFavorites ? colors.tint : colors.border, opacity: pressed ? 0.7 : 1 }]}>
-          <Ionicons name={showFavorites ? "star" : "star-outline"} size={20} color={showFavorites ? colors.background : colors.tint} />
-          <Text style={{ color: showFavorites ? colors.background : colors.text, fontWeight: showFavorites ? '700' : '400' }}>즐겨찾기</Text>
-          {!isIOS && showFavorites && <Ionicons name="checkmark" size={14} color={colors.background} />}
-        </Pressable>}
-      </View>}
+      <PlaceShortcuts places={myPlacesEnabled} favorites={!!user} favoritesSelected={showFavorites} onPlace={handleMyPlace}
+        onFavorites={() => { Keyboard.dismiss(); setShowFavorites(value => !value); }}
+        style={[styles.myPlacesRow, isIOS && styles.iosMyPlacesRow]} />
       {showFavorites ? (
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets>
           {favorites?.places.map(place => placeRow(place, 'favorite'))}
@@ -894,42 +882,35 @@ export default function SearchScreen() {
 
           {recent.length > 0 && (
             <>
-              <View ref={recentTitle} collapsable={false}>
-              <Collapsible open={keptRecent.length > 0}>{sectionTitle(
-                '최근 검색',
-                <Pressable
-                  hitSlop={8}
-                  onPress={clearRecent}>
-                  <Text style={[styles.sectionAction, { color: colors.textSecondary }]}>
-                    지우기
-                  </Text>
-                </Pressable>,
-              )}</Collapsible>
-              </View>
+              <View ref={recentTop} collapsable={false} style={styles.recentTop} />
               {recentHead.map(recentRow)}
               {recentTail.length > 0 && (
                 <Collapsible open={recentExpanded} progress={tailProgress} onClosed={() => { setRecentTailShown(false); setFoldedHead(null); }}>
                   {recentTail.map(recentRow)}
                 </Collapsible>
               )}
-              {recent.length > RECENT_PREVIEW_COUNT && (
-                <Collapsible open={keptRecent.length > RECENT_PREVIEW_COUNT}>
-                <Pressable
+              <Collapsible open={keptRecent.length > 0}>
+              <View style={styles.recentActions}>
+                {keptRecent.length > RECENT_PREVIEW_COUNT && <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ expanded: recentExpanded }}
                   onPress={toggleRecent}
-                  style={({ pressed }) => [styles.recentToggle, { opacity: pressed ? 0.7 : 1 }]}>
+                  style={({ pressed }) => [styles.recentAction, { opacity: pressed ? 0.7 : 1 }]}>
                   <Text style={[styles.sectionAction, { color: colors.textSecondary }]}>
-                    {recentExpanded ? '접기' : `펼치기 (${Math.max(1, keptRecent.length - RECENT_PREVIEW_COUNT)})`}
+                    {recentExpanded ? '접기' : `펼치기 (${keptRecent.length - RECENT_PREVIEW_COUNT})`}
                   </Text>
                   <Ionicons
                     name={recentExpanded ? 'chevron-up' : 'chevron-down'}
                     size={14}
                     color={colors.textSecondary}
                   />
+                </Pressable>}
+                <Pressable accessibilityRole="button" onPress={clearRecent}
+                  style={({ pressed }) => [styles.recentAction, styles.recentClear, { opacity: pressed ? 0.7 : 1 }]}>
+                  <Text style={[styles.sectionAction, { color: colors.textSecondary }]}>전체 지우기</Text>
                 </Pressable>
-                </Collapsible>
-              )}
+              </View>
+              </Collapsible>
             </>
           )}
 
@@ -1022,35 +1003,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   myPlacesRow: {
-    flexDirection: 'row',
-    gap: 10,
     paddingHorizontal: 20,
     paddingBottom: 12,
     marginBottom: 12,
   },
   iosMyPlacesRow: { marginBottom: 0 },
-  iosMyPlaceCard: { justifyContent: 'center' },
-  myPlaceCard: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  myPlaceIcon: {
-    fontSize: 18,
-  },
-  myPlaceLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  myPlaceSub: {
-    fontSize: 11,
-    marginTop: 1,
-  },
   kakaoAttribution: {
     fontSize: 11,
     textAlign: 'right',
@@ -1073,13 +1030,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-  recentToggle: {
+  recentTop: { height: 8 },
+  recentActions: { flexDirection: 'row', paddingHorizontal: 4 },
+  recentAction: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 4,
     minHeight: 44,
+    paddingHorizontal: 12,
   },
+  recentClear: { marginLeft: 'auto' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

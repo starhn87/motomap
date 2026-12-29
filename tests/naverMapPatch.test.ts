@@ -55,3 +55,11 @@ test('Android 지도 마커는 화면이 닫히거나 지도에서 떼면 스스
     assert.match(read(`${android}overlay/marker/RNCNaverMapMarker${name}.kt`), /fun stop\(\) \{\s*running = false\s*Choreographer\.getInstance\(\)\.removeFrameCallback\(this\)/);
   }
 });
+
+test('내 위치 아이콘은 두 플랫폼에서 터치 리스너를 떼 아래의 장소가 눌리게 한다', () => {
+  assert.match(read('src/spec/RNCNaverMapMarkerNativeComponent.ts'), /isTapThrough\?: WithDefault<boolean, false>/);
+  assert.match(read('src/component/NaverMapMarkerOverlay.tsx'), /isTapThrough=\{isTapThrough\}/);
+  assert.match(read(`${android}overlay/marker/RNCNaverMapMarker.kt`), /onClickListener = if \(value\) null else tapListener/);
+  assert.match(read('ios/Overlay/Marker/RNCNaverMapMarker.mm'), /if \(_isTapThrough\) \{\s*_inner\.touchHandler = nil;\s*return;/);
+  assert.match(readFileSync(new URL('../components/map/UserLocationMarker.tsx', import.meta.url), 'utf8'), /^\s+isTapThrough$/m);
+});

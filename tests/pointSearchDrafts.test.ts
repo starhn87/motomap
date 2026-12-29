@@ -51,6 +51,7 @@ function setup(platform = 'ios', fuelStations: KakaoLocalResult[] = []) {
     '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Ionicons' },
     '@/components/ui/GlassButton': { __esModule: true, default: 'GlassButton' },
     '@/components/ui/CloseIcon': { __esModule: true, default: 'CloseIcon' },
+    '@/components/ui/Collapsible': { __esModule: true, default: 'Collapsible' },
     '@/components/ui/GlassSurface': { __esModule: true, default: 'GlassSurface' },
     '@/constants/Colors': { __esModule: true, default: { light: {} } },
     '@/components/useColorScheme': { useColorScheme: () => 'light' },
@@ -396,4 +397,23 @@ test('검색어가 없으면 지도에 결과를 넘기지 않고, 지도에서 
   assert.equal(fromMap.length, 1);
   assert.equal(fromMap[0].generalPlaceId, 'general-sb'); assert.equal(fromMap[0].address, '도로명');
   assert.equal(JSON.stringify(fromMap), JSON.stringify(await pick(false)));
+});
+
+test('지점 검색의 최근 목록은 제목 없이 X로 접으며 지우고, 지우기를 주지 않은 화면에는 X가 없다', () => {
+  const f = setup();
+  const [first, second] = [{ name: '가', latitude: 37, longitude: 127 }, { name: '나', latitude: 37.1, longitude: 127 }];
+  const removed: unknown[] = [], dropped: unknown[] = [];
+  const all = (node: any): Node[] => Array.isArray(node) ? node.flatMap(all) : node?.props ? [node, ...all(node.props.children)] : [];
+  const header = () => all(f.find('FlatList')!.props.ListHeaderComponent);
+  f.props.recents = [first, second]; f.render();
+  assert.ok(!header().some(node => node.props.accessibilityLabel === '가 삭제'));
+  f.props.recentRemoval = { isRemoving: (row: unknown) => removed.includes(row), remove: (row: unknown) => removed.push(row), drop: (row: unknown) => dropped.push(row) };
+  f.props.guideLandscape = false; f.render();
+  assert.ok(!header().some(node => node.props.children === '최근 검색'));
+  header().find(node => node.props.accessibilityLabel === '가 삭제')!.props.onPress(); f.render();
+  const rows = header().filter(node => node.type === 'Collapsible');
+  assert.deepEqual(rows.map(row => row.props.open), [false, true]);
+  assert.equal(f.selections.length, 0);
+  rows[0].props.onClosed();
+  assert.deepEqual(dropped, [first]);
 });

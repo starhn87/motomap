@@ -101,3 +101,33 @@ test('자리가 부족하면 지도와 겹치는 경유지 줄만 접고 빠진 
   assert.ok(render(all, true).includes('60초') && render(all, true).includes('300m'));
   assert.ok(render([127, 37], true).includes('경유 1개 (1개 제외)'));
 });
+
+test('비교 표시는 옵션을 다 받은 뒤 같은 길과 최단 경로에만 붙는다', () => {
+  const jsx = (type: any, props: any) => ({ type, props });
+  const { default: Component } = loadModule<{ default: (props: any) => any }>('components/navi/RouteAlternatives.tsx', {
+    react: { useState: () => [350, () => {}], useRef: () => ({ current: null }), useEffect: () => {} },
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+    'react-native': { View: 'View', ScrollView: 'ScrollView', Pressable: 'Pressable', Text: 'Text', ActivityIndicator: 'Spinner', StyleSheet: { create: (value: any) => value } },
+    '@/constants/Colors': { __esModule: true, default: { light: {} } },
+    '@/components/useColorScheme': { useColorScheme: () => 'light' },
+    '@/lib/api/directions': { formatMeters: (v: number) => `${v}m`, formatSeconds: (v: number) => `${Math.round(v / 60)}분` },
+  });
+  const nodes = (node: any): any[] => Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
+  const tagsOf = (options: any[], extra = {}) => nodes(Component({ options, priority: 0, requestedViaCount: 0, horizontalInset: 12, disabled: false, onSelect() {}, ...extra }))
+    .filter(n => n.type === 'Pressable')
+    .map(card => nodes(card).map(n => n.props.children).filter(text => ['최단 시간', '최단 거리', '추천과 같음'].includes(text)));
+  const option = (value: number, duration: number, distance: number, polyline: number[], extra = {}) =>
+    ({ value, label: String(value), loading: false, vias: [], route: { duration, distance, polyline }, ...extra });
+  const recommended = option(0, 600, 900, [127, 37, 127.1, 37.1]);
+  // 차례로 조회하는 사이 시간이 몇 초 달라져도 같은 길이면 최단 대신 같은 길로 알린다.
+  const same = option(1, 597, 900, [127, 37, 127.1, 37.1]);
+  const shorter = option(2, 700, 800, [127, 37, 127.2, 37.1]);
+  assert.deepEqual(tagsOf([recommended, same, shorter]), [['최단 시간'], ['추천과 같음'], ['최단 거리']]);
+  assert.deepEqual(tagsOf([recommended, { value: 1, label: '1', loading: true }, shorter]), [[], [], []]);
+  assert.deepEqual(tagsOf([recommended, { value: 1, label: '1', loading: false, error: '경로 없음' }]), [[], []]);
+  assert.deepEqual(tagsOf([recommended, same, shorter], { compact: true }), [[], [], []]);
+  // 경유지가 빠져 짧아진 경로는 최단으로 치지 않는다.
+  const withVia = (o: any) => ({ ...o, vias: [127, 37] });
+  assert.deepEqual(tagsOf([withVia(recommended), withVia(option(1, 660, 950, [127, 37, 127.3, 37.1])), shorter], { requestedViaCount: 1 }),
+    [['최단 시간', '최단 거리'], [], []]);
+});

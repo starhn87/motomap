@@ -8,7 +8,7 @@ import GuideFuelPanel from './GuideFuelPanel';
 import KakaoNavi, { type GuideLookupContext } from '@/modules/kakao-navi';
 import { previewGuideLookup } from '@/lib/guideLookup';
 import { useGuideSession } from '@/lib/guideSession';
-import { loadRecentSearches, recentKey, recentTargets, saveRecentSearches } from '@/lib/recentSearches';
+import { useRecentTargets } from '@/hooks/useRecentTargets';
 import { queryClient } from '@/lib/queryClient';
 import type { NavTarget } from '@/lib/navigation';
 import { useMyPlacesStore } from '@/stores/useMyPlacesStore';
@@ -21,7 +21,7 @@ export default function GuideLookupOverlay({ mode, landscape, night, inline, onD
   inline: boolean; onDismiss: () => Promise<void> | undefined;
 }) {
   const [context, setContext] = useState<GuideLookupContext | null>();
-  const [recents, setRecents] = useState<NavTarget[]>([]);
+  const { recents, removal, reload } = useRecentTargets();
   const [attempt, setAttempt] = useState(0);
   const [visible, setVisible] = useState(true);
   const original = useRef({
@@ -45,13 +45,9 @@ export default function GuideLookupOverlay({ mode, landscape, night, inline, onD
 
   useEffect(() => {
     if (mode === 'fuel') return;
-    let disposed = false;
     void useMyPlacesStore.getState().load();
-    void loadRecentSearches().then(entries => {
-      if (!disposed) setRecents(recentTargets(entries).map(row => row.target));
-    }).catch(() => {});
-    return () => { disposed = true; };
-  }, [mode]);
+    void reload();
+  }, [mode, reload]);
 
   const finish = () => {
     if (!closing.current || finished.current) return;
@@ -70,16 +66,6 @@ export default function GuideLookupOverlay({ mode, landscape, night, inline, onD
     Keyboard.dismiss();
   };
 
-  const removeRecent = async (point: NavTarget) => {
-    const entries = await loadRecentSearches();
-    const matches = recentTargets(entries).find(({ target }) =>
-      target.latitude === point.latitude && target.longitude === point.longitude && target.name === point.name);
-    if (!matches) return;
-    const next = entries.filter(entry => recentKey(entry) !== recentKey(matches.entry));
-    await saveRecentSearches(next);
-    setRecents(recentTargets(next).map(row => row.target));
-  };
-
   // 이 화면은 앱 루트 밖에서 그려진다. ‘지도에서 선택’의 장소 상세가 쓰는 상위 요소를 여기서도 갖춘다.
   return <PortalProvider shouldAddRootHost={false}><QueryClientProvider client={queryClient}>
     <SafeAreaProvider initialMetrics={inline ? undefined : initialWindowMetrics} style={inline ? styles.inline : undefined}>
@@ -87,7 +73,7 @@ export default function GuideLookupOverlay({ mode, landscape, night, inline, onD
         guideShortcut={mode} guideSearchCenter={context?.location} guideCanAddVia={canAddVia}
         guideActionColor={guideControlColor(night)}
         guideLandscape={landscape} guideInline={inline}
-        onClose={() => close()} onDismiss={finish} onRemoveRecent={point => { void removeRecent(point); }}
+        onClose={() => close()} onDismiss={finish} recentRemoval={removal}
         onSelect={(point, _address, via) => { if (point !== 'current') close(point, via); }} />
         : <GuideFuelPanel visible={visible} landscape={landscape} inline={inline} context={context}
           canAddVia={canAddVia} actionColor={guideControlColor(night)}

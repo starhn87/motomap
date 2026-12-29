@@ -111,7 +111,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     } },
     '@/hooks/useBikeRoutes': { useBikeRoutes: () => ({ priority: selectedPriority, setPriority(value: number) { selectedPriority = value; dirty = true; }, route: routesLoading ? undefined : { distance: 1200, duration: 600 }, alternatives: [], mapRoutes: [], trafficParts: [], loading: routesLoading, courseOnly: false, flatVias: [], effVias: [], resetRoutes() {},
       ...(routeFailure && { route: undefined, routeError: '경로 없음', canRetryRoute: true, retryRoute() {}, ...routeFailure }) }) },
-    '@/lib/recentSearches': { loadRecentSearches: async () => [], recentTargets: () => [] },
+    '@/hooks/useRecentTargets': { useRecentTargets: () => ({ recents: [], removal: {}, show() {}, reload: async () => {} }) },
     '@/lib/guideEvents': { markGuideStarted() { calls.marker++; } },
     '@/lib/kakaoNaviInit': { ensureKakaoNaviReady: async () => {},
       async findGuideGoalAddress() { return null; },
@@ -652,4 +652,10 @@ test('길안내 위에서 연 미리보기는 화면 교체가 끝난 뒤에만 
     assert.deepEqual(f.calls.order, ['present-7']);
     f.unmount();
   } finally { awaitingPresentation = false; }
+});
+
+test('하단 영역은 목적지 이름을 되풀이하지 않는다', () => {
+  const f = setup(false, null, false, 2, true, 'ios', false, true);
+  assert.equal(f.nodes().filter(n => n.type === 'Text' && n.props.children === f.store.goal.name).length, 0);
+  f.unmount();
 });

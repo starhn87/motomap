@@ -41,7 +41,19 @@ export async function loadRecentSearches(): Promise<RecentSearch[]> {
   }
 }
 
-export async function addRecentSearch(entry: RecentSearch): Promise<RecentSearch[]> {
+// 읽고 고쳐 쓰는 작업을 차례로 돌려, 연달아 지울 때 먼저 지운 항목이 되살아나지 않게 한다.
+let lastChange: Promise<unknown> = Promise.resolve();
+function inOrder<T>(change: () => Promise<T>): Promise<T> {
+  const run = lastChange.then(change);
+  lastChange = run.catch(() => {});
+  return run;
+}
+
+export function addRecentSearch(entry: RecentSearch): Promise<RecentSearch[]> {
+  return inOrder(() => storeRecentSearch(entry));
+}
+
+async function storeRecentSearch(entry: RecentSearch): Promise<RecentSearch[]> {
   const current = await loadRecentSearches();
   const next = [entry, ...current.filter((e) => recentKey(e) !== recentKey(entry))].slice(0, MAX_RECENT_SEARCHES);
   try {
@@ -92,6 +104,20 @@ function recentAsTarget(entry: RecentSearch): NavTarget | null {
   return null;
 }
 
+/** 같은 장소가 두 형태로 쌓였어도 한 지점으로 본다. */
+export function recentTargetKey(target: Pick<NavTarget, 'name' | 'latitude' | 'longitude'>): string {
+  return `${target.name}|${target.latitude.toFixed(4)},${target.longitude.toFixed(4)}`;
+}
+
+/** 목록에서 지운 지점을 저장소에서 뺀다. 합쳐 보이던 다른 형태도 함께 빼 다시 나타나지 않게 한다. */
+export function removeRecentTarget(target: NavTarget): Promise<void> {
+  const key = recentTargetKey(target);
+  return inOrder(async () => saveRecentSearches((await loadRecentSearches()).filter((entry) => {
+    const saved = recentAsTarget(entry);
+    return !saved || recentTargetKey(saved) !== key;
+  })));
+}
+
 // 길찾기·미리보기의 지점 검색이 함께 쓰는 최근 검색 지점 목록.
 // 같은 장소가 등록 장소(place)와 카카오 검색(kakao) 두 형태로 쌓일 수 있어
 // 이름+좌표(±10m)로 합친다 — 먼저 온(최신) 항목이 남는다.
@@ -103,7 +129,7 @@ export function recentTargets(
   for (const entry of entries) {
     const target = recentAsTarget(entry);
     if (!target) continue;
-    const key = `${target.name}|${target.latitude.toFixed(4)},${target.longitude.toFixed(4)}`;
+    const key = recentTargetKey(target);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({ entry, target });

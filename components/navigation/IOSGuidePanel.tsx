@@ -274,7 +274,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
           <RefreshGlyph spinning={!!state.refreshing} color={tone.ink} />
         </Control>}
         <View style={[styles.summary, wideFooter && styles.wideSummary]} {...drag.panHandlers}>
-          <View style={[styles.inline, wideFooter && styles.wideColumn]}>
+          <View style={[styles.inline, destination && styles.destinationRow, wideFooter && styles.wideColumn]}>
             <Glyph name={destination ? 'goal' : 'position'} size={21} color={tone.ink} />
             <Text numberOfLines={1} maxFontSizeMultiplier={1.15} accessibilityLabel={label}
               style={[styles.place, { color: tone.ink }]}>{place}</Text>
@@ -302,7 +302,7 @@ const styles = StyleSheet.create({
   label: { fontFamily: 'Pretendard-SemiBold', fontSize: 15, flexShrink: 1 },
   endLabel: { fontSize: 17 },
   control: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  barEnd: { width: 104, height: 52, marginLeft: 4, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  barEnd: { width: 88, height: 52, marginLeft: 4, marginRight: 12, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   wideBarEnd: { height: 40 },
   dimmed: { opacity: 0.45 },
   pressed: { opacity: 0.7 },
@@ -314,6 +314,8 @@ const styles = StyleSheet.create({
   summary: { flex: 1, minWidth: 0, justifyContent: 'center' },
   wideSummary: { flexDirection: 'row-reverse', alignItems: 'center', gap: 16 },
   inline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  // 핀 그림은 좌우가 비어 있어 다른 아이콘보다 글자에 붙인다.
+  destinationRow: { gap: 2 },
   wideColumn: { flex: 1, minWidth: 0, justifyContent: 'center' },
   place: { fontFamily: 'Pretendard-SemiBold', fontSize: 16, lineHeight: 23, flexShrink: 1 },
   metrics: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 6 },
