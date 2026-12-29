@@ -1,6 +1,6 @@
-## iOS 1.4.0 내부 TestFlight 안내
+## iOS 1.3.10 내부 TestFlight 안내
 
-변경 안내는 `config/release-notes.json`의 1.4.0 항목을 사용한다.
+변경 안내는 `config/release-notes.json`의 1.3.10 항목을 사용한다.
 
 ## iOS 1.3.9 내부 TestFlight 안내
 

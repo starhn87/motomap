@@ -1,4 +1,4 @@
-## iOS 1.4.0 TestFlight, Android 1.1.0 내부 테스트 — native138
+## iOS 1.3.10 TestFlight, Android 1.0.2 내부 테스트 — native138
 
 로그인, 푸시, 백그라운드 위치, 길찾기 미리보기, 사진 뷰어, 결과 시트, 길안내 시작과 실제 주행을 실기기에서 확인한다.
 

@@ -1,6 +1,6 @@
-## iOS 내부 TestFlight — 1.4.0
+## iOS 내부 TestFlight — 1.3.10
 
-Expo SDK 58로 바꾼 첫 빌드다. 채널은 `internal-testflight`, 런타임은 1.4.0, 네이티브 브리지는 138, API 계약은 1이다.
+Expo SDK 58로 바꾼 첫 빌드다. 채널은 `internal-testflight`, 런타임은 1.3.10, 네이티브 브리지는 138, API 계약은 1이다.
 
 ## iOS 길안내 종료 중 회전 — native138
 
