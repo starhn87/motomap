@@ -69,6 +69,8 @@ const CLOSE_MARGIN = 16;
 // 아래 확인 바의 높이(안전 영역 제외). 결과가 이 뒤에 있으면 보이는 것으로 치지 않는다.
 const FOOTER_HEIGHT = 120;
 const NO_RESULTS: PickerSearchResult[] = [];
+// 이미 비어 있으면 같은 배열을 넣어 다시 렌더하지 않는다. 지도를 끄는 동안 카메라 이벤트마다 비운다.
+const NO_HIT_AREAS: { key: string; name: string; favorite: boolean; open: () => void; x: number; y: number }[] = [];
 const isAndroid = Platform.OS === 'android';
 
 // 장소를 탭하면 메인 지도와 같은 상세 시트를 띄우고, 그 안의 확인 버튼으로 고른다.
@@ -110,7 +112,7 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
   const projection = useRef(0);
   // 결과 쪽으로 카메라를 옮기는 일은 열 때마다 한 번뿐이고, 사용자가 지도를 만지면 하지 않는다.
   const resultFitPending = useRef(false);
-  const [hitAreas, setHitAreas] = useState<{ key: string; name: string; favorite: boolean; open: () => void; x: number; y: number }[]>([]);
+  const [hitAreas, setHitAreas] = useState(NO_HIT_AREAS);
   const [selectedPlace, setSelectedPlace] = useState<NavTarget | null>(null);
   const [detail, setDetail] = useState<PlaceDetail | null>(null);
   const sheetHandoff = usePlaceSheetHandoff(detail !== null);
@@ -137,7 +139,7 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
   // 위험 제보처럼 지점만 찍는 화면은 초기 위치(현재 위치 등)에 핀을 놓고 시작한다.
   // 길찾기 지점은 고르지 않은 곳이 경유지로 들어가지 않도록 빈 상태로 연다.
   useEffect(() => {
-    if (!visible) { generation.current += 1; projection.current += 1; mapReady.current=false; setHitAreas([]); return; }
+    if (!visible) { generation.current += 1; projection.current += 1; mapReady.current=false; setHitAreas(NO_HIT_AREAS); return; }
     generation.current += 1;
     resultFitPending.current = true;
     setSelectedPlace(null);
@@ -168,7 +170,7 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
 
   async function projectPlaces() {
     const map=mapRef.current, request=++projection.current;
-    if (!visible || !allowPlaces || !mapReady.current || !map) { setHitAreas([]); return; }
+    if (!visible || !allowPlaces || !mapReady.current || !map) { setHitAreas(NO_HIT_AREAS); return; }
     const points = [
       ...(favorites?.places ?? []).map(place => ({ key: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: true, open: () => openRegistered(place) })),
       ...(favorites?.general ?? []).map(place => ({ key: `general-${place.id}`, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: true, open: () => openGeneral(generalFavoritePlace(place)) })),
@@ -269,7 +271,7 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
         <NaverMapView
           ref={mapRef}
           onInitialized={() => { mapReady.current=true; markerMotion.cameraIdle(); void projectPlaces(); showNearestResult(); }}
-          onCameraChanged={({ reason }) => { if (reason === 'Gesture') resultFitPending.current = false; markerMotion.cameraChanged(); projection.current += 1; setHitAreas([]); }}
+          onCameraChanged={({ reason }) => { if (reason === 'Gesture') resultFitPending.current = false; markerMotion.cameraChanged(); projection.current += 1; setHitAreas(NO_HIT_AREAS); }}
           onCameraIdle={(e) => {
             markerMotion.cameraIdle();
             // 등록 장소 조회 범위는 메인 지도처럼 카메라가 멈췄을 때만 갱신한다.

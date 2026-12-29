@@ -1,4 +1,4 @@
-import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
+import { NaverMapMarkerOverlay, type NaverMapMarkerOverlayProps } from '@mj-studio/react-native-naver-map';
 
 /**
  * 내 위치 마커: 파란 점 + 흰 테두리, 옅은 halo, heading 방향 정삼각형 화살표.
@@ -12,10 +12,13 @@ export function UserLocationMarker({
   latitude,
   longitude,
   heading,
+  glide,
 }: {
   latitude: number;
   longitude: number;
   heading: number;
+  /** Android 새 바이너리에서 지도 마커가 스스로 움직이는 조건. 없으면 받은 자세를 바로 그린다. */
+  glide?: NaverMapMarkerOverlayProps['glide'];
 }) {
   return (
     <NaverMapMarkerOverlay
@@ -25,6 +28,7 @@ export function UserLocationMarker({
       width={80}
       height={80}
       angle={heading}
+      glide={glide}
       isFlatEnabled
       globalZIndex={300_000}
       zIndex={10_000}

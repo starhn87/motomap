@@ -103,7 +103,7 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
   // 일반 장소 시트는 닫힌 채(place=null) 계속 붙어 있으므로 장소가 든 시트만 연 것으로 본다.
   const sheet = () => [...all('PlaceSheet'), ...all('TempSheet')].find(node => node.props.place);
   const tapFavorite = () => { all('Favorites')[0].props.onTapPlace(favorites.places[0]); render(); };
-  return { props, render, all, flush, addresses, picked, placeQueries, sheet, tapFavorite, favorites };
+  return { stale: () => dirty, props, render, all, flush, addresses, picked, placeQueries, sheet, tapFavorite, favorites };
 }
 
 test('지도 선택 닫기는 iOS와 Android에서 44pt 원 안에 X를 놓고 기존 여백을 지킨다', () => {
@@ -321,6 +321,14 @@ test('결과 마커와 터치 영역, 같은 이름의 지도 심벌은 일반 �
     assert.equal(f.picked[0].address, '스타벅스 가까운점 도로명');
     assert.equal(f.picked[0].searchResult, nearResult.k);
   }
+});
+
+test('지도를 끄는 동안 비어 있는 터치 영역 때문에 다시 렌더하지 않는다', () => {
+  const f = setup();
+  const move = () => f.all('Map')[0].props.onCameraChanged({ reason: 'Gesture' });
+  move(); f.render();
+  move();
+  assert.equal(f.stale(), false);
 });
 
 test('결과가 이미 보이면 지도를 두고, 하나도 안 보일 때만 가까운 결과로 한 번 옮긴다', () => {

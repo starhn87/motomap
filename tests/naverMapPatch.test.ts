@@ -45,3 +45,13 @@ test('Android 지도는 닫히는 전환 중에도 부모 연결을 지키도록
     assert.doesNotMatch(source, /^\s*removeAllViews\(\)/m);
   }
 });
+
+test('Android 지도 마커는 화면이 닫히거나 지도에서 떼면 스스로 움직이던 콜백을 멈춘다', () => {
+  const marker = read(`${android}overlay/marker/RNCNaverMapMarker.kt`);
+  const body = (name: string) => marker.slice(marker.indexOf(`override fun ${name}`)).split(/\n  }\n/)[0];
+  assert.match(body('removeFromMap'), /glide\?\.stop\(\)\s*swell\?\.settle\(\)/);
+  assert.match(body('onDropViewInstance'), /glide\?\.stop\(\)\s*swell\?\.stop\(\)/);
+  for (const name of ['Glide', 'Swell']) {
+    assert.match(read(`${android}overlay/marker/RNCNaverMapMarker${name}.kt`), /fun stop\(\) \{\s*running = false\s*Choreographer\.getInstance\(\)\.removeFrameCallback\(this\)/);
+  }
+});
