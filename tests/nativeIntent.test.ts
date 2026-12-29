@@ -20,11 +20,21 @@ test('카카오 성공·취소 복귀는 콜드/웜 모두 라우터 이동 없�
   }
 });
 
+test('브라우저 로그인 성공·취소 복귀는 카카오 키와 관계없이 화면으로 열지 않는다', () => {
+  for (const key of [nativeKey, undefined]) {
+    const redirect = fixture(key);
+    for (const suffix of ['?code=test-code', '?error=access_denied', '#access_token=test', '/?code=test-code', '']) {
+      for (const initial of [true, false]) assert.equal(redirect({ path: `ridemap://auth/callback${suffix}`, initial }), null);
+    }
+  }
+});
+
 test('공유·일반 경로·다른 제공자와 잘못된 URL은 원문 그대로 기존 라우터에 전달한다', () => {
   const redirect = fixture(nativeKey);
   const paths = [
     'https://motomap.kr/riding/test-ride', 'https://example.com/place/test-place', 'https://motomap.kr/place/',
-    'https://motomap.kr/place/a/b', 'ridemap://auth/callback?code=test-code',
+    'https://motomap.kr/place/a/b', 'ridemap://auth/callback-other', 'ridemap://auth/callback/other',
+    'ridemap://auth', 'https://motomap.kr/auth/callback?code=test-code',
     '/settings', '/does-not-exist', 'not a url', '',
     `kakao${nativeKey}://other`, `kakao${nativeKey}://oauth/another-page`,
     `kakao${nativeKey}://user@oauth`, `kakao${nativeKey}://oauth:123`,
@@ -72,7 +82,7 @@ test('키가 없거나 잘못된 설정에서는 다른 스킴을 추측해서 �
   }
 });
 
-test('설치된 Router의 실제 warm 구독은 카카오 콜백에서 화면 이동하지 않고 공유는 전달한다', async () => {
+test('설치된 Router의 실제 warm 구독은 로그인 콜백에서 화면 이동하지 않고 공유는 전달한다', async () => {
   let receive: (event: { url: string }) => Promise<void> = async () => {};
   let removed = 0;
   const navigations: string[] = [];
@@ -89,6 +99,7 @@ test('설치된 Router의 실제 warm 구독은 카카오 콜백에서 화면 �
   const cleanup = linking.subscribe({ redirectSystemPath: fixture(nativeKey) }, [])((url) => navigations.push(url));
   await receive({ url: `kakao${nativeKey}://oauth?code=test-code` });
   await receive({ url: `kakao${nativeKey}://oauth?error=access_denied` });
+  await receive({ url: 'ridemap://auth/callback?code=test-code' });
   assert.deepEqual(navigations, []);
   const share = 'https://motomap.kr/riding/test-ride';
   await receive({ url: share });
