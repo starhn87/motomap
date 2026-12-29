@@ -34,6 +34,30 @@ test('구 설치본에 동작하지 않는 버튼을 노출하지 않고 복사 
   nodes(failed.mod.PlaceAddressRow({ address: '주소' })).find(n => n.props.accessibilityLabel === '주소 복사').props.onPress(); await flush();
   assert.equal(failed.success.length, 0); assert.equal(failed.errors.length, 1);
 });
+test('주소의 줄바꿈과 앞뒤 공백은 표시할 때만 정리하고 복사는 원문을 쓴다', async () => {
+  for (const [address, shown] of [
+    ['서울  강남구 테헤란로 1', '서울  강남구 테헤란로 1'],
+    ['서울 강남구\n테헤란로 1', '서울 강남구 테헤란로 1'],
+    [' 서울 강남구 \r\n\r\n 테헤란로 1\n', '서울 강남구 테헤란로 1'],
+    ['서울\r강남구\u2028테헤란로 1', '서울 강남구 테헤란로 1'],
+  ]) {
+    const s = setup(), tree = s.mod.PlaceAddressRow({ address });
+    const text = nodes(tree).find(n => n.type === 'Text');
+    assert.equal(text.props.children, shown);
+    assert.equal(text.props.selectable, true);
+    nodes(tree).find(n => n.props.accessibilityLabel === '주소 복사').props.onPress(); await flush();
+    assert.deepEqual(s.writes, [address]);
+  }
+});
+test('빈 주소와 공백뿐인 주소는 선택할 수 없고 복사 버튼도 없다', () => {
+  for (const address of ['', '  ', '\n', ' \r\n ']) {
+    const tree = setup().mod.PlaceAddressRow({ address });
+    const text = nodes(tree).find(n => n.type === 'Text');
+    assert.equal(text.props.children, '');
+    assert.equal(text.props.selectable, false);
+    assert.equal(nodes(tree).some(n => n.props.accessibilityLabel === '주소 복사'), false);
+  }
+});
 test('전화 행을 누르면 기존 전화번호로 연결하고 번호가 없으면 표시하지 않는다', async () => {
   const s = setup(); assert.equal(s.mod.PlacePhoneRow({}), null);
   const row = s.mod.PlacePhoneRow({ phone: '02-123-4567' });
