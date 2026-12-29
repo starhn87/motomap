@@ -7,6 +7,7 @@ extern int RunKNNaviArrivalPromptTests(void);
 extern int RunKNNaviTrafficBarTests(UIWindow *window);
 extern void RunKNNaviArrivalPresentationTests(UIWindow *window, void (^completion)(int));
 extern int RunKNNaviPoiSheetTests(void);
+extern int RunKNNaviFinishRotationTests(void);
 extern void RunKNNaviGasTests(UIWindow *window, void (^completion)(int));
 extern void RunKNNaviHazardSheetTests(UIWindow *window, void (^completion)(int));
 extern void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int));
@@ -24,7 +25,7 @@ extern void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int));
 - (void)sceneDidBecomeActive:(UIScene *)scene {
   if(self.ran)return;self.ran=YES;
   dispatch_async(dispatch_get_main_queue(), ^{
-    int failures = RunKNNaviSessionTests()+RunKNNaviPoiSheetTests()+RunKNNaviArrivalPromptTests()+RunKNNaviTrafficBarTests(self.window);
+    int failures = RunKNNaviSessionTests()+RunKNNaviPoiSheetTests()+RunKNNaviArrivalPromptTests()+RunKNNaviFinishRotationTests()+RunKNNaviTrafficBarTests(self.window);
     RunKNNaviResumeRouteTests(^(int resumeFailures) {
     RunKNNaviBottomTests(self.window, ^(int bottomFailures) {
     RunKNNaviHazardSheetTests(self.window, ^(int hazardFailures) {
