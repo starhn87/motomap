@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as restoreErrors from '../lib/authRestoreError';
 import { loadModule } from './helpers/loadModule';
 
 function fixture(result: { data?: unknown; error?: unknown } = { data: true, error: null }, ready = true) {
@@ -10,6 +11,7 @@ function fixture(result: { data?: unknown; error?: unknown } = { data: true, err
     acceptCurrentLegalDocuments: (session: {access_token:string;user:{id:string}}) => Promise<void>;
   }>('lib/legalConsent.ts', {
     '@/constants/legal': { LEGAL_RELAUNCH_READY: ready, LEGAL_PUBLICATION: { consentVersion: '2026-10-11' } },
+    '@/lib/authRestoreError': restoreErrors,
     '@/lib/supabase': { supabase: { rpc(name: string, args: { p_version: string }) {
       const call = { name, version: args.p_version, signal: undefined as AbortSignal | undefined,authorization:undefined as string | undefined };
       calls.push(call);
@@ -53,6 +55,7 @@ test('SDK가 토큰을 늦게 읽는 동안 계정이 바뀌어도 수락 요청
   const api = loadModule<{acceptCurrentLegalDocuments: (session: {access_token:string;user:{id:string}}) => Promise<void>}>(
     'lib/legalConsent.ts', {
       '@/constants/legal': { LEGAL_RELAUNCH_READY: true, LEGAL_PUBLICATION: { consentVersion: '2026-10-11' } },
+      '@/lib/authRestoreError': restoreErrors,
       '@/lib/supabase': { supabase: { rpc() {
         const headers: Record<string,string> = {};
         return {

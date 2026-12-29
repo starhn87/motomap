@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { withRestoreResponse } from '@/lib/authRestoreError';
 import { LEGAL_PUBLICATION, LEGAL_RELAUNCH_READY } from '@/constants/legal';
 
 export function currentLegalVersion(): string {
@@ -12,10 +13,10 @@ export async function hasCurrentLegalConsent(): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const { data, error } = await supabase.rpc('has_accepted_legal_documents', {
+    const { data, error, status } = await supabase.rpc('has_accepted_legal_documents', {
       p_version: currentLegalVersion(),
     }).abortSignal(controller.signal);
-    if (error) throw error;
+    if (error) throw withRestoreResponse(error, 'legal_consent', status);
     if (typeof data !== 'boolean') throw new Error('동의 상태를 확인하지 못했습니다.');
     return data;
   } finally {
