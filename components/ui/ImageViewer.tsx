@@ -222,7 +222,9 @@ export default function ImageViewer({
                         contentFit="contain"
                         cachePolicy="memory-disk"
                         recyclingKey={uri}
-                        transition={150}
+                        // 뷰어는 열리며 크기를 다시 재 같은 사진을 연달아 부른다. expo-image 58의 Android는 전환이
+                        // 겹치면 새 이미지가 투명하게 남는다(INTERACTION-008).
+                        transition={Platform.OS === 'android' ? undefined : 150}
                       />
                     </Animated.View>
                   )}
