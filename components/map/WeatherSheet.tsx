@@ -93,6 +93,8 @@ const HourlyScrollView = Platform.OS === 'android' ? GestureScrollView : ScrollV
 const WEATHER_SHEET_HANDLE_HEIGHT = 24;
 const CONTENT_HORIZONTAL_PADDING = 22;
 const STAT_COLUMN_GAP = 8;
+const STAT_VALUE_GAP = 2;
+const STAT_SUB_LINE = 16;
 
 // 라이딩 날씨 상세 바텀시트 — 적합도 등급·점수, 현재 조건, 시간별 예보
 export default function WeatherSheet({
@@ -364,10 +366,11 @@ export default function WeatherSheet({
               {row.map((stat) => (
                 <View key={stat.label} style={styles.statCell}>
                   <Text style={[styles.statLabel, styles.statCentered, { color: colors.textSecondary }]}>{stat.label}</Text>
-                  <View style={styles.statValues}>
+                  {/* 농도가 없으면 그 자리를 위아래로 나눠 값을 가운데 두고, 늦게 와도 시트 높이는 그대로다. */}
+                  <View style={[styles.statValues, 'sub' in stat && !stat.sub && { paddingVertical: (STAT_SUB_LINE * Math.max(1, fontScale) + STAT_VALUE_GAP) / 2 }]}>
                     <Text style={[styles.statValue, { color: stat.color ?? colors.text }]}>{stat.text}</Text>
-                    {'sub' in stat && (
-                      <Text accessible={!!stat.sub} style={[styles.statSub, { color: colors.textSecondary }]}>{stat.sub ?? ' '}</Text>
+                    {!!stat.sub && (
+                      <Text style={[styles.statSub, { color: colors.textSecondary }]}>{stat.sub}</Text>
                     )}
                   </View>
                 </View>
@@ -525,7 +528,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
+    gap: STAT_VALUE_GAP,
   },
   statCentered: { textAlign: 'center' },
   statLabel: {
@@ -540,8 +543,8 @@ const styles = StyleSheet.create({
   statSub: {
     textAlign: 'center',
     fontSize: 11,
-    lineHeight: 16,
-    minHeight: 16,
+    lineHeight: STAT_SUB_LINE,
+    minHeight: STAT_SUB_LINE,
   },
   hourlyScroll: {
     flexGrow: 0,

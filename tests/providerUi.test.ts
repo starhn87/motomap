@@ -218,8 +218,12 @@ test('Android 홈·날씨 점수·시간대별 예보는 같은 온전한 해와
     };
     const buttonProps = render({ weather, open: false }).props.children[0].props;
     const sheet = WeatherSheet({ weather, open: true });
-    const [gradeRow, , , hourlyRow] = sheet.props.children[0].props.children;
+    const [gradeRow, , statsGrid, hourlyRow] = sheet.props.children[0].props.children;
     const scoreIcon = gradeRow.props.children[0];
+    // 농도가 없는 '-'는 바람, 습도와 같은 높이에 오도록 빈 농도 줄을 위아래로 나눈다.
+    const cells = statsGrid.props.children.flatMap((row: Element) => row.props.children);
+    assert.equal(cells.map((cell: Element) => cell.props.children[1].props.style[1]?.paddingVertical ?? 0).join(), '0,0,9,9');
+    assert.ok(cells.every((cell: Element) => !cell.props.children[1].props.children[1]));
     const hourlyIcon = hourlyRow.props.children[0].props.children[1];
     assert.equal(scoreIcon.type, WeatherEmoji);
     assert.equal(hourlyIcon.type, WeatherEmoji);
