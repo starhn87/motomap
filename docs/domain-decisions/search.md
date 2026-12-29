@@ -1258,7 +1258,7 @@ iPhone의 손쉬운 사용 큰 글자에서는 결과 바의 검색어가 44pt �
 
 - 날짜: 2026-12-27
 - 상태: 활성 — 사용자 요청("이건 안되면 버그잖아") / iOS 시뮬레이터 확인, 새 바이너리 필요, 실기기 확인 전
-- 관련: `patches/react-native-gesture-handler+2.32.0.patch`, `tests/gestureHandlerPatch.test.ts`, SEARCH-013, SEARCH-026, SEARCH-033
+- 관련: gesture-handler 3.5.2의 공식 수정(#4717, 2026-12-29에 patch를 없앰, [DEP-003](dependency-updates.md)), `tests/gestureHandlerPatch.test.ts`, SEARCH-013, SEARCH-026, SEARCH-033
 
 iPhone에서 결과 시트를 중간에서 내리거나, 목록 줄을 잡고 올리거나, 맨 아래에서 다시 올려도 대부분 움직이지 않았다.
 

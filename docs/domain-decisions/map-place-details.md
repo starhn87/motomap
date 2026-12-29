@@ -2760,7 +2760,7 @@ iPhone은 위치를 기다리지 않았고, Android는 30초가 지난 위치를
 
 - 날짜: 2026-12-27
 - 상태: 활성 — 사용자 요청 / 시뮬레이터 확인, 새 바이너리 필요, 실기기 확인 전
-- 관련: `patches/expo-location+57.0.24.patch`, `package.json`의 `expo.autolinking.ios.buildFromSource`,
+- 관련: `patches/expo-location+58.0.24.patch`, `package.json`의 `expo.autolinking.ios.buildFromSource`,
   `lib/userLocationTracking.ts`, `hooks/useUserLocation.ts`, `components/map/MapHome.tsx`, `app/navi.tsx`, `app/directions.tsx`,
   `tests/expoLocationPatch.test.ts`, MAP-094
 

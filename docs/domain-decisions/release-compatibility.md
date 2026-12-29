@@ -1930,6 +1930,7 @@ OTA가 먼저 적용되도록 한 뒤 제거 마이그레이션을 적용한다.
 
 - 사용자 승인으로 Xcode 27 안정판 업데이트를 시작했다. Expo 57.0.27의
   `expo-build-properties.ios.enableSceneSupport`를 켜 iOS 27 SDK의 필수 scene 실행 경로를 사용한다.
+  (2026-12-29 대체됨: SDK 58은 항상 scene으로 실행하므로 옵션을 지웠다. [DEP-003](dependency-updates.md))
 - Expo는 scene 이벤트를 기존 AppDelegate의 URL·universal link·수명주기 훅으로 전달한다.
   생성물에서 카카오 URL 처리와 React Native 전달이 유지됨을 확인했다. KNSDK subscriber를
   scene별로 중복 등록하거나 SDK를 미리 초기화하지 않는다.

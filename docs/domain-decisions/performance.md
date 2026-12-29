@@ -489,7 +489,7 @@ OPS-014 이후 시작 화면이 쓰는 값은 최소 버전뿐이고, 같은 값
 
 - 날짜: 2026-12-27
 - 상태: 활성 — 사용자 요청("찾아서 고쳐"). Android 에뮬레이터와 iOS 시뮬레이터 측정, 실기기 측정 전
-- 관련: `patches/react-native-worklets+0.10.1.patch`, `tests/workletsPatch.test.ts`, PERF-014
+- 관련: `patches/react-native-worklets+0.13.3.patch`, `tests/workletsPatch.test.ts`, PERF-014
 
 지도를 떠났다 올 때마다 메모리가 늘어난다는 측정(24회에 301MB에서 565MB)을 나눠 재니 서로 다른 두 가지였다.
 

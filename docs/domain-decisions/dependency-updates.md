@@ -175,7 +175,7 @@ react-native-web 0.21.2 → 0.21.4(SDK 매핑 안), sharp 0.35.6, tsx 4.23.16, @
 네이티브 계약 번호는 그대로다. 다만 새 JS는 새 네이티브 모듈과 함께 확인했으므로, 이 변경이 든 JS를 이미 제출한 1.3.9 바이너리에
 OTA로 보내지 않는다.
 
-### SDK 58로 갈 때 (지금은 보류)
+### SDK 58로 갈 때 (대체됨 → DEP-003)
 
 SDK 58은 React Native 0.88.2, React 19.3이다. 최소 iOS 16.4는 그대로고, Android는 compileSdk만 36에서 37로 오른다.
 
@@ -187,4 +187,47 @@ SDK 58은 React Native 0.88.2, React 19.3이다. 최소 iOS 16.4는 그대로고
   bottom-sheet, segmented-control, 네이버 지도, 카카오, PostHog patch는 유지할 수 있다.
 
 재검토 조건: SDK 57에서 고쳐지지 않는 문제가 생기거나, 이번 버전이 실기기에서 안정된 뒤 별도 작업으로 시작한다.
+
+## DEP-003 — SDK 58로 옮기고, gesture-handler만 매핑보다 새 버전을 쓴다
+
+- 날짜: 2026-12-29
+- 상태: 활성 — 사용자 승인 / 시뮬레이터와 에뮬레이터 확인, 실기기 확인 전. 새 바이너리에만 들어간다
+- 관련 구현: `package.json`, `patches/`, `app.config.js`, `plugins/withPostHogSentryXcode.js`, `components/ui/ImageViewer.tsx`,
+  `app/place-action-login.tsx`, `tests/posthogSentryXcode.test.ts`, `tests/kakaoAndroidR8.test.ts`
+
+Expo 58.1.5, React Native 0.88.2, React 19.3.0과 그 매핑으로 옮겼다. 57로 돌아갈 기준은 `becbb151`이다.
+
+### 버전 선택
+
+- **gesture-handler 3.5.2(매핑 3.3).** 3.5.1에 SEARCH-047의 공식 수정이 있다. 공식 수정을 끄면 끌기가 18번 중 4번만 되고 켜면 18번
+  모두 되어 patch를 없앴다. 3.5.2는 RN 0.88.1, reanimated 4.7.1, worklets 0.13으로 개발됐다. `expo.install.exclude`에 넣었다.
+- **worklets 0.13.3(매핑).** 공식 메모리 수정은 0.15에 있지만 reanimated 4.9와 묶여 매핑에서 벗어난다. patch를 옮겼다. 결과 지도를 30번
+  오간 뒤 235MB에서 멈춘다.
+- **타입은 유예 조건을 쓴다.** RN 0.87부터 엄격한 타입이 기본이라 75곳이 걸린다. `react-native-legacy-deep-imports`로 미뤘고 실행에는
+  영향이 없다. 다음 React Native에서 없어질 예정이라 그전에 고친다.
+
+### 58에서 깨져 고친 것
+
+- **iOS 빌드 실패.** Sentry 8이 묶음 스크립트를 경로 하나로 실행하는데 PostHog는 두 경로를 이어 넘긴다. PostHog 5.6도 같다.
+  생성된 프로젝트에서 두 인자로 나눈다. 자리를 찾지 못하면 프로젝트 생성을 멈춘다.
+- **Android 길안내가 시작되지 않음(`E_KNSDK_INIT_C000`).** AGP 9의 R8은 유지한 클래스라도 기본 생성자를 지운다. 카카오내비의
+  Realm 중개 클래스가 걸렸다. 그 생성자와 Glide 모듈의 생성자만 유지한다. 같은 옵션을 켜고 끈 삭제 목록 25개와 57의 목록을 대조했고,
+  로그인, 푸시, 지도에서 같은 이유로 지워진 것은 찾지 못했다. **네이티브 SDK를 더하면 릴리스 빌드에서 직접 실행해 본다.**
+- **Android 사진 뷰어의 첫 사진이 검게 나옴.** INTERACTION-008에 적었다.
+- **카카오 로그인 모듈의 compileSdk 33.** RN 0.88은 34 이상이 필요해 기존 patch에서 37로 맞췄다.
+- **화면 이동.** 없어진 `beforeRemove`는 `removed`로 바꿨다. 로그인과 약관 전환으로 화면이 내려갈 때는 오지 않아 저장하려던 장소가
+  유지된다. `initialRouteName`은 `anchor`로, 효과가 없어진 `freezeOnBlur: false`는 `activityEnabled={false}`로 바꿨다. iOS 26 이상에서
+  기본이 투명이 된 헤더는 불투명으로 고정했다.
+
+`npm audit fix`처럼 잠금 파일을 손으로 비우고 다시 설치하면 `npm install`은 통과해도 `npm ci`가 실패할 수 있다. 커밋 전에
+`npm ci`를 직접 돌린다.
+
+### 남은 것
+
+- **Android 경로 미리보기가 한 번 빈 화면으로 남았다.** 뒤로 가면 앱을 나갔다. 같은 순서, 새로 설치, 부하, 나갔다 링크로 들어오기로
+  58에서 50번 가까이 다시 열었지만 나오지 않아 원인을 모른다. 57에서도 나오지 않았다. 실기기에서 다시 보이면 로그부터 남긴다.
+- 실기기, 실제 로그인, 푸시, OTA, 백그라운드 위치와 실제 주행은 확인하지 않았다.
+- 보안 점검은 중간 6건이 남고 모두 빌드 도구에 있다. DEP-002에 남은 decode-uri-component는 풀렸다.
+
+재검토 조건: SDK 59로 가거나 매핑의 gesture-handler가 3.5 이상이 되면 예외를 없앤다. worklets가 0.15 이상이 되면 patch를 없앤다.
 
