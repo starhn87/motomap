@@ -104,7 +104,7 @@ main:focus {
   align-items: center;
   justify-content: space-between;
   /* 넓은 화면에서도 로고·버튼이 본문 정렬선에 맞도록 한다. */
-  padding: 18px max(var(--gutter), calc((100% - var(--content-width)) / 2 + var(--gutter)));
+  padding: 14px max(var(--gutter), calc((100% - var(--content-width)) / 2 + var(--gutter)));
   border-bottom: 1px solid var(--line);
   background: rgba(243, 241, 236, 0.86);
   -webkit-backdrop-filter: saturate(1.2) blur(8px);
@@ -114,17 +114,17 @@ main:focus {
 .home-brand {
   display: flex;
   min-height: 44px;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 800;
   letter-spacing: -0.02em;
 }
 
 .home-brand img {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 52px;
+  height: 52px;
+  border-radius: 13px;
 }
 
 .home-nav {

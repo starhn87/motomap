@@ -103,7 +103,7 @@ function legalPage(type, preview = false) {
   <body class="legal-page">
     <header class="legal-header">
       <a class="brand" href="/" aria-label="모토맵 홈">
-        <img src="/icon.png?v=20261229" alt="" width="40" height="40" />
+        <img src="/icon.png?v=20261229" alt="" width="52" height="52" />
         <span>모토맵</span>
       </a>
       <a class="legal-home-link" href="/">소개로 돌아가기</a>
@@ -222,11 +222,11 @@ async function sharedContentPage(kind, encodedId, env) {
       data-app-url="${escapeHtml(appUrl)}"
       data-store-url="${APP_STORE_URL}">
       <a class="brand shared-brand" href="/" aria-label="모토맵 홈">
-        <img src="/icon.png?v=20261229" alt="" width="48" height="48" />
+        <img src="/icon.png?v=20261229" alt="" width="52" height="52" />
         <span>모토맵</span>
       </a>
       <div class="shared-app-icon" aria-hidden="true">
-        <img src="/icon.png?v=20261229" alt="" width="84" height="84" />
+        <img src="/icon.png?v=20261229" alt="" width="112" height="112" />
       </div>
       <p class="eyebrow">공유된 ${label}</p>
       <h1>${heading}</h1>
@@ -267,7 +267,7 @@ function maintenancePage() {
   </head>
   <body class="maintenance-page">
     <main class="maintenance-card">
-      <img class="maintenance-icon" src="/icon.png?v=20261229" alt="모토맵" width="72" height="72" />
+      <img class="maintenance-icon" src="/icon.png?v=20261229" alt="모토맵" width="104" height="104" />
       <p class="eyebrow">운영 일시 중단</p>
       <h1>모토맵을 잠시 멈춥니다</h1>
       <p class="maintenance-description">
