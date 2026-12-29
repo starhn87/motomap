@@ -23,7 +23,7 @@ const session = {
 const profile = {
   onboarding_completed_at: '2026-10-01', nickname: '모토맵 닉네임', avatar_url: 'saved-photo',
 };
-type ProfileResult = { data: typeof profile | null; error: unknown };
+type ProfileResult = { data: typeof profile | null; error: unknown; status?: number };
 type State = {
   user: User | null; session: Session | null; status: string; restoreError: string | null;
   initialize: () => Promise<void>; signOut: () => Promise<void>;
@@ -40,6 +40,7 @@ function fixture(options: {
   let authEvent!: (event: string, session: Session | null) => void;
   let cleared = 0;
   const errors: unknown[] = [];
+  const tags: Record<string, string> = {};
   const { useAuthStore: store } = loadModule<{ useAuthStore: StoreApi<State> }>(
     'stores/useAuthStore.ts',
     {
@@ -47,7 +48,11 @@ function fixture(options: {
       '@sentry/react-native': {
         setUser() {}, addBreadcrumb() {}, captureException(error: unknown) { errors.push(error); },
         withScope(callback: (scope: unknown) => void) {
-          callback({ setTag() {}, setContext() {} });
+          callback({
+            setTag(key: string, value: string) { tags[key] = value; },
+            setTags(values: Record<string, string>) { Object.assign(tags, values); },
+            setContext() {},
+          });
         },
       },
       '@/lib/supabase': {
@@ -74,7 +79,7 @@ function fixture(options: {
       '@/lib/legalConsent': { hasCurrentLegalConsent: options.fetchConsent ?? (async () => true) },
     },
   );
-  return { store, errors, emit: (event: string, value: Session | null) => authEvent(event, value),
+  return { store, errors, tags, emit: (event: string, value: Session | null) => authEvent(event, value),
     cleared: () => cleared };
 }
 
@@ -196,6 +201,26 @@ test('현재 세션의 프로필 실패는 세션을 지우지 않고 재시도 
   assert.equal(store.getState().session?.user.id, session.user.id);
   assert.equal(store.getState().restoreError, '계정 정보를 불러오지 못했습니다.');
   assert.equal(errors.length, 1);
+});
+
+test('본문이 빈 실패 응답도 실패한 요청과 HTTP 상태를 남기고 세션은 지키며 재시도 상태로 둔다', async () => {
+  for (const [stage, options] of Object.entries({
+    profile: { fetchProfile: async () => ({ data: null, error: Object.freeze({ message: '' }), status: 403 }) },
+    legal_consent: { fetchConsent: async () => {
+      throw restoreErrors.withRestoreResponse({ message: '' }, 'legal_consent', 503);
+    } },
+  })) {
+    const { store, errors, tags } = fixture(options);
+    await store.getState().initialize();
+    assert.equal((errors[0] as Error).name, 'AuthRestoreError');
+    assert.equal((errors[0] as Error).message, '');
+    assert.equal(tags.restore_request, stage);
+    assert.equal(tags.http_status, stage === 'profile' ? '403' : '503');
+    assert.equal(tags.error_code, undefined);
+    assert.equal(store.getState().status, 'restoring');
+    assert.equal(store.getState().session?.user.id, session.user.id);
+    assert.equal(store.getState().restoreError, '계정 정보를 불러오지 못했습니다.');
+  }
 });
 
 test('초기 세션 알림은 진행 중인 시작 복원을 중복 조회하거나 무효화하지 않는다', async () => {

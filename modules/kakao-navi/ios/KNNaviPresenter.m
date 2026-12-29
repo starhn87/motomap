@@ -986,7 +986,8 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
                                   : CGRectGetWidth(self.view.bounds);
   sheet.bounds = CGRectMake(0, 0, sheetWidth, MAX(0, sheetHeight));
   sheet.center = CGPointMake(CGRectGetMidX(safe), self.view.bounds.size.height - sheetHeight / 2);
-  if (self.endButton && self.landscapeEndButtonTop.active != landscape) {
+  // 종료하면 releaseView 가 회전 카드를 떼어 내므로, 닫히는 동안의 회전에서 그 카드에 묶인 제약을 켜면 앱이 꺼진다.
+  if (!self.finished && self.endButton && self.landscapeEndButtonTop.active != landscape) {
     self.portraitEndButtonTop.active = NO;
     self.landscapeEndButtonTop.active = landscape;
     self.portraitEndButtonTop.active = !landscape;

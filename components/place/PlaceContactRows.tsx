@@ -8,6 +8,8 @@ import { toast } from '@/lib/toast';
 
 export function PlaceAddressRow({ address }: { address: string }) {
   const colors = Colors[useColorScheme() ?? 'light'];
+  // Android는 줄바꿈만 선택해 끌면 꺼지므로 표시할 때만 한 줄로 편다(TYPE-004). 복사는 원문을 쓴다.
+  const shown = address.replace(/\s*[\r\n\u0085\u2028\u2029]\s*/g, ' ').trim();
   const copy = async () => {
     try {
       if (!await copyAddress(address)) throw Error('copy_unavailable');
@@ -17,8 +19,8 @@ export function PlaceAddressRow({ address }: { address: string }) {
   return (
     <View style={styles.addressRow}>
       {/* Android의 selectable은 줄 수 제한을 무시하고 한 줄 높이에 두 줄을 겹쳐 자른다. */}
-      <Text selectable style={[styles.address, { color: colors.textSecondary }]}
-        numberOfLines={Platform.OS === 'android' ? undefined : 1}>{address}</Text>
+      <Text selectable={!!shown} style={[styles.address, { color: colors.textSecondary }]}
+        numberOfLines={Platform.OS === 'android' ? undefined : 1}>{shown}</Text>
       {canCopyAddress && !!address.trim() && (
         <Pressable accessibilityRole="button" accessibilityLabel="주소 복사" onPress={() => void copy()}
           style={({ pressed }) => [styles.copy, { opacity: pressed ? 0.7 : 1 }]}>

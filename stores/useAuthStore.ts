@@ -3,8 +3,10 @@ import * as Sentry from '@sentry/react-native';
 import { supabase } from '@/lib/supabase';
 import { confirmAuthStorageMigration } from '@/lib/authStorage';
 import {
+  getRestoreResponse,
   isJwtIssuedAtFutureError,
   JWT_FUTURE_RETRY_DELAYS_MS,
+  withRestoreResponse,
 } from '@/lib/authRestoreError';
 import { queryClient } from '@/lib/queryClient';
 import { identifyUser, resetUser } from '@/lib/analytics';
@@ -54,6 +56,7 @@ function captureAuthRestoreError(error: unknown, stage: AuthRestoreStage) {
         : String(error);
   const normalized = error instanceof Error ? error : new Error(message);
   const code = typeof structured?.code === 'string' ? structured.code : null;
+  const response = getRestoreResponse(error);
 
   if (!(error instanceof Error)) {
     normalized.name = code ? `AuthRestoreError(${code})` : 'AuthRestoreError';
@@ -63,6 +66,7 @@ function captureAuthRestoreError(error: unknown, stage: AuthRestoreStage) {
     scope.setTag('area', 'auth_restore');
     scope.setTag('auth_restore_stage', stage);
     if (code) scope.setTag('error_code', code);
+    if (response) scope.setTags(response);
     if (structured) {
       scope.setContext('auth_restore_error', {
         code,
@@ -77,6 +81,7 @@ function captureAuthRestoreError(error: unknown, stage: AuthRestoreStage) {
     area: 'auth_restore',
     auth_restore_stage: stage,
     ...(code ? { error_code: code } : {}),
+    ...response,
   });
 }
 
@@ -187,9 +192,9 @@ async function resolveSession(
       profileResult = await fetchProfile();
     }
 
-    const { data, error } = profileResult;
+    const { data, error, status } = profileResult;
     if (revision !== sessionRevision) return;
-    if (error) throw error;
+    if (error) throw withRestoreResponse(error, 'profile', status);
 
     await confirmAuthStorageMigration();
     // 저장소 정리 중 로그아웃·계정 전환이 일어나면 이전 세션을 반영하지 않는다.

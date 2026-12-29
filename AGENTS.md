@@ -58,7 +58,14 @@ set -a; . ./.env; set +a
 - **reanimated**: `Animated.View`는 `pointerEvents="box-only"`를 무시한다(plain `View`에서만 적용됨).
 
 ## 커밋
-변경은 최소 논리 단위로 준비하고 검증이 끝난 적절한 시점에 스스로 커밋한다. 푸시는 실행 직전에 반드시 사용자에게 허락을 받는다. main에 직접, 무관한 변경은 제외하고 영어 conventional commit을 사용한다. Codex 작업의 커밋 메시지는 끝에 `Co-authored-by: Codex <noreply@openai.com>`를 정확히 한 번 넣는다. Codex 작업에 Anthropic/Claude 이름이나 이메일을 절대 사용하지 않는다.
+변경은 최소 논리 단위로 준비하고 검증이 끝난 적절한 시점에 스스로 커밋한다. 푸시는 실행 직전에 반드시 사용자에게 허락을 받는다(아래 Sentry 자동 대응 예외 제외). main에 직접, 무관한 변경은 제외하고 영어 conventional commit을 사용한다. Codex 작업의 커밋 메시지는 끝에 `Co-authored-by: Codex <noreply@openai.com>`를 정확히 한 번 넣는다. Codex 작업에 Anthropic/Claude 이름이나 이메일을 절대 사용하지 않는다.
+
+## Sentry 자동 대응의 푸시 예외
+사용자 승인(2026-12-29)으로 Sentry 알림에서 시작한 자동 수정만 아래 조건을 **모두** 만족하면 건별 허락 없이 main에 푸시한다. 하나라도 어긋나면 브랜치에 두고 승인을 받는다.
+- 원인을 코드나 재현으로 확인했고 재발 방지 테스트가 있다.
+- 작은 화면·JS 수정이다. 로그인·인증, 결제, 개인정보·위치, DB·서버 함수, 길안내, 네이티브 코드(`modules/`, `ios/`, `android/`, `patches/`), 라이브러리·버전·빌드 설정은 건드리지 않는다.
+- 최신 `origin/main` 위에서 타입체크와 전체 테스트가 통과했고, 수정한 담당과 다른 검증자가 확인했다.
+- 강제 푸시하지 않는다. OTA, 스토어 제출, 웹·서버 배포는 이 예외에 들지 않으며 항상 승인을 받는다.
 
 ## 검증
 편집 후 `npx tsc --noEmit`로 타입체크(exit 0). 전용 테스트 러너는 아직 없음.

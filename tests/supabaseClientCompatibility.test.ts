@@ -40,3 +40,31 @@ test('명시적인 timeout 취소를 자동 재요청으로 되살리지 않는�
   assert.ok(result.error);
   assert.equal(calls, 1);
 });
+
+test('message와 code가 모두 빈 오류는 404가 아닌 실패 상태의 빈 본문에서만 나온다', async () => {
+  const profileOf = (respond: () => Response) => client(async () => respond())
+    .from('profiles').select('nickname').eq('id', 'test-user').retry(false).maybeSingle();
+  for (const status of [400, 401, 403, 429, 500, 502, 503, 520]) {
+    const result = await profileOf(() => new Response('', { status }));
+    assert.deepEqual(result.error, { message: '' });
+    assert.equal(result.status, status);
+  }
+  assert.equal((await profileOf(() => new Response('', { status: 404 }))).error, null);
+  assert.equal((await profileOf(() => new Response('', { status: 200 }))).error, null);
+  const offline = await profileOf(() => { throw new TypeError('Network request failed'); });
+  assert.equal(offline.error?.message, 'TypeError: Network request failed');
+  assert.equal(offline.status, 0);
+});
+
+test('빈 503에 프로필 조회는 세 번 더 시도하고 동의 확인 RPC는 바로 실패한다', async () => {
+  const methods: string[] = [];
+  const supabase = client(async (_input, init) => {
+    methods.push(String(init?.method));
+    return new Response('', { status: 503, headers: { 'Retry-After': '0' } });
+  });
+  await supabase.from('profiles').select('nickname').maybeSingle();
+  assert.deepEqual(methods.splice(0), ['GET', 'GET', 'GET', 'GET']);
+  const consent = await supabase.rpc('has_accepted_legal_documents', { p_version: 'test' });
+  assert.deepEqual(methods, ['POST']);
+  assert.deepEqual(consent.error, { message: '' });
+});

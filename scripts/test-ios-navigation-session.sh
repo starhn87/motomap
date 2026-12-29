@@ -53,6 +53,7 @@ xcrun clang -fobjc-arc -fmodules -target "$arch-apple-ios16.4-simulator" -isysro
   "$root/modules/kakao-navi/ios/KNNaviTrafficBar.m" \
   "$root/tests/ios/KNNaviTrafficBarTests.m" \
   "$root/tests/ios/KNNaviPoiSheetTests.m" \
+  "$root/tests/ios/KNNaviFinishRotationTests.m" \
   "$root/tests/ios/KNNaviArrivalPromptTests.m" \
   "$root/tests/ios/KNNaviSessionTests.m" "$root/tests/ios/NavigationSessionTestApp.m" \
   -o "$app/NavigationSessionTests"
