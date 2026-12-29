@@ -1,3 +1,7 @@
+## iOS 내부 TestFlight — 1.4.0
+
+Expo SDK 58로 바꾼 첫 빌드다. 채널은 `internal-testflight`, 런타임은 1.4.0, 네이티브 브리지는 138, API 계약은 1이다.
+
 ## iOS 길안내 종료 중 회전 — native138
 
 iPhone에서 길안내를 끝내며 화면을 돌려도 앱이 꺼지지 않는다. Android 동작은 그대로다. 새로 수집하는 정보나 권한은 없다.

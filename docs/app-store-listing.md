@@ -1,3 +1,7 @@
+## iOS 1.4.0 내부 TestFlight 안내
+
+변경 안내는 `config/release-notes.json`의 1.4.0 항목을 사용한다.
+
 ## iOS 1.3.9 내부 TestFlight 안내
 
 회전 안내와 지도 둘러보기, 차선 그림과 경로 막대의 변경 안내는 `config/release-notes.json`의 1.3.9 항목을 사용한다.
