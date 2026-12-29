@@ -16,6 +16,12 @@ const systemBarsR8Rules = `
     public static void enableEdgeToEdge(android.view.Window);
 }
 `;
+// AGP 9의 R8은 클래스를 유지해도 기본 생성자를 지운다. 이름으로 찾아 만드는 두 곳은 생성자까지 유지한다.
+// Realm: 없으면 카카오내비 초기화가 C000으로 실패해 길안내가 시작되지 않는다. Glide: 매니페스트로 등록한 모듈이다.
+const reflectionR8Rules = `
+-keep class * extends io.realm.internal.RealmProxyMediator { <init>(); }
+-keep class * implements com.bumptech.glide.module.GlideModule { <init>(); }
+`;
 const pretendardFonts = [
   'Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black',
 ].map((name, index) => ({ path: `./assets/fonts/Pretendard-${name}.otf`, weight: (index + 1) * 100 }));
@@ -202,7 +208,7 @@ export default {
             minSdkVersion: 26,
             enableMinifyInReleaseBuilds: true,
             extraProguardRules: `${kakaoAndroidR8Rules}
-${systemBarsR8Rules}`,
+${systemBarsR8Rules}${reflectionR8Rules}`,
             extraMavenRepos: [
               'https://repository.map.naver.com/archive/maven',
               // 카카오 SDK(com.kakao.sdk:*)는 Maven Central 이 아니라 카카오 전용

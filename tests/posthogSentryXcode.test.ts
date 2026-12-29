@@ -22,7 +22,7 @@ test('Sentry와 PostHog가 함께 감싼 JS 묶음 단계는 스크립트를 각
   assert.throws(() => separateScripts('sentry-xcode.sh posthog-xcode.sh'), /찾지 못했다/);
   // 셸이 실제로 나누는 인자 수를 센다.
   const line = JSON.parse(`"${separated}"`).replace('/bin/sh', 'set --') + 'echo $#';
-  const words = spawnSync('/bin/sh', ['-c', line], { encoding: 'utf8', env: { NODE_BINARY: '/bin/echo' } });
+  const words = spawnSync('/bin/sh', ['-c', line], { encoding: 'utf8', env: { ...process.env, NODE_BINARY: '/bin/echo' } });
   assert.equal(words.stdout.trim(), '3');
 });
 

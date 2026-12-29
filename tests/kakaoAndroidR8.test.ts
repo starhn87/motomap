@@ -45,6 +45,9 @@ test('Android 릴리스는 공통 카카오 규칙을 적용하고 R8을 실행�
   assert.ok(extraRules.startsWith(rules));
   assert.match(extraRules,
     /-keepclassmembers,allowobfuscation class androidx\.core\.view\.WindowCompat \{\s*public static void enableEdgeToEdge\(android\.view\.Window\);/);
+  // AGP 9부터 -keep class만으로는 기본 생성자가 남지 않는다. 지워지면 카카오내비 초기화가 실패한다.
+  assert.match(extraRules, /-keep class \* extends io\.realm\.internal\.RealmProxyMediator \{ <init>\(\); \}/);
+  assert.match(extraRules, /-keep class \* implements com\.bumptech\.glide\.module\.GlideModule \{ <init>\(\); \}/);
   assert.ok(config.expo.plugins.includes('./plugins/withAndroidSystemBars'));
   assert.equal(android?.enableMinifyInReleaseBuilds, true);
 });
