@@ -3,6 +3,7 @@ import * as Sentry from '@sentry/react-native';
 import { supabase } from '@/lib/supabase';
 import { confirmAuthStorageMigration } from '@/lib/authStorage';
 import {
+  getRestoreResponse,
   isJwtIssuedAtFutureError,
   JWT_FUTURE_RETRY_DELAYS_MS,
   withRestoreResponse,
@@ -55,9 +56,7 @@ function captureAuthRestoreError(error: unknown, stage: AuthRestoreStage) {
         : String(error);
   const normalized = error instanceof Error ? error : new Error(message);
   const code = typeof structured?.code === 'string' ? structured.code : null;
-  const response = typeof structured?.httpStatus === 'number' && typeof structured.restoreRequest === 'string'
-    ? { http_status: String(structured.httpStatus), restore_request: structured.restoreRequest }
-    : null;
+  const response = getRestoreResponse(error);
 
   if (!(error instanceof Error)) {
     normalized.name = code ? `AuthRestoreError(${code})` : 'AuthRestoreError';

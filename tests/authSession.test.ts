@@ -205,7 +205,7 @@ test('현재 세션의 프로필 실패는 세션을 지우지 않고 재시도 
 
 test('본문이 빈 실패 응답도 실패한 요청과 HTTP 상태를 남기고 세션은 지키며 재시도 상태로 둔다', async () => {
   for (const [stage, options] of Object.entries({
-    profile: { fetchProfile: async () => ({ data: null, error: { message: '' }, status: 403 }) },
+    profile: { fetchProfile: async () => ({ data: null, error: Object.freeze({ message: '' }), status: 403 }) },
     legal_consent: { fetchConsent: async () => {
       throw restoreErrors.withRestoreResponse({ message: '' }, 'legal_consent', 503);
     } },

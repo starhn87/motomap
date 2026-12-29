@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as restoreErrors from '../lib/authRestoreError';
 import { loadModule } from './helpers/loadModule';
 
-function fixture(result: { data?: unknown; error?: unknown } = { data: true, error: null }, ready = true) {
+function fixture(result: { data?: unknown; error?: unknown; status?: number } = { data: true, error: null }, ready = true) {
   const calls: { name: string; version: string; signal?: AbortSignal; authorization?: string }[] = [];
   const api = loadModule<{
     currentLegalVersion: () => string;
@@ -38,6 +38,17 @@ test('미동의·잘못된 응답·저장 실패를 동의 완료로 간주하�
   assert.equal(await fixture({ data: false }).api.hasCurrentLegalConsent(), false);
   await assert.rejects(fixture({ data: null }).api.hasCurrentLegalConsent());
   await assert.rejects(fixture({ error: new Error('denied') }).api.acceptCurrentLegalDocuments({access_token:'test-token-A',user:{id:'A'}}));
+});
+
+test('동의 확인이 실패하면 원래 오류에 요청 이름과 HTTP 상태를 연결해 던진다', async () => {
+  for (const error of [{ message: '' }, Object.freeze({ message: '' }), Object.freeze(new TypeError('denied'))]) {
+    const { api } = fixture({ data: null, error, status: 503 });
+    await assert.rejects(api.hasCurrentLegalConsent(), (thrown) => {
+      assert.equal(thrown, error);
+      assert.deepEqual(restoreErrors.getRestoreResponse(thrown), { restore_request: 'legal_consent', http_status: '503' });
+      return true;
+    });
+  }
 });
 
 test('시행 준비가 안 된 버전을 요청하지 않는다', async () => {
