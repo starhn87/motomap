@@ -11,6 +11,7 @@
 #import "KNNaviHazardSheet.h"
 #import "KNNaviGasLayer.h"
 #import "KNNaviTrafficBar.h"
+#import "KNNaviLaneRules.h"
 #import <KNSDK/KNSDK.h>
 #import <KNSDK/KNNaviView.h>
 #import <KNSDK/KNMapView.h>
@@ -375,6 +376,9 @@ NSUInteger KNNaviViaIndexAt(FloatPoint point, NSArray<KNPOI *> *vias) {
 @property(nonatomic, strong, nullable) KNGuide_Route *shownLaneGuide; // SDK 차로 그림이 따르는 지시. 경로가 그대로면 확인 중에도 남긴다
 @property(nonatomic, strong, nullable) KNRoute *shownLaneRoute; // shownLaneGuide가 속한 경로 객체
 @property(nonatomic, weak) KNRoute *shownLaneForRoute; // 그 차로를 쓸 활성 경로. 경로 유지로 새 객체가 오면 달라진다
+@property(nonatomic, strong) KNNaviFarLane *farLane; // 갈림길 직후의 먼 차로(NAV-229)
+@property(nonatomic) BOOL laneAheadOfTurn; // 마지막으로 보인 차로가 회전 카드보다 앞 교차로의 것이다
+@property(nonatomic, copy, nullable) NSString *pendingNotice; // 메뉴를 펼친 동안 온 SDK 문구. 접으면 보인다
 @property(nonatomic, strong, nullable) KNDirection *shownTurn; // 회전 카드가 거리와 함께 보이는 회전. 없으면 nil
 @property(nonatomic, strong, nullable) KNRoute *shownTurnRoute;
 @property(nonatomic, strong, nullable) KNLocation *shownTurnPosition; // 카드의 거리를 잰 위치
@@ -853,6 +857,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 - (void)setBottomMenuVisible:(BOOL)visible {
+  if (!visible && self.pendingNotice) {
+    if (!self.finished && !self.suspended) [self.bottomPanel showToast:self.pendingNotice];
+    self.pendingNotice = nil;
+  }
   [self.view setNeedsLayout];
   [self.view layoutIfNeeded];
   UIView *sheet = self.bottomPanel.menuView;
@@ -916,7 +924,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
       __weak KNNaviViewController *weakSelf = self;
       routeView.onBottomNotice = ^(NSString *message) {
         KNNaviViewController *vc = weakSelf;
-        if (!vc.finished && !vc.suspended) [vc.bottomPanel showToast:message];
+        if (vc.finished || vc.suspended) return;
+        // 문구는 하단 바만 덮는다. 메뉴를 펼친 동안에는 기다린다.
+        if (vc.bottomPanel.expanded) vc.pendingNotice = message;
+        else [vc.bottomPanel showToast:message];
       };
     }
     [routeView refreshBottomNotice];
@@ -1207,7 +1218,22 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
     if (atTurn && expectedHighlight && ((!hasSuggestion && info.highlightType != expectedHighlight) ||
         !(info.turnType & (1 << (expectedHighlight - 1))))) return NO;
   }
+  if (self.farLane && ![self.farLane showsLane:KNNaviLaneKey(lane) atMeters:remaining - laneEnd]) return NO;
+  self.laneAheadOfTurn = !atTurn;
   return YES;
+}
+
+// 같은 경로에서 갈림길을 지나 다음 지점으로 넘어갔으면 함께 온 먼 차로를 잠시 숨긴다.
+- (void)holdFarLaneInGuide:(KNGuide_Route *)guide route:(KNRoute *)route {
+  KNDirection *previous = self.shownLaneGuide.curDirection, *turn = guide.curDirection;
+  if (!previous.location || !turn.location || !route || route != self.shownLaneRoute) return;
+  SInt32 passed = [route remainDistFromLocation:previous.location];
+  if ([route remainDistFromLocation:turn.location] >= passed) return;
+  if (!KNNaviIsForkCode(previous.rgCode)) { [self.farLane clear]; return; }
+  if (!self.farLane) self.farLane = [KNNaviFarLane new];
+  KNLane *lane = KNNaviLocationBelongsToRoute(guide.lane.location, route) ? guide.lane : nil;
+  [self.farLane forkPassedWithLane:lane ? KNNaviLaneKey(lane) : nil
+                            passed:lane && [route remainDistFromLocation:lane.location] >= passed];
 }
 
 // SDK는 경로를 벗어난 뒤에도 유효한 매칭을 새 시각으로 계속 준다(실측). 이탈 여부는 routeLostAt으로 따로 가린다.
@@ -1513,6 +1539,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 - (void)clearShownLane {
+  [self.farLane clear];
   self.shownLaneGuide = nil;
   self.shownLaneRoute = nil;
   self.shownLaneForRoute = nil;
@@ -1559,7 +1586,9 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   if (!self.preview && [self.naviView isKindOfClass:KNNaviRouteView.class]) {
     KNNaviRouteView *routeView = (KNNaviRouteView *)self.naviView;
     [self updateManeuverInView:routeView];
-    [routeView setLaneSuppressed:![self canShowLane] && !self.laneGuide.hipassInfo];
+    BOOL showsLane = [self canShowLane];
+    routeView.laneAhead = showsLane && self.laneAheadOfTurn;
+    [routeView setLaneSuppressed:!showsLane && !self.laneGuide.hipassInfo];
   }
   [self.bottomPanel updateState:state];
   [self updateJunctionShortcutFrame];
@@ -2513,6 +2542,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   self.laneRoute = aGuidance.routesOnGuide.firstObject;
   // 확인 중에는 쓰던 경로의 차로만 받는다. 다른 경로의 차로는 SDK 그림이 이미 바뀌었으므로 함께 내린다.
   if (!self.trafficRouteChanging || self.laneRoute == self.shownLaneForRoute) {
+    [self holdFarLaneInGuide:aRouteGuide route:self.laneRoute];
     self.shownLaneGuide = aRouteGuide;
     self.shownLaneRoute = self.laneRoute;
     self.shownLaneForRoute = self.laneRoute;

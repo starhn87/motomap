@@ -44,6 +44,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)holdTurn:(id<KNNaviTurn>)turn from:(nullable KNLocation *)position;
 - (void)refreshBottomNotice;
 - (void)setLaneSuppressed:(BOOL)suppressed;
+/// 차로가 회전 카드의 지점보다 앞 교차로의 것이다. 거리 글자에 함께 적는다.
+@property(nonatomic) BOOL laneAhead;
 // 카드에 거리와 함께 보이는 회전의 제목. 상태 문구를 보이거나 카드를 숨긴 동안에는 nil이다.
 @property(nonatomic, copy, readonly, nullable) NSString *maneuverTitle;
 // guide는 활성 경로에서 받은 콜백, recentGuide는 SDK가 보관한 마지막 지시다.
