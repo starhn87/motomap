@@ -12,6 +12,7 @@
 #import "KNNaviGasLayer.h"
 #import "KNNaviTrafficBar.h"
 #import "KNNaviLaneRules.h"
+#import "KNNaviTrafficGate.h"
 #import <KNSDK/KNSDK.h>
 #import <KNSDK/KNNaviView.h>
 #import <KNSDK/KNMapView.h>
@@ -376,6 +377,8 @@ NSUInteger KNNaviViaIndexAt(FloatPoint point, NSArray<KNPOI *> *vias) {
 @property(nonatomic, strong, nullable) KNGuide_Route *shownLaneGuide; // SDK 차로 그림이 따르는 지시. 경로가 그대로면 확인 중에도 남긴다
 @property(nonatomic, strong, nullable) KNRoute *shownLaneRoute; // shownLaneGuide가 속한 경로 객체
 @property(nonatomic, weak) KNRoute *shownLaneForRoute; // 그 차로를 쓸 활성 경로. 경로 유지로 새 객체가 오면 달라진다
+@property(nonatomic, strong) KNNaviTrafficGate *trafficGate; // 갈림길 바로 앞의 교통 확인 막기(NAV-228)
+@property(nonatomic, strong, nullable) NSTimer *trafficWatchTimer;
 @property(nonatomic, strong) KNNaviFarLane *farLane; // 갈림길 직후의 먼 차로(NAV-229)
 @property(nonatomic) BOOL laneAheadOfTurn; // 마지막으로 보인 차로가 회전 카드보다 앞 교차로의 것이다
 @property(nonatomic, copy, nullable) NSString *pendingNotice; // 메뉴를 펼친 동안 온 SDK 문구. 접으면 보인다
@@ -1909,9 +1912,55 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 #pragma mark - KNGuidance 델리게이트 → naviView 중계
 
+// 경로가 정해졌으니 다음 교통 확인을 지켜본다. 막아 둔 채였거나 안내를 새로 시작하면(restart) SDK의 확인을 켠다.
+- (void)settleTrafficCheck:(KNGuidance *)guidance restart:(BOOL)restart {
+  if (self.preview || self.finished || !KNNaviCanHoldTrafficChecks(guidance)) return;
+  if (!self.trafficGate) self.trafficGate = [KNNaviTrafficGate new];
+  NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+  if ([self.trafficGate settledAt:now] || restart) KNNaviSetTrafficChecks(guidance, YES);
+  [self scheduleTrafficWatchAt:now];
+}
+
+- (void)scheduleTrafficWatchAt:(NSTimeInterval)now {
+  [self.trafficWatchTimer invalidate];
+  NSTimeInterval delay = [self.trafficGate watchInAt:now];
+  // 위치가 끊겨 콜백이 없어도 확인할 때가 되면 거리를 본다.
+  __weak KNNaviViewController *weakSelf = self;
+  self.trafficWatchTimer = delay < 0 ? nil : [NSTimer timerWithTimeInterval:MAX(.02, delay) repeats:NO block:^(NSTimer *timer) {
+    [weakSelf watchTrafficCheck];
+  }];
+  if (self.trafficWatchTimer) [NSRunLoop.mainRunLoop addTimer:self.trafficWatchTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)trafficCheckStarted {
+  [self.trafficGate checking];
+  [self.trafficWatchTimer invalidate];
+  self.trafficWatchTimer = nil;
+}
+
+// 다음 회전까지의 거리. 위치가 오래됐거나 이탈했거나 회전을 모르면 음수다.
+- (NSInteger)freshTurnMetersInGuide:(KNGuide_Location *)guide route:(KNRoute *)route {
+  if (!guide || self.routeLostAt || !self.shownTurn.location || self.shownTurnRoute != route) return -1;
+  return [route remainDistFromLocation:guide.locationForPrimaryRoute] - [route remainDistFromLocation:self.shownTurn.location];
+}
+
+// 교통을 확인할 때가 됐는데 회전이 가까우면 지나갈 때까지 막는다. 이탈 재탐색과 새로고침은 이 설정을 따르지 않는다.
+- (void)watchTrafficCheck {
+  if (self.finished || self.preview || !self.trafficGate || self.awaitingNewGuidance) return;
+  KNRoute *route = self.guidance.routesOnGuide.firstObject;
+  KNGuide_Location *guide = route ? [self matchedGuideOnRoute:route] : nil;
+  NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+  KNNaviTrafficChange change = [self.trafficGate updateAt:now turnMeters:[self freshTurnMetersInGuide:guide route:route]
+                                                    speed:guide.gpsMatched.speed];
+  if (change == KNNaviTrafficKeep) return;
+  KNNaviSetTrafficChecks(self.guidance, change == KNNaviTrafficResume);
+  if (change == KNNaviTrafficResume) [self scheduleTrafficWatchAt:now];
+}
+
 - (void)guidanceGuideStarted:(KNGuidance *)aGuidance {
   if (self.finished) return;
   [self finishRouteCheck];
+  [self settleTrafficCheck:aGuidance restart:YES];
   self.routeLostAt = nil;
   self.awaitingFirstTurn = YES;
   self.progressPosition = nil;
@@ -1958,6 +2007,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 - (void)guidanceCheckingRouteChange:(KNGuidance *)aGuidance {
+  [self trafficCheckStarted];
   self.trafficRouteChanging = YES;
   [self clearGuideLocations];
   self.laneGuide = nil;
@@ -1966,6 +2016,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 }
 
 - (void)guidanceOutOfRoute:(KNGuidance *)aGuidance {
+  [self trafficCheckStarted];
   self.trafficRouteChanging = YES;
   // 이탈 콜백이 되풀이돼도 유지 시간은 처음 이탈한 때부터 잰다.
   if (!self.routeLostAt) self.lostTurnHoldEnd = [NSDate dateWithTimeIntervalSinceNow:3];
@@ -1983,6 +2034,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
 
 - (void)guidanceRouteUnchanged:(KNGuidance *)aGuidance {
   [self finishRouteCheck];
+  [self settleTrafficCheck:aGuidance restart:NO];
   [self keepGuidanceOnUnchangedRoute];
   [self.naviView guidanceRouteUnchanged:aGuidance];
   [self applyCarTheme]; // 이탈 판정이 "경로 유지"로 끝나도 자차는 다시 그려졌다
@@ -2026,6 +2078,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
                   toLocation:(KNLocation *)aToLocation
                       reason:(KNGuideRouteChangeReason)aChangeReason {
   [self finishRouteCheck];
+  // 대안 경로로 옮겨 탈 때는 SDK가 예약을 새로 잡지 않으므로 재던 시간을 이어 간다.
+  if (aChangeReason != KNGuideRouteChangeReason_SecondaryRouteSelected || self.trafficGate.waitsForResult) {
+    [self settleTrafficCheck:aGuidance restart:NO];
+  }
   if (aToRoute != aFromRoute) {
     self.trafficRestartRoute = aToRoute;
     if (aToRoute) self.routeLostAt = nil;
@@ -2519,6 +2575,7 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self updateCurrentLocationWithGuide:aLocationGuide];
   if (!self.preview) [self.gasLayer updateGPS:aLocationGuide.gpsOrigin];
   [self updateBottomPanel];
+  [self watchTrafficCheck];
   if (self.arrivalRecovery.waiting) [self emitArrivalIfNear:aLocationGuide.gpsOrigin];
   // X로 닫으면 도착을 끝낸 것이므로 지나쳐도 스스로 다시 안내하지 않는다.
   if (self.arrivalRecovery.waiting && !self.arrivalCardClosed && !self.preview && !self.suspended && !self.changingDestination && [self usableRecoveryGPS:aLocationGuide.gpsOrigin]) {
@@ -2672,6 +2729,10 @@ static BOOL IsLocationGenerationCurrent(NSUInteger generation) {
   [self.panelHiddenViews restore];
   [self.auxiliaryHiddenViews restore];
   [self stopObservingBottomView];
+  [self.trafficWatchTimer invalidate]; self.trafficWatchTimer = nil;
+  // 안내 객체는 앱에 하나뿐이라 막아 둔 설정이 다음 안내로 넘어가지 않게 되돌린다.
+  if (self.trafficGate) KNNaviSetTrafficChecks(self.guidance, YES);
+  self.trafficGate = nil;
   [self.guidance stop];
   [self.audioFocus stop];
   // 안내가 끝나면 백그라운드 위치를 다시 차단한다 — 종료 후에도 GPS 구독이

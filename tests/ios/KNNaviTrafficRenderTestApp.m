@@ -1869,7 +1869,8 @@ static void CheckDirectionBrowsing(KNNaviRouteView *routeView, KNRoute *route, v
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 550 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
     UIView *compass = nil;
     for (UIView *child in routeView.subviews) {
-      if ([child isKindOfClass:NSClassFromString(@"KNCompassView")]) {
+      // 돌발 표지(KNRoadEventBtnView)도 나침반을 상속하므로 정확히 그 클래스만 본다(NAV-227).
+      if ([child isMemberOfClass:NSClassFromString(@"KNCompassView")]) {
         compass = child;
         break;
       }

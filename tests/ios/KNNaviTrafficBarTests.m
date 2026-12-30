@@ -3,6 +3,7 @@
 #import "KNNaviTheme.h"
 #import "KNNaviRouteView.h"
 #import "KNNaviLaneRules.h"
+#import "KNNaviTrafficGate.h"
 #import <KNSDK/KNMapRouteThemeDef.h>
 #import <limits.h>
 #import <objc/message.h>
@@ -49,6 +50,7 @@
 @end
 @interface TrafficGPSProbe : NSObject
 @property(nonatomic) BOOL valid;
+@property(nonatomic) SInt32 speed;
 @property(nonatomic) BOOL posTrust;
 @property(nonatomic) DoublePoint pos;
 @property(nonatomic, strong) NSDate *timestamp;
@@ -1137,6 +1139,132 @@ static void CheckRepeatedNotice(UIWindow *window, void (^check)(BOOL, NSString *
   [view removeFromSuperview];
 }
 
+// 비공개 메서드가 있는 SDK, 형식이 바뀐 SDK를 흉내 낸다. 이름이 사라진 SDK는 TrafficGuidanceProbe가 그대로 대신한다.
+@interface HeldTrafficGuidanceProbe : TrafficGuidanceProbe
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *switches;
+@end
+@implementation HeldTrafficGuidanceProbe
+- (void)setUseAutoRerouteFromSubclass:(BOOL)enabled { [self.switches addObject:@(enabled)]; }
+- (void)stop {}
+@end
+@interface ChangedTrafficGuidanceProbe : TrafficGuidanceProbe
+@property(nonatomic) BOOL called;
+@end
+@implementation ChangedTrafficGuidanceProbe
+- (id)setUseAutoRerouteFromSubclass:(NSString *)enabled { self.called = YES; return nil; }
+@end
+
+// 갈림길 바로 앞의 교통 확인 막기(NAV-228). Android TrafficRerouteGateTest와 같은 경우를 본다.
+static void CheckTrafficGate(UIWindow *window, void (^check)(BOOL, NSString *)) {
+  check(KNNaviTrafficHoldMeters(0) == 500 && KNNaviTrafficHoldMeters(-1) == 500 && KNNaviTrafficHoldMeters(50) == 639 &&
+        KNNaviTrafficHoldMeters(60) == 667 && KNNaviTrafficHoldMeters(100) == 1111, @"the hold distance matches Android");
+  KNNaviTrafficGate *(^settled)(void) = ^{ KNNaviTrafficGate *gate = [KNNaviTrafficGate new]; [gate settledAt:0]; return gate; };
+  KNNaviTrafficGate *gate = settled();
+  check([gate updateAt:294.999 turnMeters:30 speed:50] == KNNaviTrafficKeep, @"a near turn is ignored until a check can come");
+  check([gate updateAt:295 turnMeters:30 speed:50] == KNNaviTrafficHold, @"a near turn holds a check that can come");
+  gate = settled();
+  check([gate updateAt:296 turnMeters:640 speed:50] == KNNaviTrafficKeep, @"a far turn keeps the check");
+  check([gate updateAt:320 turnMeters:639 speed:50] == KNNaviTrafficHold, @"a delayed check is held once the turn is near");
+  check([gate updateAt:321 turnMeters:100 speed:50] == KNNaviTrafficKeep, @"a held check is held once");
+  check([gate updateAt:330 turnMeters:1160 speed:50] == KNNaviTrafficResume && [gate watchInAt:330] == 295, @"passing the turn restarts five minutes");
+  check([gate updateAt:600 turnMeters:30 speed:50] == KNNaviTrafficKeep && [gate updateAt:625 turnMeters:30 speed:50] == KNNaviTrafficHold,
+        @"the next turn is watched after five more minutes");
+  check([settled() updateAt:300 turnMeters:-1 speed:0] == KNNaviTrafficHold, @"an unknown distance holds the check");
+  gate = settled();
+  [gate updateAt:296 turnMeters:30 speed:50];
+  [gate checking];
+  check(gate.waitsForResult && [gate updateAt:297 turnMeters:5000 speed:50] == KNNaviTrafficKeep, @"nothing changes while a route is checked");
+  check([gate settledAt:300], @"a route received while held resumes the check");
+  check([gate updateAt:595 turnMeters:5000 speed:50] == KNNaviTrafficKeep, @"a resumed check is not switched again");
+  gate = [KNNaviTrafficGate new];
+  check(![gate settledAt:0], @"the first route has nothing to resume");
+  [gate checking];
+  check(![gate settledAt:300], @"the server interval is kept when nothing was held");
+
+  ChangedTrafficGuidanceProbe *changed = [ChangedTrafficGuidanceProbe new];
+  TrafficGuidanceProbe *missing = [TrafficGuidanceProbe new];
+  for (id each in @[changed, missing]) { KNNaviSetTrafficChecks(each, NO); KNNaviSetTrafficChecks(each, YES); }
+  KNNaviSetTrafficChecks(nil, NO);
+  check(!KNNaviCanHoldTrafficChecks(nil) && !KNNaviCanHoldTrafficChecks(missing) && !KNNaviCanHoldTrafficChecks(changed) && !changed.called,
+        @"a missing or changed SDK method is never called");
+  // 초기화하지 않은 SDK 안내 객체는 해제할 때 죽으므로 테스트가 끝날 때까지 둔다.
+  static KNDriveGuidance *pinned;
+  pinned = [KNDriveGuidance alloc];
+  check(KNNaviCanHoldTrafficChecks(pinned), @"the pinned SDK still has the method");
+
+  // 실제 컨트롤러가 콜백마다 규칙대로 켜고 끄는지 본다.
+  void (^drive)(TrafficGuidanceProbe *, void (^)(LaneControllerProbe *, ManeuverRouteProbe *, void (^)(SInt32), void (^)(void))) =
+      ^(TrafficGuidanceProbe *guidance, void (^body)(LaneControllerProbe *, ManeuverRouteProbe *, void (^)(SInt32), void (^)(void))) {
+    LaneControllerProbe *controller = [LaneControllerProbe new];
+    [window.rootViewController addChildViewController:controller];
+    [window.rootViewController.view addSubview:controller.view];
+    [controller didMoveToParentViewController:window.rootViewController];
+    ManeuverViewProbe *view = [[ManeuverViewProbe alloc] initWithFrame:controller.view.bounds];
+    view.history = [NSMutableArray new]; view.card = [ManeuverCardProbe new];
+    [controller setValue:view forKey:@"naviView"];
+    ManeuverRouteProbe *route = [ManeuverRouteProbe new];
+    route.mainDirectionList = @[ManeuverTurn(route, KNRGCode_UnderPath, 3000), ManeuverTurn(route, KNRGCode_RightTurn, 1000)];
+    guidance.guideState = KNGuideState_OnRouteGuide; guidance.routesOnGuide = @[route];
+    [controller setValue:guidance forKey:@"guidance"];
+    [controller guidanceGuideStarted:(KNGuidance *)guidance];
+    __block NSInteger turn = -1;
+    void (^move)(SInt32) = ^(SInt32 remaining) {
+      NSInteger ahead = remaining > 3000 ? 0 : 1;
+      if (ahead != turn) {
+        turn = ahead;
+        ManeuverRouteGuideProbe *guide = [ManeuverRouteGuideProbe new];
+        guide.curDirection = route.mainDirectionList[ahead];
+        guidance.routeGuide = guide;
+        [controller guidance:(KNGuidance *)guidance didUpdateRouteGuide:(KNGuide_Route *)guide];
+      }
+      TrafficGuideProbe *position = ManeuverPosition(route, remaining, @"녹사평대로");
+      guidance.locationGuide = position;
+      [controller guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)position];
+    };
+    void (^due)(void) = ^{ [[controller valueForKey:@"trafficGate"] setValue:@(NSProcessInfo.processInfo.systemUptime) forKey:@"dueAt"]; };
+    body(controller, route, move, due);
+    [[controller valueForKey:@"trafficWatchTimer"] invalidate];
+    // 안내를 시작하지 않은 SDK 화면은 해제할 때 죽으므로 붙잡아 둔다.
+    static NSMutableArray *kept;
+    if (!kept) kept = [NSMutableArray new];
+    [kept addObject:controller];
+    [controller willMoveToParentViewController:nil]; [controller.view removeFromSuperview]; [controller removeFromParentViewController];
+  };
+  HeldTrafficGuidanceProbe *(^held)(void) = ^{ HeldTrafficGuidanceProbe *probe = [HeldTrafficGuidanceProbe new]; probe.switches = [NSMutableArray new]; return probe; };
+  HeldTrafficGuidanceProbe *guidance = held();
+  drive(guidance, ^(LaneControllerProbe *controller, ManeuverRouteProbe *route, void (^move)(SInt32), void (^due)(void)) {
+    KNGuidance *sdk = (KNGuidance *)guidance;
+    check([guidance.switches isEqual:@[@YES]], @"a new guide starts with checks on");
+    move(3200);
+    check(guidance.switches.count == 1, @"a near turn is not held before a check can come");
+    due(); move(3150); move(3100);
+    check([guidance.switches isEqual:(@[@YES, @NO])], @"a due check is held once before the fork");
+    move(2990);
+    check([guidance.switches isEqual:(@[@YES, @NO, @YES])], @"the check resumes after the fork");
+    due(); move(1100);
+    check([guidance.switches.lastObject isEqual:@NO] && guidance.switches.count == 4, @"the next turn is held again");
+    [controller guidanceCheckingRouteChange:sdk];
+    move(1090);
+    check(guidance.switches.count == 4, @"nothing changes while a refresh runs");
+    [controller guidanceRouteUnchanged:sdk];
+    check([guidance.switches.lastObject isEqual:@YES] && guidance.switches.count == 5, @"a refresh that ran while held resumes the check");
+    [controller guidanceCheckingRouteChange:sdk];
+    [controller guidanceRouteUnchanged:sdk];
+    check(guidance.switches.count == 5, @"a check that was not held keeps the server interval");
+    due(); move(1080);
+    [controller guidanceOutOfRoute:sdk];
+    [controller guidance:sdk routeUnchangedWithError:nil];
+    move(1070);
+    check(guidance.switches.count == 6 && [guidance.switches.lastObject isEqual:@NO], @"a failed route request does not resume checks");
+    [controller guidanceGuideStarted:sdk];
+    check([guidance.switches.lastObject isEqual:@YES], @"a new guide clears the held state");
+  });
+  drive(missing, ^(LaneControllerProbe *controller, ManeuverRouteProbe *route, void (^move)(SInt32), void (^due)(void)) {
+    move(3200); move(3100); move(2990);
+    check([controller valueForKey:@"trafficGate"] == nil && ![controller valueForKey:@"trafficWatchTimer"], @"without the SDK method guidance runs as before");
+  });
+}
+
 // 차로 표시(NAV-180). 화면에 넘긴 표시 상태와 바뀐 횟수로 검사한다.
 static void CheckLaneVisibility(UIWindow *window, void (^check)(BOOL, NSString *)) {
   LaneControllerProbe *controller = [LaneControllerProbe new];
@@ -1879,6 +2007,7 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [KNSDKBridge setLocationUseAllowed:YES];
   CheckLaneRules(check);
   CheckRepeatedNotice(window, check);
+  CheckTrafficGate(window, check);
   CheckLaneVisibility(window, check);
   CheckManeuverRecovery(window, check);
   [KNSDKBridge setLocationUseAllowed:allowed];
