@@ -2587,8 +2587,19 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
   [banner setNeedsLayout];
 }
 
+// SDK는 차로 그림과 안전 표지에서 손을 떼는 순간 확인 없이 좌표와 시각을 카카오에 오류제보로 보낸다(NAV-232).
+static BOOL ReportsWhenTapped(UIView *hit, UIView *root) {
+  Class lane = NSClassFromString(@"KNLaneView"), safety = NSClassFromString(@"KNSafetyView");
+  for (UIView *each = hit; each && each != root; each = each.superview) {
+    if ((lane && [each isKindOfClass:lane]) || (safety && [each isKindOfClass:safety])) return YES;
+  }
+  return NO;
+}
+
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
   UIView *hit = [super hitTest:point withEvent:event];
+  // 지도로 넘기면 그림 아래 장소가 눌리므로 여기서 받고 아무것도 하지 않는다.
+  if (ReportsWhenTapped(hit, self)) return self;
   UIView *banner = self.curDirView;
   if (self.directionMask && banner.layer.mask == self.directionMask &&
       (hit == banner || [hit isDescendantOfView:banner]) &&
