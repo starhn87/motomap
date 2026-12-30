@@ -12,6 +12,7 @@
 #import "KNNaviBottomPanel.h"
 #import "KNNaviRouteView.h"
 @interface KNNaviRouteView (TrafficRenderMapState)
+- (CGRect)visibleRoadSignFrame;
 - (void)naviMapView:(KNNaviMapView *)mapView mapState:(MapState)state;
 - (void)layoutJunctionImage;
 - (CGRect)landscapeJunctionArtwork:(CGRect)natural close:(CGRect)close vehicle:(CGRect)vehicle;
@@ -842,6 +843,108 @@ static NSDictionary *CheckLaneDistance(KNNaviRouteView *view, NSString *capture)
   [view layoutIfNeeded];
   return @{@"passed":@(passed), @"class":NSStringFromClass(label.class), @"vehicle":NSStringFromCGRect(vehicle), @"shortcuts":NSStringFromCGRect(shortcuts),
            @"shrinks":@(label.adjustsFontSizeToFitWidth), @"clips":@(lane.clipsToBounds), @"checks":checks, @"changes":changes, @"moved":moved};
+}
+
+// 앞 교차로의 차로는 거리 앞에 이름을 붙이고, 표지와 버튼을 피한다. 자리가 없으면 거리만 남긴다. 추천이 없으면 갈 칸을
+// 추천색으로 그린다(NAV-229).
+static NSDictionary *CheckAheadLane(KNNaviRouteView *view, NSString *capture) {
+  UIView *lane = object_getIvar(view, class_getInstanceVariable(KNNaviView.class, "laneView"));
+  Ivar bitmapField = class_getInstanceVariable(lane.class, "laneImg");
+  UILabel *label = object_getIvar(lane, class_getInstanceVariable(lane.class, "distView"));
+  UIImageView *image = object_getIvar(lane, class_getInstanceVariable(lane.class, "laneView"));
+  UIView *sign = [view valueForKey:@"roadEventBtnView"];
+  if (!bitmapField || ![label isKindOfClass:UILabel.class] || !image || !sign) return @{@"passed":@NO, @"reason":@"SDK view unavailable"};
+  UIImage *bitmap = object_getIvar(lane, bitmapField), *shown = image.image;
+  NSNumber *width = [lane valueForKey:@"laneBgWidth"], *count = [lane valueForKey:@"cnt"];
+  NSString *text = label.text;
+  BOOL hidden = lane.hidden, labelHidden = label.hidden, signHidden = sign.hidden;
+  CGFloat alpha = lane.alpha;
+  CGRect shortcuts = view.junctionShortcutFrame;
+  CGRect safe = UIEdgeInsetsInsetRect(view.bounds, view.guidanceSafeAreaInsets);
+  BOOL landscape = CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds);
+  CGRect rail = KNNaviTrafficBarFrame(safe, CGRectGetMinY(safe), view.compactLaneFooterTop, landscape);
+  [view setLaneSuppressed:NO];
+  lane.hidden = label.hidden = NO;
+  lane.alpha = 1;
+  [[lane valueForKey:@"hipassView"] setHidden:YES];
+  KNLane_LaneInfo *(^info)(NSInteger, NSInteger, NSInteger, NSInteger, NSInteger) = ^(NSInteger turn, NSInteger highlight, NSInteger suggest, NSInteger bus, NSInteger color) {
+    KNLane_LaneInfo *each = [KNLane_LaneInfo new];
+    [each setValue:@(turn) forKey:@"turnType"]; [each setValue:@(highlight) forKey:@"highlightType"]; [each setValue:@(suggest) forKey:@"suggest"];
+    [each setValue:@(bus) forKey:@"busType"]; [each setValue:@(color) forKey:@"colorType"];
+    return each;
+  };
+  // 추천색(#FFF72B) 픽셀이 있는지로 색을 본다.
+  BOOL (^yellow)(NSArray *) = ^BOOL(NSArray *lanes) {
+    UIImage *drawn = [lane drawLanes:lanes type:0 nightMode:NO];
+    size_t w = CGImageGetWidth(drawn.CGImage), h = CGImageGetHeight(drawn.CGImage);
+    NSMutableData *data = [NSMutableData dataWithLength:w * h * 4];
+    CGColorSpaceRef colors = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(data.mutableBytes, w, h, 8, w * 4, colors, kCGBitmapByteOrder32Big | (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(colors);
+    CGContextDrawImage(context, CGRectMake(0, 0, w, h), drawn.CGImage);
+    CGContextRelease(context);
+    const uint8_t *pixels = data.bytes;
+    NSUInteger found = 0;
+    for (size_t i = 0; i < w * h * 4; i += 4) if (pixels[i] > 235 && pixels[i + 1] > 225 && pixels[i + 2] < 90) found++;
+    return found > 20;
+  };
+  NSDictionary *colors = @{
+    @"plain":@(yellow(@[info(8, 4, 0, 0, -1), info(8, 0, 0, 0, -1)])),
+    @"suggested":@(yellow(@[info(8, 4, 1, 0, -1), info(8, 4, 0, 0, -1)])),
+    @"none":@(!yellow(@[info(8, 0, 0, 0, -1), info(8, 0, 0, 0, -1)])),
+    @"bus":@(!yellow(@[info(8, 4, 0, 1, -1)])),
+    @"road":@(!yellow(@[info(8, 4, 0, 0, 2)])),
+  };
+  BOOL passed = ![colors.allValues containsObject:@NO];
+  NSMutableArray *checks = [NSMutableArray new];
+  NSUInteger named = 0;
+  for (NSNumber *lanesCount in @[@2, @5, @10]) {
+    NSMutableArray *lanes = [NSMutableArray new];
+    for (NSInteger index = 0; index < lanesCount.integerValue; index++) {
+      [lanes addObject:info([@[@8, @4, @8, @32][index % 4] integerValue], index % 4 == 0 ? 4 : 0, 0, 0, -1)];
+    }
+    UIImage *source = [lane drawLanes:lanes type:0 nightMode:NO];
+    object_setIvar(lane, bitmapField, source);
+    image.image = source;
+    [lane setValue:lanesCount forKey:@"cnt"];
+    for (NSNumber *withSign in @[@NO, @YES]) {
+      sign.hidden = !withSign.boolValue;
+      view.laneAhead = YES;
+      for (NSString *each in @[@"0m", @"290m", @"1.2km"]) {
+        label.text = each;
+        [view setNeedsLayout];
+        [view layoutIfNeeded];
+        CGRect box = [label convertRect:label.bounds toView:view], art = [image convertRect:image.bounds toView:view];
+        NSString *name = [@"앞 교차로 " stringByAppendingString:each];
+        BOOL full = [label.text isEqualToString:name];
+        BOOL clear = !CGRectIntersectsRect(box, art) && !CGRectIntersectsRect(box, [view visibleRoadSignFrame]) &&
+            !CGRectIntersectsRect(box, shortcuts) && !CGRectIntersectsRect(box, rail) && CGRectContainsRect(safe, box);
+        BOOL fits = [label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width + 3 <= CGRectGetWidth(label.bounds);
+        BOOL settled = !lane.layer.needsLayout && label.transform.a >= (full ? .8 : .65) - .001;
+        BOOL good = clear && fits && settled && (full || [label.text isEqualToString:each]);
+        named += full;
+        [checks addObject:@{@"lanes":lanesCount, @"sign":withSign, @"text":label.text ?: @"", @"passed":@(good), @"clear":@(clear), @"fits":@(fits),
+            @"settled":@(settled), @"scale":@(label.transform.a), @"box":NSStringFromCGRect(box), @"art":NSStringFromCGRect(art),
+            @"signFrame":NSStringFromCGRect([view visibleRoadSignFrame])}];
+        passed = passed && good;
+        if ([each isEqual:@"290m"]) CaptureGuide(view, [NSString stringWithFormat:@"%@-%@-%@.png", capture, lanesCount, withSign]);
+      }
+      view.laneAhead = NO;
+      if (![label.text isEqualToString:@"1.2km"]) passed = NO;
+    }
+  }
+  passed = passed && named > 0;
+  sign.hidden = signHidden;
+  object_setIvar(lane, bitmapField, bitmap);
+  image.image = shown;
+  [lane setValue:width forKey:@"laneBgWidth"]; [lane setValue:count forKey:@"cnt"];
+  label.text = text; label.hidden = labelHidden;
+  lane.hidden = hidden; lane.alpha = alpha;
+  if (hidden) [view setLaneSuppressed:YES];
+  [view setValue:@NO forKey:@"roadSignRaised"];
+  [view setNeedsLayout];
+  [view layoutIfNeeded];
+  return @{@"passed":@(passed), @"colors":colors, @"named":@(named), @"checks":checks};
 }
 
 // 차로가 보일 때 한 번의 배치로 교차로 그림 크기가 정해져야 한다. 뒤이어 다시 바뀌면 가로 배치가 끝없이 되풀이된다.
@@ -2533,6 +2636,8 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
   d[@"mixedLaneChecks"] = mixedLaneChecks;
   NSDictionary *portraitDistance = CheckLaneDistance(routeView, @"lane-distance-portrait");
   d[@"portraitLaneDistance"] = portraitDistance;
+  NSDictionary *portraitAhead = CheckAheadLane(routeView, @"lane-ahead-portrait");
+  d[@"portraitLaneAhead"] = portraitAhead;
   d[@"laneArtworkChecks"] = laneArtworkChecks;
   d[@"portraitLaneScaleChecks"] = portraitLaneScaleChecks;
   d[@"portraitPocketTail"] = portraitPocketTail;
@@ -2549,6 +2654,7 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
   d[@"maneuverTitlesMatched"] = @(CheckManeuverTitles());
   d[@"result"]=visible?(colorMatched?(compactLane?@"VISIBLE":@"LANE_MISMATCH"):@"COLOR_MISMATCH"):@"INVISIBLE";
   if (visible && !keptDistance) d[@"result"]=@"TURN_DISTANCE_MISMATCH";
+  if (![portraitAhead[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"PORTRAIT_LANE_AHEAD_MISMATCH";
   NSDictionary *sizePriority = CheckLandscapeJunctionSizePriority();
   d[@"landscapeJunctionSizePriority"] = sizePriority;
   NSDictionary *waypoint = CheckWaypointCard(routeView, route, @"waypoint-portrait.png");
@@ -2590,6 +2696,9 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
           NSDictionary *laneDistance = CheckLaneDistance(routeView, @"lane-distance-landscape");
           d[@"landscapeLaneDistance"] = laneDistance;
           if (![laneDistance[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_LANE_DISTANCE_MISMATCH";
+          NSDictionary *laneAhead = CheckAheadLane(routeView, @"lane-ahead-landscape");
+          d[@"landscapeLaneAhead"] = laneAhead;
+          if (![laneAhead[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_LANE_AHEAD_MISMATCH";
           NSDictionary *laneFirst = CheckLaneBeforeJunction(routeView);
           d[@"landscapeLaneBeforeJunction"] = laneFirst;
           if (![laneFirst[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"LANDSCAPE_LANE_ORDER_MISMATCH";

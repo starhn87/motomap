@@ -2,10 +2,15 @@
 #import "KNNaviTrafficBar.h"
 #import "KNNaviTheme.h"
 #import "KNNaviRouteView.h"
+#import "KNNaviLaneRules.h"
 #import <KNSDK/KNMapRouteThemeDef.h>
 #import <limits.h>
+#import <objc/message.h>
 #import "KNSDKBridge.h"
 
+@interface KNNaviRouteView (NoticeTests)
+- (void)publishBottomNotice;
+@end
 @interface KNNaviTrafficBar (Tests)
 - (CGFloat)positionY;
 @end
@@ -1054,6 +1059,84 @@ static void CheckManeuverRecovery(UIWindow *window, void (^check)(BOOL, NSString
   [controller removeFromParentViewController];
 }
 
+// 갈림길 직후의 먼 차로와 추천색 규칙(NAV-229). Android GuideLaneRulesTest와 같은 경우를 본다.
+static void CheckLaneRules(void (^check)(BOOL, NSString *)) {
+  NSMutableIndexSet *forks = [NSMutableIndexSet new];
+  for (NSInteger code = 0; code <= 1100; code++) if (KNNaviIsForkCode((KNRGCode)code)) [forks addIndex:code];
+  NSMutableIndexSet *expected = [NSMutableIndexSet indexSetWithIndexesInRange:NSMakeRange(14, 4)];
+  [expected addIndexesInRange:NSMakeRange(5, 2)];
+  [expected addIndexesInRange:NSMakeRange(64, 6)];
+  [expected addIndexesInRange:NSMakeRange(82, 2)];
+  [expected addIndexesInRange:NSMakeRange(87, 8)];
+  check([forks isEqualToIndexSet:expected], @"only points where the road splits are forks");
+
+  KNNaviFarLane *rule = [KNNaviFarLane new];
+  check([rule showsLane:@"a" atMeters:900], @"a far lane without a fork is shown");
+  [rule forkPassedWithLane:@"a" passed:NO];
+  check(![rule showsLane:@"a" atMeters:672] && ![rule showsLane:@"a" atMeters:301], @"a far lane after a fork is held");
+  check([rule showsLane:@"a" atMeters:300] && [rule showsLane:@"a" atMeters:310], @"a held lane appears at 300m and stays");
+  [rule forkPassedWithLane:@"a" passed:NO];
+  check([rule showsLane:@"b" atMeters:900], @"only the lane that arrived at the fork is held");
+  [rule forkPassedWithLane:nil passed:NO];
+  check([rule showsLane:@"late" atMeters:990], @"a lane that arrives later is shown");
+  [rule forkPassedWithLane:@"a" passed:NO]; [rule clear];
+  check([rule showsLane:@"a" atMeters:600], @"a new route forgets the held lane");
+  [rule forkPassedWithLane:@"fork" passed:YES];
+  check(![rule showsLane:@"next" atMeters:672] && [rule showsLane:@"next" atMeters:299] && [rule showsLane:@"after" atMeters:800],
+        @"the lane right after a leftover fork lane is held");
+
+  KNLane_LaneInfo *(^lane)(NSInteger, NSInteger, NSInteger, NSInteger) = ^(NSInteger highlight, NSInteger suggest, NSInteger bus, NSInteger color) {
+    KNLane_LaneInfo *info = [KNLane_LaneInfo new];
+    [info setValue:@8 forKey:@"turnType"]; [info setValue:@(highlight) forKey:@"highlightType"]; [info setValue:@(suggest) forKey:@"suggest"];
+    [info setValue:@(bus) forKey:@"busType"]; [info setValue:@(color) forKey:@"colorType"];
+    return info;
+  };
+  NSArray *(^suggestions)(NSArray *) = ^(NSArray *lanes) { return [KNNaviRecommendedLanes(lanes) valueForKey:@"suggest"]; };
+  NSArray *plain = @[lane(4, 0, 0, -1), lane(4, 0, 0, 2), lane(0, 0, 0, -1), lane(4, 0, 1, -1)];
+  check([suggestions(plain) isEqual:(@[@1, @1, @0, @0])], @"lanes to take become recommended except bus lanes");
+  check([[plain valueForKey:@"suggest"] isEqual:(@[@0, @0, @0, @0])], @"the SDK lane values stay unchanged");
+  KNLane_LaneInfo *painted = KNNaviRecommendedLanes(plain)[1];
+  check(painted.colorType == 2 && painted.turnType == 8 && painted.highlightType == 4, @"a painted lane keeps its other values");
+  NSArray *suggested = @[lane(4, 0, 0, -1), lane(4, 1, 0, -1)];
+  check(KNNaviRecommendedLanes(suggested) == suggested, @"lanes with a recommendation are untouched");
+}
+
+// 실제 SDK 문구 창에 같은 문구가 두 번 온다. 닫힌 뒤 다시 온 문구도 하단 바에 보여야 한다(NAV-230).
+static void CheckRepeatedNotice(UIWindow *window, void (^check)(BOOL, NSString *)) {
+  Class noticeClass = NSClassFromString(@"KNInfoView");
+  SEL create = NSSelectorFromString(@"initWithListener:");
+  check([noticeClass instancesRespondToSelector:create], @"SDK notice view exists");
+  if (![noticeClass instancesRespondToSelector:create]) return;
+  // 안내를 시작하지 않은 SDK 화면은 해제할 때 죽으므로 테스트가 끝날 때까지 둔다.
+  static KNNaviRouteView *view;
+  view = [[KNNaviRouteView alloc] initWithFrame:window.bounds];
+  for (UIView *each in view.subviews.copy) if ([each isKindOfClass:noticeClass]) [each removeFromSuperview];
+  UIView *notice = ((id (*)(id, SEL, id))objc_msgSend)([noticeClass alloc], create, nil);
+  notice.frame = CGRectMake(0, 0, 300, 60); notice.hidden = YES;
+  [view addSubview:notice];
+  [window.rootViewController.view addSubview:view];
+  NSMutableArray<NSString *> *shown = [NSMutableArray new];
+  view.onBottomNotice = ^(NSString *message) { [shown addObject:message]; };
+  [view refreshBottomNotice];
+  [shown removeAllObjects];
+  UILabel *label = [view valueForKey:@"bottomNoticeLabel"];
+  check(label != nil, @"the SDK notice label is found");
+  for (UIView *each in @[label ?: [UILabel new], label.superview ?: [UIView new]]) each.hidden = NO;
+  label.text = @"교통 상황이 변하여 새로운 경로로 안내합니다";
+  for (NSInteger round = 1; round <= 2; round++) {
+    // SDK가 문구를 띄우는 순서(실측): 숨김을 풀고 투명도를 0으로 두었다가 올린다. 닫을 때는 아무것도 바꾸지 않는다.
+    notice.hidden = NO; notice.alpha = 0;
+    for (NSInteger repeat = 0; repeat < 3; repeat++) [view publishBottomNotice];
+    notice.alpha = 1;
+    [view publishBottomNotice];
+    check(shown.count == round, @"each notice is shown once, even with the same text");
+    check(notice.hidden, @"the SDK notice view stays hidden over the lanes");
+  }
+  view.onBottomNotice = nil;
+  [view refreshBottomNotice];
+  [view removeFromSuperview];
+}
+
 // 차로 표시(NAV-180). 화면에 넘긴 표시 상태와 바뀐 횟수로 검사한다.
 static void CheckLaneVisibility(UIWindow *window, void (^check)(BOOL, NSString *)) {
   LaneControllerProbe *controller = [LaneControllerProbe new];
@@ -1182,6 +1265,42 @@ static void CheckLaneVisibility(UIWindow *window, void (^check)(BOOL, NSString *
   move(estimate(3090));
   expect(NO, @"an estimated position past the lane drops it");
   check([view valueForKey:@"maneuverTitle"] != nil, @"the turn stays after its earlier lane was passed");
+
+  // 갈림길을 지나며 온 먼 차로만 300m 안에서 보이고, 앞 교차로의 차로임을 화면에 알린다(NAV-229).
+  void (^pass)(KNRGCode, SInt32) = ^(KNRGCode code, SInt32 laneEnd) {
+    start();
+    ((ManeuverTurnProbe *)route.mainDirectionList[0]).rgCode = code;
+    recommend(leftOnly, 0);
+    laneAt(3000);
+    ManeuverRouteGuideProbe *guide = [ManeuverRouteGuideProbe new];
+    guide.curDirection = route.mainDirectionList[1];
+    guide.lane = [TrafficLaneProbe new];
+    ManeuverLocationProbe *end = [ManeuverLocationProbe new];
+    end.route = route; end.remaining = laneEnd;
+    guide.lane.location = (KNLocation *)end;
+    guide.lane.laneInfos = @[recommended];
+    guidance.routeGuide = guide;
+    guidance.locationGuide = ManeuverPosition(route, 2990, @"강남대로");
+    [controller setValue:guidance.locationGuide forKey:@"laneLocationGuide"];
+    [controller guidance:sdk didUpdateRouteGuide:(KNGuide_Route *)guide];
+    move(ManeuverPosition(route, 2990, @"강남대로"));
+  };
+  start();
+  check(!view.laneAhead, @"a lane at the turn shows only its distance");
+  laneAt(3093);
+  check(view.laneAhead, @"a lane before the turn is named");
+  pass(KNRGCode_UnderPath, 2300);
+  expect(NO, @"a lane 690m past a fork is held");
+  move(ManeuverPosition(route, 2601, @"강남대로"));
+  expect(NO, @"a held lane stays hidden at 301m");
+  move(ManeuverPosition(route, 2600, @"강남대로"));
+  expect(YES, @"a held lane appears at 300m");
+  check(view.laneAhead, @"the held lane belongs to an earlier intersection");
+  pass(KNRGCode_UnderPath, 2800);
+  expect(YES, @"a near lane past a fork is shown at once");
+  pass(KNRGCode_LeftTurn, 2300);
+  expect(YES, @"a far lane past an ordinary turn is shown at once");
+
   start();
   laneAt(3093);
   move(ManeuverPosition(route, 3100, @"강남대로"));
@@ -1758,6 +1877,8 @@ int RunKNNaviTrafficBarTests(UIWindow *window) {
   [KNSDKBridge setLocationUseAllowed:NO]; [controller refreshTrafficBar];
   check(activeBar.hidden && !activeBar.states.count, @"location suspension still removes route overview");
   [KNSDKBridge setLocationUseAllowed:YES];
+  CheckLaneRules(check);
+  CheckRepeatedNotice(window, check);
   CheckLaneVisibility(window, check);
   CheckManeuverRecovery(window, check);
   [KNSDKBridge setLocationUseAllowed:allowed];

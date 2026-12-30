@@ -346,7 +346,7 @@ TMAP을 숨긴다. 기존 TMAP 선택은 그대로 넘겨 다른 범위 저장�
 
 - 날짜: 2026-12-30
 - 상태: 활성 (공용 JS, Android에서만 생긴다)
-- 관련: LOC-001, NAV-230, `stores/useLocationPrivacyStore.ts`의 `restore`
+- 관련: LOC-001, NAV-231, `stores/useLocationPrivacyStore.ts`의 `restore`
 
 앱을 켤 때는 이전 위치 이용을 먼저 멈추고 동의 상태를 읽는다(LOC-001). Android가 안내 중 메인 화면만 회수했다가 다시 만들 때도 이 길을
 타서, 동의가 그대로인데 길안내가 끝났다. JS와 확인한 동의가 살아 있으므로 이때는 멈추지 않고 서버의 상태와 저장된 중지 요청만 다시 확인한다.

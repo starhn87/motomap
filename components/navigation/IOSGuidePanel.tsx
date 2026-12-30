@@ -288,10 +288,14 @@ export default function IOSGuidePanel({ token, menu }: Props) {
         </Control>
       </View>
     </GuideLookupShortcuts>}
-    {!!toast && <View pointerEvents="none" style={[styles.toast, !menu && compactLandscape && styles.compactBar,
+    {!!toast && <View pointerEvents="none" testID="ios-guide-toast" style={[styles.toast,
+      !menu && (wideFooter ? styles.wideToast : compactLandscape && styles.compactBar),
       { backgroundColor: tone.toast, left: snapshot.lookupLeftInset ?? 0,
-        right: (!menu && compactLandscape ? 32 : 0) + (snapshot.lookupRightInset ?? 0), bottom: lookupBottomInset }]}>
-      <Text style={[styles.label, styles.toastText]}>{toast}</Text>
+        right: (!menu && compactLandscape && !wideFooter ? 32 : 0) + (snapshot.lookupRightInset ?? 0), bottom: lookupBottomInset },
+      // 가로 문구가 바보다 높으면 검색·주유 버튼을 덮는다. 바와 같은 자리와 높이를 쓴다.
+      !menu && dockFooter && styles.dockedBar,
+      !menu && dockFooter && { bottom: 0, height: DOCKED_BAR_HEIGHT + lookupBottomInset, paddingBottom: lookupBottomInset }]}>
+      <Text numberOfLines={2} maxFontSizeMultiplier={1.3} style={[styles.label, styles.toastText]}>{toast}</Text>
     </View>}
   </View>;
 }
@@ -340,5 +344,6 @@ const styles = StyleSheet.create({
   end: { marginTop: 14, minHeight: 48, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
   toast: { position: 'absolute', left: 0, right: 0, bottom: 0, minHeight: 68, alignItems: 'center',
     justifyContent: 'center', borderRadius: 16, paddingHorizontal: 16 },
+  wideToast: { height: 56, minHeight: 0 },
   toastText: { color: '#FAFAFA', textAlign: 'center' },
 });
