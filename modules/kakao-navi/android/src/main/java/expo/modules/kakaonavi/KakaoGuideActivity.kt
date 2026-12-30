@@ -97,6 +97,7 @@ import com.kakaomobility.knsdk.ui.component.KNComponentCurPositionView
 import com.kakaomobility.knsdk.ui.component.KNComponentMapViewDelegate
 import com.kakaomobility.knsdk.ui.component.KNComponentPopupInfoView
 import com.kakaomobility.knsdk.ui.component.KNComponentSignView
+import com.kakaomobility.knsdk.ui.component.KNDriveLaneView
 import com.kakaomobility.knsdk.ui.component.MapViewCameraMode
 import com.kakaomobility.knsdk.ui.view.KNNaviView_GuideStateDelegate
 import com.kakaomobility.knsdk.ui.view.KNNaviView_StateDelegate
@@ -2663,10 +2664,16 @@ internal class KakaoGuideController(
     guideMap.poiProperties?.eventListener = poiListener
     // SDK는 화면에 붙을 때마다 자기 처리기를 다시 건다. 그 뒤에 감싸야 남는다.
     naviView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-      override fun onViewAttachedToWindow(v: View) = takeViaTaps(naviView)
+      override fun onViewAttachedToWindow(v: View) {
+        takeViaTaps(naviView)
+        ignoreIssueReports(naviView)
+      }
       override fun onViewDetachedFromWindow(v: View) = Unit
     })
-    if (naviView.isAttachedToWindow) takeViaTaps(naviView)
+    if (naviView.isAttachedToWindow) {
+      takeViaTaps(naviView)
+      ignoreIssueReports(naviView)
+    }
     guideMap.setOnTouchListener { _, event ->
       if (event.actionMasked == MotionEvent.ACTION_DOWN) {
         MotoGuideZoom.stopBeforeNewMotion(guideMap)?.let { zoom ->
@@ -3324,6 +3331,17 @@ internal class KakaoGuideController(
     val map = naviView.mapComponent
     val original = map.delegate?.takeIf { it !is ViaTapDelegate } ?: return
     map.delegate = ViaTapDelegate(original) { via -> onMain { emitViaTap(via) } }
+  }
+
+  /**
+   * SDK는 차로 그림이나 단속 표지를 한 번 누르면 묻지 않고 좌표가 든 오류제보를 카카오로 보낸다. 이 두 처리기는 제보만 하므로
+   * 비운다. 누르는 영역은 그대로라 지도 조작은 달라지지 않는다.
+   */
+  private fun ignoreIssueReports(naviView: KNNaviView) {
+    naviView.findViewById<KNDriveLaneView>(NaviResources.id.component_lane)?.delegate = null
+    for (id in listOf(NaviResources.id.component_sign_first, NaviResources.id.component_sign_second)) {
+      naviView.findViewById<KNComponentSignView>(id)?.delegate = null
+    }
   }
 
   private class ViaTapDelegate(
