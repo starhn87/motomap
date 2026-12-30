@@ -46,6 +46,7 @@ xcrun clang -fobjc-arc -fmodules -target "$arch-apple-ios16.4-simulator" -isysro
   "$root/modules/kakao-navi/ios/KNNaviArrivalRecovery.m" \
   "$root/modules/kakao-navi/ios/KNNaviArrivalPrompt.m" \
   "$root/modules/kakao-navi/ios/KNNaviRouteView.m" \
+  "$root/modules/kakao-navi/ios/KNNaviLaneRules.m" \
   "$root/modules/kakao-navi/ios/KNNaviBottomPanel.m" \
   "$root/modules/kakao-navi/ios/KNNaviHiddenViews.m" \
   "$root/modules/kakao-navi/ios/KNNaviHazardSheet.m" \

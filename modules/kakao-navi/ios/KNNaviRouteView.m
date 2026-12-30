@@ -2,6 +2,7 @@
 #import "KNNaviHiddenViews.h"
 #import "KNNaviTheme.h"
 #import "KNNaviTrafficBar.h"
+#import "KNNaviLaneRules.h"
 #import <KNSDK/KNComponentView.h>
 #import <KNSDK/KNLane.h>
 #import <KNSDK/KNMapView.h>
@@ -216,6 +217,8 @@ static char kLaneBitmapsKey;
 static char kLanePixelLimitKey;
 static char kLaneDistanceAlignmentKey;
 static char kLaneDistanceWidthKey;
+static char kLaneDistanceTextKey;
+static char kLaneDistancePlainKey;
 
 static Ivar gLaneContainer;
 static Ivar gLaneImage;
@@ -1379,6 +1382,7 @@ static UIImage *JoinPocketLaneBitmaps(NSArray<UIImage *> *parts, UIImage *origin
 static UIImage *MotoMapDrawPocketLanes(UIView *lane, SEL selector, NSArray<KNLane_LaneInfo *> *infos,
                                       NSUInteger type, BOOL night) {
   BOOL enteredHipass = object_getIvar(lane, gLaneHipass) != nil;
+  if (!enteredHipass) infos = KNNaviRecommendedLanes(infos);
   UIImage *original = gOriginalLaneDraw(lane, selector, infos, type, night);
   if (infos.count != 10 || enteredHipass || !original.CGImage || original.imageOrientation != UIImageOrientationUp ||
       ![lane.superview isKindOfClass:KNNaviRouteView.class] ||
@@ -1565,6 +1569,10 @@ static CGFloat LaneDistanceWidth(UILabel *label, CGFloat sdkWidth) {
   return MAX(sdkWidth, ceil(text) + kLaneDistanceOutline);
 }
 
+static NSString *AheadLaneText(NSString *distance) {
+  return distance.length ? [@"앞 교차로 " stringByAppendingString:distance] : distance;
+}
+
 // SDK가 배치할 때마다 고정 폭을 다시 쓴다. 배치가 끝난 뒤 넓히면 폭이 매번 두 번 바뀌어 상위 배치가 되풀이되므로
 // 쓰는 순간에 넓혀 같은 글자에는 항상 같은 크기가 되게 한다.
 static void MotoMapLaneDistanceSetFrame(UILabel *label, SEL selector, CGRect frame) {
@@ -1574,50 +1582,35 @@ static void MotoMapLaneDistanceSetFrame(UILabel *label, SEL selector, CGRect fra
   gLabelSetFrame(label, selector, CGRectInset(frame, (CGRectGetWidth(frame) - width) / 2, 0));
 }
 
+// SDK가 거리를 쓰는 순간 앞 교차로의 차로임을 함께 적어, 두 글자가 번갈아 보이지 않게 한다. 자리가 없으면 거리만 쓴다(NAV-229).
 static void MotoMapLaneDistanceSetText(UILabel *label, SEL selector, NSString *text) {
-  gLabelSetText(label, selector, text);
+  objc_setAssociatedObject(label, &kLaneDistanceTextKey, text, OBJC_ASSOCIATION_COPY_NONATOMIC);
+  UIView *view = label.superview.superview;
+  BOOL ahead = [view isKindOfClass:KNNaviRouteView.class] && ((KNNaviRouteView *)view).laneAhead;
+  BOOL plain = [objc_getAssociatedObject(label, &kLaneDistancePlainKey) boolValue];
+  gLabelSetText(label, selector, ahead && !plain ? AheadLaneText(text) : text);
   NSNumber *sdkWidth = objc_getAssociatedObject(label, &kLaneDistanceWidthKey);
   if (sdkWidth && fabs(LaneDistanceWidth(label, sdkWidth.doubleValue) - CGRectGetWidth(label.bounds)) > .01) {
     [label.superview setNeedsLayout];
   }
 }
 
-// 가로에서는 그림 위 거리가 자차와 겹쳐 그림 옆으로 옮긴다. SDK가 차로를 배치할 때마다 원래 자리를 다시 쓰므로
-// 세로에서는 정렬만 되돌린다. 여기서 크기를 바꾸면 상위 배치를 다시 부르니 중심과 배율만 바꾼다.
-static void PlaceLaneDistance(KNNaviRouteView *view, UIView *lane, UIView *image) {
-  UILabel *label = gLaneDistance ? object_getIvar(lane, gLaneDistance) : nil;
-  if (![label isKindOfClass:UILabel.class] || label.superview != lane) return;
-  label.transform = CGAffineTransformIdentity;
-  NSNumber *alignment = objc_getAssociatedObject(label, &kLaneDistanceAlignmentKey);
-  if (!image || CGRectGetWidth(view.bounds) <= CGRectGetHeight(view.bounds)) {
-    if (alignment) label.textAlignment = alignment.integerValue;
-    return;
+typedef struct { CGRect frame; CGFloat scale; NSTextAlignment alignment; } LaneDistancePlace;
+
+static BOOL LaneDistanceIsClear(CGRect frame, CGRect viewport, const CGRect *obstacles, NSUInteger count) {
+  if (!CGRectContainsRect(viewport, frame)) return NO;
+  for (NSUInteger each = 0; each < count; each++) {
+    if (!CGRectIsEmpty(obstacles[each]) && CGRectIntersectsRect(frame, obstacles[each])) return NO;
   }
-  if (!alignment) {
-    alignment = @(label.textAlignment);
-    objc_setAssociatedObject(label, &kLaneDistanceAlignmentKey, alignment, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-  }
-  CGRect art = [image convertRect:image.bounds toView:view];
-  CGSize fullSize = [label convertRect:label.bounds toView:view].size;
-  CGRect vehicle = ProjectedGuideVehicle(view);
-  CGRect column = CGRectIsEmpty(vehicle) ? art : vehicle;
-  CGRect viewport = LaneArtworkViewport(view, view.compactLaneFooterTop);
-  CGFloat gap = kLaneArtworkEdgeGap;
-  UIView *turn = SDKCenterTurn(view, NULL);
-  CGRect obstacles[] = {
-    view.currentDirectionBacking.path ? CGPathGetBoundingBox(view.currentDirectionBacking.path) : CGRectNull,
-    view.nextDirectionBacking.opacity > 0 && view.nextDirectionBacking.path
-        ? CGPathGetBoundingBox(view.nextDirectionBacking.path) : CGRectNull,
-    turn && !turn.hidden ? view.landscapeCenterTurnFrame : CGRectNull,
-    view.junctionShortcutFrame,
-    VisibleJunctionControl(view.speedMeter, view),
-    VisibleJunctionControl(view.speedLimitSign, view),
-    [view visibleRoadSignFrame],
-    vehicle,
-  };
-  // 네 자리를 평소 크기로 먼저 보고, 모두 막혔을 때만 글자를 줄여 다시 본다.
+  return YES;
+}
+
+// 가로에서 글자를 놓을 자리. 네 자리를 평소 크기로 먼저 보고, 모두 막혔을 때만 글자를 줄여 다시 본다.
+static BOOL FindLandscapeLaneDistance(CGSize fullSize, CGFloat minimumScale, CGRect art, CGRect column, CGRect viewport,
+                                      const CGRect *obstacles, NSUInteger count, LaneDistancePlace *place) {
   static const CGFloat scales[] = {1, .8, .65};
-  for (NSUInteger step = 0; step < sizeof(scales) / sizeof(scales[0]); step++) {
+  CGFloat gap = kLaneArtworkEdgeGap;
+  for (NSUInteger step = 0; step < sizeof(scales) / sizeof(scales[0]) && scales[step] >= minimumScale; step++) {
     CGSize size = {fullSize.width * scales[step], fullSize.height * scales[step]};
     CGFloat rowY = CGRectGetMidY(art) - size.height / 2, aboveY = CGRectGetMinY(art) - gap - size.height;
     CGRect places[] = {
@@ -1627,19 +1620,109 @@ static void PlaceLaneDistance(KNNaviRouteView *view, UIView *lane, UIView *image
       {{CGRectGetMaxX(column) + gap, aboveY}, size},
     };
     for (NSUInteger index = 0; index < 4; index++) {
-      BOOL clear = CGRectContainsRect(viewport, places[index]);
-      for (NSUInteger each = 0; clear && each < sizeof(obstacles) / sizeof(obstacles[0]); each++) {
-        clear = CGRectIsEmpty(obstacles[each]) || !CGRectIntersectsRect(places[index], obstacles[each]);
-      }
-      if (!clear) continue;
+      if (!LaneDistanceIsClear(places[index], viewport, obstacles, count)) continue;
       // 글자 수가 바뀌어도 기준이 되는 쪽 간격이 그대로이게 그쪽으로 붙인다.
-      label.textAlignment = index % 2 ? NSTextAlignmentLeft : NSTextAlignmentRight;
-      label.center = [lane convertPoint:CGPointMake(CGRectGetMidX(places[index]), CGRectGetMidY(places[index])) fromView:view];
-      label.transform = CGAffineTransformMakeScale(scales[step], scales[step]);
-      return;
+      *place = (LaneDistancePlace){places[index], scales[step], index % 2 ? NSTextAlignmentLeft : NSTextAlignmentRight};
+      return YES;
     }
   }
-  label.textAlignment = alignment.integerValue; // 빈자리가 없으면 SDK 자리에 둔다
+  return NO;
+}
+
+// 세로의 긴 글자는 SDK 줄에서 차로 그림 왼쪽 끝에 맞추고, 막히면 막은 것의 양옆 중 가까운 쪽으로 비킨다.
+static BOOL FindPortraitLaneDistance(CGSize fullSize, CGFloat rowY, CGRect art, CGRect viewport,
+                                     const CGRect *obstacles, NSUInteger count, LaneDistancePlace *place) {
+  static const CGFloat scales[] = {1, .8};
+  for (NSUInteger step = 0; step < sizeof(scales) / sizeof(scales[0]); step++) {
+    CGSize size = {fullSize.width * scales[step], fullSize.height * scales[step]};
+    CGFloat right = CGRectGetMaxX(viewport) - size.width;
+    CGFloat preferred = MIN(MAX(CGRectGetMinX(art), CGRectGetMinX(viewport)), right), best = CGFLOAT_MAX;
+    for (NSUInteger index = 0; index <= count * 2; index++) {
+      CGFloat x = preferred;
+      if (index > 0) {
+        CGRect obstacle = obstacles[(index - 1) / 2];
+        if (CGRectIsEmpty(obstacle)) continue;
+        x = index % 2 ? CGRectGetMaxX(obstacle) + kLaneArtworkEdgeGap : CGRectGetMinX(obstacle) - kLaneArtworkEdgeGap - size.width;
+      }
+      CGRect frame = {{x, rowY - size.height / 2}, size};
+      if (fabs(x - preferred) >= best || !LaneDistanceIsClear(frame, viewport, obstacles, count)) continue;
+      best = fabs(x - preferred);
+      *place = (LaneDistancePlace){frame, scales[step], NSTextAlignmentCenter};
+    }
+    if (best < CGFLOAT_MAX) return YES;
+  }
+  return NO;
+}
+
+// 가로에서는 그림 위 거리가 자차와 겹쳐 그림 옆으로 옮긴다. SDK가 차로를 배치할 때마다 원래 자리를 다시 쓰므로
+// 세로에서는 정렬만 되돌린다. 앞 교차로를 적은 긴 글자는 세로에서도 표지와 버튼을 피하고, 줄여도 안 되면 거리만 쓴다.
+// 고른 글자는 지금 쓰인 글자와 관계없이 정해지므로 폭이 바뀌어 배치가 한 번 더 돌아도 같은 결과로 끝난다.
+static void PlaceLaneDistance(KNNaviRouteView *view, UIView *lane, UIView *image) {
+  UILabel *label = gLaneDistance ? object_getIvar(lane, gLaneDistance) : nil;
+  if (![label isKindOfClass:UILabel.class] || label.superview != lane) return;
+  label.transform = CGAffineTransformIdentity;
+  NSNumber *alignment = objc_getAssociatedObject(label, &kLaneDistanceAlignmentKey);
+  if (!alignment) {
+    alignment = @(label.textAlignment);
+    objc_setAssociatedObject(label, &kLaneDistanceAlignmentKey, alignment, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+  label.textAlignment = alignment.integerValue;
+  BOOL landscape = CGRectGetWidth(view.bounds) > CGRectGetHeight(view.bounds);
+  NSString *distance = objc_getAssociatedObject(label, &kLaneDistanceTextKey);
+  BOOL ahead = view.laneAhead && distance.length;
+  if (!image || (!landscape && !ahead)) return;
+
+  CGRect art = [image convertRect:image.bounds toView:view];
+  CGRect row = [label convertRect:label.bounds toView:view];
+  CGRect vehicle = ProjectedGuideVehicle(view);
+  CGRect column = CGRectIsEmpty(vehicle) ? art : vehicle;
+  CGRect viewport = LaneArtworkViewport(view, view.compactLaneFooterTop);
+  UIView *turn = SDKCenterTurn(view, NULL);
+  CGRect obstacles[] = {
+    view.currentDirectionBacking.path ? CGPathGetBoundingBox(view.currentDirectionBacking.path) : CGRectNull,
+    view.nextDirectionBacking.opacity > 0 && view.nextDirectionBacking.path
+        ? CGPathGetBoundingBox(view.nextDirectionBacking.path) : CGRectNull,
+    landscape && turn && !turn.hidden ? view.landscapeCenterTurnFrame : CGRectNull,
+    view.junctionShortcutFrame,
+    VisibleJunctionControl(view.speedMeter, view),
+    VisibleJunctionControl(view.speedLimitSign, view),
+    [view visibleRoadSignFrame],
+    vehicle,
+  };
+  NSUInteger count = sizeof(obstacles) / sizeof(obstacles[0]);
+  // SDK 변환이 차로 전체를 줄일 수 있어 화면에서의 배율을 함께 쓴다.
+  CGFloat onScreen = CGRectGetWidth(label.bounds) > 0 ? CGRectGetWidth(row) / CGRectGetWidth(label.bounds) : 1;
+  CGFloat sdkWidth = [objc_getAssociatedObject(label, &kLaneDistanceWidthKey) doubleValue];
+  CGFloat (^width)(NSString *) = ^CGFloat(NSString *text) {
+    return MAX(sdkWidth, ceil([text sizeWithAttributes:@{NSFontAttributeName:label.font}].width) + kLaneDistanceOutline);
+  };
+  LaneDistancePlace place = {CGRectNull, 1, alignment.integerValue};
+  BOOL named = NO, found = NO;
+  if (ahead) {
+    // 거리가 줄어 자릿수가 바뀌어도 자리를 옮기지 않게 세 자리 폭으로 찾는다.
+    CGFloat needed = width(AheadLaneText(distance)), reserved = MAX(needed, width(AheadLaneText(@"888m")));
+    CGSize size = {reserved * onScreen, CGRectGetHeight(row)};
+    named = found = landscape ? FindLandscapeLaneDistance(size, .8, art, column, viewport, obstacles, count, &place)
+                              : FindPortraitLaneDistance(size, CGRectGetMidY(row), art, viewport, obstacles, count, &place);
+    CGFloat spare = (reserved - needed) * onScreen * place.scale;
+    if (named) {
+      place.frame.size.width -= spare;
+      if (place.alignment == NSTextAlignmentRight) place.frame.origin.x += spare;
+    }
+    objc_setAssociatedObject(label, &kLaneDistancePlainKey, @(!named), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSString *text = named ? AheadLaneText(distance) : distance;
+    if (![label.text isEqualToString:text]) {
+      gLabelSetText(label, @selector(setText:), text);
+      CGPoint center = label.center;
+      gLabelSetFrame(label, @selector(setFrame:), CGRectMake(center.x - width(text) / 2, CGRectGetMinY(label.frame), width(text), CGRectGetHeight(label.frame)));
+      row = [label convertRect:label.bounds toView:view];
+    }
+  }
+  if (!found && landscape) found = FindLandscapeLaneDistance(row.size, .65, art, column, viewport, obstacles, count, &place);
+  if (!found) return; // 빈자리가 없으면 SDK 자리에 둔다
+  label.textAlignment = place.alignment;
+  label.center = [lane convertPoint:CGPointMake(CGRectGetMidX(place.frame), CGRectGetMidY(place.frame)) fromView:view];
+  label.transform = CGAffineTransformMakeScale(place.scale, place.scale);
 }
 
 static void MotoMapLaneLayout(UIView *lane, SEL selector) {
@@ -2310,6 +2393,7 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
 
 - (void)restoreBottomNotice {
   [self.bottomNoticeView removeObserver:self forKeyPath:@"hidden" context:&kBottomNoticeContext];
+  [self.bottomNoticeView removeObserver:self forKeyPath:@"alpha" context:&kBottomNoticeContext];
   [self.bottomNoticeTitle removeObserver:self forKeyPath:@"hidden" context:&kBottomNoticeContext];
   [self.bottomNoticeLabel removeObserver:self forKeyPath:@"hidden" context:&kBottomNoticeContext];
   [self.bottomNoticeLabel removeObserver:self forKeyPath:@"text" context:&kBottomNoticeContext];
@@ -2342,6 +2426,9 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
                        change:(NSDictionary *)change context:(void *)context {
   if (context == &kBottomNoticeContext) {
+    // SDK는 앱이 숨겨 둔 창을 닫을 때 신호를 주지 않는다. 문구를 새로 띄울 때마다 투명도를 0부터 올리므로, 같은 문구가
+    // 다시 와도 새 문구로 본다.
+    if ([keyPath isEqualToString:@"alpha"] && self.bottomNoticeView.alpha <= .01) self.lastBottomNotice = nil;
     // SDK의 문자열과 가시성 변경이 같은 사이클에 끝난 뒤 전달한다.
     __weak KNNaviRouteView *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf publishBottomNotice]; });
@@ -2372,6 +2459,7 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
         self.bottomNoticeLock = [KNNaviHiddenViews new];
         [self.bottomNoticeLock hideView:info];
         [info addObserver:self forKeyPath:@"hidden" options:0 context:&kBottomNoticeContext];
+        [info addObserver:self forKeyPath:@"alpha" options:0 context:&kBottomNoticeContext];
         [title addObserver:self forKeyPath:@"hidden" options:0 context:&kBottomNoticeContext];
         [child addObserver:self forKeyPath:@"hidden" options:0 context:&kBottomNoticeContext];
         [child addObserver:self forKeyPath:@"text" options:0 context:&kBottomNoticeContext];
@@ -2381,6 +2469,19 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
       }
     }
   }
+}
+
+- (void)setLaneAhead:(BOOL)laneAhead {
+  if (_laneAhead == laneAhead) return;
+  _laneAhead = laneAhead;
+  InstallLaneLayout();
+  UIView *lane = gLaneContainer ? object_getIvar(self, gLaneContainer) : nil;
+  UILabel *label = [lane isKindOfClass:NSClassFromString(@"KNLaneView")] && gLaneDistance ? object_getIvar(lane, gLaneDistance) : nil;
+  if (![label isKindOfClass:UILabel.class]) return;
+  NSString *distance = objc_getAssociatedObject(label, &kLaneDistanceTextKey);
+  objc_setAssociatedObject(label, &kLaneDistancePlainKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  if (distance) label.text = distance;
+  [lane setNeedsLayout];
 }
 
 - (void)setLaneSuppressed:(BOOL)suppressed {
