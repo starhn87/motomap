@@ -39,16 +39,18 @@ static char kHiddenContext;
 }
 - (void)hideAuxiliaryViewsIn:(UIView *)root {
   // 트리에 아직 붙지 않은 SDK 뷰도 검증된 객체 ivar일 때만 읽는다.
-  for (NSString *name in @[@"recommandOilView", @"aroundButtonView"]) {
+  // 고속도로 모드 버튼은 앱이 쓰지 않는 SDK 화면으로 바꾸고 교통 막대와 겹친다.
+  NSDictionary<NSString *, NSString *> *names = @{@"recommandOilView": @"KNRecommandOilView",
+      @"aroundButtonView": @"KNAroundButtonView", @"hwModeButtonView": @"KNHwModeButtonView"};
+  for (NSString *name in names) {
     Ivar ivar = class_getInstanceVariable(root.class, name.UTF8String);
     const char *type = ivar ? ivar_getTypeEncoding(ivar) : NULL;
     id value = type && type[0] == '@' ? object_getIvar(root, ivar) : nil;
-    NSString *expected = [name isEqualToString:@"recommandOilView"] ? @"KNRecommandOilView" : @"KNAroundButtonView";
-    if ([value isKindOfClass:UIView.class] && [NSStringFromClass([value class]) isEqualToString:expected]) [self hideView:value];
+    if ([value isKindOfClass:UIView.class] && [NSStringFromClass([value class]) isEqualToString:names[name]]) [self hideView:value];
   }
   for (UIView *view in root.subviews) {
     NSString *name = NSStringFromClass(view.class);
-    if ([name isEqualToString:@"KNRecommandOilView"] || [name isEqualToString:@"KNAroundButtonView"]) [self hideView:view];
+    if ([names.allValues containsObject:name]) [self hideView:view];
     else [self hideAuxiliaryViewsIn:view];
   }
 }
