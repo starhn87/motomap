@@ -3654,8 +3654,8 @@ internal class KakaoGuideController(
     host = null
     if (!parked && !ended && started) {
       // 메인 singleTask가 런처 복귀 때 위 Activity를 제거한다. 실제 포커스 복귀 뒤 다시 연결한다.
-      handler.postDelayed({ restoreFromLauncher() }, 100)
-      handler.postDelayed({ restoreFromLauncher() }, 350)
+      // 포커스가 늦게 오면 두 번만으로는 놓친다. 닫기 전까지 이어서 시도하고, 한 번 열면 나머지는 아무 일도 하지 않는다.
+      for (delay in 100L..2_400L step 100L) handler.postDelayed({ restoreFromLauncher() }, delay)
       handler.postDelayed(closeOrphanedGuide, 2_500)
     } else if (!parked || ended) {
       completeGuide(null, null)
