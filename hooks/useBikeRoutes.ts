@@ -1,5 +1,5 @@
 import { withLocationUse, providerLocationAllowed, useLocationPrivacyStore } from '@/stores/useLocationPrivacyStore';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import KakaoNavi, {
@@ -82,11 +82,14 @@ export function useBikeRoutes(args: {
   const canRetryRoute = allowed && (failure?.canRetry ?? true);
   const loading = allowed && !route && !routeError;
   const hasFailure = Object.values(errors).some((error) => error?.context === context);
-  // 선택 경로를 먼저 받고 나머지 옵션은 하나씩 받는다. 실패 뒤에는 자동 비교
-  // 요청을 멈추고 사용자가 옵션을 선택하거나 다시 시도할 때만 재개한다.
-  const requestPriority = !route && !failure ? priority : route && !hasFailure
-    ? ROUTE_PRIORITIES.find((p) => routes[p.value]?.context !== context)?.value
-    : undefined;
+  // 선택 경로를 먼저 받는다. 나머지는 Android(REST)에서 한꺼번에, iOS(SDK)에서 하나씩 받는다.
+  // iOS는 실패 뒤 자동 비교를 멈추고 사용자가 옵션을 선택하거나 다시 시도할 때만 재개한다.
+  const missing = ROUTE_PRIORITIES.map((p) => p.value)
+    .filter((value) => routes[value]?.context !== context && errors[value]?.context !== context);
+  // Android는 경로가 하나라도 있으면 다른 카드를 눌러도 함께 보낸 요청을 끊지 않는다.
+  const requested: RoutePriority[] = useRestPreview && Object.values(routes).some((entry) => entry?.context === context) ? missing
+    : !route ? (failure ? [] : [priority]) : hasFailure ? [] : missing.slice(0, 1);
+  const requestKey = requested.join();
   // 수천 좌표를 변환하는 지도용 목록은 로딩/선택 표시만 바뀔 때 새로 만들지 않는다.
   const mapRoutes = useMemo(() => allowed ? ROUTE_PRIORITIES.flatMap((p) => {
     const entry = routes[p.value];
@@ -108,15 +111,17 @@ export function useBikeRoutes(args: {
     setTraffic((previous) => ({ ...previous, [priority]: undefined }));
   };
 
-  // 선택 경로 우선, 이후 비교 옵션을 순차 확보한다(옵션별 경로·경유지 캐시).
-  // 직접 넣은 경유지는 그대로 두고, 코스에서만 20412일 때 경유지를 줄여서 재시도한다.
-  useEffect(() => {
-    if (!allowed) {
-      if (Object.keys(routes).length) setRoutes({});
-      return;
-    }
-    if (!enabled || !effStart || requestPriority === undefined) return;
-    const requestedPriority = requestPriority;
+  // 한 옵션의 결과가 와도 함께 보낸 다른 옵션의 요청은 이어져야 하므로 진행 중인 요청을 옵션별로 둔다.
+  const running = useRef(new Map<RoutePriority, { context: string; cancel: () => void }>());
+  const latest = useRef({ priority, routes });
+  latest.current = { priority, routes };
+  useEffect(() => () => {
+    running.current.forEach((request) => request.cancel());
+    running.current.clear();
+  }, []);
+
+  /** 옵션 하나를 요청한다. 돌려주는 함수는 요청을 멈추고 늦은 응답을 버린다. */
+  const load = (requestedPriority: RoutePriority, origin: [number, number]) => {
     const fail = (message: string, canRetry: boolean) => {
       setErrors((previous) => ({ ...previous, [requestedPriority]: { message, canRetry, context } }));
     };
@@ -127,6 +132,7 @@ export function useBikeRoutes(args: {
       if (cancelled) return;
       cancelled = true;
       controller?.abort();
+      running.current.delete(requestedPriority);
       fail(timeoutMessage, true);
     }, ROUTE_LOAD_TIMEOUT_MS);
 
@@ -182,14 +188,14 @@ export function useBikeRoutes(args: {
       let lastErr: unknown = null;
       for (const tryVias of ladder) {
         try {
-          const preview = await requestRoute(effStart, tryVias);
+          const preview = await requestRoute(origin, tryVias);
           const result = preview.route;
           if (cancelled) return;
           if (tryVias.length < requestVias.length) {
-            if (requestedPriority === priority) toast.info('일부 경유지를 뺀 경로예요');
+            if (requestedPriority === latest.current.priority) toast.info('일부 경유지를 뺀 경로예요');
           }
           setRoutes((prev) => ({ ...prev, [requestedPriority]: { ...preview, vias: tryVias, context } }));
-          if (requestedPriority === priority) track.navigationPreviewed({
+          if (requestedPriority === latest.current.priority) track.navigationPreviewed({
             distance_m: result.distance,
             duration_s: result.duration,
             priority: requestedPriority,
@@ -213,7 +219,7 @@ export function useBikeRoutes(args: {
       if (cancelled) return;
 
       // 현재 위치 출발이 막힌 코스 안내는 코스 출발지 기준으로 재시도
-      if (!preserveVias && !courseOnly && isCourseMode && !Object.values(routes).some((entry) => entry?.context === context) && flatVias.length >= 2 && canFallbackToCourseStart(lastErr)) {
+      if (!preserveVias && !courseOnly && isCourseMode && !Object.values(latest.current.routes).some((entry) => entry?.context === context) && flatVias.length >= 2 && canFallbackToCourseStart(lastErr)) {
         setRoutes({});
         setTraffic({});
         setCourseOnly(true);
@@ -230,7 +236,7 @@ export function useBikeRoutes(args: {
       let message = friendlyRouteError(failure);
       if (!isCourseMode && viaPairs.length && isUnlinkedViaError(failure)) {
         timeoutMessage = message; // 확인이 늦어져도 이미 아는 원인을 알린다
-        const checked = viaCheck?.context === context ? viaCheck.message : await findUnlinkedVia(effStart, viaPairs, message);
+        const checked = viaCheck?.context === context ? viaCheck.message : await findUnlinkedVia(origin, viaPairs, message);
         if (cancelled) return;
         if (checked) {
           setViaCheck({ context, message: checked });
@@ -247,6 +253,7 @@ export function useBikeRoutes(args: {
       }
     }).finally(() => {
       clearTimeout(timeout);
+      if (!cancelled) running.current.delete(requestedPriority);
     });
 
     return () => {
@@ -254,8 +261,24 @@ export function useBikeRoutes(args: {
       controller?.abort();
       clearTimeout(timeout);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- effVias 는 vias·userVias·courseOnly 에서 파생
-  }, [context, allowed, enabled, requestPriority, routes, errors, useRestPreview]);
+  };
+
+  // 선택 경로 우선, 이후 비교 옵션을 확보한다(옵션별 경로·경유지 캐시).
+  // 직접 넣은 경유지는 그대로 두고, 코스에서만 20412일 때 경유지를 줄여서 재시도한다.
+  useEffect(() => {
+    const wanted = allowed && enabled && effStart ? requested : [];
+    running.current.forEach((request, value) => {
+      if (request.context === context && wanted.includes(value)) return;
+      request.cancel();
+      running.current.delete(value);
+    });
+    if (!allowed && Object.keys(routes).length) setRoutes({});
+    if (!effStart) return;
+    for (const requestedPriority of wanted) {
+      if (!running.current.has(requestedPriority)) running.current.set(requestedPriority, { context, cancel: load(requestedPriority, effStart) });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- requested 는 requestKey, 나머지 입력은 context 가 대표한다
+  }, [context, allowed, enabled, requestKey]);
 
   // 혼잡 구간 색칠 — 선택한 옵션의 실제 경유지가 확정된 뒤에만 조회한다.
   // 비교용 경로에는 REST 혼잡 요청을 추가하지 않는다. 실패하면 단색 그대로다.
@@ -292,7 +315,7 @@ export function useBikeRoutes(args: {
       error: errors[p.value]?.context === context ? errors[p.value]?.message : undefined,
       // 출발 위치를 찾는 동안에는 눌러도 조회할 수 없으므로 기다리는 중으로 보인다.
       loading: allowed && enabled && routes[p.value]?.context !== context &&
-        errors[p.value]?.context !== context && (requestPriority === p.value || !hasFailure),
+        errors[p.value]?.context !== context && (requested.includes(p.value) || !hasFailure),
     })),
     /** 선택된 옵션의 혼잡 구간 — 없으면 단색으로 그린다 */
     trafficParts: option?.trafficParts ?? (allowed && traffic[priority]?.context === context ? traffic[priority]?.parts : undefined),
