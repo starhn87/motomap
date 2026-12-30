@@ -78,6 +78,7 @@ import com.kakaomobility.knsdk.guidance.knguidance.common.KNLocation
 import com.kakaomobility.knsdk.guidance.knguidance.locationguide.KNGuide_Location
 import com.kakaomobility.knsdk.guidance.knguidance.routeguide.KNGuide_Route
 import com.kakaomobility.knsdk.guidance.knguidance.routeguide.objects.KNDirection
+import com.kakaomobility.knsdk.guidance.knguidance.routeguide.objects.KNLane
 import com.kakaomobility.knsdk.guidance.knguidance.routeguide.objects.KNMultiRouteInfo
 import com.kakaomobility.knsdk.guidance.knguidance.routeguide.objects.KNRoadEvent
 import com.kakaomobility.knsdk.guidance.knguidance.safetyguide.KNGuide_Safety
@@ -148,6 +149,9 @@ internal const val TURN_LABEL_RESUME_FADE = .3f
 private const val NEXT_TURN_DELAY_MS = 205L
 private const val NEXT_TURN_DURATION_MS = 140L
 private const val LANE_FOOTER_GAP_DP = 12
+private const val LANE_LABEL_MINIMUM_DP = 14
+/** SDK 토스트가 나타나고 사라지는 시간까지 더한 길이. */
+private const val SDK_NOTICE_MS = 3_000L
 /** 돌발 표지끼리, 그리고 차로와 버튼 사이의 간격. */
 private const val ROAD_SIGN_CLEARANCE_DP = 8
 /** 하단 바의 왼쪽 끝. 돌발 표지를 여기에 맞춘다. */
@@ -1016,6 +1020,15 @@ internal class KakaoGuideController(
   private val waitingTextVertical = GuidePictureTranslation(View.TRANSLATION_Y)
   private var laneCode: View? = null
   private var laneVisible = false
+  private val farLane = FarLaneAfterFork()
+  // 앱이 추천색을 넣은 차로. 보일지는 SDK가 준 값으로만 판단한다.
+  private val paintedLanes = java.util.Collections.newSetFromMap(java.util.WeakHashMap<KNLane, Boolean>())
+  private var laneAhead = false
+  private var laneDistance = ""
+  private var laneLabelSize = 0
+  private var laneLabelRoom = Int.MAX_VALUE
+  private var laneLabelText = ""
+  private var toastUntil = 0L
   private var deferredLaneLayout = false
   private var bottomOverlays = emptyList<View>()
   private var nativeInfoView: View? = null
@@ -1124,7 +1137,7 @@ internal class KakaoGuideController(
       return@OnPreDrawListener false
     }
     if (!laneNeedsLayout) deferredLaneLayout = false
-    updateNativeNotices()
+    sdkNotices.update(nativeInfoView, nativeToastView, ::showSdkNotice)
     bottomOverlays.forEach { overlay ->
       if (overlay.visibility != View.VISIBLE) return@forEach
       val parent = overlay.parent as? View ?: return@forEach
@@ -1151,6 +1164,7 @@ internal class KakaoGuideController(
     val viewport = visiblePictureBounds(naviView)?.takeIf { landscape }
     val vehicle = viewport?.let { junctionVehicleBounds() }
     val shortcuts = viewport?.let(::landscapeLookupBounds)
+    if (lane != null && placeLaneLabel(lane, viewport, shortcuts, railSlot)) return@OnPreDrawListener false
     val alignedLane = if (viewport != null && vehicle != null) {
       layoutLandscapeLane(lane, viewport, vehicle.centerX, shortcuts, railSlot)
     } else {
@@ -1526,13 +1540,18 @@ internal class KakaoGuideController(
     return GuideScreenBounds(left, top, left + view.width, top + view.height)
   }
 
-  private fun updateNativeNotices() {
-    val browsingInset = if (isBrowsingMap()) 52 else 0
-    nativeToastView?.let { toast ->
-      val offset = -dp(GUIDE_FOOTER_OCCLUSION_DP + browsingInset).toFloat()
-      if (toast.translationY != offset) toast.translationY = offset
-    }
-    sdkNotices.update(nativeInfoView, nativeToastView, panelReady && panel?.expanded != true)
+  /** 차로를 덮지 않게 하단 바 자리에 띄운다. 메뉴가 펼쳐져 있거나 다른 문구가 떠 있으면 기다린다. */
+  private fun showSdkNotice(message: String): Boolean {
+    val controls = panel?.takeIf { panelReady && !it.expanded } ?: return false
+    if (android.os.SystemClock.elapsedRealtime() < toastUntil) return false
+    controls.toast(message, SDK_NOTICE_MS, notice = true)
+    toastUntil = android.os.SystemClock.elapsedRealtime() + SDK_NOTICE_MS
+    return true
+  }
+
+  private fun showPanelToast(message: String) {
+    panel?.toast(message)
+    toastUntil = android.os.SystemClock.elapsedRealtime() + PANEL_TOAST_MS
   }
 
   /**
@@ -1613,7 +1632,52 @@ internal class KakaoGuideController(
       label.maxLines = 1
       label.setPadding(dp(3), 0, dp(3), 0)
       label.layoutParams = label.layoutParams.apply { width = ViewGroup.LayoutParams.WRAP_CONTENT }
+      laneLabelSize = label.textSize.roundToInt()
     }
+  }
+
+  /**
+   * 거리 글자가 바뀌었으면 true다. SDK가 거리를 쓴 갱신 안에서 바로 불러 두 글자가 번갈아 보이지 않게 한다. 글자 변경 감시자를
+   * 붙이면 편집용 글자로 바뀌어 SDK가 겹쳐 그리는 검은 테두리가 사라진다.
+   */
+  private fun writeLaneLabel(): Boolean {
+    val label = laneGuide?.findViewById<TextView>(NaviResources.id.lane_dist_text) ?: return false
+    if (laneLabelSize <= 0) return false
+    if (!label.text.contentEquals(laneLabelText)) laneDistance = label.text.toString()
+    val paint = TextPaint(label.paint)
+    val fit = laneDistanceLabel(laneDistance, laneAhead, laneLabelRoom - label.paddingLeft - label.paddingRight,
+      laneLabelSize, minOf(laneLabelSize, dp(LANE_LABEL_MINIMUM_DP))) { text, size ->
+      Layout.getDesiredWidth(text, paint.apply { textSize = size.toFloat() })
+    }
+    val resized = label.textSize.roundToInt() != fit.size
+    laneLabelText = fit.text
+    if (!resized && label.text.contentEquals(fit.text)) return false
+    if (resized) label.setTextSize(TypedValue.COMPLEX_UNIT_PX, fit.size.toFloat())
+    label.text = fit.text
+    return true
+  }
+
+  /**
+   * SDK는 차로가 적으면 거리 글자의 오른쪽 끝을 자차 왼쪽에 맞춘다. 세로에서 긴 글자는 왼쪽 돌발 표지까지 가므로 차로 그림의
+   * 왼쪽 끝에서 시작한다. 가로는 자차가 바로 위에 있어 그대로 왼쪽으로 늘린다. 다시 배치해야 하면 true다.
+   */
+  private fun placeLaneLabel(lane: View, viewport: GuideScreenBounds?, shortcuts: GuideScreenBounds?, rail: GuideScreenBounds?): Boolean {
+    val label = lane.findViewById<TextView>(NaviResources.id.lane_dist_text) ?: return false
+    val code = visiblePictureBounds(laneCode)?.offset(-lane.translationX, 0f) ?: return false
+    val frame = visiblePictureBounds(label)?.offset(-lane.translationX - label.translationX, 0f) ?: return false
+    val parent = visiblePictureBounds(lane.parent as? View) ?: return false
+    val gap = dp(8)
+    val right = minOf(parent.right, rail?.left ?: parent.right) - gap
+    val left = maxOf(parent.left, shortcuts?.takeIf(frame::intersectsRow)?.right ?: parent.left) + gap
+    laneLabelRoom = when {
+      viewport == null -> right - code.left
+      frame.left < code.left || frame.right < code.right -> frame.right - left
+      else -> right - frame.left
+    }.toInt().coerceAtLeast(0)
+    if (writeLaneLabel()) return true
+    val offset = if (viewport == null && laneAhead && frame.left < code.left) code.left - frame.left else 0f
+    if (label.translationX != offset) label.translationX = offset
+    return false
   }
 
   /** 다음 회전 카드는 SDK 폭을 쓰다가 거리가 길면 넓힌다. 회전 카드의 최소 폭보다 넓어질 때만 글자 폭을 줄인다. */
@@ -1780,6 +1844,7 @@ internal class KakaoGuideController(
   }
 
   private fun setTurnGuide(guide: KNGuide_Route) {
+    currentTurnGuide?.curDirection?.let { holdFarLane(it, guide) }
     currentTurnGuide = guide
     val current = guide.curDirection
     val next = guide.nextDirection
@@ -1795,6 +1860,19 @@ internal class KakaoGuideController(
       turnCardManeuver(it.rgCode.value, next?.rgCode?.value, gap, it.directionNames, it.nodeName)
     }
   }
+
+  /** 같은 경로에서 [previous] 갈림길을 지나 다음 지점으로 넘어갔으면 함께 온 먼 차로를 잠시 숨긴다. */
+  private fun holdFarLane(previous: KNDirection, guide: KNGuide_Route) {
+    val turn = guide.curDirection ?: return
+    val route = previous.location.route?.takeIf { it === turn.location.route } ?: return
+    if (route.remainDistFromLocation(turn.location) >= route.remainDistFromLocation(previous.location)) return
+    if (!isForkCode(previous.rgCode.value)) return farLane.clear()
+    val lane = guide.lane?.takeIf { it.location.route === route }
+    farLane.forkPassed(lane?.let(::laneKey), lane != null &&
+      route.remainDistFromLocation(lane.location) >= route.remainDistFromLocation(previous.location))
+  }
+
+  private fun laneKey(lane: KNLane) = lane.location.pos.let { it.x.roundToInt() to it.y.roundToInt() }
 
   private fun isTurn(direction: KNDirection?) =
     direction != null && isTurnInstruction(direction.rgCode.value, direction.directionNames, direction.nodeName)
@@ -2766,6 +2844,7 @@ internal class KakaoGuideController(
     if (previous === next) return
     // 같은 경로의 객체만 바뀌었으면 새 지시가 올 때까지 이전 회전과 차로를 이어서 쓴다.
     if (!holdsTurn(previous, next)) currentTurnGuide = null
+    if (currentTurnGuide == null) farLane.clear()
     // 교체 콜백 직후에도 SDK 조회에서 직전 경로가 반환될 수 있다.
     trafficReplacedRoute = WeakReference(previous)
     trafficReplacement = WeakReference(next)
@@ -2924,11 +3003,27 @@ internal class KakaoGuideController(
     val atTurn = laneEnd == turnEnd && lane.location.isSameToLocation(turn.location)
     val expectedHighlight = if (atTurn) laneHighlight(turn.rgCode.value) else 0
     // 복합 차로에서는 SDK가 진행 화살표와 추천 차로를 따로 알려 준다.
-    val hasSuggestion = lanes.any { it.suggest > 0 }
-    return lanes.all { info ->
-      laneRecommendationMatches(expectedHighlight, info.turnType.toInt(), info.highlightType.toInt(),
-        info.suggest.toInt(), info.busType.toInt(), hasSuggestion)
-    }
+    val hasSuggestion = lane !in paintedLanes && lanes.any { it.suggest > 0 }
+    if (!lanes.all { info ->
+        laneRecommendationMatches(expectedHighlight, info.turnType.toInt(), info.highlightType.toInt(),
+          info.suggest.toInt(), info.busType.toInt(), hasSuggestion)
+      }) return false
+    val meters = turnState.distance(route, laneEnd, android.os.SystemClock.elapsedRealtime()) ?: return false
+    if (!farLane.shows(laneKey(lane), meters)) return false
+    laneAhead = !atTurn
+    paintLane(lane)
+    return true
+  }
+
+  /** 추천이 없는 차로도 갈 칸을 추천색으로 그린다. 노면 유도선 색이 있는 칸은 SDK가 그 색을 먼저 쓴다. */
+  private fun paintLane(lane: KNLane) {
+    val lanes = lane.laneInfos ?: return
+    val painted = recommendedLanes(lanes.map { it.highlightType.toInt() }, lanes.map { it.suggest.toInt() },
+      lanes.map { it.busType.toInt() })
+    if (painted.isEmpty()) return
+    painted.forEach { lanes[it].suggest = 1 }
+    paintedLanes += lane
+    laneCode?.invalidate()
   }
 
   private fun updatePanel(target: MotoGuideControls? = panel) {
@@ -2937,6 +3032,7 @@ internal class KakaoGuideController(
     restoreTurnGuide()
     laneVisible = canShowLane()
     applyLaneVisibility()
+    writeLaneLabel()
     updateArrivalCard()
     updateArrivalGuideLine()
     if (arrival == null && trip != null) {
@@ -3105,7 +3201,7 @@ internal class KakaoGuideController(
     else {
       arrivalCard.locationMissing()
       updatePanel()
-      if (arrivalCardView?.isShown != true) panel?.toast("현재 위치를 확인하지 못했어요.")
+      if (arrivalCardView?.isShown != true) showPanelToast("현재 위치를 확인하지 못했어요.")
     }
   }
 
@@ -3169,7 +3265,7 @@ internal class KakaoGuideController(
   }
 
   fun showNotice(message: String) {
-    if (panelReady) panel?.toast(message)
+    if (panelReady) showPanelToast(message)
     else android.widget.Toast.makeText(application, message, android.widget.Toast.LENGTH_SHORT).show()
   }
 
@@ -3517,7 +3613,7 @@ internal class KakaoGuideController(
     arrivalCard.searchFailed()
     refreshing = false
     updatePanel()
-    if (arrivalCardView?.isShown != true) panel?.toast("경로를 찾지 못했어요.")
+    if (arrivalCardView?.isShown != true) showPanelToast("경로를 찾지 못했어요.")
   }
 
   private fun cancelRecovery() {
@@ -3792,7 +3888,7 @@ internal class KakaoGuideController(
       refreshing = false
       // 기존 경로에서 안내 중인 경우 SDK 오류 대화상자 없이 앱의 재탐색 실패 안내를 표시한다.
       updatePanel()
-      panel?.toast("경로를 다시 찾지 못했어요.")
+      showPanelToast("경로를 다시 찾지 못했어요.")
     }
   }
 

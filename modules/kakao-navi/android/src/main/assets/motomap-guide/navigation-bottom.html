@@ -421,11 +421,11 @@ License: Apache-2.0 (Pictogrammers Free License, icons).
       });
       let toastTimer;
       window.MotoMapBottom = {
-        toast(message) {
+        toast(message, duration = 2200) {
           clearTimeout(toastTimer);
           $('toast').textContent = message;
           $('toast').hidden = false;
-          toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2200);
+          toastTimer = setTimeout(() => { $('toast').hidden = true; }, duration);
         },
         render(state) {
           const wasMenuOpen = menuOpen;

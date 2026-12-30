@@ -54,7 +54,7 @@ type Summary = {
 
 type Snapshot = { token: string; state: Summary; expanded: boolean; landscape?: boolean; portraitShortcutTop?: number; traffic?: Traffic;
   dockLandscapeFooter?: boolean; lookupLeftInset?: number; lookupRightInset?: number; lookupBottomInset?: number };
-type PanelEvent = Snapshot | { token: string; toast: string };
+type PanelEvent = Snapshot | { token: string; toast: string; toastMs?: number; notice?: boolean };
 type Action = 'menu' | 'refresh' | 'recenter' | 'routeEdit' | 'end' | 'volume' | 'lookupOverlay' | GuideShortcut | GuideZoomAction;
 type GuideBridge = {
   bridgeVersion?: number;
@@ -309,7 +309,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   // 글자를 키우면 음량 줄이 높아진 만큼 시트도 높여 아래 종료 버튼이 잘리지 않게 한다.
   const menuHeight = MENU_HEIGHT + 20 * Math.max(0, useWindowDimensions().fontScale - 1);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ text: string; notice: boolean } | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const ready = useRef(false);
@@ -321,6 +321,9 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
   const dockFooter = wideFooter && snapshot?.dockLandscapeFooter === true;
   const systemBottom = snapshot?.lookupBottomInset ?? 0;
   const railBottom = dockFooter ? DOCKED_BAR_HEIGHT + 8 : wideFooter ? 72 : compactLandscape ? BAR_INSET : BAR_HEIGHT + BAR_INSET + 8;
+  // 안내 문구는 하단 바만 덮으므로 바와 같은 자리를 쓴다.
+  const barFrame = [wideFooter ? styles.wideBar : compactLandscape && styles.compactBar, dockFooter && styles.dockedBar,
+    dockFooter && { bottom: -systemBottom, height: DOCKED_BAR_HEIGHT + systemBottom, paddingBottom: systemBottom }];
   const state = snapshot?.state;
   const browsing = state?.showRecenter === true;
   const { place, destination, label } = useGuidePlaceLabel(state?.goalName, state?.currentLocationName,
@@ -334,8 +337,8 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       if (payload.token !== token) return;
       if ('toast' in payload) {
         clearTimeout(toastTimer.current);
-        setToast(payload.toast);
-        toastTimer.current = setTimeout(() => setToast(''), 2200);
+        setToast({ text: payload.toast, notice: payload.notice === true });
+        toastTimer.current = setTimeout(() => setToast(null), payload.toastMs ?? 2200);
       } else {
         receivedState = true;
         setSnapshot(payload);
@@ -413,9 +416,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       </View>}
       <View pointerEvents={expanded ? 'none' : 'auto'}
         importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
-        style={[styles.bar, wideFooter ? styles.wideBar : compactLandscape && styles.compactBar,
-          dockFooter && styles.dockedBar,
-          dockFooter && { bottom: -systemBottom, height: DOCKED_BAR_HEIGHT + systemBottom, paddingBottom: systemBottom },
+        style={[styles.bar, ...barFrame,
           expanded && !landscape && styles.hidden]} testID="android-guide-bar">
         {state.arrived
           ? <Pressable accessibilityRole="button" hitSlop={8} onPress={() => act('end')}
@@ -460,9 +461,10 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
           </Pressable>
         </Animated.View>
       </View>
-      {!!toast && <View pointerEvents="none" style={[styles.toast, { bottom: expanded ? 0 : BAR_INSET,
-        left: expanded && !compactLandscape ? 0 : 12, right: expanded ? 0 : 12 }, compactLandscape && styles.compactBar]}>
-        <Text accessibilityLiveRegion="polite" style={styles.endLabel}>{toast}</Text>
+      {!!toast && !(toast.notice && expanded) && <View pointerEvents="none" testID="android-guide-toast"
+        style={expanded ? [styles.toast, { bottom: 0, left: compactLandscape ? 12 : 0, right: 0 }, compactLandscape && styles.compactBar]
+          : [styles.toast, ...barFrame]}>
+        <Text accessibilityLiveRegion="polite" numberOfLines={2} maxFontSizeMultiplier={1.3} style={[styles.endLabel, styles.toastLabel]}>{toast.text}</Text>
       </View>}
     </GuideLookupShortcuts>
   </View>;
@@ -519,8 +521,9 @@ const styles = StyleSheet.create({
   end: { marginTop: 14, minHeight: 48, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 6 },
   endLabel: { color: PAPER, fontFamily: APP_FONT_FAMILY, fontSize: 15, fontWeight: '600' },
-  toast: { position: 'absolute', height: BAR_HEIGHT, alignItems: 'center', justifyContent: 'center',
-    borderRadius: 16, backgroundColor: '#18181B', paddingHorizontal: 16 },
+  toastLabel: { textAlign: 'center' },
+  toast: { position: 'absolute', bottom: BAR_INSET, left: 12, right: 12, height: BAR_HEIGHT, alignItems: 'center', justifyContent: 'center',
+    borderRadius: 16, backgroundColor: '#18181B', paddingHorizontal: 16, elevation: 5 },
   rail: { position: 'absolute', width: RAIL_WIDTH, alignItems: 'center', overflow: 'visible' },
   track: { position: 'absolute', width: RAIL_TRACK_WIDTH, borderRadius: RAIL_TRACK_WIDTH / 2, backgroundColor: TRACK,
     borderWidth: 1.5, borderColor: '#FFFFFF', overflow: 'hidden' },

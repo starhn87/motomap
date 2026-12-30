@@ -15,12 +15,15 @@ import com.facebook.react.ReactApplication
 import com.facebook.react.interfaces.fabric.ReactSurface
 import java.util.UUID
 
+internal const val PANEL_TOAST_MS = 2_200L
+
 internal interface MotoGuideControls {
   val expanded: Boolean
   fun load()
   fun update(values: Map<String, Any?>)
   fun setExpanded(expand: Boolean)
-  fun toast(text: String)
+  /** [notice]는 메뉴를 펼치면 바로 내리는 안내 문구다. */
+  fun toast(text: String, durationMs: Long = PANEL_TOAST_MS, notice: Boolean = false)
   fun destroy()
 }
 
@@ -244,10 +247,12 @@ internal class MotoGuideRnPanel(
     onExpanded()
   }
 
-  override fun toast(text: String) {
+  override fun toast(text: String, durationMs: Long, notice: Boolean) {
     if (ready) emit(Bundle().apply {
       putString("token", token)
       putString("toast", text)
+      putDouble("toastMs", durationMs.toDouble())
+      putBoolean("notice", notice)
     })
   }
 

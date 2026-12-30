@@ -51,4 +51,21 @@ class GuideSdkNoticesTest {
     }
     assertEquals(List(2) { "기존 경로로 계속 안내합니다." }, shown)
   }
+
+  @Test
+  fun sdkToastMovesOnceAndDoesNotReplaceAWaitingStatus() {
+    val notices = MotoGuideSdkNotices()
+    val shown = mutableListOf<String>()
+    repeat(3) {
+      notices.captureToast(true, "버스전용차로 단속 구간입니다.")
+      notices.showPending(shown::add)
+    }
+    assertEquals(listOf("버스전용차로 단속 구간입니다."), shown)
+
+    notices.captureToast(false, "버스전용차로 단속 구간입니다.")
+    notices.capture(KNComponentInfoType.DynamicRouteChange, "교통 상황이 변하여\n새로운 경로로 안내합니다.")
+    notices.captureToast(true, "버스전용차로 단속 구간입니다.")
+    notices.showPending(shown::add)
+    assertEquals("교통 상황이 변하여 새로운 경로로 안내합니다.", shown.last())
+  }
 }

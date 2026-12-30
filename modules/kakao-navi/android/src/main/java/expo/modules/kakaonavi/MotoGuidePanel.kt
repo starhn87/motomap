@@ -197,8 +197,8 @@ internal class MotoGuidePanel(
     web.evaluateJavascript("window.MotoMapBottom.render(JSON.parse(${JSONObject.quote(json)}))", null)
   }
 
-  override fun toast(text: String) {
-    if (ready) web.evaluateJavascript("window.MotoMapBottom.toast(${JSONObject.quote(text)})", null)
+  override fun toast(text: String, durationMs: Long, notice: Boolean) {
+    if (ready) web.evaluateJavascript("window.MotoMapBottom.toast(${JSONObject.quote(text)}, $durationMs)", null)
   }
 
   private fun layout() {
