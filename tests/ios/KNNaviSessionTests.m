@@ -3,6 +3,7 @@
 #import <KNSDK/KNNaviView.h>
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import "KNNaviArrivalRecovery.h"
 #import "KNNaviArrivalPrompt.h"
 #import "KNNaviPresenter.h"
@@ -1099,6 +1100,7 @@ int RunKNNaviSessionTests(void) {
 // RN surface 대신 테스트 뷰를 붙여 presenter와 패널의 메시지 계약을 검사한다.
 #import "KNNaviBottomPanel.h"
 #import "KNNaviHiddenViews.h"
+#import "KNNaviTrafficBar.h"
 
 static void WaitAsync(BOOL (^condition)(void), NSTimeInterval deadline, void (^done)(BOOL)) {
   if (condition()) { done(YES); return; }
@@ -1108,6 +1110,205 @@ static void WaitAsync(BOOL (^condition)(void), NSTimeInterval deadline, void (^d
 static UIView *BareAuxView(Class type) {
   return ((id (*)(id, SEL, CGRect))class_getMethodImplementation(UIView.class, @selector(initWithFrame:)))(
     [type alloc], @selector(initWithFrame:), CGRectMake(0,0,390,844));
+}
+@interface KNNaviRouteView (RoadSigns)
+- (void)layoutRoadSigns;
+- (void)layoutRoadEventPopup;
+- (void)syncRoadEvent:(KNGuidance *)guidance;
+- (CGRect)visibleRoadSignFrame;
+@end
+extern BOOL KNNaviHasRoadSign(SInt32 code);
+@interface RoadEventPlaceProbe : NSObject
+@property(nonatomic, strong) id route;
+@property(nonatomic) SInt32 remaining;
+@end
+@implementation RoadEventPlaceProbe @end
+@interface RoadEventProbe : NSObject
+@property(nonatomic) SInt32 code;
+@property(nonatomic) IntPoint pos;
+@property(nonatomic, strong) RoadEventPlaceProbe *location;
+@end
+@implementation RoadEventProbe @end
+@interface RoadEventRouteProbe : NSObject
+@property(nonatomic, copy) NSArray *roadEventList;
+- (SInt32)remainDistFromLocation:(RoadEventPlaceProbe *)place;
+@end
+@implementation RoadEventRouteProbe
+- (SInt32)remainDistFromLocation:(RoadEventPlaceProbe *)place { return place.remaining; }
+@end
+@interface RoadEventGuidanceProbe : NSObject
+@property(nonatomic, copy) NSArray *routesOnGuide;
+@property(nonatomic, strong) id locationGuide;
+@end
+@implementation RoadEventGuidanceProbe @end
+// 실제 SDK 버튼 클래스를 쓰고, SDK가 배치할 때마다 쓰는 오른쪽 아래 자리를 매번 다시 넣는다.
+static int CheckRoadSigns(BOOL landscape) {
+  __block int failures = 0;
+  void (^check)(BOOL, NSString *) = ^(BOOL pass, NSString *name) {
+    if (!pass) { failures++; NSLog(@"FAIL road sign %@ landscape=%d", name, landscape); }
+  };
+  RuntimeModeProbe *view = (id)BareAuxView(RuntimeModeProbe.class);
+  view.frame = landscape ? CGRectMake(0, 0, 874, 402) : CGRectMake(0, 0, 402, 874);
+  CGFloat footer = landscape ? 333 : 764;
+  NSMutableArray<UIView *> *signs = [NSMutableArray new];
+  NSDictionary *names = @{@"roadEventBtnView": @"KNRoadEventBtnView", @"accidentBtnView": @"KNAccidentBtnView",
+      @"emergencyBtnView": @"KNEmergencyBtnView"};
+  for (NSString *key in names) {
+    UIView *sign = BareAuxView(NSClassFromString(names[key]));
+    sign.hidden = YES;
+    [view addSubview:sign]; [view setValue:sign forKey:key]; [signs addObject:sign];
+  }
+  // 돌발 표지는 SDK 나침반을 상속하므로 나침반을 숨기는 잠금에 함께 걸리면 안 된다.
+  check([signs indexOfObjectPassingTest:^BOOL(UIView *each, NSUInteger index, BOOL *stop) {
+    return [each isKindOfClass:NSClassFromString(@"KNCompassView")];
+  }] != NSNotFound, @"the SDK sign still inherits the compass");
+  UIView *compass = BareAuxView(NSClassFromString(@"KNCompassView"));
+  [view addSubview:compass]; compass.hidden = NO;
+  check(compass.hidden, @"keeps the compass hidden");
+  CGRect sdk = CGRectMake(CGRectGetMaxX(view.bounds) - 54, footer - 50, 44, 44);
+  void (^layout)(void) = ^{
+    for (UIView *sign in signs) sign.frame = sdk;
+    [view layoutRoadSigns];
+  };
+  layout();
+  check(CGRectEqualToRect(signs[0].frame, sdk), @"keeps the SDK place without the app footer");
+  view.compactLaneFooterTop = footer;
+  layout();
+  [view setValue:@0 forKey:@"roadSignViewportAt"]; // 방향이 바뀐 직후의 임시 배치가 끝난 상태
+  check(CGRectIsNull([view visibleRoadSignFrame]), @"a hidden sign reserves no space");
+  UIView *sign = [view valueForKey:@"roadEventBtnView"];
+  sign.hidden = NO;
+  CGRect safe = UIEdgeInsetsInsetRect(view.bounds, view.guidanceSafeAreaInsets);
+  CGRect shortcuts = CGRectMake(CGRectGetMinX(safe) + 12, footer - 56, 102, 48);
+  if (landscape) view.junctionShortcutFrame = shortcuts;
+  layout();
+  CGRect placed = sign.frame;
+  CGRect rail = KNNaviTrafficBarDrawingFrame(KNNaviTrafficBarFrame(safe, CGRectGetMinY(safe), footer, landscape));
+  CGRect zoom = CGRectMake(CGRectGetMaxX(safe) - 60, footer - 112, 48, 104);
+  CGRect recenter = CGRectMake(CGRectGetMidX(safe) - 66, footer - 54, 132, 44);
+  check(landscape ? CGRectGetMinX(placed) == CGRectGetMaxX(shortcuts) + 8 && CGRectGetMaxY(placed) == CGRectGetMaxY(shortcuts)
+                  : CGRectGetMinX(placed) == CGRectGetMinX(safe) + 12 && CGRectGetMaxY(placed) == footer - 12,
+        @"sits above refresh, or beside the landscape shortcuts");
+  check(!CGRectIsEmpty(rail) && !CGRectIntersectsRect(placed, rail) && !CGRectIntersectsRect(placed, zoom) &&
+        !CGRectIntersectsRect(placed, recenter), @"clears the traffic bar, zoom and recenter buttons");
+  // 실제 SDK 차로 뷰로 좁은 차로, 표지까지 넓어진 차로, 다시 좁아진 차로를 차례로 만든다.
+  UIView *lane = BareAuxView(NSClassFromString(@"KNLaneView"));
+  UIImageView *art = [UIImageView new];
+  art.image = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(4, 4)] imageWithActions:^(UIGraphicsImageRendererContext *context) {}];
+  [lane addSubview:art]; lane.frame = view.bounds;
+  Ivar artIvar = class_getInstanceVariable(lane.class, "laneView");
+  check(artIvar != NULL, @"SDK lane image exists");
+  if (artIvar) object_setIvarWithStrongDefault(lane, artIvar, art);
+  [view addSubview:lane]; [view setValue:lane forKey:@"laneView"];
+  void (^showLane)(CGFloat) = ^(CGFloat width) {
+    art.frame = CGRectMake(CGRectGetMidX(view.bounds) - width / 2, footer - 50, width, 38);
+    layout();
+  };
+  showLane(100);
+  check(CGRectEqualToRect(sign.frame, placed), @"a narrow lane leaves the sign in place");
+  showLane(CGRectGetWidth(view.bounds) - 40);
+  CGRect raised = sign.frame;
+  check(landscape ? CGRectGetMaxY(raised) == CGRectGetMinY(shortcuts) - 8 && CGRectGetMinX(raised) == CGRectGetMinX(shortcuts)
+                  : CGRectGetMaxY(raised) == footer - 58 && CGRectGetMinX(raised) == CGRectGetMinX(placed), @"a wide lane raises the sign");
+  check(!CGRectIntersectsRect(raised, art.frame), @"the raised sign clears the lane");
+  showLane(100);
+  check(CGRectEqualToRect(sign.frame, raised), @"the sign stays raised until the turn changes");
+  [view setValue:@NO forKey:@"roadSignRaised"];
+  layout();
+  check(CGRectEqualToRect(sign.frame, placed), @"the sign returns for the next turn");
+  art.hidden = YES;
+  UIView *accident = [view valueForKey:@"accidentBtnView"];
+  accident.hidden = NO; layout();
+  check(!CGRectIntersectsRect(sign.frame, accident.frame), @"stacks more than one sign");
+  accident.hidden = YES; layout();
+  check(CGSizeEqualToSize(placed.size, sdk.size), @"keeps the SDK size");
+  check(CGRectEqualToRect([view visibleRoadSignFrame], placed), @"reserves the shown sign");
+  for (int i = 0; i < 5; i++) {
+    layout();
+    check(!sign.hidden && CGRectEqualToRect(sign.frame, placed), @"stays put and visible across SDK layouts");
+  }
+  // 설명 창은 SDK 자리에서 검색·주유 버튼을 덮으므로 비켜 놓고, 다시 배치해도 움직이지 않는다.
+  UIView *popup = BareAuxView(NSClassFromString(@"KNRoadEventView"));
+  popup.frame = CGRectMake(CGRectGetMaxX(view.bounds) - 257, landscape ? 0 : 150, 257, 257);
+  popup.hidden = NO;
+  [view addSubview:popup]; [view setValue:popup forKey:@"roadEventView"];
+  [view setValue:[NSValue valueWithCGRect:popup.frame] forKey:@"nativeRoadEventPopup"];
+  CGRect searchFuel = landscape ? shortcuts : CGRectMake(CGRectGetMaxX(safe) - 60, 66, 48, 110);
+  view.junctionShortcutFrame = searchFuel;
+  view.junctionRailFrame = landscape ? KNNaviTrafficBarFrame(safe, CGRectGetMinY(safe), footer, YES) : CGRectNull;
+  [view setValue:[NSValue valueWithCGRect:landscape ? CGRectNull : CGRectMake(144, 150, 258, 290)] forKey:@"reservedJunctionArtworkFrame"];
+  [view layoutRoadEventPopup];
+  CGRect card = popup.frame;
+  check(!CGRectIntersectsRect(card, searchFuel) && !CGRectIntersectsRect(card, sign.frame), @"the popup clears the shortcuts and the sign");
+  check(CGRectGetMaxY(card) < footer && (!landscape || !CGRectIntersectsRect(card, rail)), @"the popup clears the footer and the traffic bar");
+  check(CGRectGetWidth(card) >= 257 * .75 - 1, @"the popup stays readable");
+  [view layoutRoadEventPopup];
+  check(fabs(CGRectGetMinX(popup.frame) - CGRectGetMinX(card)) < .1 && fabs(CGRectGetMinY(popup.frame) - CGRectGetMinY(card)) < .1, @"the popup stays put");
+  popup.hidden = YES;
+  if (landscape) view.junctionShortcutFrame = shortcuts; else view.junctionShortcutFrame = CGRectNull;
+  layout();
+  // 실제 SDK 버튼에 돌발 정보를 넣어 재탐색, 지나감, 그림 없는 종류를 확인한다.
+  RoadEventRouteProbe *route = [RoadEventRouteProbe new];
+  RoadEventGuidanceProbe *guidance = [RoadEventGuidanceProbe new];
+  guidance.routesOnGuide = @[(id)route];
+  RoadEventPlaceProbe *here = [RoadEventPlaceProbe new]; here.route = route; here.remaining = 5000;
+  LocationGuideProbe *place = [LocationGuideProbe new]; place.location = (id)here; guidance.locationGuide = place;
+  KNRoadEvent *(^event)(SInt32, SInt32) = ^(SInt32 code, SInt32 remaining) {
+    RoadEventPlaceProbe *place = [RoadEventPlaceProbe new]; place.route = route; place.remaining = remaining;
+    RoadEventProbe *value = [RoadEventProbe new]; value.code = code; value.location = place; value.pos = (IntPoint){remaining, 1};
+    return (KNRoadEvent *)value;
+  };
+  SEL setEvent = NSSelectorFromString(@"setRoadEvent:");
+  void (^fromSDK)(KNRoadEvent *) = ^(KNRoadEvent *value) {
+    ((void (*)(id, SEL, id))objc_msgSend)(sign, setEvent, value);
+    [view syncRoadEvent:(KNGuidance *)guidance];
+  };
+  KNRoadEvent *work = event(1, 4300);
+  route.roadEventList = @[event(1, 4300)]; // 새 경로에서는 같은 지점이 다른 객체로 온다
+  fromSDK(work);
+  check(!sign.hidden, @"shows an event with a picture");
+  fromSDK(nil);
+  check(!sign.hidden && [view valueForKey:@"heldRoadEvent"] == work, @"keeps the sign while the SDK reloads the route");
+  here.route = [NSObject new];
+  fromSDK(nil);
+  check(!sign.hidden, @"keeps the sign until the new route has a position");
+  [view setValue:[NSDate dateWithTimeIntervalSinceNow:-4] forKey:@"roadEventUnmatchedAt"];
+  fromSDK(nil);
+  check(sign.hidden, @"drops the sign when the position stays off the route");
+  here.route = route;
+  fromSDK(work);
+  here.remaining = 4200;
+  fromSDK(nil);
+  check(sign.hidden, @"drops a passed event");
+  here.remaining = 5000;
+  fromSDK(work);
+  route.roadEventList = @[];
+  fromSDK(nil);
+  check(sign.hidden, @"drops an event the new route avoids");
+  // 설명 창은 먼 핀에서 열어도 남고, 지점을 지나면 닫힌다.
+  Ivar openedEvent = class_getInstanceVariable(popup.class, "roadEvent");
+  route.roadEventList = @[event(1, 1000)];
+  object_setIvarWithStrongDefault(popup, openedEvent, event(1, 1000));
+  popup.hidden = NO;
+  [view syncRoadEvent:(KNGuidance *)guidance];
+  check(!popup.hidden, @"keeps a popup opened from a distant pin");
+  here.remaining = 900;
+  [view syncRoadEvent:(KNGuidance *)guidance];
+  [popup.layer removeAllAnimations];
+  popup.hidden = YES; here.remaining = 5000; // 닫힘은 SDK가 서서히 처리하므로 실제 화면에서 확인한다
+  route.roadEventList = @[event(4, 4300)];
+  fromSDK(event(4, 4300));
+  check(sign.hidden, @"hides a kind without a picture");
+  for (SInt32 code = -1; code < 8; code++) {
+    check(KNNaviHasRoadSign(code) == [@[@0, @1, @2, @3, @5] containsObject:@(code)], @"knows the kinds with a picture");
+  }
+  sign.hidden = NO;
+  view.guidanceHidden = YES;
+  sign.hidden = NO; // 끝난 뒤 SDK가 다시 켜는 경우
+  check(sign.hidden, @"stays hidden after guidance ends");
+  view.guidanceHidden = NO;
+  check(!sign.hidden, @"returns with new guidance");
+  return failures;
 }
 extern NSArray<NSNumber *> *KNNaviRemainingVias(NSArray<NSNumber *> *, NSArray<NSDictionary *> *, NSArray<NSDictionary *> *);
 extern NSArray<NSDictionary *> *KNNaviNewPassedVias(NSArray<NSDictionary *> *, NSArray<NSDictionary *> *);
@@ -1122,9 +1323,10 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
 
   RuntimeModeProbe *sdkView = (id)BareAuxView(RuntimeModeProbe.class);
   KNNaviHiddenViews *locks = [KNNaviHiddenViews new];
-  for (NSString *key in @[@"recommandOilView", @"aroundButtonView"]) {
-    NSString *name = [key isEqualToString:@"recommandOilView"] ? @"KNRecommandOilView" : @"KNAroundButtonView";
-    UIView *target = BareAuxView(NSClassFromString(name));
+  NSDictionary<NSString *, NSString *> *unusedControls = @{@"recommandOilView": @"KNRecommandOilView",
+      @"aroundButtonView": @"KNAroundButtonView", @"hwModeButtonView": @"KNHwModeButtonView"};
+  for (NSString *key in unusedControls) {
+    UIView *target = BareAuxView(NSClassFromString(unusedControls[key]));
     [sdkView setValue:target forKey:key];
     [locks hideAuxiliaryViewsIn:sdkView];
     SEL selector = NSSelectorFromString(@"show:");
@@ -1135,7 +1337,8 @@ void RunKNNaviBottomTests(UIWindow *window, void (^completion)(int)) {
   }
   [sdkView resumeRouteModeForPreview:NO];
   [locks restore];
-  for (NSString *key in @[@"recommandOilView", @"aroundButtonView"]) if ([[sdkView valueForKey:key] isHidden]) failures++;
+  for (NSString *key in unusedControls) if ([[sdkView valueForKey:key] isHidden]) failures++;
+  failures += CheckRoadSigns(NO) + CheckRoadSigns(YES);
 
   // 실제 SDK 클래스/ivar를 사용하고 원래 버튼 이벤트의 target만 위치 요청 없는 대역으로 바꾼다.
   UIView *map = BareAuxView(NSClassFromString(@"KNNaviMapView"));

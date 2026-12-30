@@ -17,6 +17,9 @@
 // 모드 렌더 경계만 하위 클래스에서 제한하며 다른 SDK 인스턴스는 변경하지 않는다.
 @interface KNNaviView (MotoMapModeBoundary)
 - (void)naviMode:(NSUInteger)mode;
+// 돌발 표지와 지도 핀을 누르면 SDK가 자기 자신에게 보내는 신호. 이름의 오타도 SDK 그대로다.
+- (void)roadEventBtnView:(UIView *)button roadEvent:(KNRoadEvent *)event;
+- (void)naviMapView:(KNNaviMapView *)mapView roadEvet:(KNRoadEvent *)event;
 @end
 
 // 고정된 SDK의 경로 참조를 읽는다. 다른 경로의 위치도 남은 거리 계산에서 양수를 반환할 수 있다.
@@ -187,6 +190,15 @@ static NSString * const kNextPointTitle = @"다음 지점";
 @property(nonatomic) BOOL landscapeAlignmentPending;
 @property(nonatomic, readwrite) CGRect reservedJunctionArtworkFrame;
 @property(nonatomic, readwrite) CGRect reservedJunctionCloseFrame;
+@property(nonatomic, strong) KNRoadEvent *heldRoadEvent; // 마지막으로 보인 돌발 정보
+@property(nonatomic) BOOL roadSignRaised; // 차로 등이 자리를 차지해 위로 올린 상태. 안내 지점이 바뀔 때까지 유지한다
+@property(nonatomic) CGSize roadSignViewport;
+@property(nonatomic) CFTimeInterval roadSignViewportAt; // 화면 방향이 바뀐 시각. 직후의 차로와 자차 자리는 임시다
+@property(nonatomic) CGRect nativeRoadEventPopup;
+@property(nonatomic, strong) CALayer *coveredTurnMask;
+@property(nonatomic) CGRect placedRoadEventPopup; // 설명 창을 놓은 자리. 막히지 않으면 그대로 둔다
+@property(nonatomic) DoublePoint roadSignTurn;
+@property(nonatomic, strong) NSDate *roadEventUnmatchedAt; // 위치가 활성 경로에서 벗어난 시각
 - (void)restoreLandscapeMapTransform;
 - (void)updateVehicleImageDiameter:(CGFloat)diameter;
 - (void)layoutJunctionImage;
@@ -194,6 +206,8 @@ static NSString * const kNextPointTitle = @"다음 지점";
 - (void)layoutLandscapeCenterTurn;
 - (void)scheduleLandscapeAlignment;
 - (CGRect)landscapeJunctionVehicleFrame;
+- (CGRect)visibleRoadSignFrame;
+- (void)layoutRoadSigns;
 @end
 
 static char kBottomNoticeContext;
@@ -226,6 +240,9 @@ static const uint8_t kLaneDividerMaxChannel = 64;
 static const uint8_t kLaneDividerMaxChroma = 12;
 static const CGFloat kJunctionToControlGap = 8;
 static const CGFloat kLandscapeVehicleDiameter = 60;
+static const CGFloat kFooterSideInset = 12; // 하단 바와 화면 가장자리 사이
+// SDK가 돌발 표지를 켜는 가장 먼 거리. 전용도로에서 2.1km, 그 밖의 도로에서는 1.1km다.
+static const SInt32 kRoadEventRange = 2100;
 static Ivar gJunctionPopup;
 static Ivar gJunctionArtwork;
 static Ivar gJunctionClose;
@@ -1528,6 +1545,8 @@ static CGRect VisibleJunctionControl(UIView *control, UIView *host) {
 }
 
 static UIView *SDKCenterTurn(KNNaviRouteView *view, CGRect *contentBounds);
+static CGRect FitLandscapeJunction(CGRect viewport, CGRect artwork, CGRect close, CGRect previous,
+                                   const CGRect *obstacles, NSUInteger count);
 
 static CGRect LaneArtworkViewport(KNNaviRouteView *routeView, CGFloat footerTop) {
   CGRect safe = UIEdgeInsetsInsetRect(routeView.bounds, routeView.guidanceSafeAreaInsets);
@@ -1593,6 +1612,7 @@ static void PlaceLaneDistance(KNNaviRouteView *view, UIView *lane, UIView *image
     view.junctionShortcutFrame,
     VisibleJunctionControl(view.speedMeter, view),
     VisibleJunctionControl(view.speedLimitSign, view),
+    [view visibleRoadSignFrame],
     vehicle,
   };
   // 네 자리를 평소 크기로 먼저 보고, 모두 막혔을 때만 글자를 줄여 다시 본다.
@@ -1701,6 +1721,7 @@ static void MotoMapLaneLayout(UIView *lane, SEL selector) {
   CGPoint center = lane.center;
   center.y += footerTop - kLaneToFooterGap - bottom;
   lane.center = center;
+  if (!routeView.layingOutSDK) [routeView layoutRoadSigns]; // 차로가 넓어지면 표지가 먼저 비킨다
   PlaceLaneDistance(routeView, lane, image);
 }
 
@@ -1902,8 +1923,226 @@ static void MotoMapMapState(KNNaviRouteView *view, SEL selector, KNNaviMapView *
   }
 }
 
+// 사고·공사·통제 같은 돌발 정보 버튼. SDK는 셋을 하단 바 바로 위 오른쪽 끝의 같은 자리에 겹쳐 둔다.
+static NSArray<UIView *> *SDKRoadSigns(KNNaviRouteView *view) {
+  NSMutableArray<UIView *> *signs = [NSMutableArray new];
+  NSDictionary<NSString *, NSString *> *names = @{@"roadEventBtnView": @"KNRoadEventBtnView",
+      @"accidentBtnView": @"KNAccidentBtnView", @"emergencyBtnView": @"KNEmergencyBtnView"};
+  for (NSString *name in names) {
+    Ivar ivar = SDKObjectIvar(KNNaviView.class, name.UTF8String);
+    UIView *sign = ivar ? object_getIvar(view, ivar) : nil;
+    if ([sign isKindOfClass:NSClassFromString(names[name])] && sign.superview == view) [signs addObject:sign];
+  }
+  return signs;
+}
+
+// 보이는 차로 그림이 차지하는 자리. 그림이 비었거나 숨겨졌으면 CGRectNull이다.
+static CGRect VisibleLaneArtwork(KNNaviRouteView *view) {
+  UIView *lane = gLaneContainer ? object_getIvar(view, gLaneContainer) : nil;
+  UIImageView *image = lane && gLaneImage ? object_getIvar(lane, gLaneImage) : nil;
+  if (![image isKindOfClass:UIImageView.class] || lane.hidden || lane.alpha <= .01 || image.hidden || !image.image) return CGRectNull;
+  return [image convertRect:image.bounds toView:view];
+}
+
+- (CGRect)roadSignFrameOfSize:(CGSize)size raised:(BOOL)raised {
+  CGRect safe = UIEdgeInsetsInsetRect(self.bounds, self.guidanceSafeAreaInsets);
+  CGFloat left = CGRectGetMinX(safe) + kFooterSideInset;
+  CGFloat bottom = self.compactLaneFooterTop - kLaneToFooterGap;
+  CGRect shortcuts = self.junctionShortcutFrame;
+  if (CGRectGetWidth(self.bounds) > CGRectGetHeight(self.bounds) && !CGRectIsEmpty(shortcuts)) {
+    // 가로는 검색·주유 버튼 오른쪽 옆, 자리가 없으면 그 버튼 위다.
+    left = raised ? CGRectGetMinX(shortcuts) : CGRectGetMaxX(shortcuts) + kJunctionToControlGap;
+    bottom = raised ? CGRectGetMinY(shortcuts) - kJunctionToControlGap : CGRectGetMaxY(shortcuts);
+  } else if (raised) {
+    bottom -= kLaneArtworkHeight + kJunctionToControlGap;
+  }
+  return CGRectMake(left, bottom - size.height, size.width, size.height);
+}
+
+- (BOOL)roadSignIsBlocked:(CGRect)frame {
+  BOOL landscape = CGRectGetWidth(self.bounds) > CGRectGetHeight(self.bounds);
+  CGRect obstacles[] = {
+    VisibleLaneArtwork(self),
+    landscape && !self.mapDetached ? ProjectedGuideVehicle(self) : CGRectNull,
+    landscape && self.currentDirectionBacking.path ? CGPathGetBoundingBox(self.currentDirectionBacking.path) : CGRectNull,
+    landscape && self.nextDirectionBacking.opacity > 0 && self.nextDirectionBacking.path
+        ? CGPathGetBoundingBox(self.nextDirectionBacking.path) : CGRectNull,
+    landscape ? self.landscapeCenterTurnFrame : CGRectNull,
+  };
+  CGRect padded = CGRectInset(frame, -kJunctionToControlGap, -kJunctionToControlGap);
+  for (NSUInteger i = 0; i < sizeof(obstacles) / sizeof(obstacles[0]); i++) {
+    if (!CGRectIsEmpty(obstacles[i]) && CGRectIntersectsRect(padded, obstacles[i])) return YES;
+  }
+  return NO;
+}
+
+// 돌발 표지를 하단 바 왼쪽 끝, 새로고침 버튼 위에 차로와 같은 줄로 둔다. 차로가 그 자리까지 넓어지면 위로 올리고, 안내
+// 지점이 바뀌기 전에는 내리지 않아 오르내리지 않게 한다. SDK는 배치할 때마다 원래 자리를 다시 쓰므로 같은 배치 안에서 옮긴다.
+- (void)layoutRoadSigns {
+  [self placeRoadSignsAvoiding:YES];
+}
+
+- (void)placeRoadSignsAvoiding:(BOOL)avoiding {
+  if (self.compactLaneFooterTop <= 0) return;
+  if (!CGSizeEqualToSize(self.roadSignViewport, self.bounds.size)) {
+    self.roadSignViewport = self.bounds.size;
+    self.roadSignViewportAt = CACurrentMediaTime();
+    self.roadSignRaised = NO;
+  }
+  BOOL settled = CACurrentMediaTime() - self.roadSignViewportAt > 1;
+  BOOL landscape = CGRectGetWidth(self.bounds) > CGRectGetHeight(self.bounds);
+  NSUInteger shown = 0;
+  for (UIView *sign in SDKRoadSigns(self)) {
+    CGSize size = sign.bounds.size;
+    BOOL visible = !sign.hidden && sign.alpha > .01;
+    if (avoiding && visible && (!self.roadSignRaised || !settled)) {
+      self.roadSignRaised = [self roadSignIsBlocked:[self roadSignFrameOfSize:size raised:NO]];
+    }
+    CGRect frame = [self roadSignFrameOfSize:size raised:self.roadSignRaised];
+    CGFloat step = visible ? shown++ : 0;
+    frame = CGRectOffset(frame, landscape ? step * (size.width + kJunctionToControlGap) : 0,
+                         landscape ? 0 : -step * (size.height + kJunctionToControlGap));
+    CGPoint center = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
+    if (!CGPointEqualToPoint(sign.center, center)) sign.center = center;
+  }
+}
+
+static UIView *SDKRoadEventPopup(KNNaviRouteView *view) {
+  Ivar ivar = SDKObjectIvar(KNNaviView.class, "roadEventView");
+  UIView *popup = ivar ? object_getIvar(view, ivar) : nil;
+  return [popup isKindOfClass:NSClassFromString(@"KNRoadEventView")] && popup.superview == view ? popup : nil;
+}
+
+// 표지나 지도 핀을 눌러 여는 SDK 설명 창을 회전 카드, 버튼, 속도, 교통 막대를 피해 놓는다. 자리가 모자라면 4분의 3까지
+// 창째로 줄이고, 그래도 없으면 SDK 자리에 둔다.
+- (void)layoutRoadEventPopup {
+  UIView *popup = SDKRoadEventPopup(self);
+  BOOL shown = self.compactLaneFooterTop > 0 && popup && !popup.hidden;
+  // 지도 가운데의 회전 그림은 창보다 앞에 그려져 글자와 '확인'을 덮는다. 숨김 상태는 SDK와 다른 잠금이 쓰므로 마스크로 가린다.
+  CALayer *turn = SDKCenterTurn(self, NULL).layer;
+  if (shown && turn && !turn.mask) { self.coveredTurnMask = [CALayer layer]; turn.mask = self.coveredTurnMask; }
+  if (!shown && turn.mask && turn.mask == self.coveredTurnMask) { turn.mask = nil; self.coveredTurnMask = nil; }
+  if (!shown) { self.placedRoadEventPopup = CGRectNull; return; }
+  popup.transform = CGAffineTransformIdentity;
+  CGSize size = popup.bounds.size;
+  CGRect natural = CGRectMake(popup.center.x - size.width / 2, popup.center.y - size.height / 2, size.width, size.height);
+  if (!CGRectIsEmpty(self.nativeRoadEventPopup)) natural = self.nativeRoadEventPopup;
+  BOOL landscape = CGRectGetWidth(self.bounds) > CGRectGetHeight(self.bounds);
+  CGRect viewport = UIEdgeInsetsInsetRect(self.bounds, self.guidanceSafeAreaInsets);
+  viewport.size.width -= kJunctionToControlGap;
+  viewport.origin.y += kJunctionToControlGap;
+  viewport.size.height = MAX(0, self.compactLaneFooterTop - kJunctionToControlGap - CGRectGetMinY(viewport));
+  CGRect rail = KNNaviTrafficBarDrawingFrame(self.junctionRailFrame);
+  if (!landscape) {
+    // 세로 막대는 교차로 그림 자리 아래에서 시작한다.
+    CGFloat top = CGRectIsEmpty(self.reservedJunctionArtworkFrame) ? CGRectGetMinY(viewport)
+                                                                   : CGRectGetMaxY(self.reservedJunctionArtworkFrame) + kJunctionToControlGap;
+    rail = KNNaviTrafficBarDrawingFrame(KNNaviTrafficBarFrame(UIEdgeInsetsInsetRect(self.bounds, self.guidanceSafeAreaInsets),
+                                                              top - 16, self.compactLaneFooterTop, NO));
+  }
+  CGRect obstacles[] = {
+    self.currentDirectionBacking.path ? CGPathGetBoundingBox(self.currentDirectionBacking.path) : CGRectNull,
+    self.nextDirectionBacking.opacity > 0 && self.nextDirectionBacking.path
+        ? CGPathGetBoundingBox(self.nextDirectionBacking.path) : CGRectNull,
+    self.junctionShortcutFrame,
+    VisibleJunctionControl(self.speedMeter, self),
+    VisibleJunctionControl(self.speedLimitSign, self),
+    self.mapDetached ? CGRectNull : ProjectedGuideVehicle(self),
+    rail,
+    VisibleLaneArtwork(self),
+    [self visibleRoadSignFrame],
+  };
+  NSUInteger count = sizeof(obstacles) / sizeof(obstacles[0]);
+  CGRect frame = self.placedRoadEventPopup;
+  BOOL keep = !CGRectIsEmpty(frame) && CGRectContainsRect(viewport, frame);
+  for (NSUInteger i = 0; keep && i < count; i++) keep = CGRectIsEmpty(obstacles[i]) || !CGRectIntersectsRect(frame, obstacles[i]);
+  if (!keep) {
+    CGRect least = CGRectMake(CGRectGetMaxX(natural) - size.width * .75, CGRectGetMaxY(natural) - size.height * .75,
+                              size.width * .75, size.height * .75);
+    frame = FitLandscapeJunction(viewport, natural, least, CGRectNull, obstacles, count);
+  }
+  if (CGRectIsEmpty(frame)) frame = natural;
+  self.placedRoadEventPopup = frame;
+  CGFloat scale = CGRectGetWidth(frame) / size.width;
+  popup.center = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
+  popup.transform = CGAffineTransformMakeScale(scale, scale);
+}
+
+- (void)releaseRaisedRoadSignForDirection:(KNDirection *)direction {
+  DoublePoint turn = direction.location.pos;
+  if (!direction || (turn.x == self.roadSignTurn.x && turn.y == self.roadSignTurn.y)) return;
+  self.roadSignTurn = turn;
+  if (!self.roadSignRaised) return;
+  self.roadSignRaised = NO;
+  [self setNeedsLayout];
+}
+
+// SDK에 삼각 표지 그림이 있는 종류: 사고(0, 2), 공사(1), 통제(3), 날씨(5). 나머지는 흰 빈칸으로 나온다.
+BOOL KNNaviHasRoadSign(SInt32 code) { return (code >= 0 && code <= 3) || code == 5; }
+
+// 경로 객체가 바뀌면 같은 돌발 지점도 새 객체로 오므로 종류와 좌표로 찾는다.
+- (BOOL)isRoadEventAhead:(KNRoadEvent *)event within:(SInt32)range guidance:(KNGuidance *)guidance {
+  KNRoute *route = guidance.routesOnGuide.firstObject;
+  KNLocation *here = guidance.locationGuide.location;
+  if (!event || !route || self.guidanceHidden) return NO;
+  for (KNRoadEvent *candidate in route.roadEventList) {
+    if (candidate.code != event.code || candidate.pos.x != event.pos.x || candidate.pos.y != event.pos.y) continue;
+    if (!KNNaviLocationBelongsToRoute(here, route)) {
+      // 새 경로의 첫 위치가 오기 전이나 이탈 직후에는 회전 카드처럼 3초까지만 유지한다.
+      if (!self.roadEventUnmatchedAt) self.roadEventUnmatchedAt = NSDate.date;
+      return -self.roadEventUnmatchedAt.timeIntervalSinceNow < 3;
+    }
+    self.roadEventUnmatchedAt = nil;
+    SInt32 distance = [route remainDistFromLocation:here] - [route remainDistFromLocation:candidate.location];
+    return distance > 0 && distance <= range;
+  }
+  return NO;
+}
+
+// SDK는 경로를 새로 받는 동안 돌발 정보가 빈 안내를 먼저 줘 표지를 껐다 켠다. 같은 지점이 앞에 남아 있으면 같은 차례에
+// 되돌려 꺼진 화면이 그려지지 않게 한다. SDK는 지점을 지나도 설명 창을 닫지 않으므로 함께 닫는다.
+- (void)syncRoadEvent:(KNGuidance *)guidance {
+  if (self.compactLaneFooterTop <= 0) return;
+  Ivar buttonIvar = SDKObjectIvar(KNNaviView.class, "roadEventBtnView"), popupIvar = SDKObjectIvar(KNNaviView.class, "roadEventView");
+  UIView *button = buttonIvar ? object_getIvar(self, buttonIvar) : nil;
+  UIView *popup = popupIvar ? object_getIvar(self, popupIvar) : nil;
+  SEL setter = NSSelectorFromString(@"setRoadEvent:"), close = NSSelectorFromString(@"close");
+  Ivar current = button ? SDKObjectIvar(button.class, "roadEvent") : NULL;
+  if (current && [button respondsToSelector:setter]) {
+    KNRoadEvent *shown = object_getIvar(button, current), *next = shown;
+    if (!next && [self isRoadEventAhead:self.heldRoadEvent within:kRoadEventRange guidance:guidance]) next = self.heldRoadEvent;
+    if (next && !KNNaviHasRoadSign(next.code)) next = nil;
+    if (next != shown) ((void (*)(id, SEL, id))objc_msgSend)(button, setter, next);
+    self.heldRoadEvent = next;
+  }
+  Ivar opened = popup ? SDKObjectIvar(popup.class, "roadEvent") : NULL;
+  if (opened && !popup.hidden && [popup respondsToSelector:close] &&
+      // 지도 핀으로는 먼 지점의 창도 열 수 있으므로 거리는 제한하지 않는다.
+      ![self isRoadEventAhead:object_getIvar(popup, opened) within:INT32_MAX guidance:guidance]) {
+    ((void (*)(id, SEL))objc_msgSend)(popup, close);
+  }
+  [self layoutRoadEventPopup];
+}
+
+- (void)roadEventBtnView:(UIView *)button roadEvent:(KNRoadEvent *)event {
+  [super roadEventBtnView:button roadEvent:event];
+  [self layoutRoadEventPopup];
+}
+
+- (void)naviMapView:(KNNaviMapView *)mapView roadEvet:(KNRoadEvent *)event {
+  [super naviMapView:mapView roadEvet:event];
+  [self layoutRoadEventPopup];
+}
+
+- (CGRect)visibleRoadSignFrame {
+  CGRect frame = CGRectNull;
+  for (UIView *sign in SDKRoadSigns(self)) if (!sign.hidden && sign.alpha > .01) frame = CGRectUnion(frame, sign.frame);
+  return frame;
+}
+
 - (void)hideEndedGuidance {
   if (!self.guidanceLock) self.guidanceLock = [KNNaviHiddenViews new];
+  for (UIView *sign in SDKRoadSigns(self)) [self.guidanceLock hideView:sign];
   [self.guidanceLock hideView:self.curDirView];
   [self.guidanceLock hideView:self.nextDirView];
   [self.guidanceLock hideView:SDKCenterTurn(self, NULL)];
@@ -2278,7 +2517,8 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
   [super didAddSubview:subview];
   if ([subview isKindOfClass:NSClassFromString(@"KNCurSpeedView")]) self.speedMeter = subview;
   if ([subview isKindOfClass:NSClassFromString(@"KNSafetyView")]) self.speedLimitSign = subview;
-  if (![subview isKindOfClass:NSClassFromString(@"KNCompassView")]) return;
+  // 돌발 표지(KNRoadEventBtnView)도 나침반을 상속한다. 나침반만 숨긴다.
+  if (![subview isMemberOfClass:NSClassFromString(@"KNCompassView")]) return;
   if (!self.compassLock) self.compassLock = [KNNaviHiddenViews new];
   [self.compassLock hideView:subview];
 }
@@ -2287,10 +2527,13 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
   [self restoreSpeedLayout];
   [self restoreLandscapeMapTransform];
   [self restoreJunctionImagePosition];
+  UIView *eventPopup = SDKRoadEventPopup(self);
+  if (eventPopup) eventPopup.transform = CGAffineTransformIdentity;
   self.layingOutSDK = YES;
   [super layoutSubviews];
   [self layoutDrivingDirection];
   [self layoutSpeed];
+  [self placeRoadSignsAvoiding:NO]; // 차로는 아직 SDK 임시 자리라 겹침은 아래에서 본다
   [self refreshBottomNotice];
   // SDK 그림과 닫기 버튼은 이미지 유무와 관계없이 팝업 bounds를 기준으로 배치된다.
   if (gJunctionPopup) {
@@ -2298,6 +2541,7 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
     if (popup.superview == self) [popup layoutIfNeeded];
   }
   self.layingOutSDK = NO;
+  if (eventPopup) self.nativeRoadEventPopup = eventPopup.frame;
   if (self.guidanceHidden) [self hideEndedGuidance]; // 끝난 뒤 새로 생긴 SDK 뷰도 숨긴다
   if (self.compactLaneFooterTop > 0 && CGRectGetWidth(self.bounds) > CGRectGetHeight(self.bounds)) {
     // 아래 배치는 자차와 회전 카드의 자리를 읽는다. 지도 확대와 카드를 먼저 끝내야 한 프레임 어긋나지 않는다.
@@ -2309,7 +2553,9 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
   [self layoutLandscapeCenterTurn];
   // 교차로 그림은 차로를 피해 크기를 정한다. 차로가 나중에 움직이면 크기가 다시 바뀌어 배치가 끝없이 되풀이된다.
   [self layoutLane];
+  [self layoutRoadSigns];
   [self layoutJunctionImage];
+  [self layoutRoadEventPopup];
   [self scheduleLandscapeAlignment];
 }
 
@@ -2445,6 +2691,7 @@ static void SetCardTurn(UIView *card, KNDirection *direction, KNLocation *locati
   if (CGRectEqualToRect(_junctionShortcutFrame, frame)) return;
   _junctionShortcutFrame = frame;
   if (!CGRectIsEmpty(frame)) InstallJunctionLayout();
+  [self layoutRoadSigns];
   [self layoutLane]; // 거리 글자가 버튼을 피한다
   [self layoutJunctionImage];
 }
@@ -2622,6 +2869,7 @@ static CGRect FitLandscapeJunction(CGRect viewport, CGRect artwork, CGRect close
     self.junctionShortcutFrame,
     VisibleJunctionControl(self.speedMeter, self),
     VisibleJunctionControl(self.speedLimitSign, self),
+    [self visibleRoadSignFrame],
     vehicle,
     rail,
     laneVisible ? [laneArt convertRect:laneArt.bounds toView:self] : CGRectNull,
@@ -2835,6 +3083,9 @@ static CGRect FitLandscapeJunction(CGRect viewport, CGRect artwork, CGRect close
 
 - (void)guidance:(KNGuidance *)guidance didUpdateLocation:(KNGuide_Location *)location {
   [super guidance:guidance didUpdateLocation:location];
+  [self syncRoadEvent:guidance];
+  [self releaseRaisedRoadSignForDirection:guidance.routeGuide.curDirection];
+  [self layoutRoadSigns];
   [self scheduleLandscapeAlignment];
 }
 
@@ -2843,8 +3094,29 @@ static CGRect FitLandscapeJunction(CGRect viewport, CGRect artwork, CGRect close
   [self scheduleLandscapeAlignment];
 }
 
+- (void)guidanceGuideStarted:(KNGuidance *)guidance {
+  [super guidanceGuideStarted:guidance];
+  [self syncRoadEvent:guidance];
+}
+
+- (void)guidanceCheckingRouteChange:(KNGuidance *)guidance {
+  [super guidanceCheckingRouteChange:guidance];
+  [self syncRoadEvent:guidance];
+}
+
+- (void)guidanceOutOfRoute:(KNGuidance *)guidance {
+  [super guidanceOutOfRoute:guidance];
+  [self syncRoadEvent:guidance];
+}
+
+- (void)guidanceRouteUnchanged:(KNGuidance *)guidance {
+  [super guidanceRouteUnchanged:guidance];
+  [self syncRoadEvent:guidance];
+}
+
 - (void)guidanceRouteChanged:(KNGuidance *)guidance {
   [super guidanceRouteChanged:guidance];
+  [self syncRoadEvent:guidance];
   [self refreshBottomNotice];
 }
 
