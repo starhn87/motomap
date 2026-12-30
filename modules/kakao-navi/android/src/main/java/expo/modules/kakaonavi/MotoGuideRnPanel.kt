@@ -307,6 +307,16 @@ internal class MotoGuideRnPanel(
     return GuideScreenBounds(left, top, left + button.width, top + button.height)
   }
 
+  /** 둘러보기에서 가운데 뜨는 '현재 위치로' 버튼. */
+  fun recenterBounds(): GuideScreenBounds? {
+    if (state["showRecenter"] != true) return null
+    val button = visibleButton("현재 위치로", recenterButton).also { recenterButton = it } ?: return null
+    button.getLocationOnScreen(overlayLocation)
+    val x = overlayLocation[0].toFloat()
+    val y = overlayLocation[1].toFloat()
+    return GuideScreenBounds(x, y, x + button.width, y + button.height)
+  }
+
   private fun visibleFuelShortcut() = visibleButton("주변 주유소", fuelShortcut).also { fuelShortcut = it }
 
   private fun visibleButton(label: String, known: View?): View? {

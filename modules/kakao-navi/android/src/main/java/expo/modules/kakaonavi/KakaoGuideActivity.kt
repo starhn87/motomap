@@ -148,8 +148,10 @@ internal const val TURN_LABEL_RESUME_FADE = .3f
 private const val NEXT_TURN_DELAY_MS = 205L
 private const val NEXT_TURN_DURATION_MS = 140L
 private const val LANE_FOOTER_GAP_DP = 12
-/** 돌발 표지와 차로, 하단 바, 교통 막대, 확대·축소 버튼 사이의 간격. */
+/** 돌발 표지끼리, 그리고 차로와 버튼 사이의 간격. */
 private const val ROAD_SIGN_CLEARANCE_DP = 8
+/** 하단 바의 왼쪽 끝. 돌발 표지를 여기에 맞춘다. */
+private const val GUIDE_BAR_SIDE_INSET_DP = 12
 /** SDK가 돌발 표지를 켜는 가장 먼 거리. 전용도로에서 2.1km, 그 밖의 도로에서는 1.1km다. */
 private const val ROAD_EVENT_RANGE_M = 2_100
 private const val TURN_SEARCHING_TEXT = "경로 재탐색 중"
@@ -1029,6 +1031,7 @@ internal class KakaoGuideController(
   private val expireTraffic = Runnable { updateTraffic() }
   private var nativeControls = emptyList<View>()
   private var roadSigns: GuideRoadSigns? = null
+  private val roadSignLift = RoadSignLift()
   private var infoPopup: KNComponentPopupInfoView? = null
   private val infoHorizontal = GuidePictureTranslation(View.TRANSLATION_X)
   private val infoVertical = GuidePictureTranslation(View.TRANSLATION_Y)
@@ -1132,7 +1135,6 @@ internal class KakaoGuideController(
       if (overlay.translationY != offset) overlay.translationY = offset
     }
     val landscape = naviView != null && naviView.width > naviView.height
-    val signFrames = placeRoadSigns(landscape)
     vehicleScale.update(naviView?.takeIf { landscape }?.mapComponent?.mapView?.userLocation)
     val fuel = rnPanel?.portraitFuelBounds(includeCovered = true)
     val fuelTravel = rnPanel?.portraitFuelBounds(includeCovered = true, reserveTravel = true)
@@ -1148,11 +1150,12 @@ internal class KakaoGuideController(
     val vehicle = viewport?.let { junctionVehicleBounds() }
     val shortcuts = viewport?.let(::landscapeLookupBounds)
     val alignedLane = if (viewport != null && vehicle != null) {
-      layoutLandscapeLane(lane, viewport, vehicle.centerX, shortcuts, signFrames.lastOrNull() ?: railSlot)
+      layoutLandscapeLane(lane, viewport, vehicle.centerX, shortcuts, railSlot)
     } else {
       laneHorizontal.clear()
       null
     }
+    val signFrames = placeRoadSigns(naviView, alignedLane, vehicle, shortcuts)
     val direction = if (!showTurn) {
       naviView?.curDirComponent?.visibility = View.INVISIBLE
       naviView?.nextDirComponent?.visibility = View.INVISIBLE
@@ -1160,7 +1163,7 @@ internal class KakaoGuideController(
       clearDirectionTranslation()
       null
     } else {
-      updateDirectionPopup(turn, fuel, viewport, vehicle, alignedLane, shortcuts, turnGuide != null)
+      updateDirectionPopup(turn, fuel, viewport, vehicle, alignedLane, shortcuts, signFrames, turnGuide != null)
     }
     val railControls = listOfNotNull(
       fuelTravel?.button,
@@ -1204,6 +1207,12 @@ internal class KakaoGuideController(
     true
   }
 
+  /** 차로 그림과 그 위 거리 글자가 차지한 자리. */
+  private fun laneContentBounds(): GuideScreenBounds? {
+    val code = visiblePictureBounds(laneCode)?.takeIf { laneVisible } ?: return null
+    return visiblePictureBounds(laneGuide?.findViewById(NaviResources.id.lane_dist_text))?.union(code) ?: code
+  }
+
   private fun layoutLandscapeLane(
     lane: View?,
     viewport: GuideScreenBounds,
@@ -1212,12 +1221,11 @@ internal class KakaoGuideController(
     rail: GuideScreenBounds?,
   ): GuideScreenBounds? {
     val code = visiblePictureBounds(laneCode)
-    if (lane == null || code == null) {
+    val content = laneContentBounds()
+    if (lane == null || code == null || content == null) {
       laneHorizontal.clear()
       return null
     }
-    val distance = visiblePictureBounds(lane.findViewById(NaviResources.id.lane_dist_text))
-    val content = distance?.union(code) ?: code
     val inset = dp(8)
     val left = maxOf(viewport.left, shortcuts?.takeIf(content::intersectsRow)?.right ?: viewport.left) + inset
     val right = minOf(viewport.right, rail?.left ?: viewport.right) - inset
@@ -1233,6 +1241,7 @@ internal class KakaoGuideController(
     vehicle: GuideScreenBounds?,
     lane: GuideScreenBounds?,
     shortcuts: GuideScreenBounds?,
+    signs: List<GuideScreenBounds>,
     verified: Boolean,
   ): GuideScreenBounds? {
     val popup = directionPopup
@@ -1265,7 +1274,7 @@ internal class KakaoGuideController(
         bottom = viewport.bottom - dp(footer + 8))
       val plan = artwork?.let {
         val natural = GuideScreenBounds(0f, 0f, (it.right - it.left) / popup.scaleX, (it.bottom - it.top) / popup.scaleY)
-        landscapeManeuverPlan(natural, safe, vehicle, row, lane, listOfNotNull(current, next, shortcuts), dp(8).toFloat())
+        landscapeManeuverPlan(natural, safe, vehicle, row, lane, listOfNotNull(current, next, shortcuts) + signs, dp(8).toFloat())
       }
       if (plan != null) {
         directionOpacity.clear()
@@ -1396,7 +1405,7 @@ internal class KakaoGuideController(
         right = viewport.right - parent.paddingRight, bottom = bottom)
       // 막대가 오른쪽에서 들어오는 범위까지 그림과 닫기 버튼을 피한다.
       val sweptRail = occupiedRail(reserved)?.copy(right = viewport.right)
-      val plan = placePortraitJunctionBesideRail(preferred, safe, sweptRail, listOfNotNull(fuel?.button) + signs, clearance,
+      val plan = placePortraitJunctionBesideRail(preferred, safe, sweptRail, listOfNotNull(fuel?.button), clearance,
         picture.minimumArtworkSize())
       return GuideJunctionPlacement(plan, reserved)
     }
@@ -1524,21 +1533,45 @@ internal class KakaoGuideController(
     sdkNotices.update(nativeInfoView, nativeToastView, panelReady && panel?.expanded != true)
   }
 
-  /** 돌발 표지를 하단 바 위, 교통 막대 왼쪽에 둔다. 차로가 나타나도 움직이지 않게 세로에서는 그 자리를 늘 비운다. */
-  private fun placeRoadSigns(landscape: Boolean): List<GuideScreenBounds> {
+  /**
+   * 돌발 표지를 하단 바 왼쪽 끝, 새로고침 버튼 위에 차로와 같은 줄로 둔다. 가로에서는 검색·주유 버튼의 오른쪽이다.
+   * 차로 등이 그 자리까지 오면 세로는 차로 위, 가로는 버튼 위로 올린다.
+   */
+  private fun placeRoadSigns(
+    navi: View?,
+    landscapeLane: GuideScreenBounds?,
+    vehicle: GuideScreenBounds?,
+    shortcuts: GuideScreenBounds?,
+  ): List<GuideScreenBounds> {
     val signs = roadSigns ?: return emptyList()
     if (arrival != null || isSafetyScreen()) {
       signs.hide()
       return emptyList()
     }
-    val rail = traffic ?: return emptyList()
-    val slot = trafficRailSlot(rail) ?: return emptyList()
+    val parent = visiblePictureBounds(navi) ?: return emptyList()
     val gap = dp(ROAD_SIGN_CLEARANCE_DP)
-    // 둘러보기에서는 막대 대신 더 넓은 확대·축소 버튼이 같은 쪽에 놓인다.
-    val right = if (isBrowsingMap()) slot.right - dp(48) else slot.left - rail.markerOutset
-    val bottom = if (landscape) slot.bottom
-      else slot.bottom + dp(8) - dp(LANE_FOOTER_GAP_DP + LANE_HEIGHT_DP) - gap
-    return signs.place(right - gap, bottom, application.resources.displayMetrics.density, row = landscape)
+    val left = parent.left + dp(GUIDE_BAR_SIDE_INSET_DP)
+    // 경로 객체는 새로고침마다 바뀌므로 안내 지점은 종류와 좌표로 구분한다. 화면을 돌리면 다시 정한다.
+    val guide = currentTurnGuide?.curDirection?.let { listOf(it.rgCode, it.location.pos.x, it.location.pos.y, shortcuts != null) }
+    return signs.place { count, size ->
+      fun blocked(frames: List<GuideScreenBounds>, others: List<GuideScreenBounds>) = frames.any { frame ->
+        others.any { it.intersectsRow(frame) && it.left < frame.right + gap && it.right + gap > frame.left }
+      }
+      if (shortcuts != null) {
+        val row = roadSignFrames(count, shortcuts.right + gap, shortcuts.bottom, size, gap, 1)
+        val others = listOfNotNull(landscapeLane, vehicle, (panel as? MotoGuideRnPanel)?.recenterBounds())
+        if (roadSignLift.next(guide, blocked(row, others))) roadSignFrames(count, left, shortcuts.top - gap, size, gap, 1) else row
+      } else {
+        val bottom = parent.bottom - dp(GUIDE_FOOTER_OCCLUSION_DP + LANE_FOOTER_GAP_DP)
+        val speed = listOfNotNull(visibleSpeedNumberBounds()) + speedSigns.flatMap(::visibleSpeedSignBounds)
+        val column = roadSignFrames(count, left, bottom, size, gap, count)
+        if (roadSignLift.next(guide, blocked(column, listOfNotNull(laneContentBounds()) + speed))) {
+          val raised = bottom - dp(LANE_HEIGHT_DP) - gap
+          val top = (speed.maxOfOrNull { it.bottom } ?: parent.top) + gap
+          roadSignFrames(count, left, raised, size, gap, roadSignRows(top, raised, size, gap))
+        } else column
+      }
+    }
   }
 
   private fun syncRoadSigns() {

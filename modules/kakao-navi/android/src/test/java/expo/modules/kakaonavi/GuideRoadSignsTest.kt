@@ -37,14 +37,37 @@ class GuideRoadSignsTest {
   }
 
   @Test
-  fun stacksSimultaneousSignsWithoutOverlap() {
-    val frames = roadSignFrames(3, 314f, 560f, 48, 8, row = false)
-    assertEquals(GuideScreenBounds(266f, 512f, 314f, 560f), frames[0])
-    frames.zipWithNext { lower, upper -> assertTrue(upper.bottom + 8f <= lower.top) }
-    // 가로에서는 위쪽 속도 표지에 닿지 않게 한 줄로 놓는다.
-    val row = roadSignFrames(3, 586f, 304f, 48, 8, row = true)
+  fun stacksSignsUpFromTheLeftEndOfTheBar() {
+    val frames = roadSignFrames(3, 12f, 552f, 48, 8, rows = 3)
+    assertEquals(GuideScreenBounds(12f, 504f, 60f, 552f), frames[0])
+    frames.zipWithNext { lower, upper -> assertTrue(upper.bottom + 8f <= lower.top && upper.left == 12f) }
+    // 가로에서는 검색·주유 버튼 옆에 한 줄로 놓는다.
+    val row = roadSignFrames(3, 130f, 304f, 48, 8, rows = 1)
     assertTrue(row.all { it.bottom == 304f && it.top == 256f })
-    row.zipWithNext { right, left -> assertTrue(left.right + 8f <= right.left) }
+    row.zipWithNext { first, next -> assertTrue(first.right + 8f <= next.left) }
+  }
+
+  @Test
+  fun startsAnotherColumnBelowTheSpeedSignOnSmallScreens() {
+    val rows = roadSignRows(top = 370f, bottom = 480f, size = 48, gap = 8)
+    assertEquals(2, rows)
+    val frames = roadSignFrames(3, 12f, 480f, 48, 8, rows)
+    assertTrue(frames.all { it.top >= 370f })
+    assertEquals(GuideScreenBounds(68f, 432f, 116f, 480f), frames[2])
+    assertEquals(1, roadSignRows(top = 470f, bottom = 480f, size = 48, gap = 8))
+  }
+
+  @Test
+  fun staysLiftedUntilTheGuidePointChanges() {
+    val lift = RoadSignLift()
+    assertEquals(false, lift.next("좌회전", false))
+    assertEquals(true, lift.next("좌회전", true))
+    // 같은 지점에서 차로가 줄거나 잠깐 사라져도 내려오지 않는다.
+    assertEquals(true, lift.next("좌회전", false))
+    assertEquals(true, lift.next(null, false))
+    assertEquals(true, lift.next("좌회전", false))
+    assertEquals(false, lift.next("우회전", false))
+    assertEquals(false, lift.next("우회전", false))
   }
 
   @Test
@@ -53,7 +76,7 @@ class GuideRoadSignsTest {
     val sdk = GuideScreenBounds(136f, 104f, 360f, 304f)
     val fuel = GuideScreenBounds(300f, 90f, 348f, 138f)
     val rail = GuideScreenBounds(322f, 40f, 360f, 556f)
-    val signs = roadSignFrames(2, 314f, 480f, 48, 8, row = false)
+    val signs = roadSignFrames(2, 12f, 552f, 48, 8, rows = 2)
     val card = GuideScreenBounds(12f, 36f, 224f, 100f)
     val frame = landscapeJunctionPicture(sdk, GuideScreenBounds(0f, 40f, 360f, 556f), rail, signs + fuel + card, 8f,
       GuidePictureSize(224, 200))!!.frame
