@@ -32,6 +32,11 @@ function setup(request: (vias: number[], priority: RoutePriority) => Promise<Bik
     '@/stores/useLocationPrivacyStore': { ...allowedLocationPrivacy,providerLocationAllowed: () => allowed },
     react: {
       useMemo: (calculate: () => unknown) => calculate(),
+      useRef(initial: unknown) {
+        const index = stateIndex++;
+        if (!(index in values)) values[index] = { current: initial };
+        return values[index];
+      },
       useState(initial: unknown) {
         const index = stateIndex++;
         if (!(index in values)) values[index] = initial;
@@ -310,6 +315,69 @@ test('Android 미리보기는 iOS SDK 없이 REST 경로와 같은 응답의 교
   hook.unmount();
 });
 
+
+test('Android는 선택 경로를 받은 뒤 나머지 옵션을 한꺼번에 요청하고 도착한 순서대로 보인다', async () => {
+  const pending = new Map<RoutePriority, (value: BikeRoute) => void>();
+  const hook = setup((_vias, priority) => new Promise((resolve) => { pending.set(priority, resolve); }), false, true, 'android');
+  await hook.settle();
+  assert.deepEqual([...pending.keys()], [0], '선택 경로를 먼저 받는다');
+  pending.get(0)!(route);
+  await hook.settle();
+  assert.deepEqual([...pending.keys()], [0, 1, 2, 4]);
+  pending.get(4)!({ ...route, duration: 104 });
+  let view = await hook.settle();
+  assert.equal(view.alternatives.find((option) => option.value === 4)?.route?.duration, 104);
+  assert.deepEqual(view.alternatives.filter((option) => option.loading).map((option) => option.value), [1, 2]);
+  // 기다리는 카드를 눌러도 다시 요청하지 않고, 다른 카드의 요청도 이어진다.
+  view.setPriority(2);
+  hook.render();
+  pending.get(2)!({ ...route, duration: 102 });
+  pending.get(1)!({ ...route, duration: 101 });
+  view = await hook.settle();
+  assert.equal(view.route?.duration, 102);
+  assert.equal(view.alternatives.filter((option) => option.route).length, 4);
+  assert.equal(hook.calls(), 4);
+  hook.unmount();
+});
+
+test('Android 비교 옵션 하나가 실패하거나 늦어도 다른 옵션은 그대로 보인다', async () => {
+  const hook = setup(async (_vias, priority) => {
+    if (priority === 1) throw { code: 'E_KNSDK_ROUTE_G503' };
+    if (priority === 2) return new Promise<BikeRoute>(() => {});
+    return route;
+  }, false, true, 'android');
+  await hook.settle();
+  let view = await hook.settle();
+  assert.ok(view.alternatives.find((option) => option.value === 1)?.error);
+  assert.ok(view.alternatives.find((option) => option.value === 4)?.route);
+  assert.deepEqual(view.alternatives.filter((option) => option.loading).map((option) => option.value), [2]);
+  hook.timeout();
+  view = await hook.settle();
+  assert.match(view.alternatives.find((option) => option.value === 2)?.error ?? '', /응답이 늦어/);
+  assert.equal(view.route?.distance, route.distance);
+  assert.equal(hook.calls(), 4, '실패한 옵션을 스스로 다시 요청하지 않는다');
+  hook.unmount();
+});
+
+test('Android에서 지점이 바뀌거나 화면이 가려지면 함께 보낸 요청의 늦은 응답을 모두 버린다', async () => {
+  const late: (() => void)[] = [];
+  const hook = setup(async (_vias, priority) => priority === 0 ? route
+    : new Promise((resolve) => { late.push(() => resolve({ ...route, distance: 9999 })); }), false, true, 'android');
+  await hook.settle();
+  await hook.settle();
+  assert.equal(late.length, 3);
+  hook.args.goal = { name: '새 목적지', longitude: 129, latitude: 36 };
+  hook.args.enabled = false;
+  hook.render();
+  late.forEach((finish) => finish());
+  let view = await hook.settle();
+  assert.ok(view.alternatives.every((option) => !option.route && !option.loading));
+  hook.args.enabled = true;
+  hook.render();
+  view = await hook.settle();
+  assert.equal(view.route?.distance, route.distance);
+  hook.unmount();
+});
 
 test('Android 위치 이용 한도에 도달하면 일반 경로 오류 대신 제한 안내를 표시한다', async () => {
   const hook = setup(async () => { throw new LocationUsageLimitError('위치 이용 요청이 잠시 제한됐어요.'); }, false, true, 'android');
