@@ -424,10 +424,14 @@ async function openGuideVia(point: { name: string; latitude: number; longitude: 
   } finally { if (openingPoi === request) openingPoi=null; }
 }
 
-/** 루트 레이아웃에서 1회 등록. 반환값은 해제 함수. */
+let releaseGuideEvents: (() => void) | null = null;
+
+/** 루트 레이아웃이 만들어질 때 등록. 반환값은 해제 함수. */
 export function registerGuideEvents(): () => void {
-  // 앱 시작 시점 = 직전 실행이 어떻게 끝났든 안내는 이미 없다 — 남은 마커를 정산
-  void reconcileAbandonedGuide();
+  // 앱 시작 시점 = 직전 실행이 어떻게 끝났든 안내는 이미 없다 — 남은 마커를 정산.
+  // Android가 안내 중 메인 화면만 다시 만든 것이면 안내가 아직 있다.
+  if (!useGuideSession.getState().goal) void reconcileAbandonedGuide();
+  releaseGuideEvents?.();
   const arrival = supportsKakaoNaviFeature('guide_arrival_record')
     ? KakaoNavi.addListener('onGuideArrival', event => {
         const { goal, viaPlaces } = useGuideSession.getState();
@@ -515,12 +519,19 @@ export function registerGuideEvents(): () => void {
       else if (picked === 1) await nearbyPlaces();
     })();
   });
-  return () => {
+  const release = () => {
     arrival.remove();
     poiTap.remove();
     viaTap.remove();
     end.remove();
     failed.remove();
     menu.remove();
+  };
+  releaseGuideEvents = release;
+  return () => {
+    // 메인 화면 없이 안내만 이어지는 동안에도 도착과 종료를 받아야 한다. 화면이 다시 만들어지면 새 등록이 대신한다.
+    if (useGuideSession.getState().goal) return;
+    release();
+    if (releaseGuideEvents === release) releaseGuideEvents = null;
   };
 }

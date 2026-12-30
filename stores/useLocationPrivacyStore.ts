@@ -13,6 +13,7 @@ import { queryClient } from '@/lib/queryClient';
 interface PrivacyStore extends LocationPrivacyState {
   ready: boolean; browsing: boolean; secret: string; actor: string | null; error: string | null; revision: number;
   load: (actor: string | null) => Promise<void>;
+  restore: (actor: string | null) => Promise<void>;
   consent: (ageConfirmed: boolean, locationAgreed: boolean, historyAgreed: boolean, providers: LocationRecipient[]) => Promise<void>;
   setHistoryAllowed: (enabled: boolean) => Promise<void>;
   change: (action: 'pause' | 'resume' | 'withdraw' | 'withdraw_history' | 'delete_history' | 'delete_ride', id?: string, kind?: string) => Promise<void>;
@@ -33,6 +34,9 @@ async function stopLocationProcessing(): Promise<void> {
 }
 function assertActor(actor: string | null): void {
   if (actor !== (useAuthStore.getState().session?.user.id ?? null)) throw new Error('계정이 변경됐어요. 다시 확인해 주세요.');
+}
+function canGuide(state: LocationPrivacyState): boolean {
+  return state.status === 'active' && state.version === LOCATION_CONSENT_VERSION && state.providers.includes('kakao');
 }
 export const useLocationPrivacyStore = create<PrivacyStore>((set, get) => ({
   status: 'unknown', version: null, historyAllowed: false, historyCount: 0,
@@ -56,6 +60,27 @@ export const useLocationPrivacyStore = create<PrivacyStore>((set, get) => ({
     } catch {
       if (revision === loadRevision) set({ error: '위치정보 설정을 불러오지 못했어요. 위치 없이 둘러보거나 다시 확인해 주세요.' });
     }
+  },
+  // Android는 안내 중 뒤에 있는 메인 화면만 회수했다가 돌아올 때 다시 만들 수 있다. JS와 안내는 그대로이므로 처음처럼 멈추고 다시
+  // 읽지 않는다. 계정이 바뀌었거나 이용 중이 아니면 load가 멈춘다. 다른 기기에서 철회했을 수 있어 서버와 저장된 요청은 다시 확인한다.
+  restore: async (actor) => {
+    const kept = get();
+    if (!useGuideSession.getState().goal || !kept.ready || kept.error || kept.actor !== actor || !canGuide(kept)) return kept.load(actor);
+    const revision = loadRevision;
+    // 이 폰에서 멈추라고 했는지 확인하지 못하면 이어 가지 않는다.
+    const stopRequested = await loadLocationStopIntent(actor).then((intent) => intent !== null, () => true);
+    if (revision !== loadRevision) return;
+    if (stopRequested) return kept.load(actor);
+    let current: LocationPrivacyState;
+    try {
+      current = parseLocationPrivacy(await locationPrivacyRpc('status', kept.secret, {}, actor));
+    } catch {
+      // 서버에 연결하지 못한 것은 철회가 아니다. 이미 확인한 동의로 안내를 잇는다.
+      return;
+    }
+    if (revision !== loadRevision) return;
+    if (canGuide(current)) set(current);
+    else await kept.load(actor);
   },
   consent: async (ageConfirmed, locationAgreed, historyAgreed, providers) => {
     const before = get();

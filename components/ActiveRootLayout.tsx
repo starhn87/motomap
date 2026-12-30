@@ -230,8 +230,11 @@ function ActiveRootLayout({ onReady }: { onReady?: () => void }) {
     if (authStatus==='restoring' && !actor) return;
     // 같은 계정의 약관 완료·토큰 갱신은 GPS와 진행 중 길안내를 다시 초기화하지 않는다.
     if (privacyScope.current === actor) return;
+    const mounted = privacyScope.current === undefined;
     privacyScope.current = actor;
-    void useLocationPrivacyStore.getState().load(actor);
+    const privacy = useLocationPrivacyStore.getState();
+    // 안내 중 이 화면만 다시 만들어졌으면 안내를 잇는다. 계정이 바뀐 것이면 멈추고 다시 읽는다.
+    void (mounted ? privacy.restore(actor) : privacy.load(actor));
   },[actor,authStatus]);
 
   useEffect(() => {

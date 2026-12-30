@@ -65,6 +65,7 @@ class KakaoNaviModule : Module() {
     OnActivityDestroys { cancelOwnedGuide() }
 
     OnActivityEntersForeground {
+      KakaoGuideActivity.session?.takeIf { it.owner === this@KakaoNaviModule }?.followMain(appContext.currentActivity)
       Handler(Looper.getMainLooper()).postDelayed({
         if (locationAllowed) KakaoGuideActivity.session?.controller?.restoreFromLauncher()
       }, 100)
@@ -179,7 +180,7 @@ class KakaoNaviModule : Module() {
 
 internal class KakaoGuideSession(
   val owner: KakaoNaviModule,
-  val appActivity: WeakReference<Activity>,
+  var appActivity: WeakReference<Activity>,
   val appKey: String,
   val startLng: Double,
   val startLat: Double,
@@ -193,7 +194,13 @@ internal class KakaoGuideSession(
   val emit: (String, Bundle) -> Unit,
 ) {
   val id: String = UUID.randomUUID().toString()
+  private val mainClass = appActivity.get()?.javaClass
   var controller: KakaoGuideController? = null
+
+  /** 시스템이 안내 중 메인 화면만 회수했다가 다시 만들면 새 화면에서 안내로 돌아간다. */
+  fun followMain(activity: Activity?) {
+    if (activity != null && activity.javaClass == mainClass && activity !== appActivity.get()) appActivity = WeakReference(activity)
+  }
   private val stopRequests = mutableListOf<Promise>()
 
   fun guideIntent(context: Activity) = Intent(context, KakaoGuideActivity::class.java).apply {

@@ -64,7 +64,7 @@ function fixture(options: { stop?: () => Promise<void>; rpc?: (action: string) =
   const store=module.useLocationPrivacyStore;
   store.setState({ ...active,actor:'A',secret:'a'.repeat(64),ready:true,browsing:true } as never);
   return { ...module,store,calls,positions,toasts,guideNotices,stopped: () => stopped,actor: (next: string | null) => { actor=next; },
-    authStatus: (next: string) => { authStatus=next; } };
+    authStatus: (next: string) => { authStatus=next; }, intent: (next: typeof intent) => { intent=next; } };
 }
 
 test('기존 서비스 요청은 반복 통지 없이 동의 검사와 확인자료 기록을 유지한다',async()=>{
@@ -322,7 +322,8 @@ test('같은 계정의 토큰 갱신·약관 완료는 위치 상태를 재초�
   assert.ok(body);
   const execute=new Function('authStatus','actor','privacyScope','useLocationPrivacyStore',body);
   const scope={current:undefined as string | null | undefined}; const calls: unknown[]=[];
-  const store={getState:()=>({load:(actor:unknown)=>{calls.push(actor); return Promise.resolve();}})};
+  const store={getState:()=>({load:(actor:unknown)=>{calls.push(actor); return Promise.resolve();},
+    restore:(actor:unknown)=>{calls.push(actor); return Promise.resolve();}})};
   execute('restoring',null,scope,store); assert.equal(calls.length,0);
   execute('needs_consent','A',scope,store);
   execute('restoring','A',scope,store); execute('signed_in','A',scope,store);
@@ -405,4 +406,99 @@ test('계정이 확인되면 프로필 복원 중에도 위치 상태를 조회�
   assert.equal(f.stopped(),1);
   assert.equal(f.calls.length,1);
   assert.equal(f.locationUseAllowed(),true);
+});
+// Android가 안내 중 메인 화면만 회수했다 다시 만들면 JS는 그대로이고 화면의 ref만 빈다.
+function remount(f: ReturnType<typeof fixture>, actor: string | null, scope: { current: string | null | undefined } = { current: undefined }) {
+  const root=readFileSync(new URL('../components/ActiveRootLayout.tsx',import.meta.url),'utf8');
+  const body=root.match(/useEffect\(\(\) => \{([\s\S]*?)\},\[actor,authStatus\]\)/)?.[1];
+  assert.ok(body);
+  new Function('authStatus','actor','privacyScope','useLocationPrivacyStore',body)(actor ? 'signed_in' : 'signed_out',actor,scope,f.store);
+  return new Promise<void>(done=>setTimeout(done,5));
+}
+test('안내 중 화면만 다시 만들어지면 안내를 멈추지 않고 서버 상태만 다시 확인한다', async () => {
+  const f=fixture({guiding:true});
+  f.store.setState({browsing:false} as never);
+  const revision=f.store.getState().revision;
+  await remount(f,'A');
+  assert.equal(f.stopped(),0);
+  assert.deepEqual(f.calls.map(c=>c.action),['status']);
+  assert.equal(f.store.getState().ready,true);
+  assert.equal(f.store.getState().revision,revision);
+  assert.equal(f.locationUseAllowed(),true);
+});
+test('안내 중 다시 만들어질 때 서버를 확인하지 못해도 이미 확인한 동의로 안내를 잇는다', async () => {
+  const f=fixture({guiding:true,rpc:async()=>{ throw new Error('offline'); }});
+  await remount(f,'A');
+  assert.equal(f.stopped(),0); assert.equal(f.locationUseAllowed(),true);
+});
+test('화면이 다시 만들어질 때도 계정 변경·로그아웃·중지·철회·저장된 요청이 있으면 안내를 멈춘다', async () => {
+  for (const next of ['B',null]) {
+    const f=fixture({guiding:true}); f.actor(next);
+    await remount(f,next);
+    assert.equal(f.stopped(),1,`계정 ${next}`); assert.equal(f.store.getState().actor,next);
+  }
+  for (const status of ['paused','withdrawn']) {
+    const f=fixture({guiding:true}); f.store.setState({status} as never);
+    await remount(f,'A');
+    assert.equal(f.stopped(),1,`앱 상태 ${status}`);
+  }
+  for (const change of [{ready:false},{version:'old'},{providers:['naver']},{error:'미확인 요청'}]) {
+    const f=fixture({guiding:true}); f.store.setState(change as never);
+    await remount(f,'A');
+    assert.equal(f.stopped(),1,JSON.stringify(change));
+  }
+  for (const intent of ['pause','withdraw','withdraw_history'] as const) {
+    const f=fixture({guiding:true}); f.intent(intent);
+    await remount(f,'A');
+    assert.equal(f.stopped(),1,`저장된 요청 ${intent}`); assert.equal(f.locationUseAllowed(),false);
+  }
+  // 다른 기기에서 철회했거나 카카오 전달 동의를 껐다.
+  for (const server of [{...active,status:'withdrawn'},{...active,status:'paused'},{...active,providers:['naver']}]) {
+    const f=fixture({guiding:true,rpc:async()=>server});
+    await remount(f,'A');
+    assert.equal(f.stopped(),1,JSON.stringify(server));
+  }
+});
+test('안내가 없으면 다시 만들어진 화면은 처음처럼 설정을 읽는다', async () => {
+  const f=fixture();
+  await remount(f,'A');
+  assert.equal(f.stopped(),1);
+});
+test('이어 가던 안내도 그 뒤 계정이 바뀌거나 철회하면 멈춘다', async () => {
+  const f=fixture({guiding:true}); const scope={current:undefined as string | null | undefined};
+  await remount(f,'A',scope); assert.equal(f.stopped(),0);
+  f.actor('B'); await remount(f,'B',scope); assert.equal(f.stopped(),1);
+  const g=fixture({guiding:true}); await remount(g,'A');
+  await g.store.getState().change('withdraw'); assert.equal(g.stopped(),1); assert.equal(g.locationUseAllowed(),false);
+});
+test('서버를 확인하는 사이 계정이 바뀌면 이전 계정의 상태를 쓰지 않는다', async () => {
+  const pending=deferred<unknown>(); let first=true;
+  const f=fixture({guiding:true,rpc:async()=>{ if(first) { first=false; return pending.promise; } return {...active,historyCount:9}; }});
+  const scope={current:undefined as string | null | undefined};
+  await remount(f,'A',scope);
+  f.actor('B'); await remount(f,'B',scope);
+  pending.resolve({...active,historyCount:1}); await new Promise<void>(done=>setTimeout(done,5));
+  assert.equal(f.stopped(),1); assert.equal(f.store.getState().actor,'B'); assert.equal(f.store.getState().historyCount,9);
+});
+test('저장된 중지 요청을 읽지 못하면 안내를 이어 가지 않는다', async () => {
+  const f=fixture({guiding:true,storageFailure:'read'});
+  await remount(f,'A');
+  assert.equal(f.stopped(),1); assert.equal(f.locationUseAllowed(),false);
+});
+test('앱을 새로 켜면 계정과 저장된 요청이 어떻든 전과 같이 멈춘 뒤 한 번 읽는다', async () => {
+  // 새로 켠 앱(iOS 포함)은 확인한 상태도 안내도 없다. restore가 load와 같은 호출과 상태를 남겨야 한다.
+  for (const actor of ['A',null]) for (const intent of [null,'pause','withdraw'] as const) {
+    const run=async (method: 'restore' | 'load') => {
+      const f=fixture(); f.actor(actor); f.intent(intent);
+      f.store.setState({status:'unknown',version:null,providers:[],historyAllowed:false,historyCount:0,ready:false,browsing:false,secret:'',actor:null,error:null,revision:0} as never);
+      if (method==='restore') await remount(f,actor);
+      else { await f.store.getState().load(actor); }
+      const { status,ready,providers,error,revision,actor:owner }=f.store.getState();
+      return { stopped:f.stopped(),calls:f.calls,state:{status,ready,providers,error,revision,owner},allowed:f.locationUseAllowed() };
+    };
+    const cold=await run('restore');
+    // 격리해 불러온 모듈의 객체는 원형이 달라 값으로 비교한다.
+    assert.equal(JSON.stringify(cold),JSON.stringify(await run('load')));
+    assert.equal(cold.stopped,1); assert.equal(cold.allowed,intent===null);
+  }
 });

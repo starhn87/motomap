@@ -91,7 +91,7 @@ function setup(options?: {
       default: {
         addListener(event: string, fn: (payload?: any) => void) {
           callbacks[event] = fn;
-          return { remove() {} };
+          return { remove() { if (callbacks[event] === fn) delete callbacks[event]; } };
         },
         showGuideToast: async () => {},
         showGuideNotice: async () => {},
@@ -249,7 +249,7 @@ test('다음 실행에 남은 마커는 프로세스 종료로 정산하고 도�
   await first.flush();
   assert.equal(storage.data[GUIDE_ARRIVED_KEY], 'guide_live');
 
-  const second = setup({ storage });
+  const second = setup({ storage, goal: null });
   second.registerGuideEvents();
   await second.flush();
   assert.equal(second.ended.length, 1);
@@ -266,7 +266,7 @@ test('다른 세션의 도착 기록은 비정상 종료에 붙지 않는다', a
     [GUIDE_ACTIVE_KEY]: JSON.stringify({ ...start, guide_session_id: 'guide_next', started_at_ms: 10 }),
     [GUIDE_ARRIVED_KEY]: 'guide_live',
   });
-  const guide = setup({ storage });
+  const guide = setup({ storage, goal: null });
   guide.registerGuideEvents();
   await guide.flush();
 
@@ -274,4 +274,24 @@ test('다른 세션의 도착 기록은 비정상 종료에 붙지 않는다', a
   assert.equal(guide.ended[0].exit, 'process_end');
   assert.equal(guide.ended[0].had_arrived, false);
   assert.equal(guide.ended[0].guide_session_id, 'guide_next');
+});
+
+test('안내 중 메인 화면만 다시 만들어지면 안내를 정산하지 않고, 화면이 없는 동안에도 종료를 받는다', async () => {
+  const guide = setup({ meters: 800 });
+  const unmount = guide.registerGuideEvents();
+  await guide.flush();
+  await guide.markGuideStarted(start);
+  unmount();
+  assert.ok(guide.callbacks.onGuideEnd);
+  const unmountAgain = guide.registerGuideEvents();
+  await guide.flush();
+  assert.equal(guide.ended.length, 0);
+  assert.ok(guide.storage.data[GUIDE_ACTIVE_KEY]);
+
+  guide.callbacks.onGuideEnd();
+  await guide.flush();
+  assert.equal(guide.ended.length, 1);
+  assert.equal(guide.ended[0].exit, 'user_end');
+  unmountAgain();
+  assert.equal(guide.callbacks.onGuideEnd, undefined);
 });

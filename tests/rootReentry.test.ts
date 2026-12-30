@@ -20,7 +20,7 @@ test('이전 상태가 남아 있어도 화면 스택은 복원이 끝난 뒤 �
   const auth: any = { status: 'signed_out', session: null, restoreError: null,
     initialize() { auth.status = 'restoring'; dirty = true; } };
   const privacy: any = { ready: true, browsing: false, status: 'active', version: 'v', actor: null, error: null,
-    load() { privacy.ready = false; dirty = true; } };
+    load() { privacy.ready = false; dirty = true; }, restore() { privacy.load(); } };
   const store = (state: any) => Object.assign((select: any) => select(state), { getState: () => state });
   const stub: any = new Proxy(function () {}, { get: (_t, key) => key === Symbol.toPrimitive ? () => '' : key === 'then' ? undefined : stub, apply: () => stub });
   const jsx = (type: any, props: any) => ({ type, props });
