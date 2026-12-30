@@ -3246,6 +3246,11 @@ internal class KakaoGuideController(
   private fun settleTrafficCheck(engine: KNGuidance, restart: Boolean = false) {
     val now = android.os.SystemClock.elapsedRealtime()
     if (trafficGate.settled(now) || restart) (engine as? KNDriveGuidance)?.useAutoReroute = true
+    scheduleTrafficWatch(now)
+  }
+
+  /** 위치가 끊겨 콜백이 없어도 확인할 때가 되면 거리를 본다. */
+  private fun scheduleTrafficWatch(now: Long) {
     handler.removeCallbacks(watchTraffic)
     trafficGate.watchIn(now)?.let { handler.postDelayed(watchTraffic, it) }
   }
@@ -3255,8 +3260,11 @@ internal class KakaoGuideController(
     if (ended || !started || arrival != null) return
     val engine = guidance as? KNDriveGuidance ?: return
     val gps = lastGps?.takeIf { it.isFresh() }
-    trafficGate.update(android.os.SystemClock.elapsedRealtime(), gps?.let { verifiedTurnGuide()?.let(::turnDistance) },
-      gps?.speed ?: 0)?.let { engine.useAutoReroute = it }
+    val now = android.os.SystemClock.elapsedRealtime()
+    val resumed = trafficGate.update(now, gps?.let { verifiedTurnGuide()?.let(::turnDistance) }, gps?.speed ?: 0) ?: return
+    engine.useAutoReroute = resumed
+    // 다시 켜면 SDK가 5분을 새로 세므로 그때도 위치 없이 볼 수 있게 한다.
+    if (resumed) scheduleTrafficWatch(now)
   }
 
   private fun startTrip(engine: KNGuidance, trip: KNTrip, priority: KNRoutePriority) {

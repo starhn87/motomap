@@ -68,6 +68,15 @@ class TrafficRerouteGateTest {
     assertEquals(false, gate.update(595_000, 30, 50))
   }
 
+  @Test fun `다시 켤 때도 위치 없이 볼 다음 때를 같은 시각으로 예약한다`() {
+    val watch = body("private fun watchTrafficCheck(")
+    val order = listOf("val now = ", "trafficGate.update(now,", "engine.useAutoReroute = resumed", "if (resumed) scheduleTrafficWatch(now)")
+      .map(watch::indexOf)
+    assertTrue(order.toString(), order.all { it >= 0 } && order == order.sorted())
+    assertTrue(body("private fun settleTrafficCheck(").contains("scheduleTrafficWatch(now)"))
+    assertTrue(body("private fun scheduleTrafficWatch(").contains("trafficGate.watchIn(now)?.let { handler.postDelayed(watchTraffic, it) }"))
+  }
+
   @Test fun `경로 확인이 끝나는 모든 콜백에서 다시 켠다`() {
     for (callback in listOf("GuideStarted", "RouteUnchanged", "RouteChanged")) {
       assertTrue(callback, body("override fun guidance$callback(").contains("settleTrafficCheck(guidance"))

@@ -6745,7 +6745,7 @@ SDK 뷰를 숨기는 것만으로는 그 뷰에 맞춘 다른 뷰의 자리가 �
 - 날짜: 2026-12-30
 - 상태: 소스 구현 (Android, iOS) / 에뮬레이터와 시뮬레이터 확인, 실주행 확인 전. 새 바이너리 필요. iOS는 비공개 메서드 하나를 쓴다(사용자 승인, 아래)
 - 관련: NAV-173, NAV-181, NAV-203
-- 관련 구현: `TrafficRerouteGate.kt`, `KakaoGuideActivity.kt`(`settleTrafficCheck`, `watchTrafficCheck`), `TrafficRerouteGateTest.kt`
+- 관련 구현: `TrafficRerouteGate.kt`, `KakaoGuideActivity.kt`(`settleTrafficCheck`, `watchTrafficCheck`, `scheduleTrafficWatch`), `TrafficRerouteGateTest.kt`
 - 관련 구현(iOS): `KNNaviTrafficGate.m`, `KNNaviPresenter.m`(`settleTrafficCheck:restart:`, `watchTrafficCheck`), `KNNaviTrafficBarTests.m`(`CheckTrafficGate`)
 
 사용자 제보(내부 테스트 1.0.2 실주행): 녹사평 쪽 갈림길 직전에 켜진 차로가 1·2번에서 3·4번으로 바뀌어 길을 잘못 들었다. 제보의
@@ -6768,6 +6768,8 @@ SDK 뷰를 숨기는 것만으로는 그 뷰에 맞춘 다른 뷰의 자리가 �
 2. 마지막 확인이나 경로 변경에서 5분이 지난 뒤에만 1을 본다. 회전에 다가갈 때마다 끄면 5분이 계속 처음으로 돌아가 시내에서는
    확인하지 못한다.
 3. 지점을 지나 다음 지점이 멀어지면 다시 켠다. 경로 확인이 끝났을 때 막아 둔 채였으면 켠다. 막지 않았으면 서버가 정한 주기를 둔다.
+   다시 켤 때도 5분 뒤에 볼 타이머를 새로 건다. 터널처럼 위치 콜백이 끊긴 동안 5분이 되면 막을 기회가 없기 때문이다. Android는
+   처음에 이 타이머를 빠뜨려 2026-12-31에 고쳤다.
 4. 이탈, 새로고침, 경로와 경유지 편집은 막지 않는다. 확인이 실패하면 SDK처럼 다시 켜지 않는다.
 
 ### 한계
