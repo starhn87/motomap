@@ -947,6 +947,48 @@ static NSDictionary *CheckAheadLane(KNNaviRouteView *view, NSString *capture) {
   return @{@"passed":@(passed), @"colors":colors, @"named":@(named), @"checks":checks};
 }
 
+// 차로 그림과 안전 표지를 누르면 SDK가 오류제보를 보낸다. 누르기는 화면이 받고, 돌발 표지와 지도는 그대로 눌려야 한다(NAV-232).
+// 신고 함수를 바꿔 두어 어떤 경우에도 실제로 보내지 않는다.
+static NSDictionary *CheckReportTaps(KNNaviRouteView *view) {
+  UIView *lane = object_getIvar(view, class_getInstanceVariable(KNNaviView.class, "laneView"));
+  UIView *safety = [view valueForKey:@"speedLimitSign"], *event = [view valueForKey:@"roadEventBtnView"];
+  Method report = class_getInstanceMethod(NSClassFromString(@"KNErrorReportManager"), NSSelectorFromString(@"reqErrorCapture:completion:"));
+  if (!lane || !safety || !event || !report) return @{@"passed":@NO, @"reason":@"SDK view unavailable"};
+  __block NSInteger reports = 0;
+  IMP original = method_setImplementation(report, imp_implementationWithBlock(^(id manager, id info, id completion) { reports++; }));
+  NSMutableDictionary *result = [NSMutableDictionary new];
+  BOOL passed = YES;
+  UIView *(^tap)(UIView *) = ^UIView *(UIView *target) {
+    BOOL hidden = target.hidden;
+    CGFloat alpha = target.alpha;
+    CGRect frame = target.frame;
+    // 다른 화면 요소가 가리지 않는 지도 한가운데에 잠시 맨 위로 올려 누른다.
+    NSUInteger index = [view.subviews indexOfObject:target];
+    target.hidden = NO; target.alpha = 1;
+    target.frame = CGRectMake(CGRectGetMidX(view.bounds) - 40, CGRectGetMidY(view.bounds) - 20, 80, 40);
+    [view bringSubviewToFront:target];
+    UIView *hit = [view hitTest:CGPointMake(CGRectGetMidX(view.bounds), CGRectGetMidY(view.bounds)) withEvent:nil];
+    [view insertSubview:target atIndex:index];
+    target.frame = frame; target.alpha = alpha; target.hidden = hidden;
+    return hit;
+  };
+  [view setLaneSuppressed:NO];
+  result[@"lane"] = @(tap(lane) == view);
+  result[@"safety"] = @(tap(safety) == view);
+  UIView *eventHit = tap(event);
+  result[@"roadEvent"] = @(eventHit == event || [eventHit isDescendantOfView:event]);
+  [view setLaneSuppressed:YES];
+  UIView *mapHit = [view hitTest:CGPointMake(CGRectGetMidX(view.bounds), CGRectGetMidY(view.bounds)) withEvent:nil];
+  result[@"map"] = @([mapHit isDescendantOfView:view.mapView]);
+  passed = ![result.allValues containsObject:@NO] && reports == 0;
+  method_setImplementation(report, original);
+  [view setNeedsLayout];
+  [view layoutIfNeeded];
+  result[@"reports"] = @(reports);
+  result[@"passed"] = @(passed);
+  return result;
+}
+
 // 차로가 보일 때 한 번의 배치로 교차로 그림 크기가 정해져야 한다. 뒤이어 다시 바뀌면 가로 배치가 끝없이 되풀이된다.
 static NSDictionary *CheckLaneBeforeJunction(KNNaviRouteView *view) {
   UIView *lane = object_getIvar(view, class_getInstanceVariable(KNNaviView.class, "laneView"));
@@ -2639,6 +2681,8 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
   d[@"portraitLaneDistance"] = portraitDistance;
   NSDictionary *portraitAhead = CheckAheadLane(routeView, @"lane-ahead-portrait");
   d[@"portraitLaneAhead"] = portraitAhead;
+  NSDictionary *portraitTaps = CheckReportTaps(routeView);
+  d[@"portraitReportTaps"] = portraitTaps;
   d[@"laneArtworkChecks"] = laneArtworkChecks;
   d[@"portraitLaneScaleChecks"] = portraitLaneScaleChecks;
   d[@"portraitPocketTail"] = portraitPocketTail;
@@ -2656,6 +2700,7 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
   d[@"result"]=visible?(colorMatched?(compactLane?@"VISIBLE":@"LANE_MISMATCH"):@"COLOR_MISMATCH"):@"INVISIBLE";
   if (visible && !keptDistance) d[@"result"]=@"TURN_DISTANCE_MISMATCH";
   if (![portraitAhead[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"PORTRAIT_LANE_AHEAD_MISMATCH";
+  if (![portraitTaps[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"PORTRAIT_REPORT_TAP_MISMATCH";
   NSDictionary *sizePriority = CheckLandscapeJunctionSizePriority();
   d[@"landscapeJunctionSizePriority"] = sizePriority;
   NSDictionary *waypoint = CheckWaypointCard(routeView, route, @"waypoint-portrait.png");
@@ -2730,6 +2775,9 @@ static void CheckReturnTeardown(KNNaviRouteView *routeView, void (^complete)(BOO
           NSDictionary *roadSigns = CheckRoadSigns(routeView);
           d[@"roadSigns"] = roadSigns;
           if (![roadSigns[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"ROAD_SIGNS_MISMATCH";
+          NSDictionary *reportTaps = CheckReportTaps(routeView);
+          d[@"reportTaps"] = reportTaps;
+          if (![reportTaps[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) d[@"result"] = @"REPORT_TAP_MISMATCH";
           NSDictionary *pending = CheckUnconfirmedDirection(routeView, @"current-turn-pending-landscape.png");
           d[@"landscapeCurrentTurnPending"] = pending;
           if (![pending[@"passed"] boolValue] && [d[@"result"] isEqual:@"VISIBLE"]) {
