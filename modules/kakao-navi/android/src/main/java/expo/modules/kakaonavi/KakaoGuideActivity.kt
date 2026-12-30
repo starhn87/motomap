@@ -1038,6 +1038,8 @@ internal class KakaoGuideController(
   private var speedLabel: TextView? = null
   private var speedSigns = emptyList<View>()
   private var speedDocked = false
+  private val trafficGate = TrafficRerouteGate()
+  private val watchTraffic = Runnable { watchTrafficCheck() }
   private var lastSpeedAt = 0L
   private var speedText = "—"
   private val expireSpeed = Runnable {
@@ -3111,6 +3113,23 @@ internal class KakaoGuideController(
     }
   }
 
+  /** 경로가 정해졌으니 다음 교통 확인을 지켜본다. 막아 둔 채였거나 안내를 새로 시작하면([restart]) SDK의 확인을 켠다. */
+  private fun settleTrafficCheck(engine: KNGuidance, restart: Boolean = false) {
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (trafficGate.settled(now) || restart) (engine as? KNDriveGuidance)?.useAutoReroute = true
+    handler.removeCallbacks(watchTraffic)
+    trafficGate.watchIn(now)?.let { handler.postDelayed(watchTraffic, it) }
+  }
+
+  /** 교통을 확인할 때가 됐는데 회전이 가까우면 지나갈 때까지 막는다. 이탈 재탐색과 새로고침은 이 설정을 따르지 않는다. */
+  private fun watchTrafficCheck() {
+    if (ended || !started || arrival != null) return
+    val engine = guidance as? KNDriveGuidance ?: return
+    val gps = lastGps?.takeIf { it.isFresh() }
+    trafficGate.update(android.os.SystemClock.elapsedRealtime(), gps?.let { verifiedTurnGuide()?.let(::turnDistance) },
+      gps?.speed ?: 0)?.let { engine.useAutoReroute = it }
+  }
+
   private fun startTrip(engine: KNGuidance, trip: KNTrip, priority: KNRoutePriority) {
     endGate.tripStarting()
     engine.startWithTrip(trip, priority, avoidOptions)
@@ -3658,6 +3677,7 @@ internal class KakaoGuideController(
     // 첫 갱신부터 SDK에 남은 지시를 읽을 수 있게 시작 상태를 먼저 켠다.
     val first = !started
     started = true
+    settleTrafficCheck(guidance, restart = true)
     updatePanel()
     if (first) {
       handler.removeCallbacks(timeout)
@@ -3707,6 +3727,7 @@ internal class KakaoGuideController(
   }
 
   override fun guidanceCheckingRouteChange(guidance: KNGuidance) {
+    trafficGate.checking()
     awaitingUnchangedTrafficRoute = false
     refreshing = true
     view?.guidanceCheckingRouteChange(guidance)
@@ -3714,6 +3735,7 @@ internal class KakaoGuideController(
   }
 
   override fun guidanceRouteUnchanged(guidance: KNGuidance) {
+    settleTrafficCheck(guidance)
     // SDK는 경로 유지 결과에도 새 KNRoute를 줄 수 있으며, 바로 다음에 경로 목록을 알린다.
     awaitingUnchangedTrafficRoute = true
     guidance.routesOnGuide?.firstOrNull()?.let(::retainTrafficRoute)
@@ -3742,6 +3764,7 @@ internal class KakaoGuideController(
   }
 
   override fun guidanceOutOfRoute(guidance: KNGuidance) {
+    trafficGate.checking()
     // 새 경로가 곧 오면 바로 바꿀 수 있게 이전 회전을 잠깐 유지한다.
     val turn = verifiedTurnGuide()?.curDirection?.location
     turnState.outOfRoute(turn?.route, turn?.route?.remainDistFromLocation(turn) ?: 0,
@@ -3755,6 +3778,7 @@ internal class KakaoGuideController(
     guidance: KNGuidance, fromRoute: KNRoute, fromLocation: KNLocation,
     toRoute: KNRoute, toLocation: KNLocation, reason: KNGuideRouteChangeReason,
   ) {
+    settleTrafficCheck(guidance)
     awaitingUnchangedTrafficRoute = false
     // 시작 지점을 모르면 첫 위치를 기다린다. 지난 회전을 고르지 않기 위해서다.
     if (toLocation.route === toRoute) {
@@ -3818,6 +3842,7 @@ internal class KakaoGuideController(
     handler.removeCallbacks(expireRoadName)
     handler.postDelayed(expireRoadName, 10_100)
     updatePanel()
+    watchTrafficCheck()
   }
 
   override fun guidanceDidUpdateRouteGuide(guidance: KNGuidance, routeGuide: KNGuide_Route) {
