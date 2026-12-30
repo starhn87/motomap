@@ -361,7 +361,7 @@ internal class GuideJunctionPicture(private val popup: ViewGroup) {
   }
 }
 
-private class GuidePictureLayoutChange(private val margins: Boolean = false) {
+internal class GuidePictureLayoutChange(private val margins: Boolean = false) {
   private var owner: View? = null
   private var baseline = 0 to 0
   private var last = 0 to 0
@@ -409,6 +409,38 @@ private class GuidePictureLayoutChange(private val margins: Boolean = false) {
     return true
   }
 }
+
+/** SDK가 오른쪽 위 끝에 붙이는 신호등과 주차장 층 버튼. 앱의 막대, 검색·주유 버튼, 속도 표지를 피해 옮긴다. */
+internal class GuideTopRightView(private val view: View) {
+  private val horizontal = GuidePictureTranslation(View.TRANSLATION_X)
+  private val vertical = GuidePictureTranslation()
+  private val location = IntArray(2)
+
+  fun place(rail: GuideScreenBounds, slot: GuideScreenBounds, controls: List<GuideScreenBounds>, clearance: Float) {
+    if (!view.isShown || view.width <= 0 || view.height <= 0) {
+      horizontal.clear()
+      vertical.clear()
+      return
+    }
+    view.getLocationOnScreen(location)
+    val x = location[0] - view.translationX + horizontal.base(view)
+    val y = location[1] - view.translationY + vertical.base(view)
+    val sdk = GuideScreenBounds(x, y, x + view.width, y + view.height)
+    val frame = topRightFrame(sdk, rail, slot, controls, clearance)
+    horizontal.moveBy(view, frame.left - location[0])
+    vertical.moveBy(view, frame.top - location[1])
+  }
+}
+
+/** 크기를 지키며 막대 왼쪽에서 [controls]를 피한 가장 오른쪽 자리. 없으면 SDK 자리에 둔다. */
+internal fun topRightFrame(
+  sdk: GuideScreenBounds,
+  rail: GuideScreenBounds,
+  slot: GuideScreenBounds,
+  controls: List<GuideScreenBounds>,
+  clearance: Float,
+): GuideScreenBounds = landscapeJunctionPicture(sdk, GuideScreenBounds(0f, slot.top, rail.right, slot.bottom), rail, controls, clearance,
+  GuidePictureSize((sdk.right - sdk.left).toInt(), (sdk.bottom - sdk.top).toInt()))?.frame ?: sdk
 
 // SDK가 다시 설정한 위치는 기준 위치로 사용하고, 마지막에 더한 이동만 회수한다.
 internal class GuidePictureTranslation(private val property: Property<View, Float> = View.TRANSLATION_Y) {
