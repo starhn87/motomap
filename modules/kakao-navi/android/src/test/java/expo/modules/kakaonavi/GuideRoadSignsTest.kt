@@ -1,0 +1,80 @@
+package expo.modules.kakaonavi
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GuideRoadSignsTest {
+  private class Event
+
+  @Test
+  fun keepsTheSignWhileTheSdkBrieflySendsAGuideWithoutIt() {
+    val hold = RoadEventHold<Event>()
+    val event = Event()
+    assertSame(event, hold.next(event) { true })
+    // 경로 갱신 직후의 빈 안내. 지점은 아직 앞에 있다.
+    repeat(5) { assertSame(event, hold.next(null) { true }) }
+    // 유지한 값이 화면에서 다시 읽혀도 SDK가 준 것으로 치지 않는다.
+    assertSame(event, hold.next(event) { true })
+    val renewed = Event()
+    assertSame(renewed, hold.next(renewed) { false })
+  }
+
+  @Test
+  fun removesTheSignAsSoonAsThePlaceIsPassedOrLeavesTheRoute() {
+    val hold = RoadEventHold<Event>()
+    val event = Event()
+    hold.next(event) { true }
+    assertNull(hold.next(null) { false })
+    // 지난 표지는 다시 살아나지 않는다.
+    assertNull(hold.next(null) { true })
+    // 유지하던 표지도 다음 위치에서 지나면 내린다.
+    hold.next(event) { true }
+    hold.next(null) { true }
+    assertNull(hold.next(event) { false })
+  }
+
+  @Test
+  fun stacksSimultaneousSignsWithoutOverlap() {
+    val frames = roadSignFrames(3, 314f, 560f, 48, 8, row = false)
+    assertEquals(GuideScreenBounds(266f, 512f, 314f, 560f), frames[0])
+    frames.zipWithNext { lower, upper -> assertTrue(upper.bottom + 8f <= lower.top) }
+    // 가로에서는 위쪽 속도 표지에 닿지 않게 한 줄로 놓는다.
+    val row = roadSignFrames(3, 586f, 304f, 48, 8, row = true)
+    assertTrue(row.all { it.bottom == 304f && it.top == 256f })
+    row.zipWithNext { right, left -> assertTrue(left.right + 8f <= right.left) }
+  }
+
+  @Test
+  fun movesTheDescriptionClearOfTheShortcutRailAndSigns() {
+    // 360x640dp 세로 화면. SDK는 설명 창을 회전 카드 바로 아래 오른쪽 끝에 둔다.
+    val sdk = GuideScreenBounds(136f, 104f, 360f, 304f)
+    val fuel = GuideScreenBounds(300f, 90f, 348f, 138f)
+    val rail = GuideScreenBounds(322f, 40f, 360f, 556f)
+    val signs = roadSignFrames(2, 314f, 480f, 48, 8, row = false)
+    val card = GuideScreenBounds(12f, 36f, 224f, 100f)
+    val frame = landscapeJunctionPicture(sdk, GuideScreenBounds(0f, 40f, 360f, 556f), rail, signs + fuel + card, 8f,
+      GuidePictureSize(224, 200))!!.frame
+    assertEquals(224f, frame.right - frame.left)
+    assertEquals(200f, frame.bottom - frame.top)
+    for (other in signs + fuel + card + rail) {
+      assertTrue(frame.right <= other.left || frame.left >= other.right || frame.bottom <= other.top || frame.top >= other.bottom)
+    }
+  }
+
+  @Test
+  fun keepsTheSignalClearOfTheFuelButtonAndRail() {
+    val rail = GuideScreenBounds(322f, 40f, 360f, 556f)
+    val slot = GuideScreenBounds(324f, 40f, 348f, 556f)
+    val fuel = GuideScreenBounds(300f, 90f, 348f, 138f)
+    val card = GuideScreenBounds(12f, 36f, 224f, 100f)
+    val next = GuideScreenBounds(12f, 100f, 148f, 144f)
+    val frame = topRightFrame(GuideScreenBounds(186f, 105f, 355f, 139f), rail, slot, listOf(fuel, card, next), 8f)
+    assertEquals(169f, frame.right - frame.left)
+    for (other in listOf(fuel, card, next, rail)) {
+      assertTrue(frame.right <= other.left || frame.left >= other.right || frame.bottom <= other.top || frame.top >= other.bottom)
+    }
+  }
+}

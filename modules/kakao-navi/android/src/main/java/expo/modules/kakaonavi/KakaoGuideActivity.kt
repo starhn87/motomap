@@ -79,6 +79,7 @@ import com.kakaomobility.knsdk.guidance.knguidance.locationguide.KNGuide_Locatio
 import com.kakaomobility.knsdk.guidance.knguidance.routeguide.KNGuide_Route
 import com.kakaomobility.knsdk.guidance.knguidance.routeguide.objects.KNDirection
 import com.kakaomobility.knsdk.guidance.knguidance.routeguide.objects.KNMultiRouteInfo
+import com.kakaomobility.knsdk.guidance.knguidance.routeguide.objects.KNRoadEvent
 import com.kakaomobility.knsdk.guidance.knguidance.safetyguide.KNGuide_Safety
 import com.kakaomobility.knsdk.guidance.knguidance.safetyguide.objects.KNSafety
 import com.kakaomobility.knsdk.guidance.knguidance.voiceguide.KNGuide_Voice
@@ -93,6 +94,7 @@ import com.kakaomobility.knsdk.ui.view.KNMarqueeTextView
 import com.kakaomobility.knsdk.map.uicustomsupport.renewal.theme.base.KNMapRouteTheme
 import com.kakaomobility.knsdk.ui.component.KNComponentCurPositionView
 import com.kakaomobility.knsdk.ui.component.KNComponentMapViewDelegate
+import com.kakaomobility.knsdk.ui.component.KNComponentPopupInfoView
 import com.kakaomobility.knsdk.ui.component.KNComponentSignView
 import com.kakaomobility.knsdk.ui.component.MapViewCameraMode
 import com.kakaomobility.knsdk.ui.view.KNNaviView_GuideStateDelegate
@@ -146,6 +148,10 @@ internal const val TURN_LABEL_RESUME_FADE = .3f
 private const val NEXT_TURN_DELAY_MS = 205L
 private const val NEXT_TURN_DURATION_MS = 140L
 private const val LANE_FOOTER_GAP_DP = 12
+/** 돌발 표지와 차로, 하단 바, 교통 막대, 확대·축소 버튼 사이의 간격. */
+private const val ROAD_SIGN_CLEARANCE_DP = 8
+/** SDK가 돌발 표지를 켜는 가장 먼 거리. 전용도로에서 2.1km, 그 밖의 도로에서는 1.1km다. */
+private const val ROAD_EVENT_RANGE_M = 2_100
 private const val TURN_SEARCHING_TEXT = "경로 재탐색 중"
 private const val TURN_OFF_ROUTE_TEXT = "경로 이탈"
 private const val TURN_UNNAMED_TEXT = "다음 지점"
@@ -1022,6 +1028,13 @@ internal class KakaoGuideController(
   private var trafficStart: KNLocation? = null
   private val expireTraffic = Runnable { updateTraffic() }
   private var nativeControls = emptyList<View>()
+  private var roadSigns: GuideRoadSigns? = null
+  private var infoPopup: KNComponentPopupInfoView? = null
+  private val infoHorizontal = GuidePictureTranslation(View.TRANSLATION_X)
+  private val infoVertical = GuidePictureTranslation(View.TRANSLATION_Y)
+  private val infoSize = GuidePictureLayoutChange()
+  private val infoContentSize = GuidePictureLayoutChange()
+  private var topRightViews = emptyList<GuideTopRightView>()
   private var speedLabel: TextView? = null
   private var speedSigns = emptyList<View>()
   private var speedDocked = false
@@ -1119,6 +1132,7 @@ internal class KakaoGuideController(
       if (overlay.translationY != offset) overlay.translationY = offset
     }
     val landscape = naviView != null && naviView.width > naviView.height
+    val signFrames = placeRoadSigns(landscape)
     vehicleScale.update(naviView?.takeIf { landscape }?.mapComponent?.mapView?.userLocation)
     val fuel = rnPanel?.portraitFuelBounds(includeCovered = true)
     val fuelTravel = rnPanel?.portraitFuelBounds(includeCovered = true, reserveTravel = true)
@@ -1134,7 +1148,7 @@ internal class KakaoGuideController(
     val vehicle = viewport?.let { junctionVehicleBounds() }
     val shortcuts = viewport?.let(::landscapeLookupBounds)
     val alignedLane = if (viewport != null && vehicle != null) {
-      layoutLandscapeLane(lane, viewport, vehicle.centerX, shortcuts, railSlot)
+      layoutLandscapeLane(lane, viewport, vehicle.centerX, shortcuts, signFrames.lastOrNull() ?: railSlot)
     } else {
       laneHorizontal.clear()
       null
@@ -1168,8 +1182,15 @@ internal class KakaoGuideController(
     } else if (railSlot != null && turn != null) {
       val heldHeight = rail?.takeIf { keepRailLayout }?.let { it.layoutParams.height - 2 * it.markerOutset }
       junctionReservation(railSlot, railControls, heldHeight, rail?.markerOutset ?: 0, turn, fuel, driveFuel, direction, vehicle,
-        alignedLane, shortcuts)
+        alignedLane, shortcuts, signFrames)
     } else null
+    if (railSlot != null) {
+      val controls = listOfNotNull(fuel?.button, visibleTurnCardBounds(turn?.takeIf { showTurn }),
+        nextTurnCardBounds().takeIf { showTurn && !isBrowsingMap() }, visibleSpeedNumberBounds(), shortcuts) +
+        speedSigns.flatMap(::visibleSpeedSignBounds) + signFrames
+      if (placeInfoPopup(railSlot, controls, alignedLane)) return@OnPreDrawListener false
+      topRightViews.forEach { it.place(railWithEdge(railSlot), railSlot, controls, dp(8).toFloat()) }
+    }
     // SDK의 이전 크기가 표시되기 전에 그림과 닫기 버튼을 함께 배치한다.
     if (junctionPicture?.place(junction) == true) return@OnPreDrawListener false
     val initialTurnLayoutPending = trafficLayoutSlot == null && showTurn && turn != null && turn.height <= 0
@@ -1219,8 +1240,8 @@ internal class KakaoGuideController(
       clearDirectionTranslation()
       return if (viewport == null) turn?.let { directionPopupReservation(it, railFuel) } else null
     }
-    if (!verified) {
-      // 지도 위에도 같은 현재 회전이 표시되므로 데이터가 비면 함께 가린다.
+    if (!verified || infoPopupBounds() != null) {
+      // 지도 위에도 같은 현재 회전이 표시되므로 데이터가 비면 함께 가린다. 설명 창의 글과도 겹치지 않게 한다.
       directionOpacity.apply(popup, -directionOpacity.base(popup))
       return if (viewport == null) turn?.let { directionPopupReservation(it, railFuel) } else landscapeDirectionBounds(popup)
     }
@@ -1345,6 +1366,7 @@ internal class KakaoGuideController(
     vehicle: GuideScreenBounds?,
     lane: GuideScreenBounds?,
     shortcuts: GuideScreenBounds?,
+    signs: List<GuideScreenBounds>,
   ): GuideJunctionPlacement? {
     val picture = junctionPicture ?: return null
     val parent = picture.parent ?: return null
@@ -1374,7 +1396,7 @@ internal class KakaoGuideController(
         right = viewport.right - parent.paddingRight, bottom = bottom)
       // 막대가 오른쪽에서 들어오는 범위까지 그림과 닫기 버튼을 피한다.
       val sweptRail = occupiedRail(reserved)?.copy(right = viewport.right)
-      val plan = placePortraitJunctionBesideRail(preferred, safe, sweptRail, listOfNotNull(fuel?.button), clearance,
+      val plan = placePortraitJunctionBesideRail(preferred, safe, sweptRail, listOfNotNull(fuel?.button) + signs, clearance,
         picture.minimumArtworkSize())
       return GuideJunctionPlacement(plan, reserved)
     }
@@ -1383,11 +1405,64 @@ internal class KakaoGuideController(
     val safe = GuideScreenBounds(viewport.left + parent.paddingLeft, maxOf(viewport.top + parent.paddingTop, rail.top),
       viewport.right - parent.paddingRight, viewport.bottom - parent.paddingBottom - dp(footer) - clearance)
     val controls = listOfNotNull(visibleSpeedNumberBounds(), visibleTurnCardBounds(turn),
-      nextTurnCardBounds(), direction, vehicle, lane, shortcuts) +
+      nextTurnCardBounds(), direction, vehicle, lane, shortcuts) + signs +
         speedSigns.flatMap(::visibleSpeedSignBounds) +
         bottomOverlays.filterNot { it === laneGuide }.mapNotNull { visiblePictureBounds(it) }
     return GuideJunctionPlacement(landscapeJunctionPicture(sdk, safe, occupiedRail(), controls, clearance,
       picture.minimumArtworkSize()))
+  }
+
+  /** 교통 막대와 그 오른쪽 여백. 둘러보기에서는 막대가 없지만 돌아올 때 움직이지 않도록 같은 자리를 비운다. */
+  private fun railWithEdge(slot: GuideScreenBounds) =
+    slot.copy(left = slot.left - (traffic?.markerOutset ?: 0), right = slot.right + dp(TRAFFIC_RAIL_SIDE_INSET_DP))
+
+  /** 교차로 그림이 아니라 돌발 정보처럼 글로 된 SDK 설명 창이 떠 있을 때의 자리. 위쪽 상태 바 여백은 뺀다. */
+  private fun infoPopupBounds(): GuideScreenBounds? =
+    visiblePictureBounds(infoPopup?.findViewById(NaviResources.id.popup_info_constraint_layout))
+      ?.takeIf { arrival == null && junctionPicture?.isShowingArtwork() != true }
+
+  /**
+   * 돌발 표지를 누르면 뜨는 SDK 설명 창을 막대와 표지, 앱 버튼을 피해 옮긴다. 자리가 모자라면 SDK의 가장 작은 크기까지
+   * 줄이고, 그래도 없으면 차로만 덮는다. 크기가 바뀌면 true다.
+   */
+  private fun placeInfoPopup(
+    slot: GuideScreenBounds,
+    controls: List<GuideScreenBounds>,
+    lane: GuideScreenBounds?,
+  ): Boolean {
+    val popup = infoPopup ?: return false
+    val container = popup.findViewById<View>(NaviResources.id.popup_info_constraint_layout)
+    val card = infoPopupBounds()
+    if (card == null || container == null) {
+      infoHorizontal.clear()
+      infoVertical.clear()
+      return infoSize.clear() or infoContentSize.clear()
+    }
+    val rail = railWithEdge(slot)
+    val safe = GuideScreenBounds(0f, slot.top, rail.right, slot.bottom)
+    val original = infoSize.original(container)
+    val left = card.left + infoHorizontal.base(popup) - popup.translationX
+    val top = card.top + infoVertical.base(popup) - popup.translationY
+    // 오른쪽에 붙은 창이라 줄어든 폭만큼 왼쪽이 밀려 있다.
+    val sdk = GuideScreenBounds(card.right - card.left + left - original.first, top, card.right - card.left + left, top + original.second)
+    val smallest = popup.resources.getDimensionPixelSize(NaviResources.dimen.size_224)
+    val minimum = GuidePictureSize(minOf(smallest, original.first), minOf(smallest, original.second))
+    val gap = dp(8).toFloat()
+    // 차로까지 피할 수 없으면 차로와 자차를 덜 가리도록 가장 작은 창을 쓴다.
+    val small = sdk.copy(left = sdk.right - minimum.width, bottom = sdk.top + minimum.height)
+    val plan = landscapeJunctionPicture(sdk, safe, rail, controls + listOfNotNull(lane), gap, minimum)
+      ?: landscapeJunctionPicture(small, safe, rail, controls, gap, minimum)?.copy(artworkSize = minimum)
+    val size = plan?.artworkSize
+    // SDK는 창과 그 안의 내용에 같은 크기를 따로 넣는다. 창만 줄이면 글과 확인 버튼이 잘린다.
+    val content = (container as? ViewGroup)?.getChildAt(0)
+    val resized = if (size != null) infoSize.apply(container, size.width, size.height) or
+      (content != null && infoContentSize.apply(content, size.width, size.height))
+      else infoSize.clear() or infoContentSize.clear()
+    if (resized) return true
+    val frame = plan?.frame ?: sdk
+    infoHorizontal.moveBy(popup, frame.left - card.left)
+    infoVertical.moveBy(popup, frame.top - card.top)
+    return false
   }
 
   private fun visibleSpeedNumberBounds(): GuideScreenBounds? {
@@ -1447,6 +1522,39 @@ internal class KakaoGuideController(
       if (toast.translationY != offset) toast.translationY = offset
     }
     sdkNotices.update(nativeInfoView, nativeToastView, panelReady && panel?.expanded != true)
+  }
+
+  /** 돌발 표지를 하단 바 위, 교통 막대 왼쪽에 둔다. 차로가 나타나도 움직이지 않게 세로에서는 그 자리를 늘 비운다. */
+  private fun placeRoadSigns(landscape: Boolean): List<GuideScreenBounds> {
+    val signs = roadSigns ?: return emptyList()
+    if (arrival != null || isSafetyScreen()) {
+      signs.hide()
+      return emptyList()
+    }
+    val rail = traffic ?: return emptyList()
+    val slot = trafficRailSlot(rail) ?: return emptyList()
+    val gap = dp(ROAD_SIGN_CLEARANCE_DP)
+    // 둘러보기에서는 막대 대신 더 넓은 확대·축소 버튼이 같은 쪽에 놓인다.
+    val right = if (isBrowsingMap()) slot.right - dp(48) else slot.left - rail.markerOutset
+    val bottom = if (landscape) slot.bottom
+      else slot.bottom + dp(8) - dp(LANE_FOOTER_GAP_DP + LANE_HEIGHT_DP) - gap
+    return signs.place(right - gap, bottom, application.resources.displayMetrics.density, row = landscape)
+  }
+
+  private fun syncRoadSigns() {
+    roadSigns?.sync { event -> roadEventDistance(event)?.let { it <= ROAD_EVENT_RANGE_M } == true }
+    // SDK는 지점을 지나도 설명 창을 닫지 않는다.
+    infoPopup?.let { popup ->
+      if (popup.roadEvent?.let { roadEventDistance(it) == null } == true) popup.roadEvent = null
+    }
+  }
+
+  /** 활성 경로에서 돌발 지점까지 남은 m. 지났거나 경로에 없으면 null이다. 경로가 바뀌면 새 객체로 오므로 종류와 좌표로 찾는다. */
+  private fun roadEventDistance(event: KNRoadEvent): Int? {
+    val route = guidance?.takeIf { arrival == null }?.let(::activeRoute) ?: return null
+    val now = android.os.SystemClock.elapsedRealtime()
+    return route.roadEventList().orEmpty().filter { it.code == event.code && it.pos == event.pos }
+      .firstNotNullOfOrNull { turnState.distance(route, route.remainDistFromLocation(it.location), now) }
   }
 
   private fun sizeLaneGuide(lane: View) {
@@ -1688,6 +1796,7 @@ internal class KakaoGuideController(
       ?: routeTurnGuide(current)?.takeIf { turnDistance(it) != null } ?: return
     // 화살표와 거리도 같은 지시로 맞춘 뒤 문구를 바꾼다.
     view?.guidanceDidUpdateRouteGuide(engine, guide)
+    syncRoadSigns()
     setTurnGuide(guide)
     updateDirectionBanner()
   }
@@ -2367,6 +2476,12 @@ internal class KakaoGuideController(
       }
     }
     root.viewTreeObserver.addOnPreDrawListener(keepNativeControlsHidden)
+    roadSigns = GuideRoadSigns(naviView)
+    infoPopup = naviView.findViewById(NaviResources.id.component_popup_info)
+    topRightViews = listOfNotNull(
+      naviView.findViewById<View>(NaviResources.id.component_traffic_light),
+      naviView.findViewById<View>(NaviResources.id.component_parkinglot_button),
+    ).map(::GuideTopRightView)
     nativeControls = listOfNotNull(
       naviView.bottomComponent,
       naviView.bottomMenuComponent,
@@ -2375,6 +2490,8 @@ internal class KakaoGuideController(
       naviView.findViewById<View>(NaviResources.id.component_around_menu),
       naviView.findViewById<View>(NaviResources.id.component_zoom),
       naviView.findViewById<View>(NaviResources.id.component_mapmode),
+      // 고속도로 모드로 바꾸는 버튼. 앱은 이 모드를 쓰지 않는데 하단 바 자리에 나타난다.
+      naviView.findViewById<View>(NaviResources.id.component_highway_mode),
       // 도착 뒤 화면을 다시 만들면 SDK가 안전운행 상태로 시작하면서 이 교통정보 버튼을 켠다.
       naviView.findViewById<View>(NaviResources.id.component_traffic),
     )
@@ -3449,6 +3566,13 @@ internal class KakaoGuideController(
     view = null
     guideRoot = null
     nativeControls = emptyList()
+    roadSigns = null
+    infoHorizontal.clear()
+    infoVertical.clear()
+    infoSize.clear()
+    infoContentSize.clear()
+    topRightViews = emptyList()
+    infoPopup = null
   }
 
   private fun release() {
@@ -3686,6 +3810,7 @@ internal class KakaoGuideController(
       turnState.positionUpdated(route, route.remainDistFromLocation(here), locationGuide.gpsMatched?.valid == true,
         offset, gps.timestamp.timeInMillis)
     }
+    syncRoadSigns()
     handler.removeCallbacks(expireTraffic)
     handler.postDelayed(expireTraffic, 10_100)
     roadName.update(locationGuide.location?.roadName, gps.pos.x.toDouble(), gps.pos.y.toDouble(), arrival != null)
@@ -3704,7 +3829,10 @@ internal class KakaoGuideController(
       turnState.guideReceived(primary, here?.let(primary::remainDistFromLocation))
     }
     val turnGuide = if (isTurn(routeGuide.curDirection)) withUsableNext(routeGuide) else routeTurnGuide(routeGuide) ?: routeGuide
-    if (arrival == null && !isSafetyScreen()) view?.guidanceDidUpdateRouteGuide(guidance, turnGuide)
+    if (arrival == null && !isSafetyScreen()) {
+      view?.guidanceDidUpdateRouteGuide(guidance, turnGuide)
+      syncRoadSigns()
+    }
     setTurnGuide(turnGuide)
     updateDirectionBanner()
     updatePanel()
