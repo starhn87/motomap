@@ -77,4 +77,8 @@ class GuideRoadSignsTest {
       assertTrue(frame.right <= other.left || frame.left >= other.right || frame.bottom <= other.top || frame.top >= other.bottom)
     }
   }
+
+  @Test fun hidesTheKindsWithoutAPicture() {
+    assertEquals(listOf(0, 1, 2, 3, 5), (-1..7).filter(::hasRoadSign))
+  }
 }

@@ -7,6 +7,9 @@ import com.kakaomobility.knsdk.R as NaviResources
 
 private const val ROAD_SIGN_GAP_DP = 8
 
+/** SDK가 삼각 표지 그림을 가진 종류: 사고(0, 2), 공사(1), 통제(3), 날씨(5). */
+internal fun hasRoadSign(code: Int): Boolean = code in 0..3 || code == 5
+
 /** 보이는 표지를 오른쪽 아래부터 놓는다. 세로 화면은 위로 쌓고, 낮은 가로 화면([row])은 왼쪽으로 늘어놓는다. */
 internal fun roadSignFrames(count: Int, right: Float, bottom: Float, size: Int, gap: Int, row: Boolean): List<GuideScreenBounds> =
   List(count) { index ->
@@ -68,6 +71,7 @@ internal class GuideRoadSigns(navi: View) {
 
   /** [ahead]는 활성 경로에 같은 지점이 남아 있고 아직 지나지 않았는지다. */
   fun sync(ahead: (KNRoadEvent) -> Boolean) {
-    yugo?.let { it.roadEvent = hold.next(it.roadEvent, ahead) }
+    // SDK에 그림이 없는 종류는 흰 빈칸으로 나오므로 보이지 않는다.
+    yugo?.let { it.roadEvent = hold.next(it.roadEvent, ahead)?.takeIf { event -> hasRoadSign(event.code) } }
   }
 }
