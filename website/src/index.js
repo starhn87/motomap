@@ -87,14 +87,14 @@ function legalPage(type, preview = false) {
     <meta name="description" content="모토맵 ${title}" />
     <meta property="og:title" content="${title}: 모토맵" />
     <meta property="og:description" content="모토맵 ${title}" />
-    <meta property="og:image" content="https://motomap.kr/og.png?v=20261229" />
+    <meta property="og:image" content="https://motomap.kr/og.png?v=20261230" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="검은 배경 위 흰색 바이크 아이콘" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${title}: 모토맵" />
     <meta name="twitter:description" content="모토맵 ${title}" />
-    <meta name="twitter:image" content="https://motomap.kr/og.png?v=20261229" />
+    <meta name="twitter:image" content="https://motomap.kr/og.png?v=20261230" />
     <link rel="canonical" href="https://motomap.kr${canonicalPath}" />
     <link rel="icon" type="image/png" sizes="256x256" href="/favicon.png?v=20261229" />
     <link rel="stylesheet" href="/styles.css" />
@@ -201,14 +201,14 @@ async function sharedContentPage(kind, encodedId, env) {
     <meta name="apple-itunes-app" content="app-id=${APP_STORE_ID}, app-argument=${canonicalUrl}" />
     <meta property="og:title" content="${title}: 모토맵" />
     <meta property="og:description" content="${description}" />
-    <meta property="og:image" content="https://motomap.kr/og.png?v=20261229" />
+    <meta property="og:image" content="https://motomap.kr/og.png?v=20261230" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="검은 배경 위 흰색 바이크 아이콘" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${title}: 모토맵" />
     <meta name="twitter:description" content="${description}" />
-    <meta name="twitter:image" content="https://motomap.kr/og.png?v=20261229" />
+    <meta name="twitter:image" content="https://motomap.kr/og.png?v=20261230" />
     <link rel="canonical" href="${canonicalUrl}" />
     <link rel="icon" type="image/png" sizes="256x256" href="/favicon.png?v=20261229" />
     <link rel="stylesheet" href="/styles.css" />
@@ -252,14 +252,14 @@ function maintenancePage() {
     <meta name="robots" content="noindex, nofollow" />
     <meta property="og:title" content="운영 일시 중단: 모토맵" />
     <meta property="og:description" content="준비가 늦어져 죄송합니다. 모토맵은 2026년 10월 중 운영을 재개하겠습니다." />
-    <meta property="og:image" content="https://motomap.kr/og.png?v=20261229" />
+    <meta property="og:image" content="https://motomap.kr/og.png?v=20261230" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="검은 배경 위 흰색 바이크 아이콘" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="운영 일시 중단: 모토맵" />
     <meta name="twitter:description" content="준비가 늦어져 죄송합니다. 모토맵은 2026년 10월 중 운영을 재개하겠습니다." />
-    <meta name="twitter:image" content="https://motomap.kr/og.png?v=20261229" />
+    <meta name="twitter:image" content="https://motomap.kr/og.png?v=20261230" />
     <link rel="canonical" href="https://motomap.kr/" />
     <link rel="icon" type="image/png" sizes="256x256" href="/favicon.png?v=20261229" />
     <link rel="stylesheet" href="/styles.css" />
