@@ -443,11 +443,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     refreshHere: refreshGasHere,
   } = useGasLayer({ active: gasMode && gasAllowed, prod: premiumGasOnly ? 'B034' : 'B027', mapCenter, mapReady, screenWidth, screenHeight });
 
-  const { data: supabasePlaces } = usePlaces(
-    activeFilter,
-    mapCenter,
-    !gasMode && !showRiderShares,
-  );
+  const { data: supabasePlaces } = usePlaces(activeFilter, !gasMode && !showRiderShares);
   const { data: operationalStatuses = EMPTY_OPERATIONAL_STATUSES } = usePlaceOperationalStatuses(isMapFocused);
   const selectedPlaceClosed = !!selectedPlace && operationalStatuses[selectedPlace.id] === 'temporarily_closed';
   const { data: sharedGeneralPlaces = EMPTY_MARKER_LIST } = useSharedGeneralPlaces(

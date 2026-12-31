@@ -111,13 +111,13 @@ export default function PreviewMap({
   });
 
   // 경로 주변의 등록 장소·즐겨찾기 — "가는 길에 들를 곳"을 미리보기에서 보여준다.
-  // 첫 프레임도 목적지 주변만 조회하고, 카메라가 멈추면 실제 화면 창으로 갱신한다.
+  // 카메라가 멈추면 실제 화면 창 안의 장소만 남긴다.
   const [mapCenter, setMapCenter] = useState<MapCenter>(() => ({
     latitude: goal.latitude,
     longitude: goal.longitude,
     zoom: 12,
   }));
-  const { data: nearbyPlaces } = usePlaces(null, mapCenter, true);
+  const { data: nearbyPlaces } = usePlaces();
   const { data: favorites } = useFavorites();
   // 도착지가 등록 장소면 주변 조회가 늦거나 실패해도 그 장소를 따로 찾아 등록 마커로 그린다.
   const goalNearby = goal.placeId ? nearbyPlaces?.find((place) => place.id === goal.placeId) : undefined;

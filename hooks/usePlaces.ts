@@ -1,12 +1,10 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
-import { fetchNearbyPlaces, fetchAllPlaces } from '@/lib/api/places';
+import { fetchNearbyPlaces } from '@/lib/api/places';
+import { placeCatalogQuery } from '@/lib/placeCatalog';
 import type { Place, PlaceCategory } from '@/types';
 import { regionOf } from '@/lib/region';
-import {
-  mapRenderWindowRadius,
-  type MapCenter,
-} from '@/lib/mapWindow';
 
 export {
   isInMapRenderWindow,
@@ -15,60 +13,14 @@ export {
   type MapCenter,
 } from '@/lib/mapWindow';
 
-// 줌 레벨 → 반경(m) 변환
-// 줌 레벨이 높을수록(확대) 반경 작게, 낮을수록(축소) 반경 크게
-function zoomToRadius(zoom: number): number {
-  // 줌 10 → ~39km, 줌 14 → ~2.4km, 줌 18 → ~0.2km
-  return Math.round(40000000 / Math.pow(2, zoom));
-}
-
-// 실제 화면 창이 이보다 넓으면 거대한 거리 연산 대신 작은 현재 장소 테이블을 한 번 읽는다.
-const ALL_PLACES_RADIUS_THRESHOLD_M = 195_000;
-const MAX_FALLBACK_RADIUS_M = 150_000;
-
-function snap(value: number, step: number): number {
-  return Number((Math.round(value / step) * step).toFixed(6));
-}
-
-export function usePlaces(
-  category?: PlaceCategory | null,
-  center?: MapCenter | null,
-  enabled = true,
-) {
-  // 실제 화면의 모서리를 포함하는 원에 50% windowing 여유를 더한다. region 이
-  // 아직 없는 첫 프레임만 줌 추정치를 사용한다.
-  const snappedZoom = center ? Math.round(center.zoom * 2) / 2 : null;
-  const fallbackRadius =
-    snappedZoom !== null
-      ? Math.min(zoomToRadius(snappedZoom), MAX_FALLBACK_RADIUS_M)
-      : 100_000;
-  const baseRadius = center ? (mapRenderWindowRadius(center) ?? fallbackRadius) : fallbackRadius;
-
-  // 좌표를 원값 그대로 캐시 키에 넣으면 지도를 조금만 움직여도 매번 RPC가
-  // 실행된다. window 반경의 1/4 격자로 스냅해 인접 이동은 캐시를 재사용한다.
-  const grid = baseRadius / 4;
-  const lat = center ? snap(center.latitude, grid / 111_000) : null;
-  const lng = center ? snap(center.longitude, grid / 88_000) : null;
-  // 스냅으로 중심이 최대 격자 반 칸 어긋나므로 RPC 반경에 30%를 더한다.
-  const radius = Math.round(baseRadius * 1.3);
-  const fetchAll = lat === null || lng === null || radius >= ALL_PLACES_RADIUS_THRESHOLD_M;
-
-  return useQuery({
-    queryKey: fetchAll
-      ? ['places', 'all', category]
-      : ['places', lat, lng, radius, category],
-    queryFn: () =>
-      fetchAll
-        ? fetchAllPlaces(category)
-        : fetchNearbyPlaces({
-            latitude: lat,
-            longitude: lng,
-            radiusMeters: radius,
-            category,
-          }),
-    placeholderData: (prev) => prev,
-    enabled,
-  });
+/** 등록 장소 전체에서 카테고리만 거른다. 지도 범위는 각 지도가 화면 창으로 거르므로 옮겨도 서버를 부르지 않는다. */
+export function usePlaces(category?: PlaceCategory | null, enabled = true) {
+  const { data } = useQuery({ ...placeCatalogQuery, enabled });
+  const places = useMemo(
+    () => (category ? data?.filter((place) => place.category === category) : data),
+    [data, category],
+  );
+  return { data: places };
 }
 
 /**
@@ -103,8 +55,7 @@ export interface RecommendedPlaces {
 // 추천 목적지 — 기존 장소 DB를 재사용 (새로 등록된 곳 + 고평점)
 export function useRecommendedPlaces(region?: string | null) {
   return useQuery({
-    queryKey: ['places', 'recommended'],
-    queryFn: () => fetchAllPlaces(null),
+    ...placeCatalogQuery,
     select: (places: Place[]): RecommendedPlaces => {
       const counts: Record<string, number> = {};
       for (const p of places) {

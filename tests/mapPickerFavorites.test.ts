@@ -74,7 +74,7 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
     },
     '@/components/map/PlaceMarkerTransition': { __esModule: true, default: 'Transition', SelectedPoiMarker: 'SelectedPoiMarker' },
     '@/assets/images/markers/general.png': 'pin',
-    '@/hooks/usePlaces': { usePlaces: (_c: any, center: any, enabled: boolean) => { placeQueries.push({ center, enabled }); return { data: enabled ? registered : undefined }; }, isInMapRenderWindow: () => true },
+    '@/hooks/usePlaces': { usePlaces: (_c: any, enabled: boolean) => { placeQueries.push({ enabled }); return { data: enabled ? registered : undefined }; }, isInMapRenderWindow: () => true },
     '@/hooks/usePlaceOperationalStatus': { usePlaceOperationalStatuses: () => ({ data: {} }) },
     '@/components/map/RegisteredPlaceMarkers': { __esModule: true, default: 'Registered', PLACE_MARKER_GLOBAL_Z_INDEX: 1, markerCaption: (name: string) => name, markerCaptionColors: () => ({}) },
     'react-native-gesture-handler': { GestureHandlerRootView: 'GestureRoot' },
@@ -164,7 +164,7 @@ test('지도에서 선택에도 메인 지도처럼 등록(바이크 특화) 장
   const f = setup(), map = f.all('Map')[0];
   map.props.ref.current = { coordinateToScreen: async () => ({ isValid: true, screenX: 120, screenY: 200 }) };
   map.props.onInitialized(); await f.flush();
-  assert(f.placeQueries.some(q => q.enabled && q.center), '열자마자 초기 카메라 범위로 조회');
+  assert(f.placeQueries.some(q => q.enabled), '열자마자 등록 장소를 조회');
   const layer = f.all('Registered')[0];
   assert.deepEqual(layer.props.places.map((p: any) => p.id), ['repair']);
   assert(f.all('Pressable').some(node => node.props.accessibilityLabel === '바이크 정비소, 장소 선택'));

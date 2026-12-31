@@ -85,7 +85,7 @@ async function resolveRows(rows: RidingGuideRow[]): Promise<RidingGuide[]> {
   ];
 
   const [registeredPlaces, generalResult] = await Promise.all([
-    fetchAllPlaces(null),
+    fetchAllPlaces(),
     generalIds.length > 0
       ? supabase
           .from('general_places')

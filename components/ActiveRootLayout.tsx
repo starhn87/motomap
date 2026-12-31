@@ -45,6 +45,7 @@ import { registerGuideEvents } from '@/lib/guideEvents';
 import { setupNotificationTapHandling } from '@/lib/push';
 import { startPushTokenSync } from '@/lib/pushTokens';
 import { queryClient } from '@/lib/queryClient';
+import { restorePlaceCatalog } from '@/lib/placeCatalog';
 import { checkStartupNotices } from '@/lib/updateCheck';
 import { getKakaoNaviCapabilities } from '@/modules/kakao-navi';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -73,6 +74,9 @@ if (sentryDsn) {
     api_contract_version: String(releaseContext.api_contract_version),
   });
 }
+
+// 저장소는 비동기로 읽힌다. 첫 지도가 열리기 전에 끝나도록 화면을 그리기 전에 시작한다.
+void restorePlaceCatalog(queryClient);
 
 function AppHeader({ title, colorScheme, glass = false }: { title: string; colorScheme: 'light' | 'dark'; glass?: boolean }) {
   const insets = useSafeAreaInsets();

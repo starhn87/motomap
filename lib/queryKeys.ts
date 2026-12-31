@@ -1,6 +1,7 @@
 export const queryKeys = {
   places: {
     all: ['places'] as const,
+    catalog: ['places', 'all'] as const,
     detail: (id: string | null | undefined) => ['place', id] as const,
   },
   favorites: {

@@ -27,6 +27,8 @@ export interface PlaceRow {
   created_at: string;
 }
 
+const PLACE_PAGE_SIZE = 1000;
+
 interface NearbyParams {
   latitude: number;
   longitude: number;
@@ -104,16 +106,24 @@ export async function fetchPlacesNearCourse(
   }));
 }
 
-export async function fetchAllPlaces(
-  category?: PlaceCategory | null
-): Promise<Place[]> {
-  const { data, error } = await supabase.rpc('all_places', {
-    category_filter: category ?? undefined,
-  });
-
-  if (error) throw error;
-
-  return (data ?? []).map(rowToPlace);
+/** 등록 장소 전체. 서버가 한 번에 주는 행 수(1,000)를 넘으면 나눠 받고, 서버가 센 수와 다르면 일부만 보이지 않고 실패한다. */
+export async function fetchAllPlaces(signal?: AbortSignal): Promise<Place[]> {
+  const places = new Map<string, Place>();
+  for (let from = 0; ; ) {
+    let page = supabase.rpc('all_places', {}, { count: 'exact' })
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(from, from + PLACE_PAGE_SIZE - 1);
+    if (signal) page = page.abortSignal(signal);
+    const { data, error, count } = await page;
+    if (error) throw error;
+    for (const row of data ?? []) places.set(row.id, rowToPlace(row));
+    from += data?.length ?? 0;
+    if (!data?.length || from >= (count ?? 0)) {
+      if (places.size !== count) throw new Error('등록 장소를 모두 받지 못했어요.');
+      return [...places.values()];
+    }
+  }
 }
 
 /**

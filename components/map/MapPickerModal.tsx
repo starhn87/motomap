@@ -87,7 +87,7 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
   const [marker, setMarker] = useState<{ latitude: number; longitude: number } | null>(null);
   const { data: favorites } = useFavoritePlaces(visible && allowPlaces);
   const [mapCenter, setMapCenter] = useState<MapCenter | null>(null);
-  const { data: registered } = usePlaces(null, mapCenter, visible && allowPlaces && !!mapCenter);
+  const { data: registered } = usePlaces(null, visible && allowPlaces);
   const { data: operationalStatuses = {} } = usePlaceOperationalStatuses(visible && allowPlaces);
   // 즐겨찾기는 별 마커로 따로 그리므로 등록 장소 목록에서는 뺀다(메인 지도와 같은 규칙).
   const windowedPlaces = useMemo(() => {
@@ -274,7 +274,7 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
           onCameraChanged={({ reason }) => { if (reason === 'Gesture') resultFitPending.current = false; markerMotion.cameraChanged(); projection.current += 1; setHitAreas(NO_HIT_AREAS); }}
           onCameraIdle={(e) => {
             markerMotion.cameraIdle();
-            // 등록 장소 조회 범위는 메인 지도처럼 카메라가 멈췄을 때만 갱신한다.
+            // 마커를 그리는 범위는 메인 지도처럼 카메라가 멈췄을 때만 갱신한다.
             setMapCenter({ latitude: e.latitude, longitude: e.longitude, zoom: e.zoom ?? DEFAULT_ZOOM, region: e.region });
             void projectPlaces();
           }}
