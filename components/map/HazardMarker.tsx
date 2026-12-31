@@ -1,5 +1,4 @@
-import { NaverMapMarkerOverlay } from '@mj-studio/react-native-naver-map';
-
+import { AppearingMarker } from '@/components/map/markerAppear';
 import {
   HAZARD_MARKER_GLOBAL_Z_INDEX,
   HAZARD_MIN_ZOOM,
@@ -18,7 +17,8 @@ export default function HazardMarker({
   onTap?: () => void;
 }) {
   return (
-    <NaverMapMarkerOverlay
+    <AppearingMarker
+      appearId={`hazard-${hazard.id}`}
       latitude={hazard.latitude}
       longitude={hazard.longitude}
       anchor={{ x: 0.5, y: 0.5 }}

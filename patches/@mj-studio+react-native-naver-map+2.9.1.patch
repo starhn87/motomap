@@ -528,7 +528,7 @@ index 2a49dc5..b9a3c29 100644
      savedState = null
      isCreated = false
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt
-index 509e1ec..bb96d18 100644
+index 509e1ec..4bcc9fa 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt
 +++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarker.kt
 @@ -4,10 +4,11 @@ import android.annotation.SuppressLint
@@ -544,7 +544,7 @@ index 509e1ec..bb96d18 100644
  import com.facebook.react.bridge.ReadableMap
  import com.facebook.react.uimanager.ThemedReactContext
  import com.mjstudio.reactnativenavermap.event.NaverMapOverlayTapEvent
-@@ -17,54 +18,142 @@ import com.mjstudio.reactnativenavermap.util.getDoubleOrNull
+@@ -17,54 +18,160 @@ import com.mjstudio.reactnativenavermap.util.getDoubleOrNull
  import com.mjstudio.reactnativenavermap.util.getIntOrNull
  import com.mjstudio.reactnativenavermap.util.image.RNCNaverMapImageRenderableOverlay
  import com.mjstudio.reactnativenavermap.util.px
@@ -586,6 +586,8 @@ index 509e1ec..bb96d18 100644
 +  private var morph: RNCNaverMapMarkerMorph? = null
 +  private var glide: RNCNaverMapMarkerGlide? = null
 +  private var swell: RNCNaverMapMarkerSwell? = null
++  private var appear: RNCNaverMapMarkerAppear? = null
++  private var hasBeenOnMap = false
  
    private var lastCaptionKey = DEFAULT_CAPTION_KEY
    private var lastSubCaptionKey = DEFAULT_CAPTION_KEY
@@ -623,13 +625,16 @@ index 509e1ec..bb96d18 100644
 +
    override fun addToMap(map: NaverMap) {
      overlay.map = map
++    hasBeenOnMap = true
 +    morph?.attach()
++    if (!imageLoading) appear?.start()
    }
  
    override fun removeFromMap(map: NaverMap) {
 +    morph?.detach()
 +    glide?.stop()
 +    swell?.settle()
++    appear?.finishIfRunning()
      overlay.map = null
    }
  
@@ -638,6 +643,7 @@ index 509e1ec..bb96d18 100644
 +    morph?.dispose()
 +    glide?.stop()
 +    swell?.stop()
++    appear?.stop()
      overlay.onClickListener = null
 +    clearCustomView()
      super.onDropViewInstance()
@@ -674,6 +680,18 @@ index 509e1ec..bb96d18 100644
 +    (swell ?: RNCNaverMapMarkerSwell(overlay).also { swell = it }).update(value)
 +  }
 +
++  // 이미 지도에 있던 마커에 뒤늦게 온 값은 무시한다. 속성이 빠지면 바로 다 보인다.
++  fun setAppear(value: ReadableMap?) {
++    if (value == null) {
++      appear?.finish()
++      appear = null
++      return
++    }
++    if (hasBeenOnMap && appear == null) return
++    (appear ?: RNCNaverMapMarkerAppear(::applyAlpha).also { appear = it }).update(value)
++    applyAlpha()
++  }
++
 +  fun setPosition(position: LatLng) {
 +    glide?.moveTo(position) ?: run { overlay.position = position }
 +  }
@@ -699,7 +717,7 @@ index 509e1ec..bb96d18 100644
    fun setCustomView(
      view: View,
      index: Int,
-@@ -79,37 +168,44 @@ class RNCNaverMapMarker(
+@@ -79,37 +186,44 @@ class RNCNaverMapMarker(
          ),
        )
      }
@@ -759,25 +777,34 @@ index 509e1ec..bb96d18 100644
      }
      if (customView != null) {
        customViewBitmap?.also { bitmap ->
-@@ -123,10 +219,14 @@ class RNCNaverMapMarker(
+@@ -123,10 +237,23 @@ class RNCNaverMapMarker(
  
    override fun skipTryRender(): Boolean = isImageSetFromSubview
  
 -  override fun updateCustomForTracking(): Boolean = true
 +  fun setRequestedAlpha(alpha: Float) {
 +    requestedAlpha = alpha
-+    if (!imageLoading) setOverlayAlpha(alpha)
++    applyAlpha()
++  }
++
++  override fun setImageLoading(loading: Boolean) {
++    imageLoading = loading
++    if (loading) {
++      appear?.finishIfRunning()
++    } else if (overlay.map != null) {
++      appear?.start()
++    }
++    applyAlpha()
 +  }
  
 -  override fun update() {
 -    updateCustomView()
-+  override fun setImageLoading(loading: Boolean) {
-+    imageLoading = loading
-+    setOverlayAlpha(if (loading) 0f else requestedAlpha)
++  private fun applyAlpha() {
++    setOverlayAlpha(if (imageLoading) 0f else requestedAlpha * (appear?.progress ?: 1f))
    }
  
    override fun setOverlayAlpha(alpha: Float) {
-@@ -173,6 +273,7 @@ class RNCNaverMapMarker(
+@@ -173,6 +300,7 @@ class RNCNaverMapMarker(
    }
  
    companion object {
@@ -785,6 +812,78 @@ index 509e1ec..bb96d18 100644
      const val DEFAULT_CAPTION_KEY = "DEFAULT"
    }
  }
+diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerAppear.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerAppear.kt
+new file mode 100644
+index 0000000..eb01cd3
+--- /dev/null
++++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerAppear.kt
+@@ -0,0 +1,66 @@
++package com.mjstudio.reactnativenavermap.overlay.marker
++
++import android.view.Choreographer
++import com.facebook.react.bridge.ReadableMap
++import kotlin.math.min
++
++/**
++ * 새 마커를 투명에서 원래 불투명도까지 한 번만 드러낸다. 아이콘과 캡션이 함께 바뀌고 크기는 그대로다.
++ * 이미지가 준비되고 지도에 붙은 뒤에 시작하며, 값은 [onChange]로 마커의 원래 불투명도에 곱한다.
++ */
++internal class RNCNaverMapMarkerAppear(
++  private val onChange: () -> Unit,
++) : Choreographer.FrameCallback {
++  var progress = 0f
++    private set
++  private var duration = 0.0
++  private var elapsed = 0.0
++  private var lastFrameAt = 0L
++  private var running = false
++
++  fun update(value: ReadableMap) {
++    duration = value.getDouble("duration")
++  }
++
++  fun start() {
++    if (running || progress >= 1f) return
++    if (duration <= 0) {
++      finish()
++      return
++    }
++    running = true
++    Choreographer.getInstance().postFrameCallback(this)
++  }
++
++  override fun doFrame(now: Long) {
++    if (!running) return
++    // 화면이 멈칫한 시간은 한 번에 25ms까지만 세어 중간 단계가 빠지지 않는다.
++    if (lastFrameAt != 0L) elapsed += min((now - lastFrameAt) / 1e6, MAX_STEP_MS)
++    lastFrameAt = now
++    val ratio = min(elapsed / duration, 1.0)
++    progress = easeInOutQuad(ratio).toFloat()
++    running = ratio < 1
++    if (running) Choreographer.getInstance().postFrameCallback(this)
++    onChange()
++  }
++
++  /** 시작한 뒤에 이미지 교체, 선택, 지도에서 떼기로 끊기면 바로 다 보인 상태로 끝낸다. */
++  fun finishIfRunning() {
++    if (running) finish()
++  }
++
++  fun finish() {
++    stop()
++    progress = 1f
++    onChange()
++  }
++
++  fun stop() {
++    running = false
++    Choreographer.getInstance().removeFrameCallback(this)
++  }
++
++  private companion object {
++    const val MAX_STEP_MS = 25.0
++  }
++}
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerGlide.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerGlide.kt
 new file mode 100644
 index 0000000..dd8fd9e
@@ -916,7 +1015,7 @@ index 0000000..dd8fd9e
 +  to: Double,
 +): Double = (to - from + 540) % 360 - 180
 diff --git a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerManager.kt b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerManager.kt
-index 9bf68dd..85eca4f 100644
+index 9bf68dd..48fb76d 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerManager.kt
 +++ b/node_modules/@mj-studio/react-native-naver-map/android/src/main/java/com/mjstudio/reactnativenavermap/overlay/marker/RNCNaverMapMarkerManager.kt
 @@ -57,10 +57,8 @@ class RNCNaverMapMarkerManager(
@@ -975,7 +1074,7 @@ index 9bf68dd..85eca4f 100644
    }
  
    @ReactProp(name = "isHideCollidedSymbols")
-@@ -243,6 +241,43 @@ class RNCNaverMapMarkerManager(
+@@ -243,6 +241,51 @@ class RNCNaverMapMarkerManager(
      view?.updateSubCaption(value)
    }
  
@@ -1001,6 +1100,14 @@ index 9bf68dd..85eca4f 100644
 +    value: ReadableMap?,
 +  ) {
 +    view?.setSwell(value)
++  }
++
++  @ReactProp(name = "appear")
++  override fun setAppear(
++    view: RNCNaverMapMarker?,
++    value: ReadableMap?,
++  ) {
++    view?.setAppear(value)
 +  }
 +
 +  @ReactProp(name = "isTapThrough")
@@ -1575,10 +1682,10 @@ index d2ceb98..b1b726a 100644
  
    if (assetName.size()) {
 diff --git a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapMarkerOverlay.d.ts b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapMarkerOverlay.d.ts
-index 3e3ee2b..5a7310b 100644
+index 3e3ee2b..ff32be4 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapMarkerOverlay.d.ts
 +++ b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/commonjs/src/component/NaverMapMarkerOverlay.d.ts
-@@ -274,6 +274,38 @@ export interface NaverMapMarkerOverlayProps extends BaseOverlayProps, Coord, Pro
+@@ -274,6 +274,43 @@ export interface NaverMapMarkerOverlayProps extends BaseOverlayProps, Coord, Pro
       * @see {@link SubCaptionType}
       */
      subCaption?: SubCaptionType;
@@ -1605,6 +1712,11 @@ index 3e3ee2b..5a7310b 100644
 +        angleDuration: number;
 +        /** 이보다 먼 좌표(m)로는 지나가는 모습 없이 바로 옮긴다. */
 +        maxDistance: number;
++    }>;
++    /** 새 마커가 이미지와 캡션을 함께 서서히 드러냅니다. 이미 지도에 있는 마커에 주면 무시하고, 빼면 바로 다 보입니다. */
++    appear?: Readonly<{
++        /** 0이면 전환 없이 바로 표시한다. */
++        duration: number;
 +    }>;
 +    /** 누르면 이 마커를 건너뛰고 아래에 있는 마커, 심벌, 지도가 받습니다. */
 +    isTapThrough?: boolean;
@@ -1659,10 +1771,10 @@ index 83f4106..e4c4a43 100644
       * 클러스터 Leaf 마커를 클릭했을 때 발생하는 이벤트입니다.
       *
 diff --git a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapMarkerOverlay.d.ts b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapMarkerOverlay.d.ts
-index 3e3ee2b..5a7310b 100644
+index 3e3ee2b..ff32be4 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapMarkerOverlay.d.ts
 +++ b/node_modules/@mj-studio/react-native-naver-map/lib/typescript/module/src/component/NaverMapMarkerOverlay.d.ts
-@@ -274,6 +274,38 @@ export interface NaverMapMarkerOverlayProps extends BaseOverlayProps, Coord, Pro
+@@ -274,6 +274,43 @@ export interface NaverMapMarkerOverlayProps extends BaseOverlayProps, Coord, Pro
       * @see {@link SubCaptionType}
       */
      subCaption?: SubCaptionType;
@@ -1689,6 +1801,11 @@ index 3e3ee2b..5a7310b 100644
 +        angleDuration: number;
 +        /** 이보다 먼 좌표(m)로는 지나가는 모습 없이 바로 옮긴다. */
 +        maxDistance: number;
++    }>;
++    /** 새 마커가 이미지와 캡션을 함께 서서히 드러냅니다. 이미 지도에 있는 마커에 주면 무시하고, 빼면 바로 다 보입니다. */
++    appear?: Readonly<{
++        /** 0이면 전환 없이 바로 표시한다. */
++        duration: number;
 +    }>;
 +    /** 누르면 이 마커를 건너뛰고 아래에 있는 마커, 심벌, 지도가 받습니다. */
 +    isTapThrough?: boolean;
@@ -1754,12 +1871,14 @@ index 0825392..ab2b428 100644
 +  s.dependency "NMapsMap", "3.24.0"
  end
 diff --git a/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapMarkerOverlay.tsx b/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapMarkerOverlay.tsx
-index 00f6f14..dc20061 100644
+index 00f6f14..8da72d1 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapMarkerOverlay.tsx
 +++ b/node_modules/@mj-studio/react-native-naver-map/src/component/NaverMapMarkerOverlay.tsx
-@@ -18,6 +18,9 @@ import { Const } from '../internal/util/Const';
+@@ -17,7 +17,11 @@ import { nAssert } from '../internal/util/Assert';
+ import { Const } from '../internal/util/Const';
  import {
    Commands,
++  type NativeAppearProp,
    type NativeCaptionProp,
 +  type NativeGlideProp,
 +  type NativeMorphProp,
@@ -1767,7 +1886,7 @@ index 00f6f14..dc20061 100644
    default as NativeNaverMapMarker,
    type NativeSubCaptionProp,
  } from '../spec/RNCNaverMapMarkerNativeComponent';
-@@ -319,6 +322,19 @@ export interface NaverMapMarkerOverlayProps
+@@ -319,6 +323,21 @@ export interface NaverMapMarkerOverlayProps
     * @see {@link SubCaptionType}
     */
    subCaption?: SubCaptionType;
@@ -1782,29 +1901,33 @@ index 00f6f14..dc20061 100644
 +  glide?: NativeGlideProp;
 +  /** Android 전용. 캡처한 그림은 그대로 두고 표시 크기만 네이티브가 바꿉니다. */
 +  swell?: NativeSwellProp;
++  /** 새 마커가 이미지와 캡션을 함께 서서히 드러냅니다. 이미 지도에 있는 마커에 주면 무시하고, 빼면 바로 다 보입니다. */
++  appear?: NativeAppearProp;
 +  /** 누르면 이 마커를 건너뛰고 아래에 있는 마커, 심벌, 지도가 받습니다. */
 +  isTapThrough?: boolean;
  }
  
  export interface NaverMapMarkerOverlayRef {
-@@ -359,6 +375,10 @@ export const NaverMapMarkerOverlay = forwardRef<
+@@ -359,6 +378,11 @@ export const NaverMapMarkerOverlay = forwardRef<
        onTap,
        caption,
        subCaption,
 +      morph,
 +      glide,
 +      swell,
++      appear,
 +      isTapThrough,
        children,
      }: NaverMapMarkerOverlayProps,
      ref: ForwardedRef<NaverMapMarkerOverlayRef>
-@@ -445,6 +465,10 @@ export const NaverMapMarkerOverlay = forwardRef<
+@@ -445,6 +469,11 @@ export const NaverMapMarkerOverlay = forwardRef<
          onTapOverlay={onTap}
          caption={_caption}
          subCaption={_subCaption}
 +        morph={morph}
 +        glide={glide}
 +        swell={swell}
++        appear={appear}
 +        isTapThrough={isTapThrough}
          children={children}
        />
@@ -1908,10 +2031,10 @@ index df51f20..6675baa 100644
          clusters={_clusters}
          onScreenToCoordinate={onScreenToCoordinate}
 diff --git a/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapMarkerNativeComponent.ts b/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapMarkerNativeComponent.ts
-index 8b7af92..b31a770 100644
+index 8b7af92..c64fa74 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapMarkerNativeComponent.ts
 +++ b/node_modules/@mj-studio/react-native-naver-map/src/spec/RNCNaverMapMarkerNativeComponent.ts
-@@ -57,6 +57,34 @@ export type NativeImageProp = Readonly<{
+@@ -57,6 +57,40 @@ export type NativeImageProp = Readonly<{
    reuseIdentifier?: string;
  }>;
  
@@ -1943,16 +2066,23 @@ index 8b7af92..b31a770 100644
 +  duration: Double;
 +}>;
 +
++/** 새 마커를 투명에서 원래 불투명도까지 한 번 드러낸다. 처음 지도에 붙을 때 있던 값만 재생한다. */
++export type NativeAppearProp = Readonly<{
++  /** 0이면 전환 없이 바로 표시한다. */
++  duration: Double;
++}>;
++
  ////////////////////
  
  interface Props extends BaseOverlay, ViewProps {
-@@ -80,6 +108,10 @@ interface Props extends BaseOverlay, ViewProps {
+@@ -80,6 +114,11 @@ interface Props extends BaseOverlay, ViewProps {
    image?: Readonly<NativeImageProp>;
    caption?: Readonly<NativeCaptionProp>;
    subCaption?: Readonly<NativeSubCaptionProp>;
 +  morph?: Readonly<NativeMorphProp>;
 +  glide?: Readonly<NativeGlideProp>;
 +  swell?: Readonly<NativeSwellProp>;
++  appear?: Readonly<NativeAppearProp>;
 +  isTapThrough?: WithDefault<boolean, false>;
  }
  

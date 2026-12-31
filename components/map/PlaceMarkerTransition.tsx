@@ -5,6 +5,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { MARKER_MORPH_IMAGES } from '@/constants/markerMorphImages';
 import { getKakaoNaviCapabilities } from '@/modules/kakao-navi';
 
+import { useMarkerAppear } from './markerAppear';
 import { markerGlyph, MARKER_TRANSITION_MS, MarkerMotionContext, MarkerMotionSprite, PoiMarkerSprite, type Marker, type MarkerGlyph, type MarkerMotion, type MarkerScreenPoint } from './MarkerMotion';
 
 const PIN_ANCHOR = { x: 0.5, y: 1 };
@@ -280,22 +281,26 @@ function IosMarkerSelection({ circle, pin, selected }: { circle: Marker; pin: Ma
   );
 }
 
-export default function PlaceMarkerTransition({ circle, pin, selected, animateSelection = true, morphOnMap }: {
+export default function PlaceMarkerTransition({ circle, pin, selected, animateSelection = true, morphOnMap, appearId }: {
   circle: Marker & { height: number };
   pin: Marker & { width: number; height: number };
   selected: boolean;
   animateSelection?: boolean;
   morphOnMap?: boolean;
+  /** 새로 생길 때 서서히 나타날 마커의 고유 이름. 없으면 바로 나타난다. */
+  appearId?: string;
 }) {
+  const appear = useMarkerAppear(appearId, selected);
   const circleAnchor = circle.anchor ?? CIRCLE_ANCHOR;
   // 원형과 핀의 아래쪽 끝을 맞추면 핀이 위로 펼쳐져도 기존 캡션 간격이 유지된다.
   const bottom = circle.height * (1 - circleAnchor.y);
-  const caption = {
+  const shared = {
     caption: circle.caption ?? pin.caption,
     isHideCollidedCaptions: circle.isHideCollidedCaptions,
+    appear,
   };
-  const circleMarker = { ...circle, ...caption, anchor: circleAnchor };
-  const pinMarker = { ...pin, ...caption, anchor: { x: circleAnchor.x, y: 1 - bottom / pin.height } };
+  const circleMarker = { ...circle, ...shared, anchor: circleAnchor };
+  const pinMarker = { ...pin, ...shared, anchor: { x: circleAnchor.x, y: 1 - bottom / pin.height } };
   if (Platform.OS === 'ios') {
     return <IosMarkerSelection circle={circleMarker} pin={pinMarker} selected={selected} />;
   }

@@ -15,6 +15,7 @@ import { findPlaceAtMapSymbol, findRegisteredPlace } from '@/lib/searchMatching'
 import { latLngsFromFlat, type BikeRoute, type RoutePriority } from '@/modules/kakao-navi';
 import type { NavTarget } from '@/lib/navigation';
 import type { TrafficPart } from '@/lib/api/directions';
+import { AppearingMarker, MarkerAppearContext, useMarkerAppearScope } from '@/components/map/markerAppear';
 import TempPlaceMarker from '@/components/map/TempPlaceMarker';
 import { useFirstFrameCover } from '@/components/map/useFirstFrameCover';
 import { isInMapRenderWindow, usePlaces, type MapCenter } from '@/hooks/usePlaces';
@@ -97,6 +98,7 @@ export default function PreviewMap({
   const editRouteDestination = canEditDestination ? '1' : undefined;
   const colorScheme = useColorScheme();
   const mapRef = useRef<NaverMapViewRef>(null);
+  const markerAppear = useMarkerAppearScope();
   const { width: windowW, height: windowH } = useWindowDimensions();
   // 카드 사이에 실제로 보이는 지도 높이. 좁으면 여백도 함께 줄인다 — 고정 여백이
   // 이 높이를 다 쓰면 SDK 가 배율을 못 구해 전국 단위로 멀어진다(NAV-187, NAV-191).
@@ -344,7 +346,7 @@ export default function PreviewMap({
     }
   }
 
-  return (<>
+  return (<MarkerAppearContext.Provider value={markerAppear}>
     {mapMounted && <NaverMapView
       ref={mapRef}
       style={StyleSheet.absoluteFill}
@@ -443,8 +445,10 @@ export default function PreviewMap({
         const isGoal = place.id === goalPlaceId;
         const isFavorite = favoriteIds.has(place.id);
         return (
-          <NaverMapMarkerOverlay
+          <AppearingMarker
             key={`place:${place.id}`}
+            appearId={place.id}
+            selected={isGoal}
             latitude={place.latitude}
             longitude={place.longitude}
             image={
@@ -478,8 +482,10 @@ export default function PreviewMap({
       {visibleOnMap.favs.map((favorite) => {
         const isGoal = favorite.id === goalFavoriteId;
         return (
-          <NaverMapMarkerOverlay
+          <AppearingMarker
             key={`fav:${favorite.id}`}
+            appearId={`fav:${favorite.id}`}
+            selected={isGoal}
             latitude={favorite.latitude}
             longitude={favorite.longitude}
             image={isGoal ? GENERAL_MARKER_FAV : GENERAL_MARKER_CIRCLE_FAV}
@@ -520,5 +526,5 @@ export default function PreviewMap({
       )}
     </NaverMapView>}
     {cover}
-  </>);
+  </MarkerAppearContext.Provider>);
 }

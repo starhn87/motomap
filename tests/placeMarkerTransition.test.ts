@@ -69,6 +69,7 @@ function setup({ reduceMotion = false, project = true, platform = 'android', hid
     '@/assets/images/markers/blank.png': 3,
     'react-native-reanimated': { useReducedMotion: () => reduceMotion },
     '@/constants/markerMorphImages': { MARKER_MORPH_IMAGES: { '1:2:38': { mapFrames: [4, 5, 6] } } },
+    './markerAppear': { useMarkerAppear: () => undefined },
     './MarkerMotion': {
       MARKER_TRANSITION_MS: 140,
       MarkerMotionContext: {},

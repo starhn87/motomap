@@ -31,7 +31,7 @@ function fixture(reduceMotion = false, native = false) {
     },
     'react-native': { useWindowDimensions: () => ({ fontScale: 1 }), View: 'View', Text: 'Text', StyleSheet: { create: (style: unknown) => style } },
     'react-native-reanimated': { useReducedMotion: () => reduceMotion },
-    '@mj-studio/react-native-naver-map': { NaverMapMarkerOverlay: 'Marker' },
+    './markerAppear': { AppearingMarker: 'Marker' },
     '@/lib/api/gasStations': { BRAND_BADGES: { SK에너지: { label: 'SK', color: 'red' } } },
     '@/modules/kakao-navi': { supportsKakaoNaviFeature: (name: string) => native && name === 'map_marker_motion' },
     './MarkerMotion': { MARKER_TRANSITION_MS: DURATION },
@@ -120,7 +120,7 @@ test('캔버스는 캡슐에 맞춰 이웃을 가리는 투명 여백이 작고,
     { width: number; height: number } }>('components/map/GasStationMarker.tsx', {
     react: {}, 'react/jsx-runtime': {}, 'react-native-reanimated': {}, '@mj-studio/react-native-naver-map': {},
     'react-native': { StyleSheet: { create: (style: unknown) => style } },
-    '@/lib/api/gasStations': { BRAND_BADGES: {} }, './MarkerMotion': { MARKER_TRANSITION_MS: DURATION },
+    './markerAppear': {}, '@/lib/api/gasStations': { BRAND_BADGES: {} }, './MarkerMotion': { MARKER_TRANSITION_MS: DURATION },
     '@/components/ui/AppText': {}, '@/modules/kakao-navi': { supportsKakaoNaviFeature: () => false },
   });
   // Pretendard에서 잰 캡슐의 실제 폭: 브랜드 글자 + 가격 글자 + 안쪽 여백 34 + 테두리 3.

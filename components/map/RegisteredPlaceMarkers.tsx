@@ -80,7 +80,7 @@ const RegisteredPlaceMarker = memo(function RegisteredPlaceMarker({
     isHideCollidedSymbols: true,
   };
   const caption = { text: markerCaption(place.name, temporarilyClosed), textSize: 12, ...markerCaptionColors(dark, temporarilyClosed) };
-  return <PlaceMarkerTransition selected={selected} animateSelection={animateSelection} morphOnMap={morphOnMap}
+  return <PlaceMarkerTransition appearId={place.id} selected={selected} animateSelection={animateSelection} morphOnMap={morphOnMap}
     circle={{ ...common, image: placeMarkerImage(place.category, { temporarilyClosed }), width: 30, height: 30,
       anchor: { x: 0.5, y: 0.5 }, zIndex: 10, isHideCollidedCaptions: true, caption: { ...caption, minZoom: 8 },
       onTap: () => onTap(place) }}

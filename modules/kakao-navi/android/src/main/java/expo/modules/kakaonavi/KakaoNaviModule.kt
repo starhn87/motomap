@@ -29,7 +29,7 @@ class KakaoNaviModule : Module() {
     Constant("bridgeVersion") { 139 }
     Constant("features") {
       listOf("android_live_guidance", "location_privacy_stop", "guide_web_bottom", "guide_arrival_record", "guide_route_editing", "guide_lookup_overlay",
-        "guide_poi_tap", "guide_poi_sheet_update", "guide_via_tap", "map_marker_motion")
+        "guide_poi_tap", "guide_poi_sheet_update", "guide_via_tap", "map_marker_motion", "map_marker_appear")
     }
     Events("onGuideStarted", "onGuideEnd", "onGuideFailed", "onGuideMenu", "onGuideArrival", "onGuidePoiTap", "onGuideViaTap", "onAndroidGuidePanel")
 

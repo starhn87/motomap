@@ -74,6 +74,7 @@ import * as Location from 'expo-location';
 import TempPlaceSheet, { type TempPlace } from '@/components/map/TempPlaceSheet';
 import { useGeneralPlace } from '@/hooks/useGeneralPlace';
 import PlaceMarkerTransition, { SelectedPoiMarker } from '@/components/map/PlaceMarkerTransition';
+import { MarkerAppearContext, useMarkerAppearScope } from '@/components/map/markerAppear';
 import HazardMarker from '@/components/map/HazardMarker';
 import HazardSheet from '@/components/map/HazardSheet';
 import { coordToAddress } from '@/lib/api/kakaoLocal';
@@ -254,6 +255,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   });
   const mapRef = useRef<NaverMapViewRef>(null);
   const markerMotion = useMapMarkerMotion(mapRef);
+  const markerAppear = useMarkerAppearScope(suspendMap);
   // 'once'는 끊긴 추적을 내 위치 버튼으로 되살렸을 때 새 위치로 한 번만 맞춘다.
   const followingRef = useRef<boolean | 'once'>(false);
   const trackingStatusRef = useRef<TrackingStatus>('starting');
@@ -1102,6 +1104,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
           return (
             <PlaceMarkerTransition
               key={`shared-general-${shared.id}`}
+              appearId={`shared-general-${shared.id}`}
               selected={selected}
               circle={{ ...coordinate, image: GENERAL_MARKER_CIRCLE, width: 30, height: 30,
                 anchor: { x: 0.5, y: 0.5 }, globalZIndex: PLACE_MARKER_GLOBAL_Z_INDEX - 1, zIndex: 5,
@@ -1221,7 +1224,9 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
         homeStartup={overlay ? undefined : homeStartup}
         statusRef={trackingStatusRef}>
         <MarkerMotionContext.Provider value={Platform.OS === 'android' && !isMapFocused ? null : markerMotion.controller}>
-          {!suspendMap && mapContent}
+          <MarkerAppearContext.Provider value={markerAppear}>
+            {!suspendMap && mapContent}
+          </MarkerAppearContext.Provider>
         </MarkerMotionContext.Provider>
       </MapLocationTracking>
       {!suspendMap && <MarkerMotionHost name={markerMotion.controller.hostName} onLayout={markerMotion.layoutChanged} />}

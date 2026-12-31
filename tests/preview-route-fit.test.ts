@@ -64,6 +64,7 @@ function previewHarness(os = 'ios', data: { places?: any[]; detail?: any; detail
       '@/lib/distance': { approxMeters: () => 100 },
       '@/lib/searchMatching': { findPlaceAtMapSymbol, findRegisteredPlace },
       '@/modules/kakao-navi': { latLngsFromFlat: (flat: number[]) => Array.from({ length: flat.length / 2 }, (_, i) => ({ longitude: flat[i * 2], latitude: flat[i * 2 + 1] })) },
+      '@/components/map/markerAppear': { AppearingMarker: 'marker', MarkerAppearContext: { Provider: 'provider' }, useMarkerAppearScope: () => null },
       '@/components/map/TempPlaceMarker': { __esModule: true, default: 'general-pin' },
       '@/hooks/usePlaces': { usePlaces: () => ({ data: data.places }), isInMapRenderWindow: (place: any) => !data.offscreen || place.id !== data.offscreen },
       '@/hooks/usePlace': { usePlace: (id: string | null) => id ? { data: data.detail, isLoading: !!data.detailLoading } : {} },

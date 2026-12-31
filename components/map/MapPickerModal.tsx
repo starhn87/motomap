@@ -1,4 +1,5 @@
 import { MarkerMotionContext, MarkerMotionHost, useMapMarkerMotion } from '@/components/map/MarkerMotion';
+import { MarkerAppearContext, useMarkerAppearScope } from '@/components/map/markerAppear';
 import { View, Pressable, Modal, StyleSheet, ActivityIndicator, Platform, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -110,6 +111,7 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
   const generation = useRef(0);
   const mapRef = useRef<NaverMapViewRef>(null);
   const markerMotion = useMapMarkerMotion(mapRef);
+  const markerAppear = useMarkerAppearScope();
   const mapReady = useRef(false);
   const projection = useRef(0);
   // 결과 쪽으로 카메라를 옮기는 일은 열 때마다 한 번뿐이고, 사용자가 지도를 만지면 하지 않는다.
@@ -272,6 +274,7 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
       {/* 모달 안은 앱 루트의 제스처 영역 밖이라 상세 시트 드래그를 위해 따로 감싼다. */}
       <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.background }]}>
         <MarkerMotionContext.Provider value={markerMotion.controller}>
+        <MarkerAppearContext.Provider value={markerAppear}>
         <NaverMapView
           ref={mapRef}
           onInitialized={() => { mapReady.current=true; markerMotion.cameraIdle(); void projectPlaces(); showNearestResult(); }}
@@ -361,6 +364,7 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
             />
           )}
         </NaverMapView>
+        </MarkerAppearContext.Provider>
         </MarkerMotionContext.Provider>
         <MarkerMotionHost name={markerMotion.controller.hostName} onLayout={() => {
           markerMotion.layoutChanged();

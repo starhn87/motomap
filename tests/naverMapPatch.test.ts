@@ -49,11 +49,21 @@ test('Android 지도는 닫히는 전환 중에도 부모 연결을 지키도록
 test('Android 지도 마커는 화면이 닫히거나 지도에서 떼면 스스로 움직이던 콜백을 멈춘다', () => {
   const marker = read(`${android}overlay/marker/RNCNaverMapMarker.kt`);
   const body = (name: string) => marker.slice(marker.indexOf(`override fun ${name}`)).split(/\n  }\n/)[0];
+  assert.match(body('removeFromMap'), /appear\?\.finishIfRunning\(\)\s*overlay\.map = null/);
+  assert.match(body('onDropViewInstance'), /appear\?\.stop\(\)/);
   assert.match(body('removeFromMap'), /glide\?\.stop\(\)\s*swell\?\.settle\(\)/);
   assert.match(body('onDropViewInstance'), /glide\?\.stop\(\)\s*swell\?\.stop\(\)/);
-  for (const name of ['Glide', 'Swell']) {
+  for (const name of ['Glide', 'Swell', 'Appear']) {
     assert.match(read(`${android}overlay/marker/RNCNaverMapMarker${name}.kt`), /fun stop\(\) \{\s*running = false\s*Choreographer\.getInstance\(\)\.removeFrameCallback\(this\)/);
   }
+});
+
+test('Android 지도 마커의 등장 효과는 불투명도만 바꾸고 이미 지도에 있던 마커에는 재생하지 않는다', () => {
+  const marker = read(`${android}overlay/marker/RNCNaverMapMarker.kt`);
+  assert.match(marker, /if \(hasBeenOnMap && appear == null\) return/);
+  assert.match(marker, /if \(imageLoading\) 0f else requestedAlpha \* \(appear\?\.progress \?: 1f\)/);
+  assert.equal(marker.match(/setOverlayAlpha\(/g)?.length, 2, '불투명도를 정하는 곳은 하나다');
+  assert.doesNotMatch(read(`${android}overlay/marker/RNCNaverMapMarkerAppear.kt`), /width|height|scale/i);
 });
 
 test('내 위치 아이콘은 두 플랫폼에서 터치 리스너를 떼 아래의 장소가 눌리게 한다', () => {

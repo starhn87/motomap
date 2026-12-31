@@ -54,6 +54,7 @@ export default function FavoritePlaceMarkers({
         return (
           <PlaceMarkerTransition
             key={place.id}
+            appearId={place.id}
             selected={place.id === selectedPlaceId}
             animateSelection={!swapFromPlaceId || (place.id !== selectedPlaceId && place.id !== swapFromPlaceId)}
             morphOnMap={morphOnMap}
@@ -71,6 +72,7 @@ export default function FavoritePlaceMarkers({
         return (
           <PlaceMarkerTransition
             key={`fav-general-${place.id}`}
+            appearId={`fav-general-${place.id}`}
             selected={place.id === selectedGeneralId}
             circle={{ ...coordinate, ...circle, image: GENERAL_MARKER_CIRCLE_FAV,
               caption: { ...caption, minZoom: 8 }, onTap: () => onTapGeneral(place) }}

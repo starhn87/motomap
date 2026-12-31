@@ -74,6 +74,7 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
         cameraChanged() {}, cameraIdle() {}, layoutChanged() {},
       }),
     },
+    '@/components/map/markerAppear': { MarkerAppearContext: { Provider: 'MarkerAppearProvider' }, useMarkerAppearScope: () => null },
     '@/components/map/PlaceMarkerTransition': { __esModule: true, default: 'Transition', SelectedPoiMarker: 'SelectedPoiMarker' },
     '@/assets/images/markers/general.png': 'pin',
     '@/hooks/usePlaces': { usePlaces: (_c: any, enabled: boolean) => { placeQueries.push({ enabled }); return { data: enabled ? registered : undefined }; }, isInMapRenderWindow: () => true },
