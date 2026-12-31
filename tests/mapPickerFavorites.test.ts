@@ -385,7 +385,13 @@ test('겹친 마커는 위에 깔린 터치 영역이 아니라 누른 자리에
   assert.equal(await open({ x: 120, y: 200 }), 'favorite', '별 가운데');
   assert.equal(await open({ x: 130, y: 200 }), 'favorite', '별에 가려진 자리');
   assert.equal(await open({ x: 140, y: 200 }), 'repair', '별 밖으로 나온 등록 마커');
-  assert.equal(await open(null), 'repair', '화면 읽기는 고른 항목');
+  assert.equal(await open({ x: 134, y: 200 }), 'repair', '별의 흰 테두리 바로 바깥');
+  assert.equal(await open(null), 'repair', 'Android 화면 읽기는 고른 항목');
+  const ios = setup({}, 'ios'), map = ios.all('Map')[0];
+  map.props.ref.current = { coordinateToScreen: async () => ({ isValid: true, screenX: 120, screenY: 200 }) };
+  map.props.onInitialized(); await ios.flush(); await ios.flush();
+  ios.all('Pressable').find(node => node.props.accessibilityLabel === '바이크 정비소, 장소 선택').props.onAccessibilityTap(); ios.render();
+  assert.equal(ios.sheet().props.place.id, 'repair', 'iOS 화면 읽기는 별에 가려져도 고른 항목');
 });
 
 test('아이콘 밖을 누르거나 같은 층의 마커가 겹치면 가까운 쪽을 고른다', () => {

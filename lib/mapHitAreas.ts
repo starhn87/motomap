@@ -6,8 +6,8 @@ export interface MapHitArea {
 }
 
 export const MAP_HIT_SIZE = 44;
-// 지름 30pt인 원형 마커의 반지름.
-const MARKER_RADIUS = 15;
+// 원형 마커 그림은 30pt지만 가장자리가 투명해, 흰 테두리까지의 반지름은 약 13pt다.
+const MARKER_RADIUS = 13;
 
 /** 누른 자리에 실제로 보이는 마커를 고른다. 아이콘 밖을 눌렀으면 가장 가까운 마커다. */
 export function hitAreaAt<T extends MapHitArea>(areas: readonly T[], touch: { x: number; y: number }): T | undefined {

@@ -196,7 +196,7 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
     if (request === projection.current) setHitAreas(projected);
   }
 
-  // 터치 영역끼리 겹치면 맨 위 영역이 아니라 누른 자리에 보이는 마커를 연다. 좌표가 없는 화면 읽기 실행은 고른 항목을 그대로 연다.
+  // 터치 영역끼리 겹치면 맨 위 영역이 아니라 누른 자리에 보이는 마커를 연다. 화면 읽기로 고른 항목은 그대로 연다. iOS는 onAccessibilityTap, Android는 좌표 없는 onPress로 온다.
   const pressHitArea = (point: (typeof hitAreas)[number], { nativeEvent }: GestureResponderEvent) => {
     const { locationX, locationY } = nativeEvent;
     const touched = Number.isFinite(locationX) && Number.isFinite(locationY)
@@ -387,6 +387,7 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
             <Pressable key={point.key}
               accessibilityRole="button" accessibilityLabel={`${point.name}, ${point.favorite ? '즐겨찾기' : '장소'} 선택`}
               onPress={event => pressHitArea(point, event)}
+              onAccessibilityTap={point.open}
               style={{ position: 'absolute', left: point.x - MAP_HIT_SIZE / 2, top: point.y - MAP_HIT_SIZE / 2, width: MAP_HIT_SIZE, height: MAP_HIT_SIZE }} />
           ))}
         </View>
