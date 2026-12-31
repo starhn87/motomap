@@ -102,8 +102,18 @@ function rankPlaces(index: ReturnType<typeof createIndex>, input: SearchInput) {
 
   const exactIds = matching.filter(place => place.forms.includes(exact)).map(place => place.id);
   const hits = index.engine.search(term, { filter: result => scoped.has(result.id) }).map(hit => String(hit.id));
+  // 색인은 낱말의 앞부분만 맞춘다. 붙여 쓴 상호("카페NSW")의 뒷부분만 쳐도 찾도록 이름 전체에서 한 번 더 본다.
+  const words = intent.keywords.map(compactPlaceSearch);
+  const containing = words.every(word => word.length >= 2)
+    ? [...nearby, ...matching].filter(place => words.every(word => compactPlaceSearch(place.name).includes(word))).map(place => place.id) : [];
   const ranked = rank([...exactIds, ...hits]);
-  if (ranked.length) return ranked;
+  if (ranked.length) {
+    // 앞부분이 맞은 결과의 순서와 범위(주변 또는 전국)는 그대로 두고 뒤에만 더한다.
+    const local = nearbyIds.has(ranked[0]);
+    return [...new Set([...ranked, ...containing.filter(id => !local || nearbyIds.has(id))])].slice(0, PLACE_SEARCH_LIMIT);
+  }
+  const contained = rank(containing);
+  if (contained.length) return contained;
   const spelling = compactPlaceSearch(term);
   if (!canCorrectPlaceTypo(spelling)) return [];
   // 짧은 한글 상호의 한 글자 교체·삽입·삭제와 인접 글자 뒤바뀜만 허용한다.

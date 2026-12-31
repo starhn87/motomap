@@ -60,6 +60,20 @@ Deno.test('한글 상호·오타·초성, 업종과 거리 필터를 제공한�
   assert.equal(qa.reads(), 1);
 });
 
+Deno.test('붙여 쓴 상호의 뒷부분으로도 찾되 앞부분이 맞은 결과의 순서와 범위를 지킨다', async () => {
+  const qa = fixture();
+  assert.deepEqual(await qa.search('피네스'), ['카페피네스']);
+  assert.deepEqual(await qa.search('이천 피네스'), ['카페피네스']);
+  assert.deepEqual(await qa.search('SG'), ['RSG']);
+  assert.deepEqual(await qa.search('피네스', { near, nearOnly: true }), []);
+  const starts = { ...far, id: '0a3c1f5e-6b52-4c1c-9d8b-1f0c6f2f7a11', name: '피네스 라운지' };
+  qa.change([far, near, starts]);
+  assert.deepEqual(await qa.search('피네스'), ['피네스 라운지', '카페피네스']);
+  // 이름 뒷부분만 맞은 가까운 곳 때문에 앞부분이 맞은 먼 곳이 사라지지 않는다.
+  qa.change([starts, { ...near, name: '성수피네스' }]);
+  assert.deepEqual(await qa.search('피네스', { near }), ['피네스 라운지', '성수피네스']);
+});
+
 Deno.test('동시 요청의 색인을 재사용하고 공개 revision이 바뀌면 다시 읽는다', async () => {
   const qa = fixture();
   assert.deepEqual(await Promise.all([qa.search('카페피네스'), qa.search('RSG')]), [['카페피네스'], ['RSG']]);
