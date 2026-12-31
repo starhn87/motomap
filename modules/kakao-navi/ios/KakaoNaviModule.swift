@@ -37,6 +37,7 @@ public class KakaoNaviModule: Module {
         "guide_arrival_confirmation",
         "native_ui_controls",
         "native_segmented_controls",
+        "map_marker_appear",
       ],
     ])
 

@@ -66,6 +66,36 @@ test('Android 지도 마커의 등장 효과는 불투명도만 바꾸고 이미
   assert.doesNotMatch(read(`${android}overlay/marker/RNCNaverMapMarkerAppear.kt`), /width|height|scale/i);
 });
 
+test('iOS 지도 마커의 등장 효과는 불투명도만 바꾸고 처음 받은 속성으로만 한 번 재생한다', () => {
+  const marker = read('ios/Overlay/Marker/RNCNaverMapMarker.mm');
+  const body = (name: string) => marker.slice(marker.indexOf(name)).split(/\n}\n/)[0];
+  assert.match(body('- (void)applyAlpha'), /waitingForImage \? 0 : _requestedAlpha \* _appearProgress/);
+  assert.equal(marker.match(/\.alpha = |setAlpha:/g)?.length, 1, '불투명도를 정하는 곳은 하나다');
+  assert.match(body('- (void)updateProps'), /if \(next\.appear\.duration <= 0\) \{\s*\[self finishAppear\];\s*\} else if \(!_hasReceivedProps\)/);
+  assert.match(body('- (void)startAppearIfReady'), /_appearProgress >= 1 \|\| _imageLoading \|\| !_inner\.mapView\) return/);
+  assert.doesNotMatch(body('- (void)advanceAppear'), /width|height|scale/i);
+});
+
+test('iOS 지도 마커는 이미지가 바뀌거나 지도에서 떼이거나 사라지면 등장 효과를 끝내고 화면 주기 콜백을 지운다', () => {
+  const marker = read('ios/Overlay/Marker/RNCNaverMapMarker.mm');
+  const body = (name: string) => marker.slice(marker.indexOf(name)).split(/\n}\n/)[0];
+  for (const name of ['- (void)setImage', '- (void)insertReactSubview', '- (void)willRemoveFromMap']) assert.match(body(name), /finishAppearIfRunning/);
+  assert.match(body('- (void)invalidate'), /finishAppear\]/);
+  assert.match(body('+ (void)stopAppearLinkIfIdle'), /\[appearLink invalidate\];\s*appearLink = nil/);
+  assert.match(marker, /weakObjectsHashTable/);
+  // 뷰를 재사용하지 않아 앞 마커의 재생 상태가 남지 않는다.
+  assert.match(marker, /\+ \(bool\)shouldBeRecycled \{\s*return NO;/);
+  const map = read('ios/RNCNaverMapViewImpl.mm');
+  assert.match(map, /marker\.mapView = self\.mapView;\s*\[static_cast<RNCNaverMapMarker\*>\(subview\) didAddToMap\]/);
+  assert.match(map, /willRemoveFromMap\];\s*marker\.mapView = nil/);
+});
+
+test('등장 효과의 기능 이름은 두 플랫폼 모듈과 JS가 같다', () => {
+  for (const file of ['index.ts', 'ios/KakaoNaviModule.swift', 'android/src/main/java/expo/modules/kakaonavi/KakaoNaviModule.kt']) {
+    assert.match(readFileSync(new URL(`../modules/kakao-navi/${file}`, import.meta.url), 'utf8'), /['"]map_marker_appear['"]/);
+  }
+});
+
 test('내 위치 아이콘은 두 플랫폼에서 터치 리스너를 떼 아래의 장소가 눌리게 한다', () => {
   assert.match(read('src/spec/RNCNaverMapMarkerNativeComponent.ts'), /isTapThrough\?: WithDefault<boolean, false>/);
   assert.match(read('src/component/NaverMapMarkerOverlay.tsx'), /isTapThrough=\{isTapThrough\}/);

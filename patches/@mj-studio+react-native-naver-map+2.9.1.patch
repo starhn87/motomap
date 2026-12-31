@@ -1437,11 +1437,32 @@ index 932f604..33ecd6a 100644
      }
    }
  }
+diff --git a/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.h b/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.h
+index 2a36242..1ebc70f 100644
+--- a/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.h
++++ b/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.h
+@@ -26,4 +26,6 @@
+ @interface RNCNaverMapMarker : RCTViewComponentView
+ @property(nonatomic, strong) NMFMarker* inner;
+ @property(nonatomic, assign) facebook::react::RNCNaverMapMarkerImageStruct image;
++- (void)didAddToMap;
++- (void)willRemoveFromMap;
+ @end
 diff --git a/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.mm b/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.mm
-index 7f408df..08cf2fe 100644
+index 7f408df..1d82abf 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.mm
 +++ b/node_modules/@mj-studio/react-native-naver-map/ios/Overlay/Marker/RNCNaverMapMarker.mm
-@@ -17,6 +17,11 @@ @interface RNCNaverMapMarker () <RCTRNCNaverMapMarkerViewProtocol>
+@@ -14,9 +14,25 @@ @interface RNCNaverMapMarker () <RCTRNCNaverMapMarkerViewProtocol>
+ @end
+ #endif
+ 
++// 화면이 멈칫한 시간은 한 번에 25ms까지만 세어 중간 단계가 빠지지 않는다.
++static const double kAppearMaxStep = 25;
++// 새 마커가 한꺼번에 많이 생겨도 화면 주기 콜백은 하나만 쓴다. 마커는 약하게 잡아 사라진 마커를 붙들지 않는다.
++static NSHashTable<RNCNaverMapMarker*>* appearingMarkers;
++static CADisplayLink* appearLink;
++static CFTimeInterval appearLastFrameAt;
++
  @implementation RNCNaverMapMarker {
    RNCNaverMapImageCanceller _imageCanceller;
    BOOL _isImageSetFromSubview;
@@ -1450,26 +1471,105 @@ index 7f408df..08cf2fe 100644
 +  BOOL _isTapThrough;
 +  float _requestedAlpha;
 +  NSUInteger _imageGeneration;
++  BOOL _hasReceivedProps;
++  double _appearDuration;
++  double _appearElapsed;
++  double _appearProgress;
  }
  
  + (bool)shouldBeRecycled {
-@@ -33,6 +38,7 @@ - (instancetype)init {
+@@ -33,6 +49,8 @@ - (instancetype)init {
    if ((self = [super init])) {
      _inner = [NMFMarker new];
      _isImageSetFromSubview = NO;
 +    _requestedAlpha = 1;
++    _appearProgress = 1;
  
      _inner.touchHandler = [self](NMFOverlay* overlay) -> BOOL {
        if (self.emitter) {
-@@ -50,6 +56,7 @@ - (instancetype)initWithFrame:(CGRect)frame {
+@@ -50,6 +68,8 @@ - (instancetype)initWithFrame:(CGRect)frame {
    if (self = [super initWithFrame:frame]) {
      static const auto defaultProps = std::make_shared<const RNCNaverMapMarkerProps>();
      _props = defaultProps;
 +    _requestedAlpha = 1;
++    _appearProgress = 1;
    }
  
    return self;
-@@ -70,6 +77,11 @@ - (void)dealloc {
+@@ -64,12 +84,84 @@ - (void)dealloc {
+   }
+ }
+ 
++- (void)invalidate {
++  [self finishAppear];
++  [super invalidate];
++}
++
++// 불투명도를 정하는 곳은 여기 하나다. 교체 이미지가 준비될 때까지는 현재 아이콘과 캡션을 유지한다.
++- (void)applyAlpha {
++  const BOOL waitingForImage = _imageLoading && (!_hasAppliedImage || _isImageSetFromSubview);
++  _inner.alpha = waitingForImage ? 0 : _requestedAlpha * _appearProgress;
++}
++
++// 이미지가 준비되고 지도에 붙은 뒤에 한 번만 드러낸다.
++- (void)startAppearIfReady {
++  if (_appearProgress >= 1 || _imageLoading || !_inner.mapView) return;
++  if (!appearingMarkers) appearingMarkers = [NSHashTable weakObjectsHashTable];
++  [appearingMarkers addObject:self];
++  if (appearLink) return;
++  appearLastFrameAt = 0;
++  appearLink = [CADisplayLink displayLinkWithTarget:RNCNaverMapMarker.class
++                                           selector:@selector(stepAppearing:)];
++  [appearLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
++}
++
+++ (void)stepAppearing:(CADisplayLink*)link {
++  const double step =
++      appearLastFrameAt > 0 ? MIN((link.timestamp - appearLastFrameAt) * 1000, kAppearMaxStep) : 0;
++  appearLastFrameAt = link.timestamp;
++  for (RNCNaverMapMarker* marker in appearingMarkers.allObjects) [marker advanceAppear:step];
++  [self stopAppearLinkIfIdle];
++}
++
+++ (void)stopAppearLinkIfIdle {
++  if (appearingMarkers.allObjects.count > 0) return;
++  [appearLink invalidate];
++  appearLink = nil;
++}
++
++- (void)advanceAppear:(double)step {
++  _appearElapsed += step;
++  const double t = MIN(_appearElapsed / _appearDuration, 1);
++  _appearProgress = t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
++  if (t >= 1) [appearingMarkers removeObject:self];
++  [self applyAlpha];
++}
++
++// 남은 재생을 건너뛰고 바로 다 보인 상태로 끝낸다.
++- (void)finishAppear {
++  if (_appearProgress >= 1) return;
++  _appearProgress = 1;
++  [appearingMarkers removeObject:self];
++  [RNCNaverMapMarker stopAppearLinkIfIdle];
++  [self applyAlpha];
++}
++
++// 재생을 시작한 뒤에 이미지가 바뀌거나 지도에서 떼일 때 부른다. 아직 시작하지 않았으면 그대로 기다린다.
++- (void)finishAppearIfRunning {
++  if ([appearingMarkers containsObject:self]) [self finishAppear];
++}
++
++- (void)didAddToMap {
++  [self startAppearIfReady];
++}
++
++- (void)willRemoveFromMap {
++  [self finishAppearIfRunning];
++}
++
+ /**
+  * Ensures that the touch handler is properly set up for the marker
+  * This method checks if the touch handler exists and creates it if it doesn't
   * The touch handler is responsible for processing tap events on the marker
   */
  - (void)ensureTouchHandler {
@@ -1481,19 +1581,19 @@ index 7f408df..08cf2fe 100644
    if (!_inner.touchHandler) {
      _inner.touchHandler = [self](NMFOverlay* overlay) -> BOOL {
        if (self.emitter) {
-@@ -87,7 +99,10 @@ - (void)setImage:(facebook::react::RNCNaverMapMarkerImageStruct)image {
+@@ -87,7 +179,10 @@ - (void)setImage:(facebook::react::RNCNaverMapMarkerImageStruct)image {
    if (_isImageSetFromSubview) {
      return;
    }
 -  _inner.alpha = 0;
++  [self finishAppearIfRunning];
 +  _imageLoading = YES;
 +  const NSUInteger generation = ++_imageGeneration;
-+  // 교체 이미지가 준비될 때까지 현재 아이콘과 캡션을 유지한다.
-+  if (!_hasAppliedImage) _inner.alpha = 0;
++  [self applyAlpha];
  
    // Cancel pending request
    if (_imageCanceller) {
-@@ -95,16 +110,23 @@ - (void)setImage:(facebook::react::RNCNaverMapMarkerImageStruct)image {
+@@ -95,16 +190,24 @@ - (void)setImage:(facebook::react::RNCNaverMapMarkerImageStruct)image {
      _imageCanceller = nil;
    }
  
@@ -1510,7 +1610,8 @@ index 7f408df..08cf2fe 100644
 +        self->_hasAppliedImage = YES;
        }
 +      self->_imageLoading = NO;
-+      self.inner.alpha = self->_requestedAlpha;
++      [self applyAlpha];
++      [self startAppearIfReady];
        self->_imageCanceller = nil;
        [self ensureTouchHandler]; // Re-ensure touch handler after image is set
 -    });
@@ -1522,7 +1623,7 @@ index 7f408df..08cf2fe 100644
  }
  
  #pragma clang diagnostic push
-@@ -119,16 +141,23 @@ - (void)unmountChildComponentView:(UIView<RCTComponentViewProtocol>*)childCompon
+@@ -119,16 +222,25 @@ - (void)unmountChildComponentView:(UIView<RCTComponentViewProtocol>*)childCompon
  }
  
  - (void)insertReactSubview:(UIView*)subview atIndex:(NSInteger)atIndex {
@@ -1531,9 +1632,11 @@ index 7f408df..08cf2fe 100644
      _imageCanceller();
      _imageCanceller = nil;
    }
++  [self finishAppearIfRunning];
    _isImageSetFromSubview = YES;
+-  _inner.alpha = 0;
 +  _imageLoading = YES;
-   _inner.alpha = 0;
++  [self applyAlpha];
    // prevent default image is set after this logic in old arch
 -  runOnMain([self, subview]() {
 -    self.inner.alpha = 1;
@@ -1544,11 +1647,29 @@ index 7f408df..08cf2fe 100644
      self.inner.iconImage = [NMFOverlayImage overlayImageWithImage:[self captureView:subview]];
 +    self->_hasAppliedImage = YES;
 +    self->_imageLoading = NO;
-+    self.inner.alpha = self->_requestedAlpha;
++    [self applyAlpha];
++    [self startAppearIfReady];
      [self ensureTouchHandler]; // Re-ensure touch handler after custom marker image is set
    });
  }
-@@ -188,8 +217,11 @@ - (void)updateProps:(Props::Shared const&)props oldProps:(Props::Shared const&)o
+@@ -156,6 +268,16 @@ - (void)updateProps:(Props::Shared const&)props oldProps:(Props::Shared const&)o
+   const auto& prev = *std::static_pointer_cast<RNCNaverMapMarkerProps const>(_props);
+   const auto& next = *std::static_pointer_cast<RNCNaverMapMarkerProps const>(props);
+ 
++  // 처음 받은 속성에 있을 때만 재생한다. 이미 지도에 있던 마커에 뒤늦게 온 값은 무시하고, 빠지면 바로 끝낸다.
++  if (next.appear.duration <= 0) {
++    [self finishAppear];
++  } else if (!_hasReceivedProps) {
++    _appearDuration = next.appear.duration;
++    _appearProgress = 0;
++    [self applyAlpha];
++  }
++  _hasReceivedProps = YES;
++
+   if (!nmap::isCoordEqual(prev.coord, next.coord))
+     _inner.position = nmap::createLatLng(next.coord);
+ 
+@@ -188,8 +310,10 @@ - (void)updateProps:(Props::Shared const&)props oldProps:(Props::Shared const&)o
      [_inner setFlat:next.isFlatEnabled];
    if (prev.isIconPerspectiveEnabled != next.isIconPerspectiveEnabled)
      [_inner setIconPerspectiveEnabled:next.isIconPerspectiveEnabled];
@@ -1556,13 +1677,12 @@ index 7f408df..08cf2fe 100644
 -    [_inner setAlpha:next.alpha];
 +  if (prev.alpha != next.alpha) {
 +    _requestedAlpha = next.alpha;
-+    if (!_imageLoading || (_hasAppliedImage && !_isImageSetFromSubview))
-+      [_inner setAlpha:_requestedAlpha];
++    [self applyAlpha];
 +  }
    if (prev.isHideCollidedSymbols != next.isHideCollidedSymbols)
      [_inner setIsHideCollidedSymbols:next.isHideCollidedSymbols];
    if (prev.isHideCollidedMarkers != next.isHideCollidedMarkers)
-@@ -230,6 +262,7 @@ - (void)updateProps:(Props::Shared const&)props oldProps:(Props::Shared const&)o
+@@ -230,6 +354,7 @@ - (void)updateProps:(Props::Shared const&)props oldProps:(Props::Shared const&)o
  
    [super updateProps:props oldProps:oldProps];
  
@@ -1571,7 +1691,7 @@ index 7f408df..08cf2fe 100644
    [self ensureTouchHandler];
  }
 diff --git a/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm b/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm
-index 3083528..81670e5 100644
+index 3083528..02d353f 100644
 --- a/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm
 +++ b/node_modules/@mj-studio/react-native-naver-map/ios/RNCNaverMapViewImpl.mm
 @@ -9,10 +9,14 @@
@@ -1623,7 +1743,23 @@ index 3083528..81670e5 100644
    [_reactSubviews removeAllObjects];
    [self callImageCancllers];
  }
-@@ -378,6 +401,20 @@ - (void)mapView:(NMFMapView*)mapView didTapMap:(NMGLatLng*)latlng point:(CGPoint
+@@ -84,6 +107,7 @@ - (void)insertReactSubview:(id<RCTComponent>)subview atIndex:(NSInteger)atIndex
+   if ([subview isKindOfClass:[RNCNaverMapMarker class]]) {
+     auto marker = static_cast<RNCNaverMapMarker*>(subview).inner;
+     marker.mapView = self.mapView;
++    [static_cast<RNCNaverMapMarker*>(subview) didAddToMap];
+   } else if ([subview isKindOfClass:[RNCNaverMapCircle class]]) {
+     auto marker = static_cast<RNCNaverMapCircle*>(subview).inner;
+     marker.mapView = self.mapView;
+@@ -123,6 +147,7 @@ - (void)removeReactSubview:(UIView*)subview {
+   if ([subview isKindOfClass:[RNCNaverMapMarker class]]) {
+     auto marker = static_cast<RNCNaverMapMarker*>(subview).inner;
+     [RNCNaverMapUtil closeInfoWindowsForMarker:marker];
++    [static_cast<RNCNaverMapMarker*>(subview) willRemoveFromMap];
+     marker.mapView = nil;
+     marker.touchHandler = nil;
+   } else if ([subview isKindOfClass:[RNCNaverMapCircle class]]) {
+@@ -378,6 +403,20 @@ - (void)mapView:(NMFMapView*)mapView didTapMap:(NMGLatLng*)latlng point:(CGPoint
    });
  }
  
