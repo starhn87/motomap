@@ -18,6 +18,8 @@ import { useFavoritePlaces } from '@/hooks/useFavorites';
 import { GENERAL_MARKER_CIRCLE, GENERAL_MARKER_FAV, placeMarkerImage } from '@/constants/markerImages';
 import { findGeneralFavorite } from '@/lib/api/favorites';
 import { isInMapRenderWindow, usePlaces, type MapCenter } from '@/hooks/usePlaces';
+import { haversine } from '@/lib/distance';
+import { mapRenderWindowContains } from '@/lib/mapWindow';
 import { usePlaceOperationalStatuses } from '@/hooks/usePlaceOperationalStatus';
 import RegisteredPlaceMarkers, {
   PLACE_MARKER_GLOBAL_Z_INDEX,
@@ -63,7 +65,7 @@ interface Props {
 // 지도를 탭해 지점을 찍는 선택기. 중앙 고정 핀 방식은 지도를 움직일 때마다
 // 역지오코딩을 부르는데, 지도는 훑어보려고 움직이는 경우가 대부분이라 헛호출이 많다.
 // 탭한 순간에만 핀을 옮기고 그때 한 번 주소를 조회한다.
-// 투영 터치 영역은 화면 안의 장소만, 너무 많으면 앞쪽 일부만 만든다(정지 때마다 좌표 변환).
+// 투영 터치 영역은 화면 안의 장소만, 너무 많으면 가운데에 가까운 곳만 만든다(정지 때마다 좌표 변환).
 const MAX_HIT_AREAS = 80;
 const CLOSE_MARGIN = 16;
 // 아래 확인 바의 높이(안전 영역 제외). 결과가 이 뒤에 있으면 보이는 것으로 치지 않는다.
@@ -171,11 +173,13 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
   async function projectPlaces() {
     const map=mapRef.current, request=++projection.current;
     if (!visible || !allowPlaces || !mapReady.current || !map) { setHitAreas(NO_HIT_AREAS); return; }
+    const inView = mapRenderWindowContains(mapCenter, 1);
+    const fromCenter = (place: Place) => mapCenter ? haversine(mapCenter, place) : 0;
     const points = [
       ...(favorites?.places ?? []).map(place => ({ key: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: true, open: () => openRegistered(place) })),
       ...(favorites?.general ?? []).map(place => ({ key: `general-${place.id}`, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: true, open: () => openGeneral(generalFavoritePlace(place)) })),
       ...generalResults.map(k => ({ key: searchResultKey(k), name: k.placeName, latitude: k.latitude, longitude: k.longitude, favorite: false, open: () => openSearchResult(k) })),
-      ...windowedPlaces.map(place => ({ key: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: false, open: () => openRegistered(place) })),
+      ...windowedPlaces.filter(inView).sort((a, b) => fromCenter(a) - fromCenter(b)).map(place => ({ key: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: false, open: () => openRegistered(place) })),
     ].slice(0, MAX_HIT_AREAS);
     const projected: typeof hitAreas = [];
     for (const point of points) {

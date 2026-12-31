@@ -8,7 +8,7 @@ import { regionOf } from '@/lib/region';
 
 export {
   isInMapRenderWindow,
-  MAP_WINDOW_OVERSCAN,
+  MAP_QUERY_OVERSCAN,
   mapRenderWindowRadius,
   type MapCenter,
 } from '@/lib/mapWindow';

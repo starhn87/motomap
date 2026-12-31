@@ -76,9 +76,10 @@ test('다음 실행은 저장된 목록을 먼저 보이고 바로 새로 받아
   const next = setup({ stored, rows: [row('b', 'repair_shop')] });
   await next.catalog.restorePlaceCatalog(next.client);
   const ids = () => (next.client.getQueryData(queryKeys.places.catalog) as { id: string }[]).map((place) => place.id);
+  const observer = new QueryObserver(next.client, next.catalog.placeCatalogQuery as any);
   assert.deepEqual(plain(ids()), ['a', 'b']);
   assert.equal(next.requests.length, 0);
-  const stop = new QueryObserver(next.client, next.catalog.placeCatalogQuery as any).subscribe(() => {});
+  const stop = observer.subscribe(() => {});
   await settle();
   assert.equal(next.requests.length, 1, '저장된 목록은 신선한 것으로 치지 않는다');
   assert.deepEqual(plain(ids()), ['b']);
@@ -88,6 +89,13 @@ test('다음 실행은 저장된 목록을 먼저 보이고 바로 새로 받아
   next.server.rows = [row('b', 'repair_shop'), row('c')];
   await next.client.invalidateQueries({ queryKey: ['places'] });
   assert.deepEqual(plain(ids()), ['b', 'c']);
+
+  // 앱을 켤 때 위치 동의를 읽거나 로그아웃하면 캐시를 비운다. 지도는 가진 목록을 잃지 않는다.
+  next.client.clear();
+  observer.setOptions(next.catalog.placeCatalogQuery as any);
+  assert.deepEqual(plain(ids()), ['b', 'c']);
+  await settle();
+  assert.equal(next.requests.length, 3);
   stop();
 });
 
@@ -101,12 +109,19 @@ test('저장값이 깨졌거나 형식이 다르면 버리고, 먼저 도착한 
     JSON.stringify({ ...good, places: [place, { ...place, latitude: null }] }), JSON.stringify({ ...good, places: [{ ...place, tags: undefined }] })]) {
     const next = setup({ stored: bad });
     await next.catalog.restorePlaceCatalog(next.client);
+    new QueryObserver(next.client, next.catalog.placeCatalogQuery as any);
     assert.equal(next.client.getQueryData(queryKeys.places.catalog), undefined, bad);
   }
   const late = setup({ stored: JSON.stringify(good), rows: [row('new')] });
   await late.client.fetchQuery(late.catalog.placeCatalogQuery as any);
   await late.catalog.restorePlaceCatalog(late.client);
   assert.equal((late.client.getQueryData(queryKeys.places.catalog) as { id: string }[])[0].id, 'new');
+
+  // 지도가 먼저 조회를 시작했어도 응답 전에 읽힌 저장값을 바로 보인다.
+  const early = setup({ stored: JSON.stringify(good) });
+  const observer = new QueryObserver(early.client, early.catalog.placeCatalogQuery as any);
+  await early.catalog.restorePlaceCatalog(early.client);
+  assert.equal((observer.getCurrentResult().data as unknown[] | undefined)?.length ?? (early.client.getQueryData(queryKeys.places.catalog) as unknown[]).length, 2);
 });
 
 test('취소된 이전 조회는 새 목록을 옛 목록으로 덮어 저장하지 않는다', async () => {

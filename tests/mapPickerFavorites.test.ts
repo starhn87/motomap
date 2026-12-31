@@ -5,6 +5,8 @@ import * as headerSpacing from '../components/navigation/headerSpacing';
 import { findPlaceAtMapSymbol } from '../lib/searchMatching';
 import { sameSearchPlace } from '../lib/placeSearchResults';
 import { cameraForNearestResult } from '../lib/resultCamera';
+import { haversine } from '../lib/distance';
+import { mapRenderWindowContains } from '../lib/mapWindow';
 
 function setup(overrides: Record<string, unknown> = {}, platform = 'android', { top = 0, left = 0, parentInsets = undefined as { top: number; left: number; bottom: number } | undefined } = {}) {
   const values: any[] = [], effects: any[] = [], scheduled: (() => void)[] = [];
@@ -84,7 +86,7 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
     '@/lib/symbolPlace': { resolveSymbolPlace: async () => (prev: any) => ({ ...prev, generalPlaceId: 'general-resolved' }) },
     '@/lib/searchMatching': { findPlaceAtMapSymbol },
     '@/lib/placeSearchResults': { sameSearchPlace },
-    '@/lib/resultCamera': { cameraForNearestResult },
+    '@/lib/resultCamera': { cameraForNearestResult }, '@/lib/distance': { haversine }, '@/lib/mapWindow': { mapRenderWindowContains },
   });
   const props: Record<string, any> = { visible: true, initial: null, allowPlaces: true, confirmLabel: '경유지 추가', onClose() {}, onPick: (point: any) => { picked.push(point); }, ...overrides };
   const render = () => {

@@ -25,9 +25,10 @@ test('실제 화면의 네 모서리를 렌더 창에 포함한다', () => {
   assert.equal(isInMapRenderWindow({ latitude: 37.6, longitude: 127.1 }, center), true);
 });
 
-test('50% 여유 창 밖의 좌표는 제외한다', () => {
-  assert.equal(isInMapRenderWindow({ latitude: 37.63, longitude: 127.05 }, center), false);
-  assert.equal(isInMapRenderWindow({ latitude: 37.55, longitude: 127.13 }, center), false);
+test('한 번 끌어 닿는 곳까지는 미리 붙이고 그 밖의 좌표는 제외한다', () => {
+  assert.equal(isInMapRenderWindow({ latitude: 37.55 + 0.05 + 0.07, longitude: 127.05 }, center), true);
+  assert.equal(isInMapRenderWindow({ latitude: 37.68, longitude: 127.05 }, center), false);
+  assert.equal(isInMapRenderWindow({ latitude: 37.55, longitude: 127.18 }, center), false);
 });
 
 test('region이 준비되기 전에는 마커를 숨기지 않는다', () => {

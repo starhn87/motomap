@@ -54,11 +54,11 @@
 **읽기 흐름 예시 — 지도에 장소 표시:**
 
 ```
-app/(tabs)/index.tsx          카메라 중심·카테고리 필터를 useMapStore 에서 읽음
-  └ usePlaces(category, center)         hooks/usePlaces.ts
-      └ fetchNearbyPlaces({lat,lng,radius,category})   lib/api/places.ts
-          └ supabase.rpc('nearby_places', …)   PostGIS 반경 질의
-              └ places 테이블 (location: POINT(lng lat))
+app/(tabs)/index.tsx          카테고리 필터를 useMapStore 에서 읽음
+  └ usePlaces(category)                 hooks/usePlaces.ts — 카테고리와 화면 범위는 폰에서 거름
+      └ placeCatalogQuery               lib/placeCatalog.ts — 지난 실행의 목록(AsyncStorage)을 먼저 보임
+          └ fetchAllPlaces()            lib/api/places.ts
+              └ supabase.rpc('all_places')   좌표 없이 전체 조회 (MAP-100)
 ```
 
 **쓰기 흐름 예시 — 리뷰 작성:**
@@ -150,7 +150,7 @@ Sentry.wrap(
 
 ### 화면 구성 하이라이트
 
-- **지도 화면(`(tabs)/index.tsx`)** — `NaverMapView` 위에 오버레이를 쌓는다: 클러스터/마커(`PlaceMarker`), 사용자 위치(`UserLocationMarker`+`LocationPulse`). UI 레이어로 `SearchBar`·`CategoryFilter`·즐겨찾기 별 FAB(날씨 FAB 행 우측)·내 위치 버튼·`PlaceBottomSheet`(선택 장소). 카메라 이동(`onCameraChanged`)을 디바운스해 `usePlaces`를 재조회. 별 토글을 켜면 즐겨찾기 장소가 뷰포트·필터·클러스터와 무관하게 개별 별 마커(`markers/*_fav.png`, 이름 캡션 포함)로 항상 표시된다. 길안내 진입 시 경로 미리보기·옵션 선택은 `/navi` 화면이 맡는다.
+- **지도 화면(`(tabs)/index.tsx`)** — `NaverMapView` 위에 오버레이를 쌓는다: 클러스터/마커(`PlaceMarker`), 사용자 위치(`UserLocationMarker`+`LocationPulse`). UI 레이어로 `SearchBar`·`CategoryFilter`·즐겨찾기 별 FAB(날씨 FAB 행 우측)·내 위치 버튼·`PlaceBottomSheet`(선택 장소). 등록 장소는 전체 목록을 한 번 받아 두고, 카메라가 멈추면 화면 주변의 것만 마커로 붙인다. 별 토글을 켜면 즐겨찾기 장소가 뷰포트·필터·클러스터와 무관하게 개별 별 마커(`markers/*_fav.png`, 이름 캡션 포함)로 항상 표시된다. 길안내 진입 시 경로 미리보기·옵션 선택은 `/navi` 화면이 맡는다.
 
 ---
 
