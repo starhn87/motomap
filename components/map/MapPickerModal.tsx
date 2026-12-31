@@ -1,6 +1,6 @@
 import { MarkerMotionContext, MarkerMotionHost, useMapMarkerMotion } from '@/components/map/MarkerMotion';
 import { MarkerAppearContext, useMarkerAppearScope } from '@/components/map/markerAppear';
-import { View, Pressable, Modal, StyleSheet, ActivityIndicator, Platform, useWindowDimensions } from 'react-native';
+import { View, Pressable, Modal, StyleSheet, ActivityIndicator, Platform, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -20,6 +20,7 @@ import { GENERAL_MARKER_CIRCLE, GENERAL_MARKER_FAV, placeMarkerImage } from '@/c
 import { findGeneralFavorite } from '@/lib/api/favorites';
 import { isInMapRenderWindow, usePlaces, type MapCenter } from '@/hooks/usePlaces';
 import { haversine } from '@/lib/distance';
+import { hitAreaAt, MAP_HIT_SIZE } from '@/lib/mapHitAreas';
 import { mapRenderWindowContains } from '@/lib/mapWindow';
 import { usePlaceOperationalStatuses } from '@/hooks/usePlaceOperationalStatus';
 import RegisteredPlaceMarkers, {
@@ -73,7 +74,7 @@ const CLOSE_MARGIN = 16;
 const FOOTER_HEIGHT = 120;
 const NO_RESULTS: PickerSearchResult[] = [];
 // 이미 비어 있으면 같은 배열을 넣어 다시 렌더하지 않는다. 지도를 끄는 동안 카메라 이벤트마다 비운다.
-const NO_HIT_AREAS: { key: string; name: string; favorite: boolean; open: () => void; x: number; y: number }[] = [];
+const NO_HIT_AREAS: { key: string; name: string; favorite: boolean; zIndex: number; open: () => void; x: number; y: number }[] = [];
 const isAndroid = Platform.OS === 'android';
 
 // 장소를 탭하면 메인 지도와 같은 상세 시트를 띄우고, 그 안의 확인 버튼으로 고른다.
@@ -177,11 +178,12 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
     if (!visible || !allowPlaces || !mapReady.current || !map) { setHitAreas(NO_HIT_AREAS); return; }
     const inView = mapRenderWindowContains(mapCenter, 1);
     const fromCenter = (place: Place) => mapCenter ? haversine(mapCenter, place) : 0;
+    // zIndex는 각 마커 레이어의 원형 마커와 같게 둔다.
     const points = [
-      ...(favorites?.places ?? []).map(place => ({ key: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: true, open: () => openRegistered(place) })),
-      ...(favorites?.general ?? []).map(place => ({ key: `general-${place.id}`, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: true, open: () => openGeneral(generalFavoritePlace(place)) })),
-      ...generalResults.map(k => ({ key: searchResultKey(k), name: k.placeName, latitude: k.latitude, longitude: k.longitude, favorite: false, open: () => openSearchResult(k) })),
-      ...windowedPlaces.filter(inView).sort((a, b) => fromCenter(a) - fromCenter(b)).map(place => ({ key: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: false, open: () => openRegistered(place) })),
+      ...(favorites?.places ?? []).map(place => ({ key: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: true, zIndex: 50, open: () => openRegistered(place) })),
+      ...(favorites?.general ?? []).map(place => ({ key: `general-${place.id}`, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: true, zIndex: 50, open: () => openGeneral(generalFavoritePlace(place)) })),
+      ...generalResults.map(k => ({ key: searchResultKey(k), name: k.placeName, latitude: k.latitude, longitude: k.longitude, favorite: false, zIndex: 20, open: () => openSearchResult(k) })),
+      ...windowedPlaces.filter(inView).sort((a, b) => fromCenter(a) - fromCenter(b)).map(place => ({ key: place.id, name: place.name, latitude: place.latitude, longitude: place.longitude, favorite: false, zIndex: 10, open: () => openRegistered(place) })),
     ].slice(0, MAX_HIT_AREAS);
     const projected: typeof hitAreas = [];
     for (const point of points) {
@@ -193,6 +195,14 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
     }
     if (request === projection.current) setHitAreas(projected);
   }
+
+  // 터치 영역끼리 겹치면 맨 위 영역이 아니라 누른 자리에 보이는 마커를 연다. 좌표가 없는 화면 읽기 실행은 고른 항목을 그대로 연다.
+  const pressHitArea = (point: (typeof hitAreas)[number], { nativeEvent }: GestureResponderEvent) => {
+    const { locationX, locationY } = nativeEvent;
+    const touched = Number.isFinite(locationX) && Number.isFinite(locationY)
+      ? hitAreaAt(hitAreas, { x: point.x - MAP_HIT_SIZE / 2 + locationX, y: point.y - MAP_HIT_SIZE / 2 + locationY }) : undefined;
+    (touched ?? point).open();
+  };
 
   const resolveAddress = async (latitude: number, longitude: number) => {
     const request = ++generation.current;
@@ -376,8 +386,8 @@ export default function MapPickerModal({ visible, layer = false, supportedOrient
           {hitAreas.map(point => (
             <Pressable key={point.key}
               accessibilityRole="button" accessibilityLabel={`${point.name}, ${point.favorite ? '즐겨찾기' : '장소'} 선택`}
-              onPress={point.open}
-              style={{ position: 'absolute', left: point.x-22, top: point.y-22, width: 44, height: 44 }} />
+              onPress={event => pressHitArea(point, event)}
+              style={{ position: 'absolute', left: point.x - MAP_HIT_SIZE / 2, top: point.y - MAP_HIT_SIZE / 2, width: MAP_HIT_SIZE, height: MAP_HIT_SIZE }} />
           ))}
         </View>
 

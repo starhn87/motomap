@@ -7,6 +7,7 @@ import { sameSearchPlace } from '../lib/placeSearchResults';
 import { cameraForNearestResult } from '../lib/resultCamera';
 import { haversine } from '../lib/distance';
 import { mapRenderWindowContains } from '../lib/mapWindow';
+import * as mapHitAreas from '../lib/mapHitAreas';
 
 function setup(overrides: Record<string, unknown> = {}, platform = 'android', { top = 0, left = 0, parentInsets = undefined as { top: number; left: number; bottom: number } | undefined } = {}) {
   const values: any[] = [], effects: any[] = [], scheduled: (() => void)[] = [];
@@ -87,7 +88,7 @@ function setup(overrides: Record<string, unknown> = {}, platform = 'android', { 
     '@/lib/symbolPlace': { resolveSymbolPlace: async () => (prev: any) => ({ ...prev, generalPlaceId: 'general-resolved' }) },
     '@/lib/searchMatching': { findPlaceAtMapSymbol },
     '@/lib/placeSearchResults': { sameSearchPlace },
-    '@/lib/resultCamera': { cameraForNearestResult }, '@/lib/distance': { haversine }, '@/lib/mapWindow': { mapRenderWindowContains },
+    '@/lib/resultCamera': { cameraForNearestResult }, '@/lib/distance': { haversine }, '@/lib/mapWindow': { mapRenderWindowContains }, '@/lib/mapHitAreas': mapHitAreas,
   });
   const props: Record<string, any> = { visible: true, initial: null, allowPlaces: true, confirmLabel: '경유지 추가', onClose() {}, onPick: (point: any) => { picked.push(point); }, ...overrides };
   const render = () => {
@@ -159,7 +160,7 @@ test('지도 정지 후 즐겨찾기 터치 영역을 투영하고 이동 시 �
   assert.equal(f.all('Pressable').filter(node => node.props.accessibilityLabel?.includes('즐겨찾기 선택')).length, 0);
   f.all('Map')[0].props.onCameraIdle({ latitude: 37.5, longitude: 127, zoom: 16 }); await f.flush();
   hit = f.all('Pressable').find(node => node.props.accessibilityLabel?.includes('즐겨찾기 선택'));
-  hit.props.onPress(); f.render();
+  hit.props.onPress({ nativeEvent: {} }); f.render();
   f.sheet().props.pickAction.onPress();
   assert.equal(f.picked[0].placeId, 'favorite');
 });
@@ -309,7 +310,7 @@ test('검색 결과는 일반 장소 마커로 찍고, 즐겨찾기와 등록 �
 test('결과 마커와 터치 영역, 같은 이름의 지도 심벌은 일반 장소 시트로 이어지고 원래 결과를 그대로 넘긴다', async () => {
   const taps = [
     (f: any) => f.all('Transition')[0].props.circle.onTap(),
-    (f: any) => f.all('Pressable').find((node: any) => node.props.accessibilityLabel === '스타벅스 가까운점, 장소 선택').props.onPress(),
+    (f: any) => f.all('Pressable').find((node: any) => node.props.accessibilityLabel === '스타벅스 가까운점, 장소 선택').props.onPress({ nativeEvent: {} }),
     (f: any) => f.all('Map')[0].props.onTapSymbol({ latitude: 37.50101, longitude: 127.001, caption: '스타벅스 가까운점' }),
   ];
   for (const tap of taps) {
@@ -367,4 +368,30 @@ test('먼 지역의 결과는 기준 위치까지 넓히지 않고 결과 쪽으
   assert(Math.abs(camera.latitude - 35.16) < 0.01 && Math.abs(camera.longitude - 129.16) < 0.001);
   // 화면 안이어도 확인 바 뒤에 있으면 보이는 것으로 치지 않는다.
   assert(cameraForNearestResult({ ...base, zoom: 16 }, view, [{ latitude: 37.4945, longitude: 127 }]));
+});
+
+test('겹친 마커는 위에 깔린 터치 영역이 아니라 누른 자리에 보이는 마커를 연다', async () => {
+  // 별은 (120, 200), 등록 장소는 오른쪽으로 10pt. 등록 장소의 터치 영역이 별 위에 놓인다.
+  const open = async (touch: { x: number; y: number } | null) => {
+    const f = setup(), map = f.all('Map')[0];
+    map.props.ref.current = { coordinateToScreen: async ({ latitude }: any) => ({ isValid: true,
+      screenX: latitude === 37.5 ? 120 : latitude === 37.5005 ? 130 : 300, screenY: 200 }) };
+    map.props.onInitialized(); await f.flush(); await f.flush();
+    const top = f.all('Pressable').find(node => node.props.accessibilityLabel === '바이크 정비소, 장소 선택');
+    top.props.onPress({ nativeEvent: touch ? { locationX: touch.x - top.props.style.left, locationY: touch.y - top.props.style.top } : {} });
+    f.render();
+    return f.sheet().props.place.id;
+  };
+  assert.equal(await open({ x: 120, y: 200 }), 'favorite', '별 가운데');
+  assert.equal(await open({ x: 130, y: 200 }), 'favorite', '별에 가려진 자리');
+  assert.equal(await open({ x: 140, y: 200 }), 'repair', '별 밖으로 나온 등록 마커');
+  assert.equal(await open(null), 'repair', '화면 읽기는 고른 항목');
+});
+
+test('아이콘 밖을 누르거나 같은 층의 마커가 겹치면 가까운 쪽을 고른다', () => {
+  const a = { id: 'a', x: 100, y: 100, zIndex: 10 }, b = { id: 'b', x: 112, y: 100, zIndex: 10 }, star = { id: 'star', x: 140, y: 100, zIndex: 50 };
+  assert.equal(mapHitAreas.hitAreaAt([a, b], { x: 103, y: 100 })?.id, 'a');
+  assert.equal(mapHitAreas.hitAreaAt([a, b], { x: 110, y: 100 })?.id, 'b');
+  assert.equal(mapHitAreas.hitAreaAt([a, star], { x: 119, y: 100 })?.id, 'a', '둘 다 아이콘 밖');
+  assert.equal(mapHitAreas.hitAreaAt([a], { x: 200, y: 100 }), undefined);
 });
