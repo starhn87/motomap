@@ -6940,7 +6940,7 @@ Android 15는 수정 전 2/6 끝났고 수정 뒤 0/16이다. Android 13은 수�
 ## NAV-232 — iPhone에서 차로 그림과 안전 표지를 눌러도 오류제보를 보내지 않는다
 
 - 날짜: 2026-12-31
-- 상태: 소스 구현 (iOS) / 시뮬레이터 확인. 새 바이너리 필요. 이번 버전에 넣을지는 사용자 결정 전
+- 상태: 소스 구현 (iOS) / 시뮬레이터 확인. 새 바이너리 필요. 사용자 승인("다 추천대로 해", 2026-12-31)으로 1.3.10에 넣는다
 - 관련: NAV-227(돌발 표지)
 - 관련 구현: `KNNaviRouteView.m`(`ReportsWhenTapped`, `hitTest:withEvent:`), `KNNaviTrafficRenderTestApp.m`(`CheckReportTaps`)
 
@@ -6957,7 +6957,7 @@ KNSDK 1.12.14의 `KNLaneView`와 `KNSafetyView`는 손을 떼는 순간 확인 �
 ## NAV-233 — Android에서 차로 그림과 단속 표지를 눌러도 오류제보를 보내지 않는다
 
 - 날짜: 2026-12-31
-- 상태: 소스 구현 (Android) / 에뮬레이터 확인. 이번 버전에 넣을지는 사용자 결정 대기. 새 바이너리 필요
+- 상태: 소스 구현 (Android) / 에뮬레이터 확인. 사용자 승인("다 추천대로 해", 2026-12-31)으로 1.0.2에 넣는다. 새 바이너리 필요
 - 관련: NAV-181, NAV-229
 - 관련 구현: `KakaoGuideActivity.kt`(`ignoreIssueReports`), `GuideIssueReportTest.kt`
 
