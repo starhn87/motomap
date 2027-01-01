@@ -92,6 +92,17 @@ test('앱을 보고 있을 때 배너를 띄우고, 소리를 끄면 배너도 �
   }
 });
 
+test('길안내 중에는 배너와 소리 없이 쌓고, 안내가 끝나면 다시 배너를 띄운다', async () => {
+  for (const platform of ['ios', 'android']) {
+    const f = fixture(null, false, platform);
+    f.session.goal = {};
+    assert.deepEqual({ ...await f.handler()?.handleNotification() },
+      { shouldShowBanner: false, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false });
+    f.session.goal = null;
+    assert.equal((await f.handler()?.handleNotification())?.shouldShowBanner, true);
+  }
+});
+
 test('콜드 승인 알림은 장소 상세 요청으로 연결하고 성공한 응답만 비운다', async () => {
   const f = fixture(response('cold'));
   const dispose = f.start();

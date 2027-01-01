@@ -12,15 +12,18 @@ import { useNotificationFocusStore, type NotificationFocusRequest } from '@/stor
 
 export { registerPushToken } from '@/lib/pushTokens';
 
-// 포그라운드에서도 알림 배너 표시 (기본은 무음 폐기)
+// 포그라운드에서도 알림 배너 표시 (기본은 무음 폐기). 길안내 중에는 배너가 회전 카드를 가리므로 알림창과 목록에만 쌓는다(NOTIFY-019).
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    // Android는 소리를 끄면 expo-notifications가 알림을 무음으로 표시해 배너까지 뜨지 않는다(NOTIFY-016).
-    shouldPlaySound: Platform.OS === 'android',
-    shouldSetBadge: false,
-  }),
+  handleNotification: async () => {
+    const guiding = !!useGuideSession.getState().goal;
+    return {
+      shouldShowBanner: !guiding,
+      shouldShowList: true,
+      // Android는 소리를 끄면 expo-notifications가 알림을 무음으로 표시해 배너까지 뜨지 않는다(NOTIFY-016).
+      shouldPlaySound: Platform.OS === 'android' && !guiding,
+      shouldSetBadge: false,
+    };
+  },
 });
 
 // 활동 탭의 알림을 열고 누른 알림을 강조한다. 지도로 갈 때처럼 위에 쌓인 화면은 닫는다.
