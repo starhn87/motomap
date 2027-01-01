@@ -1940,8 +1940,9 @@ internal class KakaoGuideController(
   private fun layoutArrivalCard(): Boolean {
     val card = arrivalCardView?.takeIf { it.visibility == View.VISIBLE } ?: return false
     val root = guideRoot ?: return false
-    // 펼친 메뉴와 어두운 배경은 카드 위에 놓는다.
-    val depth = if (panel?.expanded == true) -card.elevation else 0f
+    // 펼친 메뉴와 어두운 배경, 열린 검색·주유소 창은 카드 위에 놓는다.
+    val covered = panel?.expanded == true || (panel as? MotoGuideRnPanel)?.lookupOpen == true
+    val depth = if (covered) -card.elevation else 0f
     if (card.translationZ != depth) card.translationZ = depth
     val inset = dp(TURN_CARD_EDGE_INSET_DP)
     val available = root.width - root.paddingLeft - root.paddingRight - 2 * inset
