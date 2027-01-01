@@ -102,7 +102,7 @@ function setup(noGPS = false, edit: 'goal' | 'vias' | null = null, routesLoading
     '@/lib/navigation': { MODAL_CLOSE_MS: 0 },
     '@/hooks/useLaunchCheck': { useLaunchCheck: () => ({ checked: true, ready() {} }) },
     '@/lib/previewMapShot': { capturePreviewMap: async () => { calls.order.push('shot'); return mapShot; }, releasePreviewMapShot() {} },
-    '@/lib/mapFocus': { hasMapOverlayInStack: () => false },
+    '@/lib/mapFocus': { hasMapOverlayInStack: () => false, trackNaviScreen: () => () => {} },
     '@/stores/useMapStore': { useMapStore: Object.assign((s: any) => s({ userLocation: trackedLocation, requestMapReset() {} }), { getState: () => ({ userLocation: trackedLocation, requestMapReset() {} }) }) },
     '@/hooks/useUserLocation': { useUserLocation() {} },
     '@/lib/userLocationTracking': { ...tracking, getOrRequestLocationPermission: async () => {

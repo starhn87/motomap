@@ -21,7 +21,7 @@ import KakaoNavi, {
   pairsFromFlat,
 } from '@/modules/kakao-navi';
 import { MODAL_CLOSE_MS, type NavTarget } from '@/lib/navigation';
-import { hasMapOverlayInStack } from '@/lib/mapFocus';
+import { hasMapOverlayInStack, trackNaviScreen } from '@/lib/mapFocus';
 import PointSearchModal, { type Point } from '@/components/search/PointSearchModal';
 import { useRecentTargets } from '@/hooks/useRecentTargets';
 
@@ -111,6 +111,7 @@ function NaviContent({ initial, continuation, previewDestination, launchCheck, c
 }) {
   const loadMyPlaces = useMyPlacesStore(state => state.load);
   useEffect(() => { void loadMyPlaces(); }, [loadMyPlaces]);
+  useEffect(trackNaviScreen, []);
   const continuationRef = useRef(continuation);
   const resumedRef = useRef(false);
   const returningRef = useRef(false);

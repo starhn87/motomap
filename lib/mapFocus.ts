@@ -36,6 +36,18 @@ export function hasMapOverlayInStack(): boolean {
   return overlayDepth > 0;
 }
 
+// 경로 미리보기·편집 화면이 스택에 있는 동안 0 보다 크다. 스택을 되감으면 고르던 경로가 사라진다.
+let naviScreens = 0;
+
+export function trackNaviScreen() {
+  naviScreens += 1;
+  return () => { naviScreens = Math.max(0, naviScreens - 1); };
+}
+
+export function hasNaviInStack(): boolean {
+  return naviScreens > 0;
+}
+
 type MapRouteParams = Record<string, string | undefined>;
 
 function openMapRoute(params: MapRouteParams) {

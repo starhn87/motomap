@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getNotificationListDestination } from '../lib/notificationNavigation';
+import { findFocusedNotification, getNotificationListDestination } from '../lib/notificationNavigation';
 import { loadModule } from './helpers/loadModule';
 
 type Element = { type: any; props: any; key?: string };
@@ -57,6 +57,7 @@ for (const nativeEnabled of [false, true]) test(`활동은 로그인·방문·�
   const scrolledSections: string[] = [];
   const state = hooks();
   const animations: [number, number][] = [];
+  const focusStore = createFocusStore();
   const module = loadModule<any>('components/activity/ActivityScreen.tsx', {
     'react-native-reanimated': {
       ...exported({ View: 'AnimatedView', Text: 'AnimatedText' }),
@@ -75,6 +76,7 @@ for (const nativeEnabled of [false, true]) test(`활동은 로그인·방문·�
     'expo-router': { useIsFocused: () => focused, useScrollToTop: (ref: typeof activeScrollRef) => { activeScrollRef = ref; } },
     '@/constants/Colors': exported({ light: colors }), '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/stores/useAuthStore': { useAuthStore: (select: any) => select({ user }) }, '@/hooks/useNotifications': { useUnreadCount: () => 2 },
+    '@/stores/useNotificationFocusStore': { useNotificationFocusStore: focusStore },
     '@/components/auth/LoginPrompt': exported('Login'), './MySubmissionsList': { ...exported('Submissions'), SubmissionSkeletonList: 'SubmissionSkeleton' }, './MyReviewsList': { ...exported('Reviews'), ReviewSkeletonList: 'ReviewSkeleton' }, './NotificationsList': { ...exported('Notifications'), NotificationSkeletonList: 'NotificationSkeleton' },
   });
   assert.equal(module.default().type, 'Login');
@@ -141,10 +143,29 @@ for (const nativeEnabled of [false, true]) test(`활동은 로그인·방문·�
   }
   state.flushTransitions(); tree = render();
   assert.equal(nodes(tree).find(node => node.type === 'Reviews')?.props.active, true);
+  // 리뷰를 보던 중 푸시를 누르면 알림으로 바뀌고, 같은 알림을 다시 눌러도 다시 바뀐다.
+  for (let tap = 0; tap < 2; tap++) {
+    focusStore.getState().setRequest({ id: 'n1' });
+    render(); state.flushTransitions(); tree = render();
+    assert.equal(nodes(tree).find(node => node.type === 'Notifications')?.props.active, true);
+    // 목록이 강조하기 전에 다른 활동을 고르면 요청을 버린다.
+    select('리뷰'); state.flushTransitions(); tree = render();
+    assert.equal(focusStore.getState().request, null);
+    assert.equal(nodes(tree).find(node => node.type === 'Reviews')?.props.active, true);
+  }
   focused = false; tree = render();
   assert.ok(nodes(tree).filter(node => ['Submissions', 'Reviews', 'Notifications'].includes(node.type)).every(node => !node.props.active));
   user = { id: 'actor-b' }; assert.equal(module.default().key, 'actor-b');
 });
+
+function createFocusStore() {
+  let state: any;
+  const set = (next: any) => { state = { ...state, ...(typeof next === 'function' ? next(state) : next) }; };
+  const use = (select: any) => select(state);
+  use.getState = () => state;
+  loadModule('stores/useNotificationFocusStore.ts', { zustand: { create: (init: any) => { state = init(set); return use; } } });
+  return use;
+}
 
 function notificationFixture() {
   const state = hooks();
@@ -160,7 +181,8 @@ function notificationFixture() {
     '@/lib/queryClient': { queryClient: { setQueryData() {} } },
     '@/lib/queryKeys': { queryKeys: { places: { detail: (id: string) => ['places', id] } } },
   });
-  const query = { data: [{ id: 'n1', type: 'place_approved', title: '승인', body: '반영', createdAt: '2026-11-03T10:00:00Z', readAt: null }], isLoading: false, isError: false, refetch() {}, isRefetching: false };
+  const query = { data: [{ id: 'n1', type: 'place_approved', title: '승인', body: '반영', createdAt: '2026-11-03T10:00:00Z', readAt: null }], isLoading: false, isError: false, refetch: async (): Promise<any> => ({ data: query.data }), isRefetching: false };
+  const focusStore = createFocusStore();
   const markAllRead = () => marks++;
   const deleteNotification = () => {};
   const module = loadModule<any>('components/activity/NotificationsList.tsx', {
@@ -173,20 +195,21 @@ function notificationFixture() {
     './SwipeDeleteRow': exported('SwipeDelete'),
     '@/hooks/useActivityActions': { useDeleteActivityNotification: () => ({ mutate: deleteNotification, isPending: false }) },
     '@expo/vector-icons/MaterialCommunityIcons': exported('Icon'), '@expo/vector-icons/Ionicons': exported('Icon'),
-    'expo-router': { router, useLocalSearchParams: () => ({}) },
+    'expo-router': { router },
     '@/constants/Colors': exported({ light: colors }), '@/components/useColorScheme': { useColorScheme: () => 'light' },
     '@/lib/mapFocus': map,
     '@/hooks/usePlace': { fetchPlaceById: (id: string) => fetchPlace(id) },
     '@/lib/queryClient': { queryClient: { fetchQuery: ({ queryFn }: { queryFn: () => Promise<unknown> }) => queryFn() } },
     '@/lib/queryKeys': { queryKeys: { places: { detail: (id: string) => ['places', id] } } },
     '@/lib/toast': { toast: { info: (message: string) => messages.push(message), error: (message: string) => messages.push(message) } },
-    '@/lib/notificationNavigation': { getNotificationListDestination },
+    '@/lib/notificationNavigation': { findFocusedNotification, getNotificationListDestination },
+    '@/stores/useNotificationFocusStore': { useNotificationFocusStore: focusStore },
     '@/hooks/useNotifications': { useNotifications: (enabled: boolean) => { queryEnabled = enabled; return query; }, useMarkAllRead: () => ({ mutate: markAllRead }) },
     '@/lib/push': { registerPushToken: () => { tokens++; } }, '@/components/ui/EmptyState': exported('Empty'), '@/components/ui/HighlightPulse': exported('Highlight'),
     '@/components/ui/Skeleton': { ...exported('Skeleton'), SkeletonContainer: 'SkeletonContainer' },
     '@/components/navigation/tabOcclusion': { useTabOcclusion: () => 80 }, '@/stores/useAuthStore': { useAuthStore: (select: any) => select({ user }) },
   });
-  return { query, selected, pushed, dismissed, messages, lookup(fn: typeof fetchPlace) { fetchPlace = fn; },
+  return { query, focusStore, selected, pushed, dismissed, messages, lookup(fn: typeof fetchPlace) { fetchPlace = fn; },
     focus(value: boolean) { focused = value; }, logout() { user = null; },
     render: (active: boolean, scrollRef?: object) => state.render(() => module.default({ active: active && focused, scrollRef })),
     counts: () => ({ marks, tokens, queryEnabled }) };
@@ -267,6 +290,56 @@ test('장소 반영 알림을 누르면 활동 목록 위에 해당 장소 상�
   finishLookup({ latitude: 37.5, longitude: 127 });
   await pending;
   assert.equal(app.pushed.length, 1);
+});
+
+test('푸시를 눌러 오면 목록을 새로 받은 뒤 그 알림으로 스크롤해 한 번 강조한다', async () => {
+  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  const row = (id: string, body = '반영', createdAt = '2026-11-03T10:00:00Z') =>
+    ({ id, type: 'notice', title: '공지', body, createdAt, readAt: null });
+  function start(fresh: any[], request: object) {
+    const app = notificationFixture();
+    app.query.data = [row('old')];
+    let finish!: () => void;
+    app.query.refetch = () => new Promise(resolve => { finish = () => { app.query.data = fresh; resolve({ data: fresh }); }; });
+    app.focusStore.getState().setRequest(request);
+    const scrolls: any[] = [];
+    const draw = (active = true) => {
+      const list = nodes(app.render(active)).find(node => node.type === 'List')!;
+      list.props.ref.current = { scrollToIndex: (to: any) => scrolls.push(to), scrollToOffset() {} };
+      return { list, pulses: app.query.data.filter(item => list.props.renderItem({ item }).props.pulseKey).map(item => item.id) };
+    };
+    draw();
+    return { app, draw, scrolls, finish: () => finish(), pending: () => app.focusStore.getState().request };
+  }
+
+  const fresh = [row('other', '다른 공지'), row('new', '반영', '2026-11-05T10:00:00Z'), row('old')];
+  for (const [request, id, index] of [[{ id: 'old' }, 'old', 2], [{ title: '공지', body: '반영' }, 'new', 1]] as const) {
+    const t = start(fresh, request);
+    assert.equal(t.app.counts().marks, 0, '새 목록을 받기 전에는 읽음 처리로 조회를 끊지 않는다');
+    await wait(400);
+    assert.equal(t.scrolls.length, 0, '예전 목록으로는 움직이지 않는다');
+    t.finish(); await wait(400);
+    assert.deepEqual(t.scrolls.map(to => to.index), [index]);
+    assert.deepEqual(t.draw().pulses, [id]);
+    assert.equal(t.pending(), null);
+    t.draw(); assert.equal(t.app.counts().marks, 1);
+    t.app.focusStore.getState().setRequest({ ...request });
+    t.draw(); t.finish(); await wait(400);
+    assert.equal(t.scrolls.length, 2, '같은 알림을 다시 눌러도 다시 강조한다');
+  }
+
+  const deleted = start(fresh, { id: 'deleted' });
+  deleted.finish(); await wait(400);
+  assert.equal(deleted.scrolls.length, 0); assert.equal(deleted.pending(), null);
+
+  const dragged = start(fresh, { id: 'old' });
+  dragged.draw().list.props.onScrollBeginDrag();
+  dragged.finish(); await wait(400);
+  assert.equal(dragged.scrolls.length, 0); assert.deepEqual(dragged.draw().pulses, []);
+
+  const left = start(fresh, { id: 'old' });
+  left.draw(false); left.finish(); await wait(400); left.draw();
+  assert.equal(left.scrolls.length, 0); assert.equal(left.pending(), null);
 });
 
 test('활동에서 다른 탭으로 이동할 때 알림 카드 props는 그대로다', () => {

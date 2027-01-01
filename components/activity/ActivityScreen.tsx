@@ -1,4 +1,4 @@
-import { memo, startTransition, useCallback, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
 import { useIsFocused, useScrollToTop } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/useAuthStore';
 import { HeaderInsetContext, useContentHeaderInset } from '@/components/navigation/headerInset';
 import HeaderBackdrop from '@/components/ui/HeaderBackdrop';
 import { useUnreadCount } from '@/hooks/useNotifications';
+import { useNotificationFocusStore } from '@/stores/useNotificationFocusStore';
 import LoginPrompt from '@/components/auth/LoginPrompt';
 import MySubmissionsList, { SubmissionSkeletonList } from './MySubmissionsList';
 import MyReviewsList, { ReviewSkeletonList } from './MyReviewsList';
@@ -67,6 +68,16 @@ function ActivityContent() {
       setRenderedSection(key);
     });
   }, [progress]);
+  // 푸시를 눌러 오면 내 제보나 리뷰를 보고 있었어도 알림을 연다. 강조는 알림 목록이 맡는다.
+  const focusRequest = useNotificationFocusStore(state => state.request);
+  useEffect(() => {
+    if (focusRequest) selectSection('notifications');
+  }, [focusRequest, selectSection]);
+  const chooseSection = (key: Section) => {
+    // 목록이 준비되기 전에 다른 활동을 고르면 나중에 끌고 가지 않는다.
+    if (key !== 'notifications') useNotificationFocusStore.getState().setRequest(null);
+    selectSection(key);
+  };
   const selectedListReady = renderedSection === section;
   const lists = {
     notifications: useRef<ActivityListHandle>(null),
@@ -94,12 +105,12 @@ function ActivityContent() {
       onLayout={event => setSectionHeight(event.nativeEvent.layout.height)}>
       <HeaderBackdrop />
       {nativeUI ? <View style={styles.nativeSections}>
-        <NativeChoiceControl label="활동 종류" presentation="segmented" value={section} onChange={selectSection}
+        <NativeChoiceControl label="활동 종류" presentation="segmented" value={section} onChange={chooseSection}
           enabled={focused} options={options} />
       </View> : <>
         {options.map(({ value, label, accessibilityLabel }, index) => <Pressable key={value} accessibilityRole="tab"
           accessibilityState={{ selected: section === value }} accessibilityLabel={accessibilityLabel}
-          onPress={() => selectSection(value)}
+          onPress={() => chooseSection(value)}
           style={({ pressed }) => [styles.section, { opacity: pressed ? 0.7 : 1 }]}>
           <SectionLabel index={index} label={label} progress={progress} color={colors.textSecondary} activeColor={colors.text} />
         </Pressable>)}

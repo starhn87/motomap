@@ -101,7 +101,7 @@ app/                  expo-router 파일 기반 라우팅
   riding/[id].tsx     목적지 중심 라이딩 추천 상세
   course/[id].tsx     구 공유 링크·구버전 고정 코스 호환
   chat.tsx            AI 추천 챗
-  notifications.tsx   알림 목록
+  notifications.tsx   경로 미리보기·편집 위에 여는 알림 목록
   legal/[type].tsx    약관과 정책 뷰어
 components/           재사용 UI (map, review, submit, auth, ...)
 modules/

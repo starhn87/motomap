@@ -5,7 +5,10 @@ import { Platform } from 'react-native';
 import { queryClient } from '@/lib/queryClient';
 import { isServiceResumeNotification, isServiceResumeResponse } from '@/lib/serviceResumeNotification';
 import { getNavigationNotificationData } from '@/lib/notificationNavigation';
-import { focusPlaceOnMap } from '@/lib/mapFocus';
+import { focusPlaceOnMap, hasNaviInStack } from '@/lib/mapFocus';
+import { useGuideSession } from '@/lib/guideSession';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { useNotificationFocusStore, type NotificationFocusRequest } from '@/stores/useNotificationFocusStore';
 
 export { registerPushToken } from '@/lib/pushTokens';
 
@@ -20,8 +23,22 @@ Notifications.setNotificationHandler({
   }),
 });
 
+// 활동 탭의 알림을 열고 누른 알림을 강조한다. 지도로 갈 때처럼 위에 쌓인 화면은 닫는다.
+function openNotificationList(request: NotificationFocusRequest) {
+  const { goal, preview } = useGuideSession.getState();
+  // 경로 미리보기와 편집은 스택을 되감으면 사라진다. 그 위에 알림 화면을 열어 뒤로 가면 이어진다.
+  if (preview || hasNaviInStack()) router.navigate('/notifications');
+  // 안내 화면은 앱 화면을 모두 덮는다. 아래 화면을 바꾸지 않고, 안내 뒤 활동 탭을 처음 열 때 강조한다.
+  else if (!goal) router.dismissTo('/courses');
+  // 로그아웃 상태에서는 로그인 안내가 열린다. 나중에 다른 때 강조하지 않도록 남기지 않는다.
+  useNotificationFocusStore.getState().setRequest(useAuthStore.getState().user ? request : null);
+}
+
 // 푸시의 data 페이로드(트리거가 심음)에 따라 해당 화면으로 이동
-function routeFromNotification(data: Record<string, unknown>): boolean {
+function routeFromNotification(
+  data: Record<string, unknown>,
+  content: { title?: string | null; body?: string | null },
+): boolean {
   try {
     // 재개 알림은 루트가 스토어로 연결한다. 알림 목록으로 중복 이동하지 않는다.
     if (isServiceResumeNotification(data)) return false;
@@ -43,11 +60,9 @@ function routeFromNotification(data: Record<string, unknown>): boolean {
     } else if (data.type === 'notice') {
       // 공지는 운영자가 data.url을 넣었으면 해당 앱 화면으로, 없으면 본문을
       // 확인할 수 있는 알림 목록으로 보낸다.
-      router.push(
-        typeof data.url === 'string' && /^\/(?!\/)/.test(data.url)
-          ? (data.url as never)
-          : '/notifications',
-      );
+      if (typeof data.url === 'string' && /^\/(?!\/)/.test(data.url)) router.push(data.url as never);
+      else openNotificationList(typeof data.notificationId === 'string'
+        ? { id: data.notificationId } : { title: content.title, body: content.body });
     } else if (
       data.type === 'place_rejected' ||
       data.type === 'place_change_resolved' ||
@@ -57,13 +72,7 @@ function routeFromNotification(data: Record<string, unknown>): boolean {
       data.type === 'feedback_reply'
     ) {
       // 반려·건의 답변은 이동할 상세 화면이 없다 — 알림 목록에서 해당 알림을 스크롤·강조
-      router.push({
-        pathname: '/notifications',
-        params:
-          typeof data.notificationId === 'string'
-            ? { highlightId: data.notificationId, highlightTs: String(Date.now()) }
-            : {},
-      });
+      openNotificationList(typeof data.notificationId === 'string' ? { id: data.notificationId } : {});
     } else return false;
     return true;
   } catch {
@@ -110,7 +119,7 @@ export function setupNotificationTapHandling(): () => void {
       return;
     }
     const data = getNavigationNotificationData(resp);
-    if (!data || !routeFromNotification(data)) return;
+    if (!data || !routeFromNotification(data, resp.notification.request.content)) return;
     handled.set(id, now);
     // 초기 조회와 listener의 중복을 막고, 성공한 옛 응답을 다음 실행에서 재생하지 않는다.
     clearLastResponse(id);

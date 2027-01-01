@@ -3,12 +3,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { ActivityIndicator, View, FlatList, Pressable, RefreshControl, StyleSheet } from 'react-native';
 import { Text } from '@/components/ui/AppText';
 import { memo, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import type { AppNotification } from '@/lib/api/notifications';
-import { getNotificationListDestination } from '@/lib/notificationNavigation';
+import { findFocusedNotification, getNotificationListDestination } from '@/lib/notificationNavigation';
 import { focusPlaceOnMap } from '@/lib/mapFocus';
 import { fetchPlaceById } from '@/hooks/usePlace';
 import { queryClient } from '@/lib/queryClient';
@@ -22,6 +22,7 @@ import HighlightPulse from '@/components/ui/HighlightPulse';
 import Skeleton, { SkeletonContainer } from '@/components/ui/Skeleton';
 import { useTabOcclusion } from '@/components/navigation/tabOcclusion';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { useNotificationFocusStore } from '@/stores/useNotificationFocusStore';
 import { useContentHeaderInset } from '@/components/navigation/headerInset';
 import { useTrackHeaderScroll } from '@/components/navigation/headerScroll';
 import SwipeDeleteRow from './SwipeDeleteRow';
@@ -82,7 +83,7 @@ const NotificationRow = memo(function NotificationRow({ item, colors, unread, pu
       {confirmDelete =>
         <HighlightPulse
           pulseKey={pulseKey}
-          delay={800}
+          delay={450}
           tint={colors.tint}
           borderRadius={14}>
           <Pressable
@@ -189,30 +190,63 @@ export default function NotificationsList({ active = true, scrollRef }: Activity
     }
   }, []);
 
-  // 반려 푸시 탭 → 해당 알림으로 스크롤·강조 (highlightTs 는 같은 알림 재탭용 nonce)
-  const { highlightId, highlightTs } = useLocalSearchParams<{
-    highlightId?: string;
-    highlightTs?: string;
-  }>();
-  const highlightKey = highlightId ? `${highlightId}-${highlightTs ?? ''}` : null;
   const listRef = useRef<FlatList<AppNotification>>(null);
   useImperativeHandle(scrollRef, () => ({
     scrollToTop: () => listRef.current?.scrollToOffset({ offset: 0, animated: true }),
   }), []);
-  const scrolledKeyRef = useRef<string | null>(null);
 
+  // 푸시를 눌러 왔으면 목록을 새로 받은 뒤 그 알림으로 스크롤해 한 번 강조한다.
+  // 그사이 직접 스크롤하거나 목록을 떠나면 그만둔다.
+  const focusRequest = useNotificationFocusStore(state => state.request);
+  const finishFocus = useNotificationFocusStore(state => state.finish);
+  const [pulse, setPulse] = useState<{ id: string; key: string } | null>(null);
+  const focusing = useRef<{ retry: (index: number, offset: number) => void; stop: () => void } | null>(null);
   useEffect(() => {
-    if (!visible || !highlightKey || !highlightId || !notifications?.length) return;
-    if (scrolledKeyRef.current === highlightKey) return;
-    const index = notifications.findIndex((n) => n.id === highlightId);
-    if (index < 0) return;
-    scrolledKeyRef.current = highlightKey;
-    // 목록 첫 렌더가 끝난 뒤 스크롤 — 강조(delay 800ms)는 스크롤이 멎을 즈음 시작된다
-    const t = setTimeout(() => {
-      listRef.current?.scrollToIndex({ index, viewPosition: 0.2, animated: true });
-    }, 350);
-    return () => clearTimeout(t);
-  }, [visible, highlightKey, highlightId, notifications]);
+    if (!visible || !focusRequest) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearTimeout(timer);
+      if (focusing.current !== current) return;
+      focusing.current = null;
+      finishFocus(focusRequest);
+    };
+    let attempts = 0;
+    let missed = false;
+    const reveal = (index: number, id: string) => {
+      if (focusing.current !== current) return;
+      missed = false;
+      // 글이 길어도 제목부터 보이게 헤더 바로 아래에 맞춘다.
+      listRef.current?.scrollToIndex({ index, viewPosition: 0, viewOffset: headerInset + 16, animated: true });
+      if (missed && ++attempts < 8) {
+        timer = setTimeout(() => reveal(index, id), 350);
+        return;
+      }
+      setPulse({ id, key: String(Date.now()) });
+      stop();
+    };
+    const current = {
+      stop,
+      // 가변 높이 카드라 아직 재지 않은 구간은 어림한 자리로 옮긴 뒤 다시 맞춘다.
+      retry: (index: number, averageLength: number) => {
+        missed = true;
+        listRef.current?.scrollToOffset({ offset: averageLength * index, animated: true });
+      },
+    };
+    focusing.current = current;
+    setPulse(null);
+    // 이미 보던 목록이면 새 알림도 표시하고 읽음 처리하도록 스냅샷을 새로 잡는다.
+    setArrivedUnread(null);
+    void refetch().then(({ data }) => {
+      if (focusing.current !== current) return;
+      const target = data && findFocusedNotification(data, focusRequest);
+      if (!data || !target) { stop(); return; }
+      // 새로 받은 목록이 그려진 뒤 옮긴다.
+      timer = setTimeout(() => reveal(data.indexOf(target), target.id), 350);
+    });
+    return stop;
+    // 요청마다 한 번만 실행한다. 헤더 높이가 바뀌어도 다시 끌고 가지 않는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, focusRequest]);
 
   // 알림을 보러 온 사람에게 묻는 게 가장 맥락이 맞다. 이미 허용됐으면 창은 안 뜨고
   // 토큰만 갱신되며, 거부한 적 있으면 조용히 지나간다.
@@ -227,12 +261,13 @@ export default function NotificationsList({ active = true, scrollRef }: Activity
   }, [visible, userId]);
 
   // 화면에 들어오면 전부 읽음 처리 (뱃지 해소). 표시는 위 스냅샷이 맡는다.
+  // 푸시를 눌러 왔으면 새 목록을 받은 뒤 처리한다. 먼저 하면 진행 중인 조회가 취소된다.
   useEffect(() => {
-    if (!visible || arrivedUnread || !notifications) return;
+    if (!visible || arrivedUnread || !notifications || focusRequest) return;
     const unread = new Set(notifications.filter((n) => !n.readAt).map((n) => n.id));
     setArrivedUnread(unread);
     if (unread.size > 0) markAllRead();
-  }, [visible, notifications, arrivedUnread, markAllRead]);
+  }, [visible, notifications, arrivedUnread, focusRequest, markAllRead]);
 
   const mutateDelete = deletion.mutate;
   const deleteFromList = useCallback((id: string) => {
@@ -266,29 +301,17 @@ export default function NotificationsList({ active = true, scrollRef }: Activity
           contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false}
           onScroll={trackHeaderScroll} scrollEventThrottle={16}
           ref={listRef}
+          onScrollBeginDrag={() => { focusing.current?.stop(); setPulse(null); }}
           data={notifications}
           ListHeaderComponent={isError ? <Text style={{ color: colors.textSecondary }}>최신 알림을 불러오지 못했어요.</Text> : null}
           keyExtractor={(item) => item.id}
           contentContainerStyle={[styles.list, { paddingTop: headerInset + 16, paddingBottom: 16 + bottomInset }]}
           scrollIndicatorInsets={{ top: headerInset }}
           refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.tint} />}
-          onScrollToIndexFailed={(info) => {
-            // 가변 높이 카드라 미측정 구간은 근사 오프셋으로 이동 후 재시도
-            listRef.current?.scrollToOffset({
-              offset: info.averageItemLength * info.index,
-              animated: true,
-            });
-            setTimeout(() => {
-              listRef.current?.scrollToIndex({
-                index: info.index,
-                viewPosition: 0.2,
-                animated: true,
-              });
-            }, 350);
-          }}
+          onScrollToIndexFailed={info => focusing.current?.retry(info.index, info.averageItemLength)}
           renderItem={({ item }) => <NotificationRow item={item} colors={colors}
             unread={arrivedUnread?.has(item.id) ?? false}
-            pulseKey={item.id === highlightId ? (highlightKey ?? undefined) : undefined}
+            pulseKey={item.id === pulse?.id ? pulse.key : undefined}
             relativeTime={timeAgo(item.createdAt)} busy={deletion.isPending} opening={openingId === item.id}
             onOpen={openNotification} onDelete={deleteFromList} />}
         />

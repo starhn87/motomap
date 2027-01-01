@@ -10,7 +10,7 @@ const placeId = '10000000-0000-0000-0000-000000000001';
 const defaultAction = 'expo.modules.notifications.actions.DEFAULT';
 const approved = { type: 'place_approved', placeId };
 const response = (id: string, data: unknown = approved, trigger?: unknown, actionIdentifier = defaultAction) => ({
-  actionIdentifier, notification: { request: { identifier: id, content: { data }, trigger } },
+  actionIdentifier, notification: { request: { identifier: id, content: { data, title: '제목', body: '본문' }, trigger } },
 });
 const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -29,6 +29,8 @@ function fixture(initial: ReturnType<typeof response> | null = null, delayInitia
   let routeFail = false;
   let clock = 1000;
   const routes: unknown[] = [];
+  const focus: unknown[] = [];
+  const session = { goal: null as object | null, preview: null as object | null, user: {} as object | null };
   const recordRoute = (route: unknown) => {
     if (routeFail) throw new Error('not ready');
     routes.push(route);
@@ -59,7 +61,10 @@ function fixture(initial: ReturnType<typeof response> | null = null, delayInitia
     '@react-native-async-storage/async-storage': {},
     'expo-constants': {},
     'react-native': { Platform: { OS: platform } },
-    'expo-router': { router: { push: recordRoute } },
+    'expo-router': { router: { push: recordRoute, navigate: recordRoute, dismissTo: recordRoute } },
+    '@/lib/guideSession': { useGuideSession: { getState: () => session } },
+    '@/stores/useAuthStore': { useAuthStore: { getState: () => session } },
+    '@/stores/useNotificationFocusStore': { useNotificationFocusStore: { getState: () => ({ setRequest: (request: unknown) => { focus.push(request); } }) } },
     '@/lib/supabase': {},
     '@/lib/queryClient': { queryClient: { invalidateQueries: () => { invalidated++; } } },
     '@/lib/auth': {},
@@ -69,7 +74,7 @@ function fixture(initial: ReturnType<typeof response> | null = null, delayInitia
     '@/lib/mapFocus': mapFocus,
   }, { Date: { now: () => clock } });
   return {
-    handler: () => handler,
+    handler: () => handler, focus, session, mapFocus,
     start: setupNotificationTapHandling, startupPlaceId: getStartupNotificationPlaceId, routes, cleared: () => cleared, last: () => last,
     tap: (r: ReturnType<typeof response>) => { last = r; responseListener(r); },
     completeInitial: (r: typeof last) => completeInitial(r),
@@ -216,7 +221,43 @@ test('공지·반려·리뷰·코스·라이딩 추천의 기존 이동을 유�
   ]) f.tap(response(String(f.routes.length), data));
   await flush();
   assert.equal(f.routes.length, 6);
-  assert.equal(f.routes.at(-1), '/notifications');
+  assert.equal(f.routes.at(-1), '/courses');
+  dispose();
+});
+
+test('목록 알림은 활동 탭을 열고 ID나 공지의 제목·본문으로 강조할 알림을 넘긴다', async () => {
+  const f = fixture();
+  const dispose = f.start();
+  const tap = (data: object) => { f.tap(response(`list-${f.routes.length}`, data)); return [f.routes.at(-1), { ...(f.focus.at(-1) as object) }]; };
+  assert.deepEqual(tap({ type: 'feedback_reply', notificationId: placeId }), ['/courses', { id: placeId }]);
+  assert.deepEqual(tap({ type: 'notice' }), ['/courses', { title: '제목', body: '본문' }]);
+  assert.deepEqual(tap({ type: 'notice', notificationId: placeId }), ['/courses', { id: placeId }]);
+  const requests = f.focus.length;
+  f.tap(response('link', { type: 'notice', url: '/settings' }));
+  assert.equal(f.routes.at(-1), '/settings');
+  assert.equal(f.focus.length, requests);
+  f.session.user = null;
+  f.tap(response('guest', { type: 'notice' }));
+  assert.equal(f.focus.at(-1), null);
+  await flush();
+  dispose();
+});
+
+test('안내 중에는 화면을 바꾸지 않고, 경로 미리보기와 편집에서는 알림 화면을 위에 연다', async () => {
+  const f = fixture();
+  const dispose = f.start();
+  const open = (id: string) => { f.tap(response(id, { type: 'notice' })); return f.routes.at(-1); };
+  f.session.goal = {};
+  assert.equal(open('guiding'), undefined);
+  assert.equal(f.focus.length, 1, '안내 뒤 활동 탭을 열면 강조한다');
+  f.session.preview = {};
+  assert.equal(open('editing'), '/notifications');
+  f.session.goal = f.session.preview = null;
+  const release = f.mapFocus.trackNaviScreen();
+  assert.equal(open('preview'), '/notifications');
+  release();
+  assert.equal(open('home'), '/courses');
+  await flush();
   dispose();
 });
 
