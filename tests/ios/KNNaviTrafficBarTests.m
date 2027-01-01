@@ -1490,6 +1490,44 @@ static void CheckLaneVisibility(UIWindow *window, void (^check)(BOOL, NSString *
   check(view.laneShown && view.laneChanges == 0, @"the refreshed lane replaces the old one without a flicker");
   keepRoute(routeWithTurn(2900));
   expect(NO, @"a different turn location drops the lane");
+  // 실측 순서: 경로 유지는 이전 객체가 활성일 때 오고, 새 객체는 그 뒤의 경로 목록으로 온다.
+  void (^keepRouteThenList)(ManeuverRouteProbe *, void (^)(void)) = ^(ManeuverRouteProbe *next, void (^between)(void)) {
+    [controller setValue:route forKey:@"trafficDisplayedRoute"];
+    [controller guidanceCheckingRouteChange:sdk];
+    [controller guidanceRouteUnchanged:sdk];
+    guidance.routesOnGuide = @[next]; guidance.routeGuide = nil; guidance.locationGuide = nil;
+    if (between) between();
+    [controller guidance:sdk didUpdateRoutes:@[(KNRoute *)next] multiRouteInfo:nil];
+    route = next;
+  };
+  start();
+  keepRouteThenList(routeWithTurn(3000), nil);
+  check(view.laneShown && view.laneChanges == 0, @"a new object listed after the route is kept does not drop the lane");
+  laneAt(3000);
+  move(ManeuverPosition(route, 3150, @"강남대로"));
+  check(view.laneShown && view.laneChanges == 0, @"the listed object takes over the lane without a flicker");
+  keepRouteThenList(routeWithTurn(3000), ^{ [controller updateBottomPanel]; });
+  check(view.laneShown && view.laneChanges == 0, @"an update before the list keeps the lane");
+  laneAt(3000);
+  move(ManeuverPosition(route, 2999, @"강남대로"));
+  expect(NO, @"a lane carried to the new object is dropped once passed");
+  start();
+  keepRouteThenList(routeWithTurn(2900), nil);
+  expect(NO, @"a different route listed after the route is kept drops the lane");
+  // 유지 뒤에 이탈하거나 경로가 바뀌면 모양이 같은 객체라도 이어받지 않는다.
+  start();
+  [controller guidanceCheckingRouteChange:sdk];
+  [controller guidanceRouteUnchanged:sdk];
+  [controller guidanceOutOfRoute:sdk];
+  guidance.routesOnGuide = @[routeWithTurn(3000)];
+  [controller guidance:sdk didUpdateRoutes:guidance.routesOnGuide multiRouteInfo:nil];
+  expect(NO, @"a route listed after leaving does not bring back the lane");
+  // 경로 유지를 알리지 않은 목록은 전처럼 새 경로로 본다.
+  start();
+  [controller setValue:route forKey:@"trafficDisplayedRoute"];
+  guidance.routesOnGuide = @[routeWithTurn(3000)]; guidance.routeGuide = nil; guidance.locationGuide = nil;
+  [controller guidance:sdk didUpdateRoutes:guidance.routesOnGuide multiRouteInfo:nil];
+  expect(NO, @"a route listed without a kept result drops the lane");
   // 확인 중에 다른 경로 객체의 지시가 먼저 오면 이전 차로를 남기지 않는다.
   start();
   [controller guidanceCheckingRouteChange:sdk];
