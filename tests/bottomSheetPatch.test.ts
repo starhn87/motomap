@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import ts from 'typescript';
 import { loadModule } from './helpers/loadModule';
 
 const CONTENT = 3;
@@ -126,3 +128,46 @@ for (const contentHeight of [1196 + 2 / 3, 1196 + 1 / 3]) {
     }
   });
 }
+
+/** 시트 본체의 위치 계산만 떼어 실행한다. 화면 높이가 800에서 containerHeight로 바뀐 순간을 만든다. */
+function resizeWhile(nextIndex: number, containerHeight: number) {
+  const source = readFileSync(new URL('../node_modules/@gorhom/bottom-sheet/src/components/bottomSheet/BottomSheet.tsx', import.meta.url), 'utf8');
+  const part = (name: string) => {
+    const start = source.indexOf(`const ${name} = useCallback(`);
+    assert.ok(start > 0, name);
+    return source.slice(start, source.indexOf('\n    );\n', start) + 7);
+  };
+  const value = <T>(initial: T) => ({ value: initial, get() { return this.value; },
+    set(next: T | ((state: T) => T)) { this.value = typeof next === 'function' ? (next as (state: T) => T)(this.value) : next; } });
+  const events: string[] = [];
+  const position = value(600);
+  const currentIndex = value(1);
+  const scope: Record<string, unknown> = {
+    __DEV__: false, INITIAL_VALUE: -999, ANIMATION_STATUS: { RUNNING: 1, STOPPED: 2 }, ANIMATION_SOURCE: { NONE: 0, USER: 3 },
+    useCallback: (fn: unknown) => fn, runOnJS: (fn: unknown) => fn, cancelAnimation() {},
+    animatedPosition: position, animatedCurrentIndex: currentIndex, animatedIndex: value(1), reduceMotion: false, animateOnMount: false,
+    animatedAnimationState: value({ status: 1, source: 3, nextIndex, nextPosition: nextIndex === -1 ? 800 : 120 }),
+    animatedDetentsState: value({ detents: [containerHeight - 100, containerHeight / 2, 120], closedDetentPosition: containerHeight }),
+    animatedContainerHeightDidChange: value(true), didAnimateOnMount: value(true), isLayoutCalculated: value(true),
+    isInTemporaryPosition: value(false), getEvaluatedPosition: () => containerHeight / 2,
+    animateToPosition: (to: number) => { events.push(`animate ${to}`); },
+    handleOnChange: (index: number) => { events.push(`change ${index}`); }, handleOnClose: () => { events.push('close'); },
+  };
+  const { outputText } = ts.transpileModule(
+    `${['stopAnimation', 'setToPosition', 'evaluatePosition'].map(part).join('\n')}\nevaluatePosition(1);`,
+    { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
+  new Function(...Object.keys(scope), outputText)(...Object.values(scope));
+  return { events, position: position.value, index: currentIndex.value };
+}
+
+test('닫히는 도중 화면 높이가 바뀌어 시트가 바로 사라져도 닫힘을 한 번 알린다', () => {
+  assert.deepEqual(resizeWhile(-1, 900), { events: ['change -1', 'close'], position: 900, index: -1 });
+});
+
+test('닫히는 도중 높이가 그대로면 애니메이션이 끝날 때 알리도록 둔다', () => {
+  assert.deepEqual(resizeWhile(-1, 800), { events: [], position: 600, index: 1 });
+});
+
+test('펼치는 도중 높이가 바뀌면 닫힘으로 보지 않는다', () => {
+  assert.deepEqual(resizeWhile(2, 900), { events: ['animate 120'], position: 600, index: 1 });
+});

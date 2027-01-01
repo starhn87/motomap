@@ -1,3 +1,33 @@
+diff --git a/node_modules/@gorhom/bottom-sheet/src/components/bottomSheet/BottomSheet.tsx b/node_modules/@gorhom/bottom-sheet/src/components/bottomSheet/BottomSheet.tsx
+index fc52033..a113e4d 100644
+--- a/node_modules/@gorhom/bottom-sheet/src/components/bottomSheet/BottomSheet.tsx
++++ b/node_modules/@gorhom/bottom-sheet/src/components/bottomSheet/BottomSheet.tsx
+@@ -1007,6 +1007,16 @@ const BottomSheetComponent = forwardRef<BottomSheet, BottomSheetProps>(
+            */
+           if (nextPositionIndex === -1 && !isInTemporaryPosition.value) {
+             setToPosition(closedDetentPosition);
++            // 닫히는 애니메이션이 여기서 끊기면 완료 콜백이 오지 않는다. 닫힘을 직접 알려야 선택한 마커가 남지 않는다.
++            if (
++              animatedAnimationState.get().status !== ANIMATION_STATUS.RUNNING
++            ) {
++              if (animatedCurrentIndex.get() !== -1) {
++                animatedCurrentIndex.set(-1);
++                runOnJS(handleOnChange)(-1, closedDetentPosition);
++              }
++              runOnJS(handleOnClose)();
++            }
+             return;
+           }
+ 
+@@ -1068,6 +1078,8 @@ const BottomSheetComponent = forwardRef<BottomSheet, BottomSheetProps>(
+         );
+       },
+       [
++        handleOnChange,
++        handleOnClose,
+         getEvaluatedPosition,
+         animateToPosition,
+         setToPosition,
 diff --git a/node_modules/@gorhom/bottom-sheet/src/hooks/useGestureEventsHandlersDefault.tsx b/node_modules/@gorhom/bottom-sheet/src/hooks/useGestureEventsHandlersDefault.tsx
 index acf3890..4c2c14c 100644
 --- a/node_modules/@gorhom/bottom-sheet/src/hooks/useGestureEventsHandlersDefault.tsx

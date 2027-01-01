@@ -159,9 +159,9 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   const clearedFocusRef = useRef<string | null>(null);
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
-  const tabSelectedPlaceId = useMapStore((state) => state.selectedPlaceId);
-  const [overlaySelectedPlaceId, setOverlaySelectedPlaceId] = useState<string | null>(null);
-  const selectedPlaceId = overlay ? overlaySelectedPlaceId : tabSelectedPlaceId;
+  // 마커와 시트는 같은 선택을 본다. 따로 두면 시트가 없는데 마커만 선택된 채 남는다.
+  const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
+  const selectedPlaceId = selectedPlace?.id ?? null;
   const previousSelectedPlaceId = useRef(selectedPlaceId);
   // 모프 이미지가 없는 등록 장소를 연속 선택할 때는 아이콘을 같은 렌더에서 교체한다.
   const swapFromPlaceId = Platform.OS === 'android' && selectedPlaceId !== null &&
@@ -169,8 +169,6 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   useLayoutEffect(() => { previousSelectedPlaceId.current = selectedPlaceId; }, [selectedPlaceId]);
   const activeFilter = useMapStore((state) => state.activeFilter);
   const premiumGasOnly = useMapStore((state) => state.premiumGasOnly);
-  const setTabSelectedPlaceId = useMapStore((state) => state.setSelectedPlaceId);
-  const setSelectedPlaceId = overlay ? setOverlaySelectedPlaceId : setTabSelectedPlaceId;
   const showRiderShares = useMapStore((state) => state.showRiderShares);
   const isMapFocused = useIsFocused();
   const rootNavigation = useNavigation<NativeStackNavigationProp<ParamListBase>>('/');
@@ -189,7 +187,6 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     return () => setPlaceLinkHandler(null);
   }, [overlay]);
 
-  const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const [mapViewportHeight, setMapViewportHeight] = useState(screenHeight);
   const [mapCameraAtMount, setMapCameraAtMount] = useState<MapCameraSnapshot | null>(() =>
@@ -561,7 +558,6 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
       // 따라가기가 켜져 있으면 다음 위치 갱신이 카메라를 도로 내 위치로 끌고
       // 간다 — 장소를 보러 가는 순간 풀어야 한다(안내 종료 직후 검색에서 실증)
       followingRef.current = false;
-      setSelectedPlaceId(place.id);
       setSelectedPlace(place);
       mapRef.current?.animateCameraTo({
         latitude: place.latitude - sheetLatOffset(15, mapViewportHeight, place.latitude),
@@ -573,7 +569,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
         easing: 'EaseOut',
       });
     },
-    [setSelectedPlaceId, mapViewportHeight]
+    [mapViewportHeight]
   );
 
   const handleSearchPointSelect = useCallback(
@@ -630,7 +626,6 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     onInstantOpen: () => { openInstantlyRef.current = true; },
     clearSelection: () => {
       followingRef.current = false;
-      setSelectedPlaceId(null);
       setSelectedPlace(null);
       setSelectedStation(null);
     },
@@ -643,10 +638,9 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
       track.placeViewed({ place_id: place.id, category: place.category, source: 'map_marker' });
       setHighlightReview(null);
       setTempPlace(null);
-      setSelectedPlaceId(place.id);
       setSelectedPlace(place);
     },
-    [setHighlightReview, setSelectedPlaceId, setTempPlace]
+    [setHighlightReview, setTempPlace]
   );
 
   const selectedGeneralPlace = useGeneralPlace(tempPlace);
@@ -657,23 +651,20 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
   useEffect(() => {
     if (isMapFocused && tempPlace && highlightReview?.kind !== 'general' && promotedPlace.data && promotedPlace.data.id === selectedGeneralPlace.data?.promotedPlaceId) {
       setTempPlace(null);
-      setSelectedPlaceId(promotedPlace.data.id);
       setSelectedPlace(promotedPlace.data);
     }
-  }, [isMapFocused, tempPlace, highlightReview?.kind, promotedPlace.data, selectedGeneralPlace.data?.promotedPlaceId, setTempPlace, setSelectedPlaceId]);
+  }, [isMapFocused, tempPlace, highlightReview?.kind, promotedPlace.data, selectedGeneralPlace.data?.promotedPlaceId, setTempPlace]);
 
   const handleTempPlaceSelect = useCallback(
     (place: TempPlace) => {
       didCenterOnUserRef.current = true;
       followingRef.current = false;
-      setSelectedPlaceId(null);
       setSelectedPlace(null);
       setSelectedStation(null);
       setHighlightReview(null);
       setTempPlace(place);
     },
     [
-      setSelectedPlaceId,
       setSelectedStation,
       setHighlightReview,
       setTempPlace,
@@ -704,11 +695,10 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     : undefined;
 
   const handleBottomSheetClose = useCallback(() => {
-    setSelectedPlaceId(null);
     setSelectedPlace(null);
     setTempPlace(null);
     setHighlightReview(null);
-  }, [setSelectedPlaceId, setTempPlace, setHighlightReview]);
+  }, [setTempPlace, setHighlightReview]);
 
   const closePlaceDetail = overlay && overlayParams.detailExpanded === '1'
     ? () => {

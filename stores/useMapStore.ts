@@ -14,7 +14,6 @@ interface MapStore {
   userLocation: Location | null;
   /** 마지막으로 본 지도 중심(카메라 idle 시 갱신) — 검색이 "지금 보는 지역" 우선 정렬에 쓴다 */
   mapCenter: Location | null;
-  selectedPlaceId: string | null;
   activeFilter: PlaceCategory | null;
   premiumGasOnly: boolean;
   togglePremiumGasOnly: () => void;
@@ -24,7 +23,6 @@ interface MapStore {
   showRiderShares: boolean;
   setUserLocation: (location: Location | null) => void;
   setMapCenter: (center: Location) => void;
-  setSelectedPlaceId: (id: string | null) => void;
   setActiveFilter: (filter: PlaceCategory | null) => void;
   toggleShowFavorites: () => void;
   toggleRiderShares: () => void;
@@ -38,7 +36,6 @@ interface MapStore {
 export const useMapStore = create<MapStore>((set, get) => ({
   userLocation: null,
   mapCenter: null,
-  selectedPlaceId: null,
   activeFilter: null,
   premiumGasOnly: false,
   togglePremiumGasOnly: () => set((state) => ({ premiumGasOnly: !state.premiumGasOnly })),
@@ -48,7 +45,6 @@ export const useMapStore = create<MapStore>((set, get) => ({
   requestMapReset: () => set({ mapResetTs: Date.now() }),
   setUserLocation: (location) => set({ userLocation: location }),
   setMapCenter: (center) => set({ mapCenter: center }),
-  setSelectedPlaceId: (id) => set({ selectedPlaceId: id }),
   // 카테고리와 추천 장소는 같은 필터 행의 배타적인 탐색 범위다.
   setActiveFilter: (filter) => set({ activeFilter: filter, showRiderShares: false }),
   toggleRiderShares: () =>
