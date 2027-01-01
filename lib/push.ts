@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
+import { Platform } from 'react-native';
 
 import { queryClient } from '@/lib/queryClient';
 import { isServiceResumeNotification, isServiceResumeResponse } from '@/lib/serviceResumeNotification';
@@ -13,7 +14,8 @@ Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowBanner: true,
     shouldShowList: true,
-    shouldPlaySound: false,
+    // Android는 소리를 끄면 expo-notifications가 알림을 무음으로 표시해 배너까지 뜨지 않는다(NOTIFY-016).
+    shouldPlaySound: Platform.OS === 'android',
     shouldSetBadge: false,
   }),
 });

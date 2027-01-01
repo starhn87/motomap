@@ -426,6 +426,8 @@ Android 0대). 서버 발송 경로와 앱 안의 알림 목록은 두 플랫폼
 - 다크 모드에서만 그 색을 `#E0E0E0`으로 한다. 시스템은 검은색을 중간 회색(`#929292` 안팎)으로 바꾸고 바이크를 어두운 카드 색으로 그려, 원은
   보이지만 바이크가 흐렸다. Android 13 에뮬레이터에서 `#929292`, `#BDBDBD`, `#E0E0E0`, `#FFFFFF`를 견줘 회색이면서 바이크가 뚜렷한 값을 골랐다.
   expo-notifications는 색을 하나만 받아 `plugins/withNotificationNightColor.js`가 `values-night`에 더한다.
+- 앱을 보고 있을 때도 배너를 띄운다. expo-notifications는 `shouldPlaySound: false`이면 알림을 무음으로 표시하고, Android는 무음 알림의 배너를
+  띄우지 않는다. 그래서 Android만 `shouldPlaySound`를 켠다. 배너와 함께 알림 소리가 난다. iOS는 전처럼 소리 없이 배너만 띄운다.
 
 - 개인정보 처리방침에 발송을 맡는 Expo, Apple, Google과 전달 정보를 적는다(사용자 승인 2027-01-01). 개정 안내만 더하고 `consentVersion`은 올리지 않아 재동의를
   받지 않는다. 집과 회사 동기화 때와 같은 방식이다.

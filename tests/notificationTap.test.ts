@@ -14,7 +14,10 @@ const response = (id: string, data: unknown = approved, trigger?: unknown, actio
 });
 const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
 
-function fixture(initial: ReturnType<typeof response> | null = null, delayInitial = false) {
+type Handler = { handleNotification: () => Promise<Record<string, boolean>> };
+
+function fixture(initial: ReturnType<typeof response> | null = null, delayInitial = false, platform = 'ios') {
+  let handler: Handler | undefined;
   let last = initial;
   let completeInitial: (value: typeof last) => void = () => {};
   let reads = 0;
@@ -39,7 +42,7 @@ function fixture(initial: ReturnType<typeof response> | null = null, delayInitia
   const { setupNotificationTapHandling, getStartupNotificationPlaceId } = loadModule<typeof import('../lib/push')>('lib/push.ts', {
     'expo-notifications': {
       DEFAULT_ACTION_IDENTIFIER: defaultAction,
-      setNotificationHandler: () => {},
+      setNotificationHandler: (value: Handler) => { handler = value; },
       getLastNotificationResponse: () => last,
       getLastNotificationResponseAsync: () => {
         if (delayInitial && reads++ === 0) return new Promise<typeof last>((resolve) => { completeInitial = resolve; });
@@ -55,7 +58,7 @@ function fixture(initial: ReturnType<typeof response> | null = null, delayInitia
     },
     '@react-native-async-storage/async-storage': {},
     'expo-constants': {},
-    'react-native': { Platform: { OS: 'ios' } },
+    'react-native': { Platform: { OS: platform } },
     'expo-router': { router: { push: recordRoute } },
     '@/lib/supabase': {},
     '@/lib/queryClient': { queryClient: { invalidateQueries: () => { invalidated++; } } },
@@ -66,6 +69,7 @@ function fixture(initial: ReturnType<typeof response> | null = null, delayInitia
     '@/lib/mapFocus': mapFocus,
   }, { Date: { now: () => clock } });
   return {
+    handler: () => handler,
     start: setupNotificationTapHandling, startupPlaceId: getStartupNotificationPlaceId, routes, cleared: () => cleared, last: () => last,
     tap: (r: ReturnType<typeof response>) => { last = r; responseListener(r); },
     completeInitial: (r: typeof last) => completeInitial(r),
@@ -74,6 +78,14 @@ function fixture(initial: ReturnType<typeof response> | null = null, delayInitia
     advance: () => { clock += 2000; },
   };
 }
+
+test('앱을 보고 있을 때 배너를 띄우고, 소리를 끄면 배너도 막히는 Android만 소리를 켠다', async () => {
+  for (const platform of ['ios', 'android']) {
+    const behavior = await fixture(null, false, platform).handler()?.handleNotification();
+    assert.equal(behavior?.shouldShowBanner, true);
+    assert.equal(behavior?.shouldPlaySound, platform === 'android');
+  }
+});
 
 test('콜드 승인 알림은 장소 상세 요청으로 연결하고 성공한 응답만 비운다', async () => {
   const f = fixture(response('cold'));
