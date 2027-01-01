@@ -54,9 +54,14 @@ test('스와이프는 삭제 버튼만 드러내며 확인 전이나 취소 시�
   const tree = module.default({ label: '제보 목록에서 삭제', message: '내 목록에서만 숨겨요.', children: () => 'row', onDelete: () => deleted++ });
   assert.equal(tree.props.overshootRight, false); assert.equal(tree.props.onSwipeableOpen, undefined);
   const swiped = (row: any, progress: number) => row.props.renderRightActions({ value: progress });
-  const opacity = (node: any) => node.type(node.props).props.style.opacity;
+  const opacity = (node: any) => node.type(node.props).props.style[1].opacity;
   assert.equal(opacity(swiped(tree, 0)), 0, '밀지 않으면 누르는 동안 반투명해진 카드 뒤로 비치지 않는다');
   assert.equal(opacity(swiped(tree, 0.1)), 1);
+  const [frame] = swiped(tree, 1).type(swiped(tree, 1).props).props.style;
+  const fill = swiped(tree, 1).props.children.props.style({ pressed: false })[0];
+  assert.equal(frame.width, 80);
+  assert.equal(-fill.marginLeft, tree.props.containerStyle.borderRadius, '카드의 둥근 모서리 밑까지 버튼 색이 이어진다');
+  assert.equal(fill.paddingLeft, -fill.marginLeft, '아이콘과 글자는 보이는 버튼의 가운데에 남는다');
   const action = swiped(tree, 1).props.children; assert.equal(deleted, 0);
   action.props.onPress(); assert.equal(deleted, 0); assert.equal(closed, 1);
   const buttons = alerts[0][2]; assert.equal(buttons[0].style, 'cancel');
