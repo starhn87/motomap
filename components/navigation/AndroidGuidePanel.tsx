@@ -395,7 +395,7 @@ export default function AndroidGuidePanel({ token }: { token: string }) {
       docked={dockedShortcuts} browsing={browsing} landscapeBottom={dockFooter ? railBottom : 72} portraitTop={snapshot.portraitShortcutTop}
       lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset}
       lookupBottomInset={snapshot.lookupBottomInset} nextTurnNight={state.nextTurnNight}
-      hidden={!supportsShortcuts || !state.canRouteEdit || Boolean(state.shortcutsHidden)} menuOpen={expanded}
+      hidden={!supportsShortcuts || !state.canRouteEdit || Boolean(state.shortcutsHidden)} arrived={Boolean(state.arrived)} menuOpen={expanded}
       setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? lookupOpenValue : 0) : undefined}
       disabled={!!state.busy || !!state.status} onPress={act}>
       {snapshot.traffic && <TrafficRail traffic={snapshot.traffic} expanded={expanded} reducedMotion={reducedMotion}

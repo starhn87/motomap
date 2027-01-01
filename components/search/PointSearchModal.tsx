@@ -13,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { Text, TextInput } from '@/components/ui/AppText';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Colors from '@/constants/Colors';
@@ -82,6 +82,7 @@ export default function PointSearchModal({
   guideActionColor,
   guideLandscape,
   guideInline,
+  guideChoosing,
   onDismiss,
   recentRemoval,
 }: {
@@ -103,6 +104,8 @@ export default function PointSearchModal({
   guideActionColor?: string;
   guideLandscape?: boolean;
   guideInline?: boolean;
+  /** 검색어를 적었거나 지도·음성·확인창으로 지점을 고르는 중인지 알려 준다. */
+  guideChoosing?: RefObject<boolean>;
   onDismiss?: () => void;
   recentRemoval?: RecentRemoval;
 }) {
@@ -430,6 +433,11 @@ export default function PointSearchModal({
     // 입력마다 effect를 재실행하면 타이핑을 지우므로 열림·대상 변경에만 복원한다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, draftKey, allowSaved, confirmSlot, guideShortcut, fuelLatitude, fuelLongitude]);
+
+  useEffect(() => {
+    if (guideChoosing) guideChoosing.current = !!query.trim() || listening || mapPicking ||
+      !!selectionConfirmation || !!pendingMapPick.current;
+  }, [guideChoosing, query, listening, mapPicking, selectionConfirmation]);
 
   useEffect(() => () => {
     if (focusTimer.current) clearTimeout(focusTimer.current);

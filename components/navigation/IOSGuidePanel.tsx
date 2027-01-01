@@ -248,7 +248,7 @@ export default function IOSGuidePanel({ token, menu }: Props) {
     </View> : <GuideLookupShortcuts edgeInset={dockedShortcuts ? 0 : 28} horizontal={landscape} dark={tone === DARK}
       docked={dockedShortcuts} browsing={browsing} landscapeBottom={shortcutBottom}
       lookupLeftInset={snapshot.lookupLeftInset} lookupRightInset={snapshot.lookupRightInset} lookupBottomInset={lookupBottomInset}
-      nextTurnNight={nextTurnNight} hidden={!supportsShortcuts || !state.canRouteEdit || Boolean(state.shortcutsHidden)} menuOpen={expanded}
+      nextTurnNight={nextTurnNight} hidden={!supportsShortcuts || !state.canRouteEdit || Boolean(state.shortcutsHidden)} arrived={arrived} menuOpen={expanded}
       setInlineLookup={supportsInlineLookup ? open => act('lookupOverlay', open ? lookupOpenValue : 0) : undefined}
       disabled={!!state.busy || !!state.status} onPress={act}>
       {supportsBrowseZoom && <GuideZoomControls visible={Boolean(state.showZoom) && !expanded}

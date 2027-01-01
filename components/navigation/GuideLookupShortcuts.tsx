@@ -3,10 +3,11 @@ import { StyleSheet, View } from 'react-native';
 import GuideShortcuts, { type GuideLookupShortcut } from './GuideShortcuts';
 import { supportsKakaoNaviFeature } from '@/modules/kakao-navi';
 
-export default function GuideLookupShortcuts({ hidden, setInlineLookup, lookupLeftInset = 0, lookupRightInset = 0,
+export default function GuideLookupShortcuts({ hidden, arrived = false, setInlineLookup, lookupLeftInset = 0, lookupRightInset = 0,
   lookupBottomInset = 0, children,
   ...props }: ComponentProps<typeof GuideShortcuts> & {
   hidden?: boolean;
+  arrived?: boolean;
   setInlineLookup?: (open: boolean) => Promise<void> | undefined;
   lookupLeftInset?: number;
   lookupRightInset?: number;
@@ -30,7 +31,7 @@ export default function GuideLookupShortcuts({ hidden, setInlineLookup, lookupLe
     </View>
     {Overlay && mode && <Overlay key={mode} mode={mode} landscape={!!props.horizontal}
       night={props.nextTurnNight ?? props.dark}
-      inline={!!setInlineLookup} onDismiss={() => {
+      arrived={arrived} inline={!!setInlineLookup} onDismiss={() => {
         setMode(null);
         return setInlineLookup?.(false);
       }} />}

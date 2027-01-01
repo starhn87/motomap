@@ -16,8 +16,8 @@ import { useLocationPrivacyStore } from '@/stores/useLocationPrivacyStore';
 import type { GuideLookupShortcut } from './GuideShortcuts';
 import { guideControlColor } from './guideControlColor';
 
-export default function GuideLookupOverlay({ mode, landscape, night, inline, onDismiss }: {
-  mode: GuideLookupShortcut; landscape: boolean; night: boolean;
+export default function GuideLookupOverlay({ mode, landscape, night, arrived, inline, onDismiss }: {
+  mode: GuideLookupShortcut; landscape: boolean; night: boolean; arrived: boolean;
   inline: boolean; onDismiss: () => Promise<void> | undefined;
 }) {
   const [context, setContext] = useState<GuideLookupContext | null>();
@@ -31,6 +31,8 @@ export default function GuideLookupOverlay({ mode, landscape, night, inline, onD
   const closing = useRef(false);
   const finished = useRef(false);
   const pending = useRef<{ target: NavTarget; via: boolean } | null>(null);
+  const choosing = useRef(false);
+  const wasArrived = useRef(arrived);
   const canAddVia = !!original.current.goal && !original.current.goal.courseId && (context?.viaCount ?? 0) < 3;
 
   useEffect(() => {
@@ -66,13 +68,20 @@ export default function GuideLookupOverlay({ mode, landscape, night, inline, onD
     Keyboard.dismiss();
   };
 
+  // 열어 둔 채 도착하면 도착 카드가 보이게 닫는다. 다음 목적지를 찾고 있거나 도착한 뒤에 연 창은 그대로 둔다.
+  useEffect(() => {
+    const justArrived = arrived && !wasArrived.current;
+    wasArrived.current = arrived;
+    if (justArrived && !choosing.current) close();
+  }, [arrived]);
+
   // 이 화면은 앱 루트 밖에서 그려진다. ‘지도에서 선택’의 장소 상세가 쓰는 상위 요소를 여기서도 갖춘다.
   return <PortalProvider shouldAddRootHost={false}><QueryClientProvider client={queryClient}>
     <SafeAreaProvider initialMetrics={inline ? undefined : initialWindowMetrics} style={inline ? styles.inline : undefined}>
       {mode !== 'fuel' ? <PointSearchModal visible={visible} allowCurrent={false} allowSaved recents={recents}
         guideShortcut={mode} guideSearchCenter={context?.location} guideCanAddVia={canAddVia}
         guideActionColor={guideControlColor(night)}
-        guideLandscape={landscape} guideInline={inline}
+        guideLandscape={landscape} guideInline={inline} guideChoosing={choosing}
         onClose={() => close()} onDismiss={finish} recentRemoval={removal}
         onSelect={(point, _address, via) => { if (point !== 'current') close(point, via); }} />
         : <GuideFuelPanel visible={visible} landscape={landscape} inline={inline} context={context}

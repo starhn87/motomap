@@ -345,7 +345,7 @@ const openMap = (f: ReturnType<typeof setup>) => {
     if (node.type === 'Pressable' && JSON.stringify(node.props.children)?.includes('지도에서 선택')) { node.props.onPress(); return true; }
     return press(node.props?.children);
   };
-  assert(press((f.find('Modal') as Node).props.children)); f.render();
+  assert(press((f.find('Modal') ?? f.find('GuideLookupSheet'))!.props.children)); f.render();
 };
 
 test('지도에서 선택은 보던 검색 결과를 넘기고, 닫고 돌아와도 검색어와 목록을 유지한다', async () => {
@@ -416,4 +416,25 @@ test('지점 검색의 최근 목록은 제목 없이 X로 접으며 지우고, 
   assert.equal(f.selections.length, 0);
   rows[0].props.onClosed();
   assert.deepEqual(dropped, [first]);
+});
+
+test('안내 중 검색은 지점을 고르는 중일 때만 도착해도 남긴다고 알린다', () => {
+  const f = setup();
+  const choosing = { current: false };
+  Object.assign(f.props, { draftKey: undefined, allowCurrent: false, guideShortcut: 'search', guideLandscape: false,
+    guideCanAddVia: true, guideChoosing: choosing });
+  f.render();
+  assert.equal(choosing.current, false, '빈 창');
+  f.type('  ');
+  assert.equal(choosing.current, false, '빈칸만 적은 창');
+  f.type('강남');
+  assert.equal(choosing.current, true, '검색어를 적은 창');
+  f.type('');
+  assert.equal(choosing.current, false);
+  openMap(f);
+  assert.equal(choosing.current, true, '지도를 연 창');
+  f.find('MapPickerModal')!.props.onPick({ name: '고른 곳', latitude: 37.5, longitude: 127 });
+  f.render();
+  assert.equal(choosing.current, true, '지도에서 고른 지점을 넘기는 중이거나 경유지·도착지를 묻는 중');
+  f.find('DialogCard')?.props.onDismiss();
 });
