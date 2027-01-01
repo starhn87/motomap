@@ -239,6 +239,8 @@ ${systemBarsR8Rules}${reflectionR8Rules}`,
           defaultChannel: 'expo_notifications_fallback_notification_channel',
         },
       ],
+      // 다크 모드에서는 시스템이 검은색을 중간 회색으로 바꿔 바이크가 흐려진다. 더 밝은 회색을 직접 정한다.
+      ['./plugins/withNotificationNightColor', { color: '#E0E0E0' }],
       [
         '@sentry/react-native',
         {

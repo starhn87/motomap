@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { loadModule } from './helpers/loadModule';
 import * as restoreErrors from '../lib/authRestoreError';
@@ -326,6 +327,21 @@ test('Firebase 설정 파일이 없는 스토어용 Android 빌드는 설정 단
   assert.match(load({ ...store, GOOGLE_SERVICES_JSON: '/없는/파일.json' }).stderr, /GOOGLE_SERVICES_JSON/);
   assert.equal(load({ ...store, GOOGLE_SERVICES_JSON: 'package.json' }).stdout.trim(), '"package.json"');
   assert.equal(load({ EAS_BUILD_PLATFORM: 'ios', EAS_BUILD_PROFILE: 'production' }).stdout.trim(), 'null');
+});
+
+test('알림 아이콘 색은 라이트 모드의 검은색을 두고 다크 모드에만 밝은 회색을 더한다', async () => {
+  const load = spawnSync(process.execPath, ['-e', "import('./app.config.js').then(m => console.log(JSON.stringify(m.default.expo.plugins)))"],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, NODE_ENV: 'test' } });
+  const plugins = JSON.parse(load.stdout) as [string, Record<string, string>][];
+  const options = (name: string) => plugins.find(entry => Array.isArray(entry) && entry[0] === name)?.[1];
+  assert.equal(options('expo-notifications')?.color, '#0A0A0A');
+  const night = options('./plugins/withNotificationNightColor');
+  assert.ok(night);
+  const config = createRequire(import.meta.url)('../plugins/withNotificationNightColor')({ name: 'test', slug: 'test' }, night);
+  const colors = [{ $: { name: 'splashscreen_background' }, _: '#000000' }];
+  const result = await config.mods.android.colorsNight({ modResults: { resources: { color: colors } }, modRequest: {} });
+  assert.deepEqual(result.modResults.resources.color.map((item: { $: { name: string }; _: string }) => [item.$.name, item._]),
+    [['splashscreen_background', '#000000'], ['notification_icon_color', '#E0E0E0']]);
 });
 
 test('Firebase가 초기화되지 않은 Android에 정리할 토큰이 없으면 로그아웃한다', async () => {
