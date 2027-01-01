@@ -46,8 +46,9 @@ class GuideLaneRulesTest {
     assertTrue(rule.shows("그다음", 800))
   }
 
-  @Test fun `추천이 없으면 갈 칸을 추천색으로 바꾸고 버스 칸은 뺀다`() {
-    assertEquals(listOf(0, 1), recommendedLanes(listOf(4, 4, 0, 0, 0), List(5) { 0 }, List(5) { 0 }))
+  @Test fun `추천이 없으면 갈 칸이 하나일 때만 추천색으로 바꾸고 버스 칸은 세지 않는다`() {
+    assertEquals(listOf(1), recommendedLanes(listOf(0, 4, 0, 0, 0), List(5) { 0 }, List(5) { 0 }))
+    assertEquals(emptyList<Int>(), recommendedLanes(listOf(4, 4, 0, 0, 0), List(5) { 0 }, List(5) { 0 }))
     assertEquals(emptyList<Int>(), recommendedLanes(listOf(4, 4, 4), listOf(0, 0, 1), List(3) { 0 }))
     assertEquals(listOf(1), recommendedLanes(listOf(4, 4), listOf(0, 0), listOf(1, 0)))
     assertEquals(emptyList<Int>(), recommendedLanes(listOf(0, 0), listOf(0, 0), listOf(0, 0)))

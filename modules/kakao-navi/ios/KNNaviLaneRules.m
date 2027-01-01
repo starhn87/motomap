@@ -57,6 +57,10 @@ NSArray<KNLane_LaneInfo *> *KNNaviRecommendedLanes(NSArray<KNLane_LaneInfo *> *l
   for (KNLane_LaneInfo *info in lanes) {
     if (![info isKindOfClass:KNLane_LaneInfo.class] || info.suggest > 0) return lanes;
   }
+  // 갈 칸이 하나로 정해질 때만 추천색으로 그린다. 여러 칸이면 SDK의 흰색을 그대로 둔다.
+  NSUInteger candidates = 0;
+  for (KNLane_LaneInfo *info in lanes) candidates += info.highlightType > 0 && info.busType == 0;
+  if (candidates != 1) return lanes;
   NSMutableArray<KNLane_LaneInfo *> *painted = [NSMutableArray new];
   for (KNLane_LaneInfo *info in lanes) {
     if (info.highlightType <= 0 || info.busType != 0) { [painted addObject:info]; continue; }

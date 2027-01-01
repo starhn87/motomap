@@ -40,12 +40,12 @@ internal class FarLaneAfterFork {
 }
 
 /**
- * 추천이 한 칸도 없는 차로에서 추천색으로 그릴 칸. SDK는 추천이 없으면 갈 칸을 흰색으로 그려 추천이 있을 때의 '갈 수 있지만
- * 추천은 아닌 칸'과 같아 보인다. 버스 전용 칸은 넣지 않는다.
+ * SDK 추천이 한 칸도 없는 차로에서 추천색으로 그릴 칸. 갈 칸이 하나로 정해질 때만 그 칸이다. 여러 칸이면 어느 쪽으로 가도 되므로
+ * SDK의 흰색을 그대로 둔다(NAV-229). 이륜차가 못 가는 버스 전용 칸은 세지 않는다.
  */
 internal fun recommendedLanes(highlights: List<Int>, suggestions: List<Int>, busTypes: List<Int>): List<Int> =
   if (suggestions.any { it > 0 }) emptyList()
-  else highlights.indices.filter { highlights[it] > 0 && busTypes[it] == 0 }
+  else highlights.indices.filter { highlights[it] > 0 && busTypes[it] == 0 }.takeIf { it.size == 1 }.orEmpty()
 
 /** 차로 거리 글자. 회전 카드와 다른 앞 교차로의 차로면([ahead]) 알리고, [room]px에 [minimum]으로도 안 들어가면 거리만 쓴다. */
 internal fun laneDistanceLabel(

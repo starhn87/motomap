@@ -18,7 +18,7 @@ FOUNDATION_EXPORT BOOL KNNaviIsForkCode(KNRGCode code);
 
 FOUNDATION_EXPORT NSString *KNNaviLaneKey(KNLane *lane);
 
-/// 추천이 한 칸도 없으면 갈 칸을 추천으로 바꾼 복사본을, 아니면 받은 목록을 그대로 돌려준다. 버스 전용 칸은 넣지 않는다.
+/// 추천이 한 칸도 없고 갈 칸이 하나면 그 칸을 추천으로 바꾼 복사본을, 아니면 받은 목록을 그대로 돌려준다. 버스 전용 칸은 넣지 않는다.
 /// 그릴 때만 쓴다. SDK가 준 차로 값은 바꾸지 않는다.
 FOUNDATION_EXPORT NSArray<KNLane_LaneInfo *> *KNNaviRecommendedLanes(NSArray<KNLane_LaneInfo *> *lanes);
 

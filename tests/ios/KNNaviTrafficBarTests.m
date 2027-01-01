@@ -1094,8 +1094,10 @@ static void CheckLaneRules(void (^check)(BOOL, NSString *)) {
     return info;
   };
   NSArray *(^suggestions)(NSArray *) = ^(NSArray *lanes) { return [KNNaviRecommendedLanes(lanes) valueForKey:@"suggest"]; };
-  NSArray *plain = @[lane(4, 0, 0, -1), lane(4, 0, 0, 2), lane(0, 0, 0, -1), lane(4, 0, 1, -1)];
-  check([suggestions(plain) isEqual:(@[@1, @1, @0, @0])], @"lanes to take become recommended except bus lanes");
+  NSArray *plain = @[lane(0, 0, 0, -1), lane(4, 0, 0, 2), lane(0, 0, 0, -1), lane(4, 0, 1, -1)];
+  check([suggestions(plain) isEqual:(@[@0, @1, @0, @0])], @"the only lane to take becomes recommended, not counting bus lanes");
+  NSArray *several = @[lane(4, 0, 0, -1), lane(4, 0, 0, -1), lane(0, 0, 0, -1)];
+  check(KNNaviRecommendedLanes(several) == several, @"several lanes to take keep the SDK colors");
   check([[plain valueForKey:@"suggest"] isEqual:(@[@0, @0, @0, @0])], @"the SDK lane values stay unchanged");
   KNLane_LaneInfo *painted = KNNaviRecommendedLanes(plain)[1];
   check(painted.colorType == 2 && painted.turnType == 8 && painted.highlightType == 4, @"a painted lane keeps its other values");
