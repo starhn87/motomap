@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createStore, type StoreApi } from 'zustand/vanilla';
@@ -95,11 +96,13 @@ function fixture(platform: 'ios' | 'android' = 'ios') {
     },
   };
   const constants = { get expoConfig() { return { extra: { eas: { projectId } } }; } };
+  const channels = new Map([['default', 5]]);
   const api = loadModule<typeof import('../lib/pushTokens')>('lib/pushTokens.ts', {
     'expo-notifications': {
       IosAuthorizationStatus: { PROVISIONAL: 3, EPHEMERAL: 4 },
-      AndroidImportance: { DEFAULT: 3 },
-      setNotificationChannelAsync: async () => null,
+      AndroidImportance: { DEFAULT: 5, HIGH: 6 },
+      setNotificationChannelAsync: async (id: string, channel: { importance: number }) => { channels.set(id, channel.importance); return null; },
+      deleteNotificationChannelAsync: async (id: string) => { channels.delete(id); },
       getPermissionsAsync: async () => permission,
       requestPermissionsAsync: async () => { prompts++; return permission; },
       getExpoPushTokenAsync: async (options: Record<string, any>) => {
@@ -144,7 +147,7 @@ function fixture(platform: 'ios' | 'android' = 'ios') {
     clearTimeout: (id: number) => timers.delete(id),
   });
   return {
-    api, rows, upserts, deletes, expoOptions, reports, upsertErrors, deleteErrors,
+    api, rows, channels, upserts, deletes, expoOptions, reports, upsertErrors, deleteErrors,
     actor: (value: string | null) => { actor = value; },
     permission: (status: string, ios = 0, canAskAgain = true) => { permission = { status, granted: status === 'granted', canAskAgain, ios: { status: ios } }; },
     sessionError: (error: unknown) => { sessionError = error; },
@@ -307,6 +310,22 @@ test('토큰 해제 실패는 로그아웃 성공으로 표시하지 않고 기�
   const f = fixture(); f.deleteErrors.push({ code: '42501' }); let signedOut = false;
   await assert.rejects(f.api.signOutWithPushTokenCleanup(async () => { signedOut = true; }), /알림 연결/);
   assert.equal(signedOut, false); assert.equal(f.rows.get(tokenA)?.user_id, 'account-a');
+});
+
+test('Android는 서버가 채널을 지정하지 않은 알림도 배너로 뜨는 채널 하나만 둔다', async () => {
+  const f = fixture('android'); assert.equal(await f.api.registerPushToken(false), 'registered');
+  assert.deepEqual([...f.channels], [['expo_notifications_fallback_notification_channel', 6]]);
+  const ios = fixture(); await ios.api.registerPushToken(false); assert.deepEqual([...ios.channels], [['default', 5]]);
+});
+
+test('Firebase 설정 파일이 없는 스토어용 Android 빌드는 설정 단계에서 멈춘다', () => {
+  const load = (env: Record<string, string>) => spawnSync(process.execPath, ['-e', "import('./app.config.js').then(m => console.log(JSON.stringify(m.default.expo.android.googleServicesFile ?? null)))"],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, NODE_ENV: 'test', ...env } });
+  const store = { EAS_BUILD_PLATFORM: 'android', EAS_BUILD_PROFILE: 'internal-play' };
+  assert.match(load(store).stderr, /GOOGLE_SERVICES_JSON/);
+  assert.match(load({ ...store, GOOGLE_SERVICES_JSON: '/없는/파일.json' }).stderr, /GOOGLE_SERVICES_JSON/);
+  assert.equal(load({ ...store, GOOGLE_SERVICES_JSON: 'package.json' }).stdout.trim(), '"package.json"');
+  assert.equal(load({ EAS_BUILD_PLATFORM: 'ios', EAS_BUILD_PROFILE: 'production' }).stdout.trim(), 'null');
 });
 
 test('Firebase가 초기화되지 않은 Android에 정리할 토큰이 없으면 로그아웃한다', async () => {

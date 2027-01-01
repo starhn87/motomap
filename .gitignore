@@ -55,3 +55,6 @@ yarn-error.*
 
 !supabase/functions/_shared/vendor/jev-decisions/dist/
 !supabase/functions/_shared/vendor/jev-decisions/dist/**
+
+# Firebase 설정은 저장소 밖에 둔다
+google-services.json

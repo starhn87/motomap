@@ -34,6 +34,13 @@ if (emergencyRuntimeVersion) {
   releasePolicy.appVersion = emergencyRuntimeVersion;
 }
 
+// 저장소가 공개되어 있어 Firebase 설정 파일은 밖에 두고 경로만 받는다. 없으면 Android 푸시가 조용히 꺼지므로 스토어용 빌드는 멈춘다.
+const googleServicesFile = process.env.GOOGLE_SERVICES_JSON;
+if (process.env.EAS_BUILD_PLATFORM === 'android' && /^(production|internal-play)/.test(process.env.EAS_BUILD_PROFILE ?? '')
+  && !(googleServicesFile && fs.existsSync(googleServicesFile))) {
+  throw new Error('GOOGLE_SERVICES_JSON이 없어 Android 푸시 알림이 동작하지 않습니다.');
+}
+
 export default {
   expo: {
     name: '모토맵',
@@ -106,6 +113,7 @@ export default {
       bundleIdentifier: 'com.ridemap.app',
     },
     android: {
+      ...(googleServicesFile ? { googleServicesFile } : {}),
       version: emergencyRuntimeVersion ?? releasePolicy.android.appVersion,
       package: 'com.ridemap.app',
       adaptiveIcon: {
@@ -225,7 +233,10 @@ ${systemBarsR8Rules}${reflectionR8Rules}`,
       [
         'expo-notifications',
         {
+          icon: './assets/images/notification-icon.png',
           color: '#22C55E',
+          // 서버 메시지에 채널이 없으면 쓰는 채널. lib/pushTokens.ts가 같은 ID로 만든다.
+          defaultChannel: 'expo_notifications_fallback_notification_channel',
         },
       ],
       [

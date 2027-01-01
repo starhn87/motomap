@@ -7,6 +7,9 @@ import { captureHandledException } from '@/lib/errorTracking';
 import { supabase } from '@/lib/supabase';
 
 const TOKEN_KEY = 'device-push-token';
+// 서버는 채널을 지정하지 않는다. expo-notifications가 이때 쓰는 채널을 먼저 만들어 이름과 배너 표시를 정한다. 이미 만든 채널의
+// 중요도는 앱이 올릴 수 없어, 배너가 뜨지 않던 이전 'default' 채널은 지운다(NOTIFY-016).
+const ANDROID_CHANNEL = 'expo_notifications_fallback_notification_channel';
 const RETRY_DELAYS = [1500, 5000];
 const REQUEST_TIMEOUT = 12000;
 const REPORT_INTERVAL = 5 * 60 * 1000;
@@ -162,9 +165,10 @@ async function register(request: Registration, askPermission: boolean): Promise<
         if (Platform.OS === 'web') return 'denied';
         if (Platform.OS === 'android') {
           stage = 'channel';
-          await bounded(Notifications.setNotificationChannelAsync('default', {
-            name: '기본 알림', importance: Notifications.AndroidImportance.DEFAULT,
+          await bounded(Notifications.setNotificationChannelAsync(ANDROID_CHANNEL, {
+            name: '기본 알림', importance: Notifications.AndroidImportance.HIGH,
           }), signal);
+          await bounded(Notifications.deleteNotificationChannelAsync('default'), signal);
         }
         stage = 'permission';
         let permission = await bounded(Notifications.getPermissionsAsync(), signal);
