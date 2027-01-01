@@ -46,19 +46,24 @@ test('스와이프는 삭제 버튼만 드러내며 확인 전이나 취소 시�
   const module = loadModule<any>('components/activity/SwipeDeleteRow.tsx', {
     react: { useRef: () => ({ current: { close: () => closed++ } }) },
     'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': native,
+    'react-native-reanimated': { ...exported({ View: 'AnimatedView' }), useAnimatedStyle: (style: () => object) => style() },
     'react-native-gesture-handler/ReanimatedSwipeable': exported('Swipe'),
     '@expo/vector-icons/Ionicons': exported('Icon'), '@/constants/Colors': { semantic: { danger: 'red' } },
     '@/components/ui/simpleConfirmation': confirmation,
   });
   const tree = module.default({ label: '제보 목록에서 삭제', message: '내 목록에서만 숨겨요.', children: () => 'row', onDelete: () => deleted++ });
   assert.equal(tree.props.overshootRight, false); assert.equal(tree.props.onSwipeableOpen, undefined);
-  const action = tree.props.renderRightActions(); assert.equal(deleted, 0);
+  const swiped = (row: any, progress: number) => row.props.renderRightActions({ value: progress });
+  const opacity = (node: any) => node.type(node.props).props.style.opacity;
+  assert.equal(opacity(swiped(tree, 0)), 0, '밀지 않으면 누르는 동안 반투명해진 카드 뒤로 비치지 않는다');
+  assert.equal(opacity(swiped(tree, 0.1)), 1);
+  const action = swiped(tree, 1).props.children; assert.equal(deleted, 0);
   action.props.onPress(); assert.equal(deleted, 0); assert.equal(closed, 1);
   const buttons = alerts[0][2]; assert.equal(buttons[0].style, 'cancel');
   assert.equal(alerts[0][3].userInterfaceStyle, 'dark');
   buttons[1].onPress(); assert.equal(deleted, 1);
   const busy = module.default({ busy: true, label: '리뷰 삭제', children: () => 'row', onDelete: () => deleted++ });
-  assert.equal(busy.props.enabled, false); assert.equal(busy.props.renderRightActions().props.disabled, true);
+  assert.equal(busy.props.enabled, false); assert.equal(swiped(busy, 1).props.children.props.disabled, true);
 });
 
 test('Blur 모듈이 없는 설치본은 native view를 로드하지 않고 불투명 헤더를 유지한다', () => {
