@@ -234,7 +234,7 @@ ${systemBarsR8Rules}${reflectionR8Rules}`,
         'expo-notifications',
         {
           icon: './assets/images/notification-icon.png',
-          color: '#22C55E',
+          color: '#0A0A0A',
           // 서버 메시지에 채널이 없으면 쓰는 채널. lib/pushTokens.ts가 같은 ID로 만든다.
           defaultChannel: 'expo_notifications_fallback_notification_channel',
         },
