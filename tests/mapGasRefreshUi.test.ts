@@ -101,6 +101,19 @@ test('장소 상세를 연 채 주유소를 누르면 상세를 닫고 주유소
   }
 });
 
+test('주유소 카드를 연 채 장소 상세가 열리면 카드를 닫는다', () => {
+  const start = source.indexOf('  const stationOpen = ');
+  const end = source.indexOf('[placeDetailOpen, stationOpen]);', start);
+  assert.ok(start > 0 && end > start);
+  const { code: effect } = transformSync(source.slice(start, end) + '[]);', { loader: 'ts' });
+  for (const [placeDetailOpen, selectedStation, closed] of [[true, {}, 1], [true, null, 0], [false, {}, 0]] as const) {
+    let calls = 0;
+    new Script(effect).runInNewContext({ placeDetailOpen, selectedStation, useEffect: (run: () => void) => run(),
+      setSelectedStation: (next: unknown) => { assert.equal(next, null); calls++; } });
+    assert.equal(calls, closed);
+  }
+});
+
 function nativeNodes(element: Element, pressed = false): any[] {
   if (!element?.props) return [];
   let props = element.props;

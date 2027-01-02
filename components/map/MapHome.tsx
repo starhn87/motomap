@@ -752,6 +752,13 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     if (placeDetailOpen && weatherOpen) setWeatherOpen(false);
   }, [placeDetailOpen, weatherOpen]);
 
+  // 주유소 카드도 어느 경로로 장소가 열리든 닫는다. 두면 상세 뒤에 숨었다가 상세를 닫을 때 다시 나타난다.
+  const stationOpen = selectedStation !== null;
+  useEffect(() => {
+    if (placeDetailOpen && stationOpen) setSelectedStation(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 선택 함수는 렌더마다 새로 만들어진다
+  }, [placeDetailOpen, stationOpen]);
+
   const handleWeatherPress = () => {
     if (weatherOpen) {
       setWeatherOpen(false);
