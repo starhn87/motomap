@@ -129,8 +129,8 @@ for (const contentHeight of [1196 + 2 / 3, 1196 + 1 / 3]) {
   });
 }
 
-/** 시트 본체의 위치 계산만 떼어 실행한다. 화면 높이가 800에서 containerHeight로 바뀐 순간을 만든다. */
-function resizeWhile(nextIndex: number, containerHeight: number) {
+/** 시트 본체의 위치 계산만 떼어 실행한다. 높이가 800에서 containerHeight로 바뀐 순간이며, keyboardHidden이면 키보드도 함께 닫힌다. */
+function resizeWhile(nextIndex: number, containerHeight: number, keyboardHidden = true) {
   const source = readFileSync(new URL('../node_modules/@gorhom/bottom-sheet/src/components/bottomSheet/BottomSheet.tsx', import.meta.url), 'utf8');
   const part = (name: string) => {
     const start = source.indexOf(`const ${name} = useCallback(`);
@@ -143,24 +143,29 @@ function resizeWhile(nextIndex: number, containerHeight: number) {
   const position = value(600);
   const currentIndex = value(1);
   const scope: Record<string, unknown> = {
-    __DEV__: false, INITIAL_VALUE: -999, ANIMATION_STATUS: { RUNNING: 1, STOPPED: 2 }, ANIMATION_SOURCE: { NONE: 0, USER: 3 },
+    __DEV__: false, INITIAL_VALUE: -999, ANIMATION_STATUS: { RUNNING: 1, STOPPED: 2 }, ANIMATION_SOURCE: { NONE: 0, USER: 3, KEYBOARD: 4, SNAP_POINT_CHANGE: 5 },
+    KEYBOARD_STATUS: { UNDETERMINED: 0, SHOWN: 1, HIDDEN: 2 }, KEYBOARD_BLUR_BEHAVIOR: { restore: 'restore' }, State: { ACTIVE: 4 },
+    KEYBOARD_BEHAVIOR: { extend: 'extend', fillParent: 'fillParent', interactive: 'interactive' }, Platform: { OS: 'android' },
+    keyboardBehavior: 'extend', keyboardBlurBehavior: 'restore', android_keyboardInputMode: 'adjustResize', _providedIndex: -1,
+    animatedKeyboardState: value({ status: keyboardHidden ? 2 : 0, heightWithinContainer: 0 }),
+    animatedContentGestureState: value(0), animatedHandleGestureState: value(0),
     useCallback: (fn: unknown) => fn, runOnJS: (fn: unknown) => fn, cancelAnimation() {},
     animatedPosition: position, animatedCurrentIndex: currentIndex, animatedIndex: value(1), reduceMotion: false, animateOnMount: false,
     animatedAnimationState: value({ status: 1, source: 3, nextIndex, nextPosition: nextIndex === -1 ? 800 : 120 }),
-    animatedDetentsState: value({ detents: [containerHeight - 100, containerHeight / 2, 120], closedDetentPosition: containerHeight }),
+    animatedDetentsState: value({ detents: [containerHeight - 100, containerHeight / 2, 120], closedDetentPosition: containerHeight, highestDetentPosition: 120 }),
     animatedContainerHeightDidChange: value(true), didAnimateOnMount: value(true), isLayoutCalculated: value(true),
-    isInTemporaryPosition: value(false), getEvaluatedPosition: () => containerHeight / 2,
+    isInTemporaryPosition: value(false),
     animateToPosition: (to: number) => { events.push(`animate ${to}`); },
     handleOnChange: (index: number) => { events.push(`change ${index}`); }, handleOnClose: () => { events.push('close'); },
   };
   const { outputText } = ts.transpileModule(
-    `${['stopAnimation', 'setToPosition', 'evaluatePosition'].map(part).join('\n')}\nevaluatePosition(1);`,
+    `${['stopAnimation', 'setToPosition', 'getEvaluatedPosition', 'evaluatePosition'].map(part).join('\n')}\nevaluatePosition(${keyboardHidden ? 4 : 5});`,
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
   new Function(...Object.keys(scope), outputText)(...Object.values(scope));
   return { events, position: position.value, index: currentIndex.value };
 }
 
-test('닫히는 도중 화면 높이가 바뀌어 시트가 바로 사라져도 닫힘을 한 번 알린다', () => {
+test('닫히는 도중 키보드와 화면 높이가 함께 바뀌면 바로 닫고 닫힘을 한 번 알린다', () => {
   assert.deepEqual(resizeWhile(-1, 900), { events: ['change -1', 'close'], position: 900, index: -1 });
 });
 
@@ -170,4 +175,8 @@ test('닫히는 도중 높이가 그대로면 애니메이션이 끝날 때 알�
 
 test('펼치는 도중 높이가 바뀌면 닫힘으로 보지 않는다', () => {
   assert.deepEqual(resizeWhile(2, 900), { events: ['animate 120'], position: 600, index: 1 });
+});
+
+test('닫히는 도중 화면 높이만 바뀌면 하던 애니메이션을 그대로 둔다', () => {
+  assert.deepEqual(resizeWhile(-1, 900, false), { events: [], position: 600, index: 1 });
 });

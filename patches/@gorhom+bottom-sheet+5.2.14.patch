@@ -1,12 +1,12 @@
 diff --git a/node_modules/@gorhom/bottom-sheet/src/components/bottomSheet/BottomSheet.tsx b/node_modules/@gorhom/bottom-sheet/src/components/bottomSheet/BottomSheet.tsx
-index fc52033..a113e4d 100644
+index fc52033..136bf85 100644
 --- a/node_modules/@gorhom/bottom-sheet/src/components/bottomSheet/BottomSheet.tsx
 +++ b/node_modules/@gorhom/bottom-sheet/src/components/bottomSheet/BottomSheet.tsx
 @@ -1007,6 +1007,16 @@ const BottomSheetComponent = forwardRef<BottomSheet, BottomSheetProps>(
             */
            if (nextPositionIndex === -1 && !isInTemporaryPosition.value) {
              setToPosition(closedDetentPosition);
-+            // 닫히는 애니메이션이 여기서 끊기면 완료 콜백이 오지 않는다. 닫힘을 직접 알려야 선택한 마커가 남지 않는다.
++            // 닫히는 애니메이션이 여기서 끊기면 완료 콜백이 오지 않는다. 직접 닫힘으로 끝내지 않으면 다음 계산에서 시트가 다시 열린다.
 +            if (
 +              animatedAnimationState.get().status !== ANIMATION_STATUS.RUNNING
 +            ) {
