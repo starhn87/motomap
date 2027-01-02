@@ -80,6 +80,8 @@ export interface TempPlace extends GeneralPlaceInput {
 interface Props {
   place: TempPlace | null;
   onClose: () => void;
+  /** 있으면 닫기를 누른 순간 부른다. 없으면 시트가 다 내려간 뒤 onClose만 부른다. */
+  onDeselect?: () => void;
   onDestination?: (target: NavTarget) => void;
   replacing?: boolean;
   handoff: PlaceSheetHandoff;
@@ -97,7 +99,7 @@ const DETAIL_CARD_GAP = 10;
 
 // 일반 장소도 등록 장소와 같은 확장형 상세 경험을 쓴다. 차이는 카테고리·라이더
 // 집계처럼 모토맵이 검증한 정보 대신 카카오 정보와 라이더 리뷰가 중심이라는 점이다.
-export default function TempPlaceSheet({ place: selectedPlace, onClose, replacing = false, handoff, highlightReview, openExpanded = false, pickAction, onDestination = openNavigation }: Props) {
+export default function TempPlaceSheet({ place: selectedPlace, onClose, onDeselect, replacing = false, handoff, highlightReview, openExpanded = false, pickAction, onDestination = openNavigation }: Props) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const insets = useSafeAreaInsets();
@@ -113,7 +115,7 @@ export default function TempPlaceSheet({ place: selectedPlace, onClose, replacin
     ? JSON.stringify([selectedPlace.name, selectedPlace.latitude, selectedPlace.longitude]) : null;
   const holding = selectionKey === null && replacing && handoff.hasSelectedPlace && handoff.presented === 'general';
   const { sheet: bottomSheetRef, place, requestClose: requestSheetClose, finishClose: handleSheetClosed, closeIfDeselected } =
-    usePlaceSheetExit(selectedPlace, selectionKey, animatedIndex, onClose, replacing && !holding);
+    usePlaceSheetExit(selectedPlace, selectionKey, animatedIndex, onClose, replacing && !holding, onDeselect);
   const { contentReady, onSnap } = usePlaceSheetFirstSnap(selectionKey, animatedIndex);
   const [hoursExpanded, setHoursExpanded] = useState(false);
   useEffect(() => { setHoursExpanded(false); }, [place?.name, place?.latitude, place?.longitude]);

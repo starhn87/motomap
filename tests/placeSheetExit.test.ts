@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { usePlaceSheetExit } from '../components/map/usePlaceSheetExit';
 import { loadModule } from './helpers/loadModule';
 
-function setup() {
+function setup(deselectFirst = false) {
   const values: unknown[] = [];
   const effects: (() => void)[] = [];
   const dependencies = new Map<number, unknown[]>();
@@ -15,6 +15,8 @@ function setup() {
   let closes = 0;
   const animatedIndex = { get: () => index };
   const onClose = () => { cleared++; };
+  let deselected = 0;
+  const onDeselect = deselectFirst ? () => { deselected++; } : undefined;
   const { usePlaceSheetExit: renderExit } = loadModule<{ usePlaceSheetExit: typeof usePlaceSheetExit }>(
     'components/map/usePlaceSheetExit.ts',
     { react: {
@@ -41,7 +43,7 @@ function setup() {
   );
   function render() {
     cursor = 0;
-    const output = renderExit(choice, choice, animatedIndex as never, onClose, replacing);
+    const output = renderExit(choice, choice, animatedIndex as never, onClose, replacing, onDeselect);
     output.sheet.current ??= { close: () => { closes++; } } as never;
     effects.splice(0).forEach(effect => effect());
     return output;
@@ -57,6 +59,7 @@ function setup() {
     setIndex(next: number) { index = next; },
     get cleared() { return cleared; },
     get closes() { return closes; },
+    get deselected() { return deselected; },
   };
 }
 
@@ -105,4 +108,16 @@ test('해제 직후 늦게 열린 시트는 다시 닫는다', () => {
   assert.equal(closing.place, null);
   closing.closeIfDeselected(1);
   assert.equal(f.closes, 1);
+});
+
+test('지도에서는 닫기를 누른 순간 선택을 풀고, 시트는 내용을 둔 채 내려간다', () => {
+  const f = setup(true);
+  f.select('공원').requestClose();
+  assert.equal(f.deselected, 1);
+  const closing = f.select(null);
+  assert.equal(closing.place, '공원');
+  closing.requestClose();
+  closing.finishClose();
+  assert.equal(f.render().place, null);
+  assert.deepEqual([f.deselected, f.cleared], [1, 0]);
 });

@@ -700,7 +700,9 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
     setHighlightReview(null);
   }, [setTempPlace, setHighlightReview]);
 
-  const closePlaceDetail = overlay && overlayParams.detailExpanded === '1'
+  // 상세만 보러 연 화면은 시트가 다 내려간 뒤 이전 화면으로 돌아간다. 그 밖의 지도는 닫기를 누르면 핀부터 푼다.
+  const detailOnly = overlay && overlayParams.detailExpanded === '1';
+  const closePlaceDetail = detailOnly
     ? () => {
         handleBottomSheetClose();
         if (isMapFocused && router.canGoBack()) router.back();
@@ -1331,6 +1333,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
         handoff={sheetHandoff}
         replacing={tempPlace !== null || selectedStation !== null || weatherOpen || droppingStale}
         onClose={closePlaceDetail}
+        onDeselect={detailOnly ? undefined : handleBottomSheetClose}
         onDestination={onDestination}
         openChangeReport={isMapFocused && !!selectedPlace && selectedPlace.id === overlayParams.reportPlaceId
           ? () => router.setParams({ reportPlaceId: undefined })
@@ -1345,6 +1348,7 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
         handoff={sheetHandoff}
         replacing={selectedPlace !== null || selectedStation !== null || weatherOpen || droppingStale}
         onClose={closePlaceDetail}
+        onDeselect={detailOnly ? undefined : handleBottomSheetClose}
         highlightReview={highlightReview?.kind === 'general' ? highlightReview : null}
         openExpanded={overlay && overlayParams.detailExpanded === '1'}
       />

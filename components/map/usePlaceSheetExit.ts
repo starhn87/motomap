@@ -8,6 +8,7 @@ export function usePlaceSheetExit<T>(
   animatedIndex: SharedValue<number>,
   onClose: () => void,
   replacing: boolean,
+  onDeselect?: () => void,
 ) {
   const sheet = useRef<BottomSheet>(null);
   const [lastPlace, setLastPlace] = useState<T | null>(null);
@@ -30,6 +31,11 @@ export function usePlaceSheetExit<T>(
 
   function requestClose() {
     if (selectionKey === null) return;
+    // 선택을 먼저 풀면 시트는 선택이 없어진 것을 보고 내려간다. 다 내려갈 때까지 기다리면 핀이 시트보다 늦게 풀린다.
+    if (onDeselect) {
+      onDeselect();
+      return;
+    }
     closeRequestedFor.current = selectionKey;
     sheet.current?.close();
   }

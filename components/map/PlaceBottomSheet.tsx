@@ -58,6 +58,8 @@ import Skeleton from '@/components/ui/Skeleton';
 interface Props {
   place: Place | null;
   onClose: () => void;
+  /** 있으면 닫기를 누른 순간 부른다. 없으면 시트가 다 내려간 뒤 onClose만 부른다. */
+  onDeselect?: () => void;
   onDestination?: (target: NavTarget) => void;
   replacing?: boolean;
   handoff: PlaceSheetHandoff;
@@ -81,6 +83,7 @@ const CONTENT_PADDING = 20;
 function PlaceBottomSheet({
   place: selectedPlace,
   onClose,
+  onDeselect,
   replacing = false,
   handoff,
   highlightReview,
@@ -103,7 +106,7 @@ function PlaceBottomSheet({
   const selectionKey = selectedPlace?.id ?? null;
   const holding = selectionKey === null && replacing && handoff.hasSelectedPlace && handoff.presented === 'registered';
   const { sheet: bottomSheetRef, place, requestClose: requestSheetClose, finishClose: handleSheetClosed, closeIfDeselected } =
-    usePlaceSheetExit(selectedPlace, selectionKey, animatedIndex, onClose, replacing && !holding);
+    usePlaceSheetExit(selectedPlace, selectionKey, animatedIndex, onClose, replacing && !holding, onDeselect);
   const { contentReady, onSnap } = usePlaceSheetFirstSnap(selectionKey, animatedIndex);
   const [hoursExpanded, setHoursExpanded] = useState(false);
   useEffect(() => { setHoursExpanded(false); }, [place?.name, place?.latitude, place?.longitude]);
