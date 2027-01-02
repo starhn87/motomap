@@ -1175,6 +1175,8 @@ export default function MapHome({ overlay = false, suspendMap = false, onDestina
             rank={index}
             onTap={(selected) => {
               followingRef.current = false;
+              // 열린 장소 상세를 두면 카드가 그 뒤에 숨는다.
+              if (placeDetailOpen) handleBottomSheetClose();
               setSelectedStation(selected);
               mapRef.current?.animateCameraTo({
                 latitude: selected.latitude,

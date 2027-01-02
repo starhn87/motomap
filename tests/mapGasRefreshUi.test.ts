@@ -89,6 +89,18 @@ test('주유소 선택은 같은 마커를 유지하고 새 가격은 비트맵�
   assert.ok(selected.props.isSelected && !idle.props.isSelected);
   assert.notEqual(newPrice.key, idle.key);
 });
+
+test('장소 상세를 연 채 주유소를 누르면 상세를 닫고 주유소 카드를 연다', () => {
+  for (const placeDetailOpen of [true, false]) {
+    const calls: string[] = [];
+    const station = { id: 'gas', brand: 'SK에너지', price: 1599, latitude: 37.5, longitude: 127 };
+    const [marker] = fixture({ stations: [station], placeDetailOpen, followingRef: { current: true }, mapRef: { current: null },
+      handleBottomSheetClose: () => calls.push('close'), setSelectedStation: (next: { id: string }) => calls.push(next.id) }).markers;
+    marker.props.onTap(station);
+    assert.deepEqual(calls, placeDetailOpen ? ['close', 'gas'] : ['gas']);
+  }
+});
+
 function nativeNodes(element: Element, pressed = false): any[] {
   if (!element?.props) return [];
   let props = element.props;
